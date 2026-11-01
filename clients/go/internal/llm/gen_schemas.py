@@ -52,7 +52,7 @@ def go_string(s: str) -> str:
 
 def render() -> str:
     from opendaisugi.decomposer import DecomposedPlan
-    from opendaisugi.distiller import GeneralizedTemplate
+    from opendaisugi.distiller import GeneralizedDescription, GeneralizedTemplate
     from opendaisugi.llm_client import json_mode_system
     from opendaisugi.models import STEP_TYPE_REGISTRY, Envelope
     from opendaisugi.pathway_bind import Bindings
@@ -69,6 +69,7 @@ def render() -> str:
     ]
     models = {
         "GeneralizedTemplate": GeneralizedTemplate,
+        "GeneralizedDescription": GeneralizedDescription,
         "Envelope": Envelope,
         "Bindings": Bindings,
         "DecomposedPlan": DecomposedPlan,

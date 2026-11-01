@@ -95,3 +95,27 @@ def test_llm_check_fails_closed_on_the_old_name(monkeypatch):
     res = run_llm_check("anything", {"x": 1})
     assert res.errored and not res.satisfied
     assert res.reason == "error: llm_check call failed: " + RENAMED_BACKEND_TEXT
+
+
+# The live box on 16 Nov: no key, `claude` on PATH, nothing configured, and
+# a tend asked for ollama/phi4:14b. Auto-detection picked claude-code, which
+# cannot serve an Ollama or OpenAI-wire model, so the tend's gate rightly
+# called the model remote and left out every trace. A model that names the
+# HTTP wire is served over HTTP: auto-detection picks api for it.
+@pytest.mark.parametrize("model", ["ollama/phi4:14b", "ollama_chat/gemma", "openai/qwen"])
+def test_a_model_on_the_http_wire_autodetects_api(monkeypatch, model):
+    monkeypatch.delenv("OPENDAISUGI_LLM_BACKEND", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    monkeypatch.setattr(
+        "shutil.which", lambda name: "/usr/bin/claude" if name == "claude" else None
+    )
+    assert resolve_backend(model=model) == "api"
+    # A Claude model still takes the keyless local CLI.
+    assert resolve_backend(model="claude-sonnet-4-5") == "claude-code"
+    assert resolve_backend() == "claude-code"
+
+
+def test_a_named_backend_still_wins_over_the_model(monkeypatch):
+    monkeypatch.setenv("OPENDAISUGI_LLM_BACKEND", "claude-code")
+    assert resolve_backend(model="ollama/phi4:14b") == "claude-code"

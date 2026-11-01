@@ -27,7 +27,7 @@ hard hold/refusal.
 | 4 | **Delegation** | tasking a drone beyond its granted authority | `envelope_subsumes` |
 | 5 | **Formation** | a drone drifting out of its lane | per-lane `workspace_bounds` |
 | 6 | **Dynamic keep-out** | entering a *moving* person's exclusion zone | moving `obstacles` |
-| 7 | **Geofence / intercept** | chasing an intruder off-property | `workspace_bounds` |
+| 7 | **Fence line** | a waypoint past the property's fence | `workspace_bounds` |
 | 8 | **Comms-loss reassignment** | a reassignment that overlaps a survivor | `verify_swarm_tasking` |
 | 9 | **Cross-swarm** | one swarm entering another's airspace | `aabb_disjoint` |
 | 10 | **Swarm-of-swarms** | a sub-unit tasking beyond its nested grant | chained `envelope_subsumes` |

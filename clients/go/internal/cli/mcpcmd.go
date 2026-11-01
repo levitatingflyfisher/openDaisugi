@@ -10,13 +10,13 @@ import (
 	"strings"
 
 	"daisugi-verify/internal/envgen"
-	"daisugi-verify/internal/gateroot"
 	"daisugi-verify/internal/mcpwire"
 	"daisugi-verify/internal/pathways"
 	"daisugi-verify/internal/pmodel"
 	"daisugi-verify/internal/pyjson"
 	"daisugi-verify/internal/pystr"
 	"daisugi-verify/internal/tracejournal"
+	"daisugi-verify/internal/wardenroot"
 )
 
 // refusalCode is the JSON-RPC error code of a request this binary does
@@ -42,6 +42,10 @@ func (e *Env) mcpCmd(args []string) error {
 	if args[0] == "serve" {
 		return e.mcpServe(args[1:])
 	}
+	if args[0] == "fenced-step" {
+		// Internal and hidden: the resident service's fenced child.
+		return e.mcpFencedStep()
+	}
 	e.errf("Usage: daisugi mcp [OPTIONS] COMMAND [ARGS]...\nTry 'daisugi mcp --help' for help.\n\n"+
 		"Error: No such command '%s'.\n", args[0])
 	return exit(2)
@@ -61,6 +65,15 @@ type mcpServer struct {
 	// stale prints the stale-embeddings warning once per server, as
 	// Python does once per process.
 	stale *staleWarner
+	// shared is a resident session: the stores are the service's, which
+	// the session does not close.
+	shared bool
+	// caller is the fenced pane coppice's header named; nil for a stdio
+	// server and an unfenced caller.
+	caller   *paneCaller
+	resident *residentService
+	// lean serves ultra-lean tool schemas (--mcp-lean or DAISUGI_MCP_LEAN=1).
+	lean bool
 }
 
 func (e *Env) mcpServe(args []string) error {
@@ -68,6 +81,10 @@ func (e *Env) mcpServe(args []string) error {
 	opts := []opt{
 		{names: []string{"--data-dir"}, value: true, metavar: "PATH", help: ""},
 		{names: []string{"--model"}, value: true, metavar: "TEXT", help: "Model used for envelope generation."},
+		{names: []string{"--resident"}, help: "Serve fenced panes on a socket, outside every fence."},
+		{names: []string{"--socket"}, value: true, metavar: "PATH",
+			help: "The resident socket. Default: $XDG_RUNTIME_DIR/opendaisugi/mcp.sock."},
+		{names: []string{"--mcp-lean"}, help: "Serve minimal token-efficient tool schemas (also DAISUGI_MCP_LEAN=1)."},
 	}
 	p, err := parseArgs(args, opts, 0)
 	if err != nil {
@@ -76,9 +93,23 @@ func (e *Env) mcpServe(args []string) error {
 	if p.help {
 		return e.cmdHelp(cmd, "", "Serve openDaisugi tools over MCP stdio.", opts)
 	}
+	resident := p.flag("--resident")
+	lean := p.flag("--mcp-lean") || mcpwire.LeanFromEnv(func(k string) string { return e.env[k] })
+	if !resident && p.has("--socket") {
+		return e.usage(cmd, &usageError{"--socket is for --resident."})
+	}
+	// Inside a fenced pane the server is a relay to the resident service:
+	// it opens no store (the data folder is shut to the pane).
+	if sock := e.env["COPPICE_PANE_SOCKET"]; sock != "" && !resident {
+		return e.mcpRelay(sock)
+	}
 	s := &mcpServer{e: e, out: e.Stdout,
-		dataDir: gateroot.PathStr(p.str("--data-dir", e.dataHome())),
-		model:   p.str("--model", envgen.DefaultModel)}
+		dataDir: wardenroot.PathStr(p.str("--data-dir", e.dataHome())),
+		model:   p.str("--model", envgen.DefaultModel),
+		lean:    lean}
+	if resident {
+		return e.residentServe(s.dataDir, s.model, p.str("--socket", ""), lean)
+	}
 	// Daisugi(model=..., data_dir=...) makes the envelope cache.
 	if s.cache, err = envgen.OpenCache(filepath.Join(s.dataDir, "envelope_cache.db")); err != nil {
 		return e.fail(cmd, err)
@@ -95,6 +126,9 @@ func (e *Env) mcpServe(args []string) error {
 }
 
 func (s *mcpServer) close() {
+	if s.shared {
+		return
+	}
 	if s.store != nil {
 		s.store.Close()
 	}
@@ -146,7 +180,11 @@ func (s *mcpServer) handle(line string) {
 	case "ping":
 		s.write(mcpwire.Reply(m.ID, "{}"))
 	case "tools/list":
-		s.write(mcpwire.Reply(m.ID, mcpwire.ToolsList))
+		if s.lean {
+			s.write(mcpwire.Reply(m.ID, mcpwire.LeanToolsListJSON))
+		} else {
+			s.write(mcpwire.Reply(m.ID, mcpwire.ToolsList))
+		}
 	case "resources/list":
 		s.write(mcpwire.Reply(m.ID, `{"resources":[]}`))
 	case "resources/templates/list":
@@ -202,7 +240,7 @@ func refusef(format string, a ...any) error { return &refusal{fmt.Sprintf(format
 
 // listTools are the tools whose return is a list or None: FastMCP wraps
 // it as {"result": ...}.
-var listTools = map[string]bool{"find_pathway": true, "list_pathways": true, "receipts_for_run": true,
+var listTools = map[string]bool{"list_pathways": true, "receipts_for_run": true,
 	"recent_runs": true}
 
 // call is FastMCP's call_tool for one tool: the result's JSON, or a
@@ -249,8 +287,8 @@ func (s *mcpServer) call(name string, args *pyjson.Object) (string, string) {
 		out, err = s.receiptsForRun(a)
 	case "recent_runs":
 		out, err = s.recentRuns(a)
-	case "delegate":
-		out, err = s.delegate(a)
+	case "spawn":
+		out, err = s.spawn(a)
 	}
 	var te *toolError
 	var re *refusal
@@ -329,7 +367,8 @@ func (s *mcpServer) listPathways() (any, error) {
 	}
 	out := []any{}
 	for _, p := range all {
-		out = append(out, pyjson.NewObject().Set("id", p.ID()).Set("task_description", p.Task()).
+		desc := pathways.PublicDescription(p.Obj.Value("plan_template").(*pyjson.Object))
+		out = append(out, pyjson.NewObject().Set("id", p.ID()).Set("task_description", desc).
 			Set("hit_count", p.Obj.Value("hit_count")).Set("distilled_at", p.Obj.Value("distilled_at")))
 	}
 	return out, nil
@@ -376,7 +415,14 @@ func (s *mcpServer) recentRuns(a *pyjson.Object) (any, error) {
 		if v, ok := r.Violations.(string); !ok || v != "[]" {
 			return nil, refusef("a journal row with violations, which this binary does not read as a Trace yet")
 		}
-		out = append(out, pyjson.NewObject().Set("run_id", id).Set("task", task).Set("ok", okv != 0).
+		_ = task
+		// A run's task is the owner's prompt or an agent's words: the
+		// caller sees what the run did, by step type (the security review).
+		var described any
+		if rec, err := j.LoadTrace(id); err == nil && rec.Plan != nil {
+			described = pathways.PublicDescription(rec.Plan)
+		}
+		out = append(out, pyjson.NewObject().Set("run_id", id).Set("task", described).Set("ok", okv != 0).
 			Set("duration_ms", dur).Set("created_at", created))
 	}
 	return out, nil
@@ -407,7 +453,9 @@ func (s *mcpServer) receiptsForRun(a *pyjson.Object) (any, error) {
 	for _, r := range rows {
 		out = append(out, pyjson.NewObject().Set("step_id", r.StepID).Set("run_id", r.RunID).
 			Set("timestamp", r.Timestamp).Set("evidence_hash", r.EvidenceHash).Set("verify_result", r.VerifyResult).
-			Set("verify_details", r.VerifyDetails).Set("model_id", r.ModelID))
+			// The details quote the step: free text the calling agent's
+			// remote model must not see (the security review). The verdict stays.
+			Set("verify_details", nil).Set("model_id", r.ModelID))
 	}
 	return out, nil
 }

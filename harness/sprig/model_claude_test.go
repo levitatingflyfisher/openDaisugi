@@ -2,6 +2,7 @@ package sprig
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -154,8 +155,8 @@ func TestClaudeCodeModelNextFailsOnValidJSONWithNoTypeField(t *testing.T) {
 
 func TestAgentRunsEndToEndWithClaudeCodeModelFake(t *testing.T) {
 	// The FULL harness, end to end, with a fake claude-code backend: it calls a
-	// tool (gated) then finishes. Proves sprig is functional; only the live model
-	// substitution is quota-gated.
+	// tool (checked) then finishes. Proves sprig is functional; only the live model
+	// substitution is quota-checked.
 	step := 0
 	m := &ClaudeCodeModel{run: func(string) (string, error) {
 		step++
@@ -192,6 +193,23 @@ func TestClaudeArgsRequestsJSONOutputAndBindsModelSafely(t *testing.T) {
 			t.Fatalf("model must never appear as a bare argv element: %v", args)
 		}
 	}
+	// sprig's tools ride in the prompt as text, and sprig runs them in the
+	// worker's folder. Claude's own built-in tools must be off, or the
+	// model reaches for Bash and Read in its neutral cwd, is refused
+	// ("you haven't granted it yet"), and reports a sandbox it never had
+	// (the Trefoil workers of 2026-11-06).
+	if !strings.Contains(joined, "--tools  ") && !hasPair(args, "--tools", "") {
+		t.Fatalf("want --tools '' so the built-ins are off, got %v", args)
+	}
+}
+
+func hasPair(args []string, a, b string) bool {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == a && args[i+1] == b {
+			return true
+		}
+	}
+	return false
 }
 
 func TestAgentReportsRealUsageIntoTheSessionTree(t *testing.T) {
@@ -266,6 +284,41 @@ func TestParseResponseBareJSONUnknownToolIsFinalText(t *testing.T) {
 	msg := parseResponse("{\"tool\":\"deploy\",\"input\":{}}")
 	if len(msg.Calls) != 0 {
 		t.Fatalf("an unknown-tool object must not become a phantom call, got %+v", msg.Calls)
+	}
+}
+
+func TestParseResponseAcceptsMCPToolOnlyWhenActiveOrExplicitFence(t *testing.T) {
+	// An explicit ```sprig-tool block parses any MCP tool name.
+	explicit := parseResponse("```sprig-tool\n{\"tool\":\"mcp__pando__recall\",\"input\":{\"query\":\"ADR-0023\"}}\n```")
+	if len(explicit.Calls) != 1 || explicit.Calls[0].Name != "mcp__pando__recall" {
+		t.Fatalf("want mcp__pando__recall from sprig-tool fence, got %+v", explicit)
+	}
+	// A ```json fence accepts an MCP tool only when it is offered in Extra.
+	jsonBlock := "```json\n{\"tool\":\"mcp__pando__recall\",\"input\":{\"query\":\"ADR-0023\"}}\n```"
+	if msg := parseResponse(jsonBlock); len(msg.Calls) != 0 {
+		t.Fatalf("unoffered mcp tool in json fence must stay text, got %+v", msg)
+	}
+	offered := parseResponseFor(jsonBlock, nil, true, []MCPToolDef{{Name: "mcp__pando__recall"}})
+	if len(offered.Calls) != 1 || offered.Calls[0].Name != "mcp__pando__recall" {
+		t.Fatalf("want offered mcp__pando__recall from json fence, got %+v", offered)
+	}
+	// With --tools none and no extra tools, bare JSON built-ins are NOT parsed as calls.
+	if msg := parseResponseFor(`{"tool":"bash","input":{"cmd":"ls"}}`, nil, true, nil); len(msg.Calls) != 0 {
+		t.Fatalf("no-tools bare json must not parse as tool call, got %+v", msg)
+	}
+}
+
+func TestClaudeCodeModelHonorsTimeoutEnv(t *testing.T) {
+	dir := t.TempDir()
+	bin := dir + "/claude"
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nsleep 10\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SPRIG_CLAUDE_TIMEOUT_S", "1")
+	m := NewClaudeCodeModel()
+	m.Binary = bin
+	if _, err := m.callClaude("hi"); err == nil {
+		t.Fatal("want timeout error when SPRIG_CLAUDE_TIMEOUT_S=1")
 	}
 }
 

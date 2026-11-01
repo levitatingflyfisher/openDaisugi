@@ -116,6 +116,10 @@ _ADDITIVE_COLUMNS = (
     ),
 )
 
+# The fenced-origin mark (security condition 3), added on the first put of a
+# marked pathway, never on open.
+_FENCED_ONLY_COLUMN = "ALTER TABLE pathways ADD COLUMN fenced_only INTEGER NOT NULL DEFAULT 0"
+
 # Columns removed in v0.5.1 — dropped best-effort on open so legacy DBs
 # shed the stale NOT NULL columns rather than fail INSERT. Unknown-column
 # names are silently ignored; SQLite 3.35+ supports DROP COLUMN.
@@ -142,7 +146,9 @@ class PathwayStore:
             )
         else:
             self._db_path = Path(db_path)
-            self._db_path.parent.mkdir(parents=True, exist_ok=True)
+            from opendaisugi.datahome import make_private_dirs
+
+            make_private_dirs(self._db_path.parent)
             self._shared_con = None
 
         with self._connect() as con:
@@ -170,35 +176,45 @@ class PathwayStore:
         return sqlite3.connect(self._db_path)
 
     def put(self, pathway: CompiledPathway) -> None:
-        """Insert or replace a pathway."""
+        """Insert or replace a pathway.
+
+        The fenced_only column is added the first time a marked pathway is
+        put: a store that never held fenced work keeps the schema every port
+        reads. A row put without the mark reads as unmarked."""
+        cols = (
+            "id, task_description, task_embedding_json, envelope_json, "
+            "plan_template_json, source_trace_ids_json, "
+            "version, hit_count, distilled_at, "
+            "embedding_model, embedding_model_version, "
+            "last_activation_at, failure_count, "
+            "structure_signature, parameters_json"
+        )
+        values = [
+            pathway.id,
+            pathway.task_description,
+            json.dumps(pathway.task_embedding),
+            pathway.envelope.model_dump_json(),
+            pathway.plan_template.model_dump_json(),
+            json.dumps(pathway.source_trace_ids),
+            pathway.version,
+            pathway.hit_count,
+            pathway.distilled_at,
+            pathway.embedding_model,
+            pathway.embedding_model_version,
+            pathway.last_activation_at,
+            pathway.failure_count,
+            pathway.structure_signature,
+            json.dumps([p.model_dump() for p in pathway.parameters]),
+        ]
         with self._connect() as con:
-            con.execute(
-                "INSERT OR REPLACE INTO pathways "
-                "(id, task_description, task_embedding_json, envelope_json, "
-                "plan_template_json, source_trace_ids_json, "
-                "version, hit_count, distilled_at, "
-                "embedding_model, embedding_model_version, "
-                "last_activation_at, failure_count, "
-                "structure_signature, parameters_json) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    pathway.id,
-                    pathway.task_description,
-                    json.dumps(pathway.task_embedding),
-                    pathway.envelope.model_dump_json(),
-                    pathway.plan_template.model_dump_json(),
-                    json.dumps(pathway.source_trace_ids),
-                    pathway.version,
-                    pathway.hit_count,
-                    pathway.distilled_at,
-                    pathway.embedding_model,
-                    pathway.embedding_model_version,
-                    pathway.last_activation_at,
-                    pathway.failure_count,
-                    pathway.structure_signature,
-                    json.dumps([p.model_dump() for p in pathway.parameters]),
-                ),
-            )
+            if pathway.fenced_only:
+                existing = {r[1] for r in con.execute("PRAGMA table_info(pathways)")}
+                if "fenced_only" not in existing:
+                    con.execute(_FENCED_ONLY_COLUMN)
+                cols += ", fenced_only"
+                values.append(1)
+            marks = ", ".join("?" * len(values))
+            con.execute(f"INSERT OR REPLACE INTO pathways ({cols}) VALUES ({marks})", values)
 
     def reembed_stale(self, *, embed=None, model=None, version=None) -> int:
         """Re-embed every row whose provenance is not the active identity.
@@ -406,6 +422,7 @@ class PathwayStore:
                 if "parameters_json" in row.keys() and row["parameters_json"]
                 else []
             ),
+            fenced_only=bool(row.get("fenced_only") or 0),
         )
 
     def increment_hit(self, pathway_id: str) -> None:

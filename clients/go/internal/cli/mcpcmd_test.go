@@ -61,3 +61,49 @@ func TestMCPUnportedMethodIsRefused(t *testing.T) {
 		t.Fatalf("exit %d: %q", code, out)
 	}
 }
+
+func TestMCPServeLeanFlagAndEnvShrinkToolsListAndKeepCallBehavior(t *testing.T) {
+	listReq := `{"jsonrpc":"2.0","id":2,"method":"tools/list"}` + "\n"
+	callReq := `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"pathway_stats","arguments":{}}}` + "\n"
+
+	home1 := t.TempDir()
+	code1, stdOut, errs1 := run(t, home1, mcpInit+listReq+callReq, "mcp", "serve")
+	if code1 != 0 {
+		t.Fatalf("std exit %d: %s", code1, errs1)
+	}
+	home2 := t.TempDir()
+	code2, leanOut, errs2 := run(t, home2, mcpInit+listReq+callReq, "mcp", "serve", "--mcp-lean")
+	if code2 != 0 {
+		t.Fatalf("lean exit %d: %s", code2, errs2)
+	}
+	stdLines := strings.Split(strings.TrimSpace(stdOut), "\n")
+	leanLines := strings.Split(strings.TrimSpace(leanOut), "\n")
+	if len(stdLines) != 3 || len(leanLines) != 3 {
+		t.Fatalf("want 3 lines each, got %d and %d", len(stdLines), len(leanLines))
+	}
+	if len(leanLines[1]) >= len(stdLines[1]) {
+		t.Fatalf("--mcp-lean tools/list (%d B) must be smaller than standard (%d B)", len(leanLines[1]), len(stdLines[1]))
+	}
+	t.Logf("daisugi mcp serve tools/list: %d B -> %d B (-%d B)", len(stdLines[1]), len(leanLines[1]), len(stdLines[1])-len(leanLines[1]))
+	if stdLines[2] != leanLines[2] {
+		t.Fatalf("pathway_stats call diverged: std=%s lean=%s", stdLines[2], leanLines[2])
+	}
+
+	// DAISUGI_MCP_LEAN=1 activates the same lean output without the CLI flag.
+	home3 := t.TempDir()
+	var envOutBuf, envErrBuf strings.Builder
+	code3 := Main(&Env{
+		Args:    []string{"mcp", "serve"},
+		Stdin:   strings.NewReader(mcpInit + listReq),
+		Stdout:  &envOutBuf,
+		Stderr:  &envErrBuf,
+		Environ: []string{"HOME=" + home3, "PATH=/nonexistent", "DAISUGI_MCP_LEAN=1"},
+	})
+	if code3 != 0 {
+		t.Fatalf("env exit %d: %s", code3, envErrBuf.String())
+	}
+	envLines := strings.Split(strings.TrimSpace(envOutBuf.String()), "\n")
+	if len(envLines) != 2 || envLines[1] != leanLines[1] {
+		t.Fatalf("DAISUGI_MCP_LEAN=1 mismatch:\nenv=%s\nflag=%s", envLines[1], leanLines[1])
+	}
+}

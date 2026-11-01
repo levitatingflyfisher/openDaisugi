@@ -17,8 +17,7 @@ from typer.testing import CliRunner
 from opendaisugi import agentic_executor
 from opendaisugi.cli import app
 from opendaisugi.models import ActionPlan, AgenticStep, Envelope, Permission
-from opendaisugi.orchestrator import Orchestrator
-from opendaisugi.pathway import CompiledPathway, PathwayMatch
+from opendaisugi.pathway import CompiledPathway
 
 
 @pytest.fixture
@@ -128,25 +127,17 @@ def _pathway(w: Path) -> CompiledPathway:
     )
 
 
-@pytest.mark.parametrize("agent", ["claude", "sprig"])
-async def test_orchestrate_runs_the_agentic_leaf_of_a_reused_pathway(tmp_path, spies, agent):
+def test_a_pathway_with_an_agentic_leaf_is_never_stored_so_never_reused(tmp_path):
+    """An agentic step's prompt is free text, so the public view refuses the
+    pathway and it is not stored at all (security round 3, distill-pointers):
+    there is no reused pathway whose agentic leaf orchestrate could run.
+    The --agent choice for an agentic step is covered by the run tests above."""
+    from opendaisugi.pathway_local import local_pathway, store_pathway
+    from opendaisugi.pathway_store import PathwayStore
+
     w = tmp_path / "w"
     w.mkdir()
-    pathway = _pathway(w)
-
-    class _Store:
-        def find(self, task, *, threshold):
-            return PathwayMatch(pathway=pathway, similarity=0.99)
-
-    orch = Orchestrator(pathway_store=_Store(), agent=agent)
-    result = await orch.orchestrate(
-        "fix the thing",
-        envelope=Envelope(
-            generated_by="t", task="t", permissions=Permission(file_read=[f"{w}/**"])
-        ),
-        synth_llm=False,
-    )
-    assert result.reused_pathway is True
-    assert [s[0] for s in spies] == [agent]
-    step = result.session.steps[0]
-    assert (step.status, step.stdout) == ("succeeded", f"{agent} did it")
+    store = PathwayStore(tmp_path / "data" / "pathways.db")
+    assert store_pathway(store, _pathway(w)) is not None
+    assert store.list_all() == []
+    assert local_pathway(store, "pw_1") is None

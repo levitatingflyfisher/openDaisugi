@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -229,8 +230,45 @@ func resumeArgvFor(name, sid string, extraArgs []string) ([]string, bool) {
 	for i, a := range h.ResumeArgs {
 		resumeArgs[i] = strings.ReplaceAll(a, "{session}", sid)
 	}
-	extra := append(resumeArgs, extraArgs...)
+	extra := append(resumeArgs, resumeExtra(name, extraArgs)...)
 	return harnessArgv(name, extra)
+}
+
+// ResumeNote is the line a resumed claude pane gets in place of its first
+// prompt.
+const ResumeNote = "coppice: this pane came back after a floor restart, a wake or a resume. " +
+	"Resume from your handover and notes; your old start text is not a new order."
+
+// claudeSoloFlags are claude flags that take no value, so a word after
+// one is the prompt. Any other flag without "=" takes the next word.
+var claudeSoloFlags = map[string]bool{
+	"--dangerously-skip-permissions": true, "--allow-dangerously-skip-permissions": true,
+	"--verbose": true, "--ide": true, "--strict-mcp-config": true,
+	"--fork-session": true, "--include-partial-messages": true, "--replay-user-messages": true,
+	"--chrome": true, "--no-chrome": true,
+}
+
+// resumeExtra is a pane's own args as its resume passes them. claude
+// reads a prompt after --resume as a new message, so a lead's start
+// brief, the last word of its args, came back as an order on every
+// restart. For claude that word is swapped for ResumeNote; flags stay.
+// A trailing word that is a flag's value is no prompt and stays. The
+// record's own ExtraArgs are not changed: the brief stays on record.
+// Other harnesses place a prompt their own way and keep their args.
+func resumeExtra(harness string, extra []string) []string {
+	n := len(extra)
+	if harness != "claude" || n == 0 || strings.HasPrefix(extra[n-1], "-") {
+		return extra
+	}
+	if n > 1 {
+		prev := extra[n-2]
+		if strings.HasPrefix(prev, "-") && !strings.Contains(prev, "=") && !claudeSoloFlags[prev] {
+			return extra
+		}
+	}
+	out := slices.Clone(extra)
+	out[n-1] = ResumeNote
+	return out
 }
 
 // claimResume marks id as having a pane.resume in flight for it, so a
@@ -304,9 +342,9 @@ func (s *Server) handlePaneResume(c *Client, r *proto.Request) proto.Response {
 		return proto.ErrResp(r.ID, proto.ErrBadRequest,
 			"pane.resume takes positive cols and rows, or neither.")
 	}
-	router, _ := r.Str("router")
-	if router != "" && !validRouterWord(router) {
-		return proto.ErrResp(r.ID, proto.ErrBadRequest, RouterWordsRefusal)
+	route, _ := r.Str("route")
+	if route != "" && !validRouteWord(route) {
+		return proto.ErrResp(r.ID, proto.ErrBadRequest, RouteWordsRefusal)
 	}
 	if !s.claimResume(id) {
 		return proto.ErrResp(r.ID, proto.ErrBadRequest,
@@ -314,18 +352,18 @@ func (s *Server) handlePaneResume(c *Client, r *proto.Request) proto.Response {
 	}
 	defer s.releaseResume(id)
 	return s.resumeEnded(r.ID, resumeArgs{
-		id: id, cols: cols, rows: rows, hasCols: hasCols, hasRows: hasRows, router: router,
+		id: id, cols: cols, rows: rows, hasCols: hasCols, hasRows: hasRows, route: route,
 		fenced: s.callerFenced(roleOrOperator(c)),
 	})
 }
 
-// resumeArgs is what resumeEnded takes. router is "" for the record's own
-// env, or direct or gateway for a base URL set on the new pane (F12a).
+// resumeArgs is what resumeEnded takes. route is "" for the record's own
+// env, or direct or router for a base URL set on the new pane (F12a).
 type resumeArgs struct {
 	id               string
 	cols, rows       int
 	hasCols, hasRows bool
-	router           string
+	route            string
 	// fenced is true when the caller may be a fenced process: the resumed
 	// pane is fenced whatever its record said (FN-R-15).
 	fenced bool
@@ -372,22 +410,22 @@ func (s *Server) resumeEnded(reqID string, a resumeArgs) proto.Response {
 	if !hasRows {
 		rows = rec.Rows
 	}
-	// A record labelled foreman is the floor's foreman again only when it
-	// is the one the server tracks. Any other keeps no foreman label, so
-	// two panes never read as the foreman. talkMu is held from here to
-	// the end, so a talk cannot start a foreman in between.
+	// A record labelled steward is the floor's steward again only when it
+	// is the one the server tracks. Any other keeps no steward label, so
+	// two panes never read as the steward. talkMu is held from here to
+	// the end, so a talk cannot start a steward in between.
 	label := cleanLabel(rec.Label)
-	talkHeld := isForemanLabel(label) || s.isTrackedForeman(id)
+	talkHeld := isStewardLabel(label) || s.isTrackedSteward(id)
 	if talkHeld {
 		s.talkMu.Lock()
 		defer s.talkMu.Unlock()
-		if s.trackedForeman() != id && isForemanLabel(label) {
-			label = DefaultForemanLabel + "-old"
+		if s.trackedSteward() != id && isStewardLabel(label) {
+			label = DefaultStewardLabel + "-old"
 		}
 	}
 	env := maps.Clone(rec.Env)
-	if a.router != "" {
-		key, val, err := s.routerEnv(rec.Harness, a.router)
+	if a.route != "" {
+		key, val, err := s.routeEnv(rec.Harness, a.route)
 		if err != nil {
 			return proto.ErrResp(r.ID, proto.ErrBadRequest, err.Error())
 		}
@@ -396,11 +434,18 @@ func (s *Server) resumeEnded(reqID string, a resumeArgs) proto.Response {
 		}
 		env[key] = val
 	}
+	// The record may make the pane stricter than the config, never
+	// looser: only the operator's own "off" is kept (O43).
+	fenceWord, fenceByOp := resumeFence(rec, a.fenced)
 	newRec, err := s.tree.CreatePane(rec.Workspace, rec.Tab, layout.Pane{
 		Label: label, Cwd: rec.Cwd, Argv: argv, Env: env, Kind: rec.Kind,
 		Harness: rec.Harness, Cols: cols, Rows: rows, TaskID: rec.TaskID,
 		HarnessSessionID: sessionID, ForkPending: forkPending, ParentPane: parentPane,
-		ExtraArgs: rec.ExtraArgs, Model: rec.Model, Fence: fenceOr(rec.Fence, a.fenced),
+		ExtraArgs: rec.ExtraArgs, Model: rec.Model, Fence: fenceWord, FenceByOperator: fenceByOp,
+		StartedAt: s.clock().Unix(), MadeBy: rec.MadeBy,
+		// The count of kills follows the pane through each return, or
+		// three in a row could never be counted.
+		MemKills: rec.MemKills,
 	})
 	if err != nil {
 		code := proto.ErrNoSuchTab
@@ -434,13 +479,13 @@ func (s *Server) resumeEnded(reqID string, a resumeArgs) proto.Response {
 	}
 	s.dropRecord(id)
 	if talkHeld {
-		s.followForemanLocked(id, newRec.ID, resumed)
+		s.followStewardLocked(id, newRec.ID, resumed)
 	}
 	out := map[string]any{
 		"pane": newRec.ID, "workspace": newRec.Workspace, "tab": newRec.Tab, "resumed": resumed,
 	}
-	if a.router != "" {
-		out["router"] = a.router
+	if a.route != "" {
+		out["route"] = a.route
 	}
 	return proto.OKResp(r.ID, out)
 }

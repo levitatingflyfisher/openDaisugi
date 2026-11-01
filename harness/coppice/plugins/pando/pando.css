@@ -1,0 +1,46 @@
+:root {
+  color-scheme: dark;
+  --bg: #12181a; --panel: #182023; --fg: #e8eae7; --muted: #98a3a0; --line: #2a3437;
+  --today: #d98b4a; --pending: #3a4447;
+}
+body { margin: 0; padding: .7rem .9rem 2rem; background: var(--bg); color: var(--fg);
+  font: 14px/1.45 system-ui, sans-serif; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+button:focus-visible { outline: 2px solid var(--today); outline-offset: 2px; }
+
+#pando-bar { display: flex; flex-wrap: wrap; gap: .5rem .8rem; align-items: center; margin: 0 0 .4rem; }
+.pando-store { border: 1px solid var(--line); border-radius: 999px; padding: .1rem .7rem; }
+.pando-store[aria-pressed="true"] { border-color: var(--fg); }
+.pando-new { color: var(--today); font-weight: 600; }
+.pando-crumb { color: var(--muted); }
+.pando-crumb button { text-decoration: underline; text-underline-offset: .2em; }
+#pando-status { color: var(--muted); min-height: 1.2em; margin: 0 0 .5rem; }
+
+#pando-strip { display: flex; gap: 2px; height: 3.2rem; margin: 0 0 .3rem; }
+.pando-block { flex: var(--w) 1 0; min-width: 6px; border-radius: 3px; position: relative;
+  background: hsl(158 24% calc(26% + var(--age) * 20%)); }
+.pando-block:hover { filter: brightness(1.25); }
+.pando-block.today::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 5px;
+  background: var(--today); border-radius: 0 0 3px 3px; }
+.pando-block.pending { background: repeating-linear-gradient(135deg, var(--pending) 0 5px, transparent 5px 9px); cursor: default; }
+.pando-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin: 0 0 .8rem; }
+
+#pando-zoom { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: .6rem .8rem; margin: 0 0 1rem; }
+#pando-zoom ol { list-style: none; margin: .4rem 0 0; padding: 0; }
+#pando-zoom li button { display: block; width: 100%; padding: .3rem 0; border-top: 1px solid var(--line); }
+#pando-zoom pre { white-space: pre-wrap; word-break: break-word; margin: .4rem 0 0; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.pando-id { color: var(--muted); font: 12px ui-monospace, monospace; margin-right: .5rem; }
+
+.pando-h { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 1rem 0 .4rem; }
+#pando-branches { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+#pando-branches button { display: block; width: 100%; height: 100%; box-sizing: border-box; padding: .5rem .6rem;
+  background: var(--panel); border: 1px solid var(--line); border-left: 4px solid hsl(var(--hue) 55% 55%); border-radius: 5px; }
+.pando-venture { font-weight: 600; }
+.pando-path { color: var(--muted); font: 12px ui-monospace, monospace; }
+.pando-count { float: right; color: var(--muted); }
+.pando-newest { display: block; margin-top: .2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pando-today { list-style: none; margin: 0; padding: 0; }
+#pando-today button { display: block; width: 100%; padding: .25rem 0; border-top: 1px solid var(--line);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pando-kind { color: var(--today); margin-right: .5rem; font-size: 12px; }

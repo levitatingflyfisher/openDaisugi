@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>coppice Studio · Operator Console &amp; Action-DAG Builder</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+        <rect x="2" y="2" width="24" height="24" rx="6" class="mark-bg"></rect>
+        <path d="M14 22V12M14 15L8 10M14 13L20 9M14 12V6" class="mark-stem" stroke-width="2.2" stroke-linecap="round" fill="none"></path>
+        <circle cx="8" cy="9.5" r="2" class="mark-node"></circle>
+        <circle cx="14" cy="6" r="2" class="mark-node"></circle>
+        <circle cx="20" cy="8.5" r="2" class="mark-node"></circle>
+      </svg>
+      <div class="brand-text">
+        <span class="brand-name">coppice</span>
+        <span class="brand-sub">openDaisugi Studio</span>
+      </div>
+    </div>
+
+    <nav class="top-tabs" role="tablist" aria-label="Workspace">
+      <button type="button" role="tab" id="tab-btn-coppice" class="tab-btn is-active" data-tab="coppice" aria-selected="true" aria-controls="view-coppice">
+        <span>Coppice Console</span>
+        <span class="tab-badge" id="header-approval-badge">2</span>
+      </button>
+      <button type="button" role="tab" id="tab-btn-studio" class="tab-btn" data-tab="studio" aria-selected="false" aria-controls="view-studio">
+        <span>Action-DAG Studio</span>
+      </button>
+    </nav>
+
+    <div class="header-actions">
+      <span class="status-pill" id="header-provenance-pill" title="Strict state provenance active">Z3 Fail-Closed</span>
+      <button type="button" class="icon-btn" id="btn-theme" title="Toggle light/dark theme (t)" aria-label="Toggle light or dark theme">
+        <span id="theme-label">Theme</span>
+      </button>
+      <button type="button" class="icon-btn" id="btn-shortcuts" title="Keyboard shortcuts (?)" aria-label="Show keyboard shortcuts">?</button>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- ==================== TAB 1: COPPICE OPERATOR CONSOLE ==================== -->
+    <section id="view-coppice" class="workspace-view is-active" role="tabpanel" aria-labelledby="tab-btn-coppice">
+      <div class="coppice-grid">
+        <!-- Left Pane: Live Pane Roster -->
+        <aside class="panel roster-panel" aria-label="Live Pane Roster">
+          <div class="panel-head">
+            <div>
+              <h2>Live Pane Roster</h2>
+              <p class="panel-note">Every state carries its source (`warden-hook`, `pane-poll`, or `unknown`).</p>
+            </div>
+            <span class="count-pill" id="roster-count">5 panes</span>
+          </div>
+
+          <div class="search-row">
+            <input type="search" id="roster-search" class="text-input" placeholder="Filter panes, harness, model... (/)" aria-label="Filter panes">
+          </div>
+
+          <div class="roster-list" id="roster-list" role="list"></div>
+        </aside>
+
+        <!-- Right Pane: Selected Pane + Warden Queue + Event Timeline -->
+        <div class="console-detail-col" id="console-scroll-col">
+          <!-- Selected Pane Detail & Direct Composer -->
+          <section class="panel pane-detail-panel" id="pane-detail-panel" aria-label="Selected Pane Detail">
+            <div class="panel-head">
+              <div class="pane-detail-title">
+                <h2 id="detail-pane-name">release-checker</h2>
+                <span class="mono-meta" id="detail-pane-meta">openDaisugi · agy · gemini-2.5-pro</span>
+              </div>
+              <div class="detail-head-actions">
+                <span id="detail-state-badge" class="state-badge"></span>
+                <button type="button" class="btn btn-sm btn-ghost" id="btn-toggle-source" title="Simulate losing or restoring the state hook source">
+                  Simulate Missing Source
+                </button>
+              </div>
+            </div>
+
+            <div class="detail-metrics-row" id="detail-metrics-row"></div>
+
+            <form class="composer-form" id="composer-form">
+              <div class="composer-label-row">
+                <label for="composer-input">Direct steer to <strong id="composer-target-name">release-checker</strong></label>
+                <span class="delivery-pill" id="composer-delivery-status">Direct delivery ready</span>
+              </div>
+              <div class="composer-controls">
+                <input type="text" id="composer-input" class="text-input" placeholder="Send instruction directly to selected pane..." autocomplete="off">
+                <button type="submit" class="btn btn-primary" id="btn-send-now">Send now</button>
+              </div>
+            </form>
+          </section>
+
+          <!-- Warden Approval Queue -->
+          <section class="panel approvals-panel" id="approvals-section" aria-label="Warden Approval Queue">
+            <div class="panel-head">
+              <div>
+                <h2>Warden Approval Queue</h2>
+                <p class="panel-note">Approve, deny, or edit and re-verify against the active Z3 envelope.</p>
+              </div>
+              <span class="count-pill count-pill-warn" id="approvals-count">2 waiting</span>
+            </div>
+            <div id="approvals-list" class="approvals-list"></div>
+          </section>
+
+          <!-- Live Event / Journal Timeline -->
+          <section class="panel timeline-panel" aria-label="Live Event and Journal Timeline">
+            <div class="panel-head timeline-head">
+              <div>
+                <h2>Live Event &amp; Journal Timeline</h2>
+                <p class="panel-note">Verdicts, $0 CPU-ARC hits, and Z3 clauses.</p>
+              </div>
+              <div class="chip-group" id="timeline-filters" role="group" aria-label="Filter timeline events">
+                <button type="button" class="chip is-active" data-filter="all">All</button>
+                <button type="button" class="chip" data-filter="denied">Denied</button>
+                <button type="button" class="chip" data-filter="compiled">Compiled $0</button>
+                <button type="button" class="chip" data-filter="waiting">Waiting</button>
+              </div>
+            </div>
+            <div id="timeline-list" class="timeline-list"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: INTERACTIVE ACTION-DAG STUDIO ==================== -->
+    <section id="view-studio" class="workspace-view" role="tabpanel" aria-labelledby="tab-btn-studio" hidden>
+      <!-- Studio Top Bar -->
+      <div class="studio-toolbar">
+        <div class="toolbar-group">
+          <label class="sr-only" for="dag-select">Select Action-DAG</label>
+          <select id="dag-select" class="select-input" aria-label="Select Action-DAG"></select>
+          <button type="button" class="btn btn-primary" id="btn-new-dag">+ New Empty DAG</button>
+        </div>
+
+        <div class="toolbar-group add-node-group" aria-label="Add node">
+          <span class="toolbar-label">Add:</span>
+          <button type="button" class="btn btn-sm" data-add-tier="frontier_llm">+ Frontier LLM</button>
+          <button type="button" class="btn btn-sm" data-add-tier="local_llm">+ Local LLM</button>
+          <button type="button" class="btn btn-sm" data-add-tier="cpu_arc_script">+ CPU-ARC $0</button>
+          <button type="button" class="btn btn-sm" data-add-tier="plain_script">+ Plain Script $0</button>
+          <button type="button" class="btn btn-sm" data-add-tier="pathway">+ Pathway</button>
+          <button type="button" class="btn btn-sm" data-add-tier="human_gate">+ Human Gate</button>
+        </div>
+
+        <div class="toolbar-group studio-ops-group">
+          <button type="button" class="btn btn-sm btn-accent" id="btn-fold-scripts" title="Merge adjacent linear $0 scripts">Fold Scripts</button>
+          <button type="button" class="btn btn-sm btn-accent" id="btn-run-walk" title="Animate wave-by-wave topological execution">Run DAG Walk</button>
+          <button type="button" class="btn btn-sm" id="btn-auto-layout" title="Auto-layout by dependency levels (a)">Auto-Layout</button>
+          <button type="button" class="btn btn-sm" id="btn-fit-view" title="Fit graph to view (f)">Fit</button>
+          <button type="button" class="btn btn-sm" id="btn-io-modal">Export / Import</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="btn-reset-samples">Reset</button>
+        </div>
+      </div>
+
+      <!-- Live Cost & Z3 Rollup Bar -->
+      <div class="rollup-bar" id="dag-rollup-bar" aria-label="DAG Cost and Token Rollup"></div>
+
+      <!-- Inline Alert / Wiring / Cycle Banner -->
+      <div class="studio-banner" id="studio-banner" role="status" aria-live="polite" hidden></div>
+
+      <!-- Canvas + Inspector Split -->
+      <div class="studio-workspace">
+        <div class="canvas-stage">
+          <div id="dag-canvas-host" class="dag-canvas-host"></div>
+
+          <div class="canvas-floating-controls">
+            <button type="button" class="btn btn-sm" id="btn-zoom-out" aria-label="Zoom out">-</button>
+            <span class="zoom-readout" id="zoom-readout">100%</span>
+            <button type="button" class="btn btn-sm" id="btn-zoom-in" aria-label="Zoom in">+</button>
+          </div>
+
+          <div class="canvas-hint-bar">
+            <span>Drag nodes to move · Click right port then left port to wire · Click any edge to delete</span>
+          </div>
+
+          <!-- Mini Compilation Log -->
+          <div class="compile-log" id="compile-log" aria-label="JIT Compilation Log"></div>
+        </div>
+
+        <!-- Right Panel: Node Inspector & JIT Compiler Simulator -->
+        <aside class="panel inspector-panel" id="inspector-panel" aria-label="Node Inspector">
+          <div class="panel-head">
+            <div>
+              <h2>Node Inspector</h2>
+              <p class="panel-note" id="inspector-subtitle">Select any node on the canvas to edit or compile.</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-ghost inspector-close-mobile" id="btn-close-inspector" aria-label="Close inspector">Done</button>
+          </div>
+
+          <div id="inspector-body" class="inspector-body"></div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== PHONE BOTTOM NAV (<= 640px) ==================== -->
+  <nav class="bottom-nav" aria-label="Mobile Navigation">
+    <button type="button" class="bottom-nav-btn is-active" data-mobile-nav="console">
+      <span class="bn-label">Console</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-mobile-nav="approvals">
+      <span class="bn-label">Approvals</span>
+      <span class="tab-badge" id="mobile-approval-badge">2</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-mobile-nav="studio">
+      <span class="bn-label">DAG Studio</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-mobile-nav="inspector">
+      <span class="bn-label">Inspector</span>
+    </button>
+  </nav>
+
+  <!-- ==================== EXPORT / IMPORT MODAL ==================== -->
+  <div class="modal-backdrop" id="io-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="io-modal-title">
+      <div class="modal-head">
+        <h2 id="io-modal-title">Export / Import DAG (`dag.v1`)</h2>
+        <button type="button" class="btn btn-sm btn-ghost" id="btn-io-close" aria-label="Close dialog">Close</button>
+      </div>
+      <div class="io-tabs">
+        <button type="button" class="chip is-active" data-io-format="yaml">YAML (daisugi job)</button>
+        <button type="button" class="chip" data-io-format="json">JSON (dag.v1)</button>
+      </div>
+      <textarea id="io-textarea" class="code-textarea" rows="16" spellcheck="false" aria-label="DAG YAML or JSON payload"></textarea>
+      <div class="io-error" id="io-error" hidden></div>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="btn-io-copy">Copy</button>
+        <button type="button" class="btn" id="btn-io-download">Download File</button>
+        <button type="button" class="btn btn-primary" id="btn-io-import">Validate &amp; Import</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SHORTCUTS MODAL ==================== -->
+  <div class="modal-backdrop" id="shortcuts-modal" hidden>
+    <div class="modal-card modal-card-sm" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+      <div class="modal-head">
+        <h2 id="shortcuts-title">Keyboard Shortcuts</h2>
+        <button type="button" class="btn btn-sm btn-ghost" id="btn-shortcuts-close">Close</button>
+      </div>
+      <dl class="shortcut-list">
+        <div><dt><kbd>1</kbd></dt><dd>Switch to Coppice Console</dd></div>
+        <div><dt><kbd>2</kbd></dt><dd>Switch to Action-DAG Studio</dd></div>
+        <div><dt><kbd>/</kbd></dt><dd>Focus pane filter</dd></div>
+        <div><dt><kbd>n</kbd></dt><dd>Add new node in DAG Studio</dd></div>
+        <div><dt><kbd>a</kbd></dt><dd>Auto-layout DAG by dependency levels</dd></div>
+        <div><dt><kbd>f</kbd></dt><dd>Fit DAG canvas to viewport</dd></div>
+        <div><dt><kbd>t</kbd></dt><dd>Toggle light / dark theme</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Cancel edge wiring or close open dialog</dd></div>
+      </dl>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

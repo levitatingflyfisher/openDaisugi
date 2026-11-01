@@ -53,3 +53,24 @@ func TestStatusKeepsAFractionWhenThereIsOne(t *testing.T) {
 		t.Fatalf("formatNumber(\"text\") = %q, want text", got)
 	}
 }
+
+func TestStatusTextSaysWhetherTheMemoryGuardIsOn(t *testing.T) {
+	base := map[string]any{"pid": float64(1), "socket": "s", "panes": float64(0), "panes_live": float64(0),
+		"uptime_s": float64(1), "restart_note": "n"}
+	base["memory"] = map[string]any{"pane_scopes": false, "recover_auto": false, "timers": float64(0), "kept_prompts": float64(0)}
+	off := statusText(base)
+	if !strings.Contains(off, "one kill for memory takes every pane") || !strings.Contains(off, "recovery: off") {
+		t.Fatalf("with the guard off the status says:\n%s", off)
+	}
+	base["memory"] = map[string]any{"pane_scopes": true, "pane_high": "4G", "pane_max": "6G", "pane_swap_max": "2G",
+		"recover_auto": true, "pressure_held": true, "held_panes": []any{"Alder"}, "timers": float64(2), "kept_prompts": float64(3),
+		"recovery": "2 of 12 panes back; waiting for 8000 MB free (recover.mem_floor_mb), 5200 MB now"}
+	on := statusText(base)
+	for _, want := range []string{"each pane in its own scope (high 4G, max 6G, swap 2G)", "come back by themselves",
+		"recovery after the last restart: 2 of 12 panes back; waiting for 8000 MB free",
+		"MEMORY PRESSURE", "held down after three kills for memory: Alder", "2 timers, 3 kept prompts"} {
+		if !strings.Contains(on, want) {
+			t.Errorf("no %q in:\n%s", want, on)
+		}
+	}
+}

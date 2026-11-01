@@ -56,6 +56,7 @@ fn version() -> String {
 /// The directories harness/coppice/plugins/embed.go names.
 const SHIPPED: &[&str] = &[
     "_lib",
+    "cards",
     "tree",
     "minimap",
     "kanban",
@@ -63,6 +64,7 @@ const SHIPPED: &[&str] = &[
     "shift-log",
     "herdr-grid",
     "inbox",
+    "status",
     "merge-on-green",
     "close-quiet",
     "turn-budget",

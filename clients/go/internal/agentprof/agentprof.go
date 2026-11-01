@@ -1,7 +1,7 @@
 // Package agentprof is opendaisugi/agent_profiles.py: the operator's table
 // of where a child agent runs.
 //
-// A profile names a wire (claude-code, anthropic or openai), an optional
+// A profile names a wire (claude-code, anthropic, openai or agy), an optional
 // base URL, an optional default model and an optional key_env: the name
 // of the variable that holds the key. The table is config.yaml's
 // agent_profiles; a step or a parent names a profile, never a URL or a
@@ -15,6 +15,7 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -26,9 +27,35 @@ import (
 const Default = "default"
 
 // Wires are the wires a profile may name.
-var Wires = []string{"claude-code", "anthropic", "openai"}
+var Wires = []string{"claude-code", "anthropic", "openai", "agy", "opencode"}
 
-var fields = []string{"wire", "base_url", "model", "key_env"}
+// IsCLIWire reports whether wire invokes a local CLI rather than an HTTP API.
+func IsCLIWire(wire string) bool {
+	return wire == "claude-code" || wire == "agy" || wire == "opencode"
+}
+
+var fields = []string{"wire", "base_url", "model", "key_env", "max_tokens", "timeout_s", "thinking", "pando_store"}
+
+// storeRe is a pando store name (PD-R-1). OwnerStores are the owner's two
+// stores, which no profile may name: a coworker's runs keep a memory of
+// their own.
+var storeRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+// OwnerStores are agent_profiles.OWNER_STORES.
+var OwnerStores = []string{"work", "home"}
+
+// ValidPandoStore is agent_profiles.valid_pando_store: a store name that
+// is not all and not one of the owner's stores.
+func ValidPandoStore(s string) bool {
+	return storeRe.MatchString(s) && s != "all" && s != "work" && s != "home"
+}
+
+// MaxTokensLimit is agent_profiles.MAX_TOKENS_LIMIT.
+const MaxTokensLimit = 1_000_000
+
+// TimeoutLimit is agent_profiles.TIMEOUT_LIMIT: the most seconds a profile
+// may let one pando summary call take.
+const TimeoutLimit = 86_400
 
 // DefaultBase is the server a wire talks to when the profile names none.
 var DefaultBase = map[string]string{"anthropic": "https://api.anthropic.com", "openai": "https://api.openai.com/v1"}
@@ -36,8 +63,10 @@ var DefaultBase = map[string]string{"anthropic": "https://api.anthropic.com", "o
 // Ambient is the variables that can hold a provider key or point a key
 // elsewhere. A profiled sprig child gets none of them.
 var Ambient = []string{
-	"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "SPRIG_API_KEY",
-	"ANTHROPIC_BASE_URL", "SPRIG_BACKEND", "SPRIG_MODEL",
+	"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY",
+	"GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
+	"SPRIG_API_KEY", "ANTHROPIC_BASE_URL", "SPRIG_BACKEND", "SPRIG_MODEL",
+	"SPRIG_AGY_TIMEOUT_S",
 }
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
@@ -50,6 +79,41 @@ func ValidName(name string) bool { return nameRe.MatchString(name) }
 type Profile struct {
 	Name, Wire                  string
 	BaseURL, Model, KeyEnv, Key *string
+	// MaxTokens is the most tokens one pando summary call may produce; nil
+	// for the summarizer's default. Only pando reads it, and the bundle does
+	// not carry it.
+	MaxTokens *int
+	// TimeoutS is the most seconds one pando summary call may take; nil for
+	// the summarizer's default (120). Only pando reads it, and the bundle
+	// does not carry it.
+	TimeoutS *int
+	// Thinking is off, low, medium or high; nil leaves the server's
+	// default. Only pando reads it, and the bundle does not carry it.
+	Thinking *string
+	// PandoStore is the pando store a run on this profile logs into and
+	// reads; nil for none. It is never work or home. The bundle carries it
+	// when it is set, so a child keeps it.
+	PandoStore *string
+}
+
+// Thinking values, agent_profiles.THINKING.
+var ThinkingValues = []string{"off", "low", "medium", "high"}
+
+// thinking reads a thinking value: one of ThinkingValues, as text.
+// YAML 1.1 reads a bare off as false, so a false counts as off.
+func thinking(v config.Value) (string, bool) {
+	if v.Kind == config.Bool && !v.B {
+		return "off", true
+	}
+	if v.Kind != config.Str {
+		return "", false
+	}
+	for _, x := range ThinkingValues {
+		if v.Text == x {
+			return x, true
+		}
+	}
+	return "", false
 }
 
 // Builtin is the built-in profile.
@@ -63,15 +127,20 @@ func optAny(s *string) any {
 }
 
 func (p Profile) entry() *pyjson.Object {
-	return pyjson.NewObject().Set("wire", p.Wire).Set("base_url", optAny(p.BaseURL)).
+	o := pyjson.NewObject().Set("wire", p.Wire).Set("base_url", optAny(p.BaseURL)).
 		Set("model", optAny(p.Model)).Set("key_env", optAny(p.KeyEnv)).Set("key", optAny(p.Key))
+	if p.PandoStore != nil {
+		o.Set("pando_store", *p.PandoStore)
+	}
+	return o
 }
 
 // Profiles is the resolved table: the valid profiles with their keys
 // read, and why each other text-named entry is not a profile.
 type Profiles struct {
-	Valid   map[string]Profile
-	Invalid map[string]string
+	Valid          map[string]Profile
+	Invalid        map[string]string
+	DefaultProfile string
 }
 
 // Names is Profiles.names: the built-in and the valid names, sorted.
@@ -99,9 +168,13 @@ func (ps Profiles) KeyNames() []string {
 }
 
 // Lookup is Profiles.lookup: the profile a step names ("" is the
-// built-in), or why not.
+// built-in, or DefaultProfile when set), or why not.
 func (ps Profiles) Lookup(name *string) (*Profile, string) {
 	if name == nil || *name == Default {
+		if ps.DefaultProfile != "" && ps.DefaultProfile != Default {
+			dp := ps.DefaultProfile
+			return ps.Lookup(&dp)
+		}
 		b := Builtin
 		return &b, ""
 	}
@@ -163,6 +236,28 @@ func OperatorBundle(ps Profiles) ([]byte, []string) {
 	return []byte(pyjson.CanonicalASCII(doc)), notes
 }
 
+// ShownURL is agent_profiles.shown_url: scheme, host, port and path, with
+// no userinfo, query or fragment.
+func ShownURL(u *string) any {
+	if u == nil {
+		return nil
+	}
+	s, _, _ := strings.Cut(*u, "#")
+	s, _, _ = strings.Cut(s, "?")
+	scheme, rest, ok := strings.Cut(s, "://")
+	if !ok {
+		return s
+	}
+	authority, path, slash := strings.Cut(rest, "/")
+	if i := strings.LastIndex(authority, "@"); i >= 0 {
+		authority = authority[i+1:]
+	}
+	if slash {
+		path = "/" + path
+	}
+	return scheme + "://" + authority + path
+}
+
 // ListRows is agent_profiles.list_rows: one row for each valid profile, by
 // name, with no key and no key variable name. key_set is false only when
 // the profile names a key variable that is not set.
@@ -176,10 +271,45 @@ func ListRows(ps Profiles) []any {
 	for _, n := range names {
 		p := ps.Valid[n]
 		rows = append(rows, pyjson.NewObject().Set("name", n).Set("wire", p.Wire).
-			Set("base_url", optAny(p.BaseURL)).Set("model", optAny(p.Model)).
-			Set("key_set", p.KeyEnv == nil || p.Key != nil))
+			Set("base_url", ShownURL(p.BaseURL)).Set("model", optAny(p.Model)).
+			Set("key_set", p.KeyEnv == nil || p.Key != nil).
+			Set("max_tokens", optInt(p.MaxTokens)).Set("thinking", optAny(p.Thinking)).
+			Set("timeout_s", optInt(p.TimeoutS)).Set("pando_store", optAny(p.PandoStore)))
 	}
 	return rows
+}
+
+// optInt is an optional whole number as a JSON value: null when unset.
+func optInt(p *int) any {
+	if p == nil {
+		return nil
+	}
+	return pyjson.Int{Text: strconv.Itoa(*p)}
+}
+
+// maxTokens reads a max_tokens value: a whole number from 1 to
+// MaxTokensLimit. A bool, a float and text are not one.
+func maxTokens(v config.Value) (int, bool) {
+	if v.Kind != config.Int {
+		return 0, false
+	}
+	n, err := strconv.Atoi(v.Text)
+	if err != nil || n < 1 || n > MaxTokensLimit {
+		return 0, false
+	}
+	return n, true
+}
+
+// timeoutS reads a timeout_s value: a whole number from 1 to TimeoutLimit.
+func timeoutS(v config.Value) (int, bool) {
+	if v.Kind != config.Int {
+		return 0, false
+	}
+	n, err := strconv.Atoi(v.Text)
+	if err != nil || n < 1 || n > TimeoutLimit {
+		return 0, false
+	}
+	return n, true
 }
 
 func strVal(v config.Value) (*string, bool) {
@@ -226,7 +356,7 @@ func check(name string, doc config.Value) string {
 		}
 	}
 	if !isWire {
-		return "wire must be claude-code, anthropic or openai"
+		return "wire must be claude-code, anthropic, openai or agy"
 	}
 	for _, f := range []string{"base_url", "model", "key_env"} {
 		if v, has := doc.Map[f]; has {
@@ -238,12 +368,45 @@ func check(name string, doc config.Value) string {
 	if v, has := doc.Map["key_env"]; has && v.Kind == config.Str && !varRe.MatchString(v.Text) {
 		return "key_env must be a variable name"
 	}
-	if w.Text == "claude-code" {
+	mt, hasMT := doc.Map["max_tokens"]
+	hasMT = hasMT && mt.Kind != config.Null
+	if hasMT {
+		if _, ok := maxTokens(mt); !ok {
+			return "max_tokens must be a whole number from 1 to " + strconv.Itoa(MaxTokensLimit)
+		}
+	}
+	if ts, has := doc.Map["timeout_s"]; has && ts.Kind != config.Null {
+		if _, ok := timeoutS(ts); !ok {
+			return "timeout_s must be a whole number from 1 to " + strconv.Itoa(TimeoutLimit)
+		}
+	}
+	th, hasTh := doc.Map["thinking"]
+	hasTh = hasTh && th.Kind != config.Null
+	if hasTh {
+		if _, ok := thinking(th); !ok {
+			return "thinking must be off, low, medium or high"
+		}
+	}
+	if ps, has := doc.Map["pando_store"]; has && ps.Kind != config.Null {
+		if ps.Kind == config.Str && (ps.Text == "work" || ps.Text == "home") {
+			return "pando_store may not be work or home: those are the owner's stores"
+		}
+		if ps.Kind != config.Str || !ValidPandoStore(ps.Text) {
+			return "pando_store must be a store name: a-z, 0-9 and -, 1 to 32 letters, starting with a letter"
+		}
+	}
+	if IsCLIWire(w.Text) {
+		if hasTh {
+			return "the " + w.Text + " wire takes no thinking"
+		}
 		if v, has := doc.Map["base_url"]; has && v.Kind != config.Null {
-			return "the claude-code wire takes no base_url"
+			return "the " + w.Text + " wire takes no base_url"
 		}
 		if v, has := doc.Map["key_env"]; has && v.Kind != config.Null {
-			return "the claude-code wire takes no key_env"
+			return "the " + w.Text + " wire takes no key_env"
+		}
+		if hasMT {
+			return "the " + w.Text + " wire takes no max_tokens"
 		}
 	}
 	return ""
@@ -266,6 +429,19 @@ func Resolve(raw *config.Value, lookup func(string) (string, bool)) Profiles {
 		p.BaseURL, _ = strVal(doc.Map["base_url"])
 		p.Model, _ = strVal(doc.Map["model"])
 		p.KeyEnv, _ = strVal(doc.Map["key_env"])
+		if n, ok := maxTokens(doc.Map["max_tokens"]); ok {
+			p.MaxTokens = &n
+		}
+		if n, ok := timeoutS(doc.Map["timeout_s"]); ok {
+			p.TimeoutS = &n
+		}
+		if th, ok := thinking(doc.Map["thinking"]); ok {
+			p.Thinking = &th
+		}
+		if v := doc.Map["pando_store"]; v.Kind == config.Str {
+			store := v.Text
+			p.PandoStore = &store
+		}
 		if p.KeyEnv != nil && *p.KeyEnv != "" {
 			if k, ok := lookup(*p.KeyEnv); ok && k != "" {
 				p.Key = &k
@@ -310,8 +486,12 @@ func FromBundle(data []byte) Profiles {
 			}
 			return nil
 		}
-		ps.Valid[name] = Profile{Name: name, Wire: wire, BaseURL: str("base_url"), Model: str("model"),
+		p := Profile{Name: name, Wire: wire, BaseURL: str("base_url"), Model: str("model"),
 			KeyEnv: str("key_env"), Key: str("key")}
+		if s := str("pando_store"); s != nil && ValidPandoStore(*s) {
+			p.PandoStore = s
+		}
+		ps.Valid[name] = p
 	}
 	return ps
 }
@@ -333,6 +513,24 @@ func ConfiguredTable(dataHome string) *config.Value {
 		return nil
 	}
 	return &v
+}
+
+// ConfiguredDefault is agent_profiles.configured_default_profile:
+// config.yaml's default_profile when set to a non-empty string, else "".
+func ConfiguredDefault(dataHome string) string {
+	raw, err := os.ReadFile(dataHome + "/config.yaml")
+	if err != nil {
+		return ""
+	}
+	doc, err := config.Parse(string(raw))
+	if err != nil || doc == nil {
+		return ""
+	}
+	v, ok := doc.Vals["default_profile"]
+	if !ok || v.Kind != config.Str {
+		return ""
+	}
+	return v.Text
 }
 
 // ConfigText is agent_profiles.config_text: the names only.

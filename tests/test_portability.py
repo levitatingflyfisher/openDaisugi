@@ -31,8 +31,12 @@ def _pathway(id_: str = "pathway_abc12345") -> CompiledPathway:
     env = Envelope(
         generated_by="test",
         task="delete stale .tmp files",
-        permissions=Permission(shell=True, shell_allowlist=["find"]),
-        invariants=[Invariant(type="no_side_effects", description="read-only dry-run")],
+        permissions=Permission(
+            shell=True, shell_allowlist=["find"], file_read=["**"], file_write=["**"]
+        ),
+        invariants=[
+            Invariant(type="no_side_effects", description="read-only dry-run", enforce=False)
+        ],
     )
     plan = ActionPlan(
         source="tmpl",
@@ -506,11 +510,13 @@ def test_cli_import_roundtrip(tmp_path):
 @pytest.mark.parametrize("fmt", ["json", "skill"])
 def test_import_refuses_a_non_finite_envelope(tmp_path, fmt):
     p = _pathway(id_="p_nan")
-    p.envelope.permissions.velocity_limit = 1.5
+    # A value no timestamp or id can hold by chance: the export's times
+    # sometimes held "1.5", so the count below failed now and then.
+    p.envelope.permissions.velocity_limit = 7.3125
     text = export(p, fmt)
-    assert text.count("1.5") == 1
+    assert text.count("7.3125") == 1
     src = tmp_path / ("b.json" if fmt == "json" else "b.md")
-    src.write_text(text.replace("1.5", "NaN" if fmt == "json" else ".nan"))
+    src.write_text(text.replace("7.3125", "NaN" if fmt == "json" else ".nan"))
     store = PathwayStore(tmp_path / "store.db")
     with pytest.raises(PathwayImportError) as exc:
         import_pathway(src, store)

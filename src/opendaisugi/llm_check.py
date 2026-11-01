@@ -2,7 +2,7 @@
 
 Isolated so tests can monkeypatch the network call without touching the
 main predicate evaluator. Used by LLMCheck primitives in the predicate
-algebra. Stakes-gated: the evaluator rejects LLMCheck expressions in
+algebra. Stakes-checked: the evaluator rejects LLMCheck expressions in
 physical-stakes envelopes before this module is ever called.
 
 v0.12.0: routes through ``OPENDAISUGI_LLM_BACKEND=claude-code`` when set,
@@ -92,8 +92,7 @@ def run_llm_check(rule: str, context: dict[str, Any]) -> LLMCheckResult:
 
     A raised exception (network, timeout, rate-limit, parse failure) is
     caught and converted into ``LLMCheckResult(satisfied=False, errored=True)``
-    — never a silent approval. Use this instead of ``call_llm_check`` for
-    any safety-critical evaluation path.
+    — never a silent approval.
     """
     try:
         satisfied, reason = _invoke_model(rule, context)
@@ -107,21 +106,4 @@ def run_llm_check(rule: str, context: dict[str, Any]) -> LLMCheckResult:
         )
 
 
-def call_llm_check(rule: str, payload: dict[str, Any]) -> tuple[bool, str]:
-    """Call a small LLM to evaluate a natural-language rule against a payload.
-
-    Returns (satisfied, rationale). Defaults to a cheap Haiku-class option
-    through our own model client (``llm_client``); routes through ``claude -p`` when
-    ``OPENDAISUGI_LLM_BACKEND=claude-code``.
-
-    .. deprecated::
-        Prefer ``run_llm_check`` which returns a structured ``LLMCheckResult``
-        and fails CLOSED on any exception (v0.27.0).
-    """
-    try:
-        return _invoke_model(rule, payload)
-    except json.JSONDecodeError as exc:
-        return False, f"parser error: {exc}"
-
-
-__all__ = ["LLMCheckResult", "call_llm_check", "run_llm_check"]
+__all__ = ["LLMCheckResult", "run_llm_check"]

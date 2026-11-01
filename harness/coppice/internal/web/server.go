@@ -19,7 +19,7 @@ import (
 type Options struct {
 	Dial     Dialer
 	Tokens   TokenStore
-	Gate     AskChannel
+	Warden   AskChannel
 	Push     *Publisher
 	VoiceURL string
 	// VoiceTokenFile is the token file VoiceURL's server checks. With none,
@@ -27,6 +27,10 @@ type Options struct {
 	VoiceTokenFile string
 	// Views are the view plugins served under /plugins.
 	Views []View
+	// ExtraDataDirs are daisugi data directories beside the configured one
+	// whose cards the floor shows too: the steward's work dir, where its
+	// branching spawns open their cards.
+	ExtraDataDirs []string
 	// ViewLib is the library the views share, served at /plugins/_lib/.
 	// Only its JavaScript files are served.
 	ViewLib fs.FS
@@ -51,7 +55,14 @@ type Options struct {
 	// ServingFile, when set, is where a tailscale serve says which
 	// certificate it serves, for floor.facts.
 	ServingFile string
+	// BusyRetry is how long AutoStart waits before it tries a taken port
+	// again. Zero means BusyRetryEvery.
+	BusyRetry time.Duration
 }
+
+// BusyRetryEvery is how often the coppice server's phone server tries a
+// port another process holds.
+const BusyRetryEvery = 10 * time.Second
 
 // Server is the HTTP surface for the websocket that carries coppice's own
 // protocol to the phone.

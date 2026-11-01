@@ -371,9 +371,26 @@ _MINTED = [
 _TMP = re.compile(r"opendaisugi-claude-[A-Za-z0-9_]+")
 
 
+# A suite whose cases stamp "about now" sets this to the seconds after t0 that
+# read as +0. Left at 0, every offset rounds to the nearest minute, because
+# some suites seed or wait a full minute (an agentic timeout ends at +60).
+NOW_SNAP_S = 0.0
+
+# The garden cases' own snap, set by this file's main and by garden_compare:
+# a stamp up to 50 s after t0 reads +0, so a run slowed past the half minute
+# by IO load keeps its bucket. No garden case seeds or waits for a stamp
+# between +0 and +60 (the nearest seeded ones are an hour ahead), so +60
+# stays +60. The default above stays 0 for the suites that import this file.
+GARDEN_SNAP_S = 50.0
+
+
 def _offset(v: float, t0: float) -> str | None:
     off = v - t0
     if -400 * DAY <= off <= 5 * DAY:
+        if 0 <= off < NOW_SNAP_S:
+            # A stamp the run wrote "about now": a loaded run, or one that
+            # crosses the half minute, must not move a minute bucket.
+            return "+0"
         return f"{round(off / 60) * 60:+d}"
     return None
 
@@ -2456,12 +2473,13 @@ def build_autotend_cases() -> list[dict[str, Any]]:
         {CONFIG: {"text": "auto_tend: true\n"}, **three},
         env=claude,
     )
+    # With no tend model, auto-tend converts and waits (board-0160): the
+    # matcher is never loaded, so the binary answers as the oracle does.
     add(
         "auto-tend minilm three sessions",
         [],
         {CONFIG: {"text": "auto_tend: true\nmatcher_model: all-MiniLM-L6-v2\n"}, **three},
         env=claude,
-        go_refuses=True,
     )
     add(
         "auto-tend then tend unreadable trace",
@@ -2485,6 +2503,117 @@ def build_autotend_cases() -> list[dict[str, Any]]:
         [],
         {CONFIG: {"text": "matcher_model: bogus\nauto_tend: true\n"}, **caps(a=cap(make))},
         env=claude,
+    )
+    # A tend model in auto-tend (board-0160): the tend runs only on a model
+    # whose URL is under an endpoint `tiers setup` recorded, or after the
+    # person's yes to paid. The fake server stands in for the local host.
+    # The record is the user's own, mode 0600 (_owned). The journal holds
+    # three named traces laid out ahead, so every id is fixed; the captured
+    # session converts whole, to a placeholder task the tend leaves out. No
+    # model names a cluster (Jack's round 3): the one model call is the
+    # improvement pass, shown the failing plans by a local model only. The
+    # first trace the journal lists (the newest) is the one train run; it
+    # allows pytest only, so both test runs fail its envelope and the
+    # model's wider envelope is adopted.
+    build_release = [
+        trace(
+            k,
+            f"build the release {k}",
+            [sh("s1", "make test"), rd("s2", "/work/out.txt", ["s1"])],
+            hours=-k,
+            env=t_env(k, shell_allowlist=["pytest"]) if k == 3 else None,
+        )
+        for k in range(1, 4)
+    ]
+    wider = dict(t_env(90, shell_allowlist=["make", "pytest"]), generated_by="improved")
+    distil = [{"chat": json.dumps(wider)}]
+    named = {".opendaisugi": {"journal": {"traces": build_release}}}
+    http = {"OPENDAISUGI_LLM_BACKEND": "api"}
+
+    def tier1(base: str, kind: str = "ollama", model: str = "ollama/qwen2.5:7b"):
+        rec = {"model": model, "base_url": base, "host_kind": kind}
+        return {".opendaisugi/local_tier1.json": {"text": json.dumps(rec), "mode": 0o600}}
+
+    # (a) A recorded Tier-1 endpoint on the Ollama wire: the tend runs on it
+    # and distils.
+    add(
+        "auto-tend local tier1 distills",
+        [],
+        dict(on, **caps(new=cap(make, read)), **named, **tier1("http://127.0.0.1:{PORT}")),
+        env={**http, "OLLAMA_API_BASE": "http://127.0.0.1:{PORT}"},
+        replies=distil,
+    )
+    # (a) The recorded model host (`tiers setup --remote`) on the OpenAI wire.
+    add(
+        "auto-tend local llm host distills",
+        [],
+        dict(
+            {
+                CONFIG: {
+                    "text": "matcher_model: lexical\nauto_tend: true\nllm_host_kind: openai\n"
+                    "llm_host_model: local-model\nllm_base_url: http://127.0.0.1:{PORT}/v1\n",
+                    "mode": 0o600,
+                }
+            },
+            **caps(new=cap(make, read)),
+            **named,
+        ),
+        env={**http, "OPENAI_API_BASE": "http://127.0.0.1:{PORT}/v1"},
+        replies=distil,
+    )
+    # The dry pass runs before the pin (auto_tend.dry_pass outside pinned),
+    # so its trace gate reads the environment's backend and host, not the
+    # recorded endpoint: above, the environment names the host as well.
+    # With claude-code in the environment the dry pass finds the model not
+    # local and counts nothing. Reported to the lead (garden-refresh); this
+    # case records what both sides do today.
+    add(
+        "auto-tend local tier1 under claude-code",
+        [],
+        dict(on, **caps(new=cap(make, read)), **named, **tier1("http://127.0.0.1:{PORT}")),
+        env=claude,
+    )
+    # (b) A model that is not local, run on the person's yes to paid: the
+    # trace gate leaves every trace out, with its line, and no request is sent.
+    add(
+        "auto-tend paid model not local",
+        [],
+        dict(
+            {
+                CONFIG: {
+                    "text": "matcher_model: lexical\nauto_tend: true\nauto_tend_paid: true\n"
+                    "auto_tend_model: ollama/qwen2.5:7b\n"
+                    "llm_base_url: http://127.0.0.1:{PORT}\n",
+                    "mode": 0o600,
+                }
+            },
+            **caps(new=cap(make, read)),
+            **named,
+        ),
+        env={**http, "OLLAMA_API_BASE": "http://127.0.0.1:{PORT}"},
+    )
+    # (b) A Tier-1 record on the router's port is the gateway, not a local
+    # model; with no yes to paid the tend waits.
+    add(
+        "auto-tend tier1 on router port waits",
+        [],
+        dict(on, **caps(new=cap(make, read)), **named, **tier1("http://127.0.0.1:8787")),
+        env=claude,
+    )
+    # (c) tendCheck's refusal before the conversions: a local tend model and
+    # a matcher the binary does not carry, with enough traces to cluster.
+    # The oracle converts, then tends; the binary refuses with nothing written.
+    add(
+        "auto-tend local tier1 minilm three sessions",
+        [],
+        {
+            CONFIG: {"text": "auto_tend: true\nmatcher_model: all-MiniLM-L6-v2\n"},
+            **three,
+            **named,
+            **tier1("http://127.0.0.1:{PORT}"),
+        },
+        env={**http, "OLLAMA_API_BASE": "http://127.0.0.1:{PORT}"},
+        go_refuses=True,
     )
     add(
         "auto-tend captures root",
@@ -2516,7 +2645,7 @@ def build_repeats_cases() -> list[dict[str, Any]]:
 
     C: list[dict[str, Any]] = []
     lex = {CONFIG: {"text": "matcher_model: lexical\n"}}
-    turns_path = ".opendaisugi/gateway/turns.jsonl"
+    turns_path = ".opendaisugi/router/turns.jsonl"
 
     def turn(
         task: str, *, sig: str | None = None, tokens=(100, 10, 0, 0), dollars=0.01, **extra
@@ -2635,7 +2764,7 @@ def build_repeats_cases() -> list[dict[str, Any]]:
     add(
         "repeats data dir",
         ["--data-dir", "{HOME}/dd"],
-        extra={"dd/gateway/turns.jsonl": {"text": "\n".join(base)}},
+        extra={"dd/router/turns.jsonl": {"text": "\n".join(base)}},
     )
     add(
         "repeats float tokens",
@@ -2672,6 +2801,8 @@ def main() -> int:
         "--fresh", action="store_true", help="rerun every case, not only new or changed ones"
     )
     args = ap.parse_args()
+    global NOW_SNAP_S
+    NOW_SNAP_S = GARDEN_SNAP_S
     out: Path = args.out
     out.mkdir(parents=True, exist_ok=True)
     SCRATCH.mkdir(parents=True, exist_ok=True)

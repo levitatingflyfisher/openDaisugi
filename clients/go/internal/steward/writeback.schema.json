@@ -1,0 +1,48 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["replies", "ledger", "notes", "summary"],
+  "properties": {
+    "replies": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["to", "text"],
+        "properties": {
+          "to": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"},
+          "text": {"type": "string", "minLength": 1, "maxLength": 16000}
+        }
+      }
+    },
+    "ledger": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["op"],
+        "properties": {
+          "op": {"enum": ["open", "update", "close"]},
+          "id": {"type": "string", "pattern": "^th-[1-9][0-9]{0,8}$"},
+          "title": {"type": "string", "minLength": 1, "maxLength": 200},
+          "lead": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"},
+          "state": {"enum": ["open", "waiting-owner", "waiting-lead", "closed"]},
+          "next": {"type": "string", "maxLength": 400},
+          "refs": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {"type": "string", "minLength": 1, "maxLength": 300}
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "summary": {"type": "string", "minLength": 1, "maxLength": 512}
+  }
+}

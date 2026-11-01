@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,23 +15,23 @@ import (
 
 	"daisugi-verify/internal/fence"
 	"daisugi-verify/internal/fenceruns"
-	"daisugi-verify/internal/gateroot"
+	"daisugi-verify/internal/wardenroot"
 )
 
 const fenceHelp = `Usage: daisugi fence [OPTIONS] [--] COMMAND [ARGS]...
 
   Run any agent harness under a Landlock fence. The kernel then holds the
-  line the gate only reads: the harness and every process it starts can
+  line the warden only reads: the harness and every process it starts can
   read and write the workspace, the harness's own directory and the temp
   dir, read the system, and reach nothing else under HOME. ~/.ssh, ~/.aws,
-  ~/.gnupg and the other secret directories stay shut, and the gate's own
+  ~/.gnupg and the other secret directories stay shut, and the warden's own
   state is never writable.
 
   The temp dir is a private one on disk, made for this run: /tmp is not
-  reachable. Unix sockets connect only in the gate root and the coppice
-  socket's directory; abstract sockets and signals stay inside the fence.
-  The gate hook inside the fence asks the resident gate, which the fence
-  starts outside it when the gate is on.
+  reachable. Unix sockets connect only in the warden root and at each
+  coppice socket file; abstract sockets and signals stay inside the fence.
+  The warden hook inside the fence asks the resident warden, which the fence
+  starts outside it when the warden is on.
 
   The fence adds one exec and a few system calls at start and nothing per
   call. It refuses to start the harness when the kernel has no usable
@@ -43,7 +44,7 @@ const fenceHelp = `Usage: daisugi fence [OPTIONS] [--] COMMAND [ARGS]...
 
 Options:
   --harness NAME           Whose own paths to allow: claude, codex, pi, opencode,
-                           sprig. Default: the command's name.
+                           sprig, hermes, agy. Default: the command's name.
   --workspace DIR          The directory to read and write. Default: the current one.
   --allow PATH[:rw]        Also allow PATH, read only unless it ends in :rw. Repeatable.
                            Only --allow opens a secret directory. --allow /tmp:rw
@@ -51,13 +52,24 @@ Options:
   --workdir DIR            Also read and write DIR, checked like the workspace.
                            Repeatable.
   --envelope FILE          Read file_read and file_write from this envelope. Default:
-                           the gate's default envelope.
-  --gate-root DIR          The gate root, when it is not under the data dir.
+                           the warden's default envelope.
+  --warden-root DIR          The warden root, when it is not under the data dir.
   --tmpdir DIR             Use DIR (made 0700) as the private temp dir. The caller
                            removes it. Default: a new one under the data dir.
-  --coppice-socket PATH    Let the harness connect to the coppice socket at PATH.
+  --coppice-socket PATH    Let the harness connect to the socket file at PATH, and
+                           nothing else in its directory. Repeatable.
   --keep-fd N              Keep descriptor N open in the harness. Repeatable.
+  --plan-out FILE          Before the fence is applied, write the run's plan to FILE
+                           (made new, mode 0600): the input, the rules, the argv, the
+                           env, the workspace and whether it is sandboxed. If FILE
+                           cannot be written, nothing starts.
+  --plan-from FILE         Run COMMAND under exactly the plan in FILE, as --plan-out
+                           wrote it: its rules, workspace, env and sandbox. FILE must
+                           be this user's, mode 0600.
   --allow-weak-ipc         Fence the files only on a kernel before Landlock ABI 9.
+  --sandbox                Also run COMMAND in a bubblewrap sandbox: only the paths
+                           the fence grants exist inside, with its own /proc, /dev
+                           and /tmp and its own process ids. Needs bwrap on PATH.
   --print                  Show the rules this would apply, and run nothing.
   --json                   With --print, write JSON.
   --no-fence               Run COMMAND with no fence.
@@ -68,9 +80,10 @@ Options:
 // does not need: the cost of the fence is one exec.
 func (e *Env) fenceCmd(args []string) error {
 	var o fence.Options
-	var print, asJSON, noFence, weakIPC bool
+	var print, asJSON, noFence, weakIPC, sandbox bool
+	inside := ""
 	var keep []int
-	planFrom := ""
+	planFrom, planOut := "", ""
 	i := 0
 parse:
 	for ; i < len(args); i++ {
@@ -103,8 +116,13 @@ parse:
 			noFence = true
 		case "--allow-weak-ipc":
 			weakIPC = true
-		case "--harness", "--workspace", "--allow", "--envelope", "--gate-root", "--plan-from",
-			"--workdir", "--tmpdir", "--coppice-socket", "--keep-fd", "--spawn-gate":
+		case "--sandbox":
+			sandbox = true
+		case "--sandbox-probe":
+			// Hidden: can a sandbox start on this box? coppice asks once.
+			return e.sandboxProbe()
+		case "--harness", "--workspace", "--allow", "--envelope", "--warden-root", "--plan-from", "--plan-out",
+			"--workdir", "--tmpdir", "--coppice-socket", "--keep-fd", "--spawn-warden", "--inside-sandbox":
 			if v, err = val(); err != nil {
 				return e.usage("fence", err)
 			}
@@ -117,16 +135,22 @@ parse:
 				o.Allow = append(o.Allow, v)
 			case "--envelope":
 				o.Envelope = v
-			case "--gate-root":
-				o.GateRoot = v
+			case "--warden-root":
+				o.WardenRoot = v
 			case "--plan-from":
 				planFrom = v
-			case "--spawn-gate":
-				// Hidden: start `gate serve` in a session of its own, print
+			case "--plan-out":
+				planOut = v
+			case "--inside-sandbox":
+				// Hidden: the second half of --sandbox, run by bwrap inside
+				// the sandbox. It applies the plan the first half made.
+				inside = v
+			case "--spawn-warden":
+				// Hidden: start `warden serve` in a session of its own, print
 				// its pid and end, so the server's parent is not the harness.
 				// Its captures root is fixed here, <root>/captures, sprig's
 				// own default, so a fenced run's captures land (FN-R-32).
-				e.out("%d\n", e.spawnGateServer(v, gateCapturesArgs(v)...))
+				e.out("%d\n", e.spawnWardenServer(v, wardenCapturesArgs(v)...))
 				return nil
 			case "--workdir":
 				o.Workdirs = append(o.Workdirs, v)
@@ -150,8 +174,18 @@ parse:
 	}
 	o.Cmd = args[i:]
 
+	if planOut != "" && (planFrom != "" || inside != "" || noFence || print) {
+		return e.usage("fence", &usageError{"--plan-out writes the plan of a fenced run; it does not go with " +
+			"--plan-from, --no-fence or --print."})
+	}
 	if planFrom != "" {
+		if len(o.Cmd) > 0 {
+			return e.fencePlanRun(planFrom, weakIPC, keep, o.Cmd)
+		}
 		return e.fencePlanFrom(planFrom)
+	}
+	if inside != "" {
+		return e.fenceInside(inside, weakIPC, keep, o.Cmd)
 	}
 	if len(o.Cmd) == 0 && !print {
 		return e.usage("fence", &usageError{"Missing command. Write: daisugi fence -- COMMAND [ARGS]"})
@@ -178,7 +212,13 @@ parse:
 		o.PwHome = u.HomeDir
 	}
 	o.Pid = os.Getpid()
+	o.Which = e.whichShim
 	in, exe, err := fence.Gather(o)
+	var shim *fence.ShimError
+	if errors.As(err, &shim) {
+		e.errf("daisugi fence: not starting: %v. Nothing was run.\n", shim)
+		return exit(127)
+	}
 	if err != nil {
 		return e.refuse("fence", errors.New("HOME is unset or not an absolute path"))
 	}
@@ -208,14 +248,37 @@ parse:
 			return exit(1)
 		}
 	}
-	fence.EnsureHarnessDirs(in.Harness, in.Home, in.Workspace)
-	e.fenceGateServer(in)
 	argv := append([]string{o.Cmd[0]}, o.Cmd[1:]...)
-	environ := fence.StripEnv(e.Environ)
+	environ := fence.HarnessEnviron(in.Harness, fence.StripEnv(e.Environ))
 	if in.Tmpdir != "" {
 		environ = append(dropKey(environ, "TMPDIR"), "TMPDIR="+in.Tmpdir)
 	}
 	environ = append(environ, "DAISUGI_FENCED=landlock")
+	// The plan file goes first, before any helper starts and before the
+	// fence is applied: a run whose plan cannot be read back does not run.
+	if planOut != "" {
+		safeIn := in
+		if len(in.Env) > 0 {
+			safeEnv := make(map[string]string, len(in.Env))
+			for k, v := range in.Env {
+				if !fence.IsSecretEnv(k) {
+					safeEnv[k] = v
+				}
+			}
+			safeIn.Env = safeEnv
+		}
+		pf := fencePlanFile{V: 1, Input: safeIn, Plan: plan, Argv: argv, Environ: environ, Workspace: in.Workspace, Sandbox: sandbox}
+		if err := writePlanFile(planOut, pf); err != nil {
+			e.errf("daisugi fence: not starting: cannot write the plan file %s: %v. Nothing was run.\n", planOut, err)
+			return exit(1)
+		}
+	}
+	fence.EnsureHarnessDirs(in.Harness, in.Home, in.Workspace)
+	e.fenceWardenServer(in)
+	e.fenceRecord(in)
+	if sandbox {
+		return e.sandboxExec(in, plan, weakIPC, keep, o.SelfExe, exe, argv, environ)
+	}
 	_, xerr := fence.Exec(plan.Rules, weakIPC, fence.NewGuard(in), keep, exe, argv, environ)
 	var ref *fence.ErrRefused
 	if errors.As(xerr, &ref) {
@@ -236,44 +299,62 @@ func dropKey(environ []string, key string) []string {
 	return out
 }
 
-// fenceGateServer makes sure the resident gate answers on each gate root
+// fenceWardenServer makes sure the resident warden answers on each warden root
 // that is in use, starting it outside the fence (before the ruleset) when
-// it does not: inside the fence, the gate hook only asks it (FN-R-12). It
+// it does not: inside the fence, the warden hook only asks it (FN-R-12). It
 // says on stderr which server it started, and with what pid.
-func (e *Env) fenceGateServer(in fence.Input) {
-	for _, root := range fence.GateRoots(in) {
-		if !fence.GateOn(root) {
+func (e *Env) fenceWardenServer(in fence.Input) {
+	for _, root := range fence.WardenRoots(in) {
+		if !fence.WardenOn(root) {
 			continue
 		}
-		// This process becomes the harness (exec keeps the pid), and it is
-		// still outside the fence: the record binds the workspace for the
-		// resident gate's checkpoints (FN-R-21).
-		if err := fenceruns.Register(root, os.Getpid(), in.Workspace); err != nil {
-			e.errf("daisugi fence: cannot record this run in %s (%v); the resident gate will deny its checkpoints\n", root, err)
-		}
-		sock := gateroot.Join(root, "gate.sock")
-		state := probeGate(sock)
-		if state == gateLive {
+		sock := wardenroot.Join(root, "warden.sock")
+		state := probeWarden(sock)
+		if state == wardenLive {
 			continue
 		}
-		if state == gateStale {
+		if state == wardenStale {
 			_ = syscall.Unlink(sock)
 		}
 		pid := 0
 		if self, err := os.Executable(); err == nil {
-			if out, err := exec.Command(self, "fence", "--spawn-gate", root).Output(); err == nil {
+			if out, err := exec.Command(self, "fence", "--spawn-warden", root).Output(); err == nil {
 				pid, _ = strconv.Atoi(strings.TrimSpace(string(out)))
 			}
 		}
 		t0 := time.Now()
-		for probeGate(sock) != gateLive && time.Since(t0) < startServerWait {
+		for probeWarden(sock) != wardenLive && time.Since(t0) < startServerWait {
 			time.Sleep(10 * time.Millisecond)
 		}
-		if probeGate(sock) == gateLive {
-			e.errf("daisugi fence: started the resident gate on %s (pid %d)\n", sock, pid)
+		if probeWarden(sock) == wardenLive {
+			e.errf("daisugi fence: started the resident warden on %s (pid %d)\n", sock, pid)
 		} else {
-			e.errf("daisugi fence: the resident gate did not start on %s; the gate hook will deny every call. "+
-				"Run `daisugi gate serve --root %s` to see why.\n", sock, root)
+			e.errf("daisugi fence: the resident warden did not start on %s; the warden hook will deny every call. "+
+				"Run `daisugi warden serve --root %s` to see why.\n", sock, root)
+		}
+	}
+}
+
+// fenceRecord writes the fence run record in each warden root that is on.
+// This process becomes the harness (exec keeps the pid) and is still
+// outside the fence. It runs last, after any helper this process started,
+// so no unfenced process descends from a recorded pid: the resident warden
+// reads the record as "this caller is fenced" (FN-R-21, ADR-0028).
+//
+// The record names the herdr pane this run started in, read from this
+// process's own environment before the ruleset: the resident warden sends
+// a fenced hook's herdr report only to that pane.
+func (e *Env) fenceRecord(in fence.Input) {
+	herdrPane := e.env["HERDR_PANE_ID"]
+	if herdrPane == "" {
+		herdrPane = e.env["HERDR_PANE"]
+	}
+	for _, root := range fence.WardenRoots(in) {
+		if !fence.WardenOn(root) {
+			continue
+		}
+		if err := fenceruns.Register(root, os.Getpid(), in.Workspace, herdrPane); err != nil {
+			e.errf("daisugi fence: cannot record this run in %s (%v); the resident warden will treat its calls as unfenced\n", root, err)
 		}
 	}
 }
@@ -373,4 +454,38 @@ func (e *Env) fencePlanFrom(src string) error {
 	b, _ := json.Marshal(fence.Plan(in))
 	e.out("%s\n", b)
 	return nil
+}
+
+// whichShim asks mise, before the fence, for the real binary behind a shim.
+// It runs on a pane's behalf outside the fence, so nothing of the pane's
+// reaches it (security Medium on fence-mise): see shimWhich.
+func (e *Env) whichShim(mise, name string) (string, error) {
+	// The password database's entry for this uid, never $HOME or $USER
+	// (security review; as pando.GateHome, 8aa3b147).
+	u, err := user.LookupId(strconv.Itoa(os.Getuid()))
+	if err != nil || !strings.HasPrefix(u.HomeDir, "/") {
+		return "", errors.New("no home in the password database")
+	}
+	return shimWhich(mise, name, u.HomeDir, u.Username)
+}
+
+// shimWhich runs `MISE which NAME`: the mise the shim resolved to, by its
+// absolute path, from /, with only HOME and USER (from the password
+// database) and a fixed PATH. So no mise.toml in the pane's folder or above
+// it, and no MISE_* or other variable the pane set, is read; only mise's
+// global config, which the fence keeps read-only.
+func shimWhich(mise, name, home, username string) (string, error) {
+	cmd := exec.Command(mise, "which", name)
+	cmd.Dir = "/"
+	cmd.Env = []string{"HOME=" + home, "USER=" + username, "PATH=/usr/bin:/bin"}
+	var errb bytes.Buffer
+	cmd.Stderr = &errb
+	out, err := cmd.Output()
+	if err != nil {
+		if msg := strings.TrimSpace(errb.String()); msg != "" {
+			return "", errors.New(msg)
+		}
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
 }

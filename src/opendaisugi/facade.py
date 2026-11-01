@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING, Literal
 from opendaisugi.envelope import ENVELOPE_PROMPT_VERSION
 from opendaisugi.envelope import generate_envelope as _generate_envelope
 from opendaisugi.envelope_cache import EnvelopeCache
-from opendaisugi.gateway_answers import AnswerStore
 from opendaisugi.journal import Journal
 from opendaisugi.models import ActionPlan, Envelope, VerificationResult
 from opendaisugi.pathway_store import PathwayStore
+from opendaisugi.router_answers import AnswerStore
 from opendaisugi.run_session import RunStatus
 from opendaisugi.thinking import ThinkingBudget
 from opendaisugi.verify import verify as _verify
@@ -145,6 +145,8 @@ class Daisugi:
         stakes: Literal["low", "medium", "high"] = "medium",
         model: str | list[str] | None = None,
         thinking_budget: ThinkingBudget = "standard",
+        fenced_caller: bool = False,
+        caller=None,
     ) -> Envelope:
         """Generate an envelope for ``task`` using this facade's config.
 
@@ -171,6 +173,8 @@ class Daisugi:
             thinking_budget=thinking_budget,
             tier1=self._tier1,
             max_task_chars=self.max_task_chars,
+            fenced_caller=fenced_caller,
+            caller=caller,
         )
 
     async def run(
@@ -346,16 +350,27 @@ class Daisugi:
         task: str,
         *,
         model: str | None = None,
-    ) -> ActionPlan:
+    ) -> ActionPlan | None:
         """Adapt a pathway's plan template to a specific task via LLM.
 
-        Falls back to the unmodified template if the LLM call fails or the
-        adapted plan doesn't verify against the pathway envelope.
+        The pathway adapted is its local body (the commands as captured): a
+        match from ``find_pathway`` holds the store's public row, which cannot
+        run. A pathway with no local body on this box gives no plan (None).
+        Falls back to the local body's template if the LLM call fails or the
+        adapted plan doesn't verify against its envelope.
         """
         from opendaisugi.distiller import adapt_plan as _adapt_plan
+        from opendaisugi.pathway_local import local_pathway
 
+        body = (
+            local_pathway(self.pathway_store, match.pathway.id)
+            if self.pathway_store is not None
+            else None
+        )
+        if body is None:
+            return None
         return await _adapt_plan(
-            match,
+            match.model_copy(update={"pathway": body}),
             task,
             model=model if model is not None else self.model,
             z3_timeout_ms=self.z3_timeout_ms,
@@ -402,7 +417,7 @@ class Daisugi:
 
     @property
     def answer_store(self) -> AnswerStore | None:
-        """Lazy AnswerStore rooted at ``data_dir / "gateway" / "answers.jsonl"`` (ADR-0012 §2D).
+        """Lazy AnswerStore rooted at ``data_dir / "router" / "answers.jsonl"`` (ADR-0012 §2D).
 
         Returns None if the facade was constructed with ``answer_store=False``.
         Auto-constructs on first access when ``answer_store=True`` (the default),
@@ -415,7 +430,7 @@ class Daisugi:
         if self._answer_store is not None:
             return self._answer_store
         if getattr(self, "_answer_store_auto", False):
-            self._answer_store = AnswerStore(path=self.data_dir / "gateway" / "answers.jsonl")
+            self._answer_store = AnswerStore(path=self.data_dir / "router" / "answers.jsonl")
             return self._answer_store
         return None
 

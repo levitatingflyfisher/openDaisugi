@@ -58,6 +58,14 @@ type Options struct {
 	MaxRetries   int
 	MaxTaskChars int
 	LLM          *llm.Client
+	// FencedCaller is a caller known for certain to run under a fence (the
+	// resident service's header caller): only then is a fenced_only
+	// pathway a hit (security condition 3).
+	FencedCaller bool
+	// BindContext is the caller's own context a lifted pathway binds from
+	// (ctxparams.CallerContext), never the request's; nil binds nothing,
+	// so a lifted body is no hit.
+	BindContext map[string]string
 }
 
 // Defaults fills what generate_envelope defaults.
@@ -277,13 +285,29 @@ func Generate(o Options) (Result, error) {
 		res.FindWarning = r.Warning
 		if err == nil && r.Match != nil {
 			p := r.Match.Pathway
-			if err := o.Store.IncrementHit(p.ID()); err != nil {
+			// The real permissions come from the pathway's local body; its
+			// task is the step-type description, never a prompt (security
+			// round 3). A match with no local body (a registry pull) is no
+			// match: a fresh envelope is generated below.
+			body, err := pathways.LocalPathwayBound(o.Store, p.ID(), o.BindContext)
+			if err != nil {
 				return res, err
 			}
-			env := DeepCopy(obj(p.Obj.Value("envelope")))
-			env.Set("generated_by", "compiled-pathway:"+p.ID())
-			res.Envelope = env
-			return res, nil
+			if body != nil && (body.Obj.Value("fenced_only") == true || p.Obj.Value("fenced_only") == true) &&
+				!o.FencedCaller {
+				// Distilled from a fenced pane's work: no hit for an
+				// unfenced caller; a fresh envelope is generated below.
+				body = nil
+			}
+			if body != nil {
+				if err := o.Store.IncrementHit(p.ID()); err != nil {
+					return res, err
+				}
+				env := DeepCopy(obj(body.Obj.Value("envelope")))
+				env.Set("generated_by", "compiled-pathway:"+p.ID())
+				res.Envelope = env
+				return res, nil
+			}
 		}
 	}
 

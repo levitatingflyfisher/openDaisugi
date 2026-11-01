@@ -280,6 +280,17 @@ def _serve_one(case: dict) -> str:
     from opendaisugi.models import ActionPlan, Envelope
     from opendaisugi.verify import verify
 
+    v = case.get("v")
+    if v is not None and (
+        isinstance(v, bool) or not isinstance(v, int) or v < 1 or v > CONFORMANCE_VERSION
+    ):
+        return canonical_json(
+            {
+                "id": case.get("id"),
+                "error": f"unsupported conformance version v={v!r} (client speaks v<={CONFORMANCE_VERSION})",
+            }
+        )
+
     if case["kind"] == "verify":
         opts = case.get("options", {})
         result = verify(

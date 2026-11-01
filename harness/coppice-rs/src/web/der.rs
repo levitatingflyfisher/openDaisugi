@@ -216,6 +216,10 @@ pub struct Cert<'a> {
     pub not_after: i64,
     pub spki_key: &'a [u8],
     pub subject_key_id: Option<&'a [u8]>,
+    /// The permitted names and address ranges (address, mask) of its name
+    /// constraints, when it has any.
+    pub permitted_dns: Vec<String>,
+    pub permitted_ips: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
 fn read_time(it: &Item) -> Option<i64> {
@@ -261,6 +265,8 @@ pub fn parse_cert(der: &[u8]) -> Option<Cert<'_>> {
         return None;
     }
     let mut skid = None;
+    let mut permitted_dns = Vec::new();
+    let mut permitted_ips = Vec::new();
     for t in &tbs[i + 6..] {
         if t.tag != 0xa3 {
             continue;
@@ -275,6 +281,28 @@ pub fn parse_cert(der: &[u8]) -> Option<Cert<'_>> {
                     skid = Some(inner.body);
                 }
             }
+            if f.first()?.full == oid(&[2, 5, 29, 30]).as_slice() {
+                // NameConstraints: permittedSubtrees [0], each a
+                // GeneralSubtree whose base is a dNSName [2] or an
+                // iPAddress [7] (address then mask).
+                let nc = read(f.last()?.body)?.0;
+                for sub in items(nc.body)? {
+                    if sub.tag != 0xa0 {
+                        continue;
+                    }
+                    for gs in items(sub.body)? {
+                        let base = read(gs.body)?.0;
+                        match base.tag {
+                            0x82 => permitted_dns.push(String::from_utf8_lossy(base.body).into_owned()),
+                            0x87 if base.body.len() == 8 || base.body.len() == 32 => {
+                                let half = base.body.len() / 2;
+                                permitted_ips.push((base.body[..half].to_vec(), base.body[half..].to_vec()));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
         }
     }
     Some(Cert {
@@ -282,6 +310,8 @@ pub fn parse_cert(der: &[u8]) -> Option<Cert<'_>> {
         not_after,
         spki_key: &key.body[1..],
         subject_key_id: skid,
+        permitted_dns,
+        permitted_ips,
     })
 }
 

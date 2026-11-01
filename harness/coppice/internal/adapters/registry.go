@@ -18,9 +18,32 @@ import (
 var ErrNotBuilt = errors.New("this adapter is a slot, not an implementation yet")
 
 var (
-	mu  sync.RWMutex
-	reg = map[string]pane.Adapter{}
+	mu     sync.RWMutex
+	reg    = map[string]pane.Adapter{}
+	obsReg = map[string]Observer{}
 )
+
+// StatusSnapshot is a point-in-time read-only status summary of an externally
+// owned harness session (such as Hermes Agent). Observers never spawn, signal,
+// or mutate the external harness or its state files.
+type StatusSnapshot struct {
+	Observer     string
+	Home         string
+	StatePath    string
+	SessionID    string
+	MessageCount int
+	LastRole     string
+	LastAt       float64
+	Available    bool
+}
+
+// Observer inspects an externally owned harness read-only without owning its
+// daemon or lifecycle.
+type Observer interface {
+	Name() string
+	ReadOnly() bool
+	Observe(argv []string, env map[string]string, userHome, workspace string) (StatusSnapshot, error)
+}
 
 func Register(a pane.Adapter) {
 	mu.Lock()
@@ -40,6 +63,30 @@ func Names() []string {
 	defer mu.RUnlock()
 	out := make([]string, 0, len(reg))
 	for n := range reg {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func RegisterObserver(o Observer) {
+	mu.Lock()
+	defer mu.Unlock()
+	obsReg[o.Name()] = o
+}
+
+func GetObserver(name string) (Observer, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+	o, ok := obsReg[name]
+	return o, ok
+}
+
+func ObserverNames() []string {
+	mu.RLock()
+	defer mu.RUnlock()
+	out := make([]string, 0, len(obsReg))
+	for n := range obsReg {
 		out = append(out, n)
 	}
 	sort.Strings(out)

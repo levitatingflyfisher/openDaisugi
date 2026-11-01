@@ -9,7 +9,6 @@ import (
 	"strconv"
 
 	"daisugi-verify/internal/envgen"
-	"daisugi-verify/internal/gateroot"
 	"daisugi-verify/internal/orchestrate"
 	"daisugi-verify/internal/pathways"
 	"daisugi-verify/internal/pmodel"
@@ -18,6 +17,7 @@ import (
 	"daisugi-verify/internal/supervise"
 	"daisugi-verify/internal/tracejournal"
 	"daisugi-verify/internal/verify"
+	"daisugi-verify/internal/wardenroot"
 )
 
 // orchInt is click.INT on an option: the value, or click's usage error.
@@ -35,7 +35,7 @@ func (e *Env) orchestrateCmd(args []string) error {
 	const cmd = "orchestrate"
 	opts := []opt{
 		{names: []string{"--envelope", "-e"}, value: true, metavar: "PATH", help: "Envelope YAML (authorization boundary). If omitted, one is generated for the prompt."},
-		{names: []string{"--budget", "-b"}, value: true, metavar: "INTEGER", help: "Approximate token budget for the run (gates routing during execution). Omit for unbudgeted."},
+		{names: []string{"--budget", "-b"}, value: true, metavar: "INTEGER", help: "Approximate token budget for the run (checks routing during execution). Omit for unbudgeted."},
 		{names: []string{"--strict-budget"}, help: "Stop when the budget is exhausted instead of downgrading to a cheaper model."},
 		{names: []string{"--deterministic-synthesis"}, help: "Assemble the final answer from step outputs deterministically instead of with an LLM."},
 		{names: []string{"--max-parallel"}, value: true, metavar: "INTEGER", help: "Run independent steps in the same dependency level concurrently, up to this many at once (1 = sequential, the default)."},
@@ -46,6 +46,7 @@ func (e *Env) orchestrateCmd(args []string) error {
 		{names: []string{"--data-dir"}, value: true, metavar: "PATH", help: "Daisugi data dir (pathway store + journal)."},
 		{names: []string{"--json"}, help: "Emit the orchestration result as JSON."},
 		agentOpt,
+		wardenModeOpt,
 		tokensOpt,
 		turnsOpt,
 	}
@@ -92,7 +93,7 @@ func (e *Env) orchestrateCmd(args []string) error {
 		e.Environ = append(e.Environ, "OPENDAISUGI_LLM_BACKEND="+v)
 	}
 	model := p.str("--model", orchestrate.DefaultDecomposeModel)
-	dataDir := gateroot.PathStr(p.str("--data-dir", e.dataHome()))
+	dataDir := wardenroot.PathStr(p.str("--data-dir", e.dataHome()))
 	if err := e.renamedBackendAt(cmd, dataDir); err != nil {
 		return err
 	}
@@ -174,7 +175,7 @@ func (e *Env) orchestrateCmd(args []string) error {
 	if env == nil {
 		o := envgen.Options{Task: prompt, Models: []string{model}, Single: true, Stakes: stakes, Thinking: "standard",
 			Cache: cache, Store: store, MatcherKey: m.Key, Potion: e.potionEnv(), Journal: j,
-			MaxRetries: 3, MaxTaskChars: 4000, LLM: c}
+			MaxRetries: 3, MaxTaskChars: 4000, LLM: c, BindContext: e.bindContext(nil)}
 		r, err := envgen.Generate(o)
 		stale.warn(r.FindWarning)
 		if err != nil {
@@ -202,7 +203,8 @@ func (e *Env) orchestrateCmd(args []string) error {
 		StrictBudget: p.flag("--strict-budget"), SynthLLM: !p.flag("--deterministic-synthesis"), Store: store,
 		MatcherKey: m.Key, Potion: e.potionEnv(), Threshold: -1, Journal: j, DecomposeModel: model, Environ: e.Environ,
 		Z3TimeoutMs: 500, StepTimeoutS: 180, Ladder: orchestrate.BuildLadder(""), Fallback: fallback,
-		MaxParallel: int(parallel), Warn: stale.warn})
+		MaxParallel: int(parallel), Warn: stale.warn, BindContext: e.bindContext(nil),
+		ModelIsLocal: func(m string) bool { return e.modelIsLocal(m, string(dataDir)) }})
 	if err != nil {
 		var de *orchestrate.DecompositionError
 		if errors.As(err, &de) && de.NoSteps {

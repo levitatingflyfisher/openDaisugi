@@ -40,10 +40,12 @@ The server prints each plugin that does not load, and why, when it starts.
 | id | kind | on by default | what it does |
 |---|---|---|---|
 | `tree` | view | yes | The task tree, the same lines the terminal floor draws, and a graph of it. A button switches between the two. |
+| `cards` | view | yes | The open review cards from `daisugi rank queue`: what an agent kept, why, and what switching costs. Level one shows no code; a switch shows the diff. Keep, Switch and Drop are the operator's answer and nothing else can give one. Four sorts. |
 | `minimap` | view | yes | The task tree shrunk to dots. It sits at the foot of the floor page rail. A dot click fills a tile. |
 | `kanban` | view | yes | Tasks as cards in four columns: inbox, working, needs you, done. The columns are states the server owns, so a card has no drag. |
 | `colony` | view | yes | Every pane as a forager on a field, in its state colour, with a bar for the time since its last state. Drag a box to select. |
 | `shift-log` | view | yes | Rows are panes and cells are five minutes of the last eighty. A cell shows working, an ask, or a deny. The floor page reads the last two hours from the web server's own event ring. A cell the ring does not cover, and no event marked, is drawn as unknown. |
+| `status` | view | yes | The steward's status page, read only: what needs you, and one row per lead with its live state. A tap opens the lead's pane. Set the page with `[floor] status_page`. |
 | `herdr-grid` | view | yes | A roster with the state word on each row, and a slot for every pane. The first nine slots show the pane live. |
 | `inbox` | view | yes | One row per task with a worktree, the ones that need you first, with its ahead count. `!` jumps to the first row that needs you. The selected row's pane shows live. |
 | `notify-ntfy` | policy | yes | Posts a message to your ntfy topic when a pane becomes blocked. It does nothing until `[plugin.notify-ntfy]` sets `url` and `topic`. |
@@ -52,16 +54,21 @@ The server prints each plugin that does not load, and why, when it starts.
 | `merge-on-green` | policy | no | Asks a done pane to merge once its pull request checks pass. |
 | `close-quiet` | policy | no | Closes a pane that stays idle for `idle_minutes`. The worktree stays. |
 | `turn-budget` | policy | no | Sends ctrl-c to a pane past `budget` turns. |
+| `mattermost` | policy | no | A second door: a message in a lead's Mattermost channel goes to that lead's pane as a prompt, and the lead's report goes back. See The Mattermost door. |
 
 A view runs in a sandboxed frame and holds no token. The floor page posts
 it the panes, the tasks, the recent events and the selection. A view may
 post back three things: open a pane, set the selection, and watch up to
-nine panes. The floor attaches a watched pane view-only, which never
+nine panes. The `cards` and `tree` views post two more: `answer` (a card's
+keep, switch or drop) and `tree-answer` (allow or deny for a delegation
+ask). The floor page accepts each only for an id in the last list it sent
+that view, then makes the call with its own token. A view that is not named
+`cards` or `tree` is not sent those lists. The floor attaches a watched pane view-only, which never
 resizes it and may not type into it, and posts the view the text of each
 frame. Every shipped view imports `../_lib/view.js`, which the web server
 serves at `/plugins/_lib/view.js`.
 
-The three policies that act on panes ship off. Each one closes a pane,
+The policies that act on panes ship off. Each one closes a pane,
 stops a pane, or types into a pane, and you choose when that happens.
 
 `notify-ntfy` does the same job as the built-in publisher that
@@ -70,6 +77,92 @@ each block posts twice. Only the built-in publisher can put a Deny button
 on a lock screen card, because only the server can mint a token that
 denies one ask and nothing else. That is why `notify-lockscreen` carries
 Look and no Deny.
+
+## The Mattermost door
+
+`mattermost` joins a Mattermost server to the floor. It is a second door,
+not a second memory: it keeps no conversation, and an order still enters
+the lead's transcript as a prompt.
+
+```toml
+plugins = ["tree", "mattermost"]
+
+[plugin.mattermost]
+url = "http://100.64.0.1:8065"
+token_file = "~/.config/opendaisugi/mattermost-hermes-bot.token"
+report_panes = ["Sumac", "steward"]
+
+[plugin.mattermost.channels]
+"<channel id>" = "Sumac"
+"<channel id>" = "steward"
+
+[plugin.mattermost.allow_users]
+"<user id>" = "the owner"
+```
+
+- **Channel to pane.** A post by a user in `allow_users`, in a channel in
+  `channels`, goes to the one live pane with that label, with a first line
+  such as `[Mattermost, channel kit, from the owner]`. It goes through
+  `pane.send_text`, so the server's prompt rules hold. The door answers in
+  the post's thread with the server's own words: a check mark when the
+  prompt was sent, `queued until Sumac is ready` when it waits, the refusal
+  when the pane shows a question. A label with no pane, or with two, gets
+  nothing, and the thread says so.
+- **Only fenced panes.** The server lets a plugin type only into a pane
+  that runs under the fence, as it does for a fenced pane. The fence is on
+  by default while the warden is on. A lead whose pane runs with no fence
+  gets no order from the door; the thread gets the server's words, `a
+  fenced pane may type only into a fenced pane.`
+- **Pane to channel.** The door listens to `report` and `state`. The server
+  gives it a report only for the labels in `report_panes`. It posts the report
+  to the label's channel, in the thread of the last order when that order has
+  no report yet. A long report is posted in parts, in order, with `[label i/N]`
+  headers on multi-part reports.
+- **Agent-to-agent handoffs.** When `allow_agent_handoffs` is true (default)
+  and multiple channels are mapped, a line starting with `@<label>: <message>`
+  (or the configured `handoff_prefix`) in a lead's report routes a prompt to
+  that other mapped lead's pane, posts links in both channels, and copies the
+  steward. Self-mentions are ignored. A hop cap (`max_handoff_hops`, default 3)
+  and a dedup cooldown (`handoff_cooldown_seconds`, default 30) prevent loops.
+- **Blocked alerts.** When `alert_on_blocked` is true (default), a `state`
+  event marking a mapped lead `blocked` (and not `held`) posts one read-only
+  line to the lead's channel and the steward's channel, deduplicated per ask.
+  Mattermost still never allows or denies.
+- **The copy.** Each order to a lead is copied to the steward: a floor
+  note, and one line with a link in the steward's channel. An order in the
+  steward's own channel goes to the steward's pane and is not copied.
+- **Which label is the steward.** `steward_label` in the table wins. With
+  none, the floor names the steward: the door reads the live row that
+  `pane.list` marks `steward`, the pane the server tracks as its steward.
+  It reads that list at start and again with each order, so it follows a
+  new steward with no restart and no extra call. A floor with no live
+  steward gets the role word `steward`, and the log says once: `no steward
+  on this floor; set steward_label in [plugin.mattermost]`.
+- **What it never does.** It asks for `pane.list`, `pane.send_text` and
+  `floor.note`, so it holds no key verb and cannot answer a trust screen or
+  an ask. It drops every control character of a message but the line feed,
+  so a post cannot press a key. It ignores a post by a bot, by a webhook,
+  by itself, by anyone not in `allow_users`, a system post, and every
+  channel not in `channels`, direct messages among them. Attachments are
+  not delivered.
+- **The token.** `token_file` holds the bot's token and nothing else. The
+  door refuses a file others can read, and a link. It sends the token to
+  `url` only, follows no redirect, uses no proxy, and never prints it.
+- **Not twice, and persistent threads.** It polls each channel every
+  `poll_seconds` (3), speeding up to `fast_poll_seconds` (1) right after an
+  order or handoff and backing off per channel on read errors. It stores each
+  channel's last post time and each label's active reply thread id in
+  `state_file` (`$XDG_STATE_HOME/coppice/mattermost-door.json`), staying
+  compatible with older cursor-only state files. It moves the cursor before
+  delivering, so an order is delivered once at most. After a restart it
+  delivers nothing older than five minutes, and a channel it has never read
+  starts from now.
+- **Optional Pando memory bridge.** Set `pando_store` (and optional
+  `pando_data_dir`) to append concise structured records (`mattermost order`,
+  `mattermost handoff`, `mattermost report`) through `daisugi pando append`.
+  Errors or timeouts are logged without blocking delivery.
+- **When Mattermost is down.** A report is tried three times, then dropped
+  with a floor note. It is still in the transcript.
 
 ## Bridges
 
@@ -118,7 +211,7 @@ So Herdr may never apply these rules. The rules also need the whole state
 word on the status line, so a pane narrower than its fields reads as
 unknown. attach makes each run of spaces in a label one space, so a label
 cannot hide the real state word. A label that reads like a state, such as
-`blocked via gate`, can still fake that state in Herdr's read, and an
+`blocked via warden`, can still fake that state in Herdr's read, and an
 agent can set a label. The attach status line still shows the state and its source to
 anyone who looks at the pane.
 
@@ -146,7 +239,7 @@ anyone who looks at the pane.
 | `page` | view | The html file, inside the directory. |
 | `ring` | view | `true` asks the floor page to post the web server's ring of recent state events, with `from`, the time since which the ring holds every one. A view that draws no history leaves it off. |
 | `run` | policy | The program, inside the directory. A `.py` file runs under `python3`. Anything else runs as it is and needs its execute bit. |
-| `listens` | policy | The event kinds it may subscribe to: `state`, `layout`, `note`, `child`. |
+| `listens` | policy | The event kinds it may subscribe to: `state`, `layout`, `note`, `child`, `report`. A `report` comes only for the panes whose labels you list as `report_panes` in the plugin's own table. |
 | `needs` | policy | The verbs it may run, as `PROTOCOL.md` names them. |
 | `config` | policy | Its settings. The runner passes them with your table laid over them. |
 
@@ -181,13 +274,13 @@ directory, or a link that leads out of it.
   page checks each pane against its pane list and acts on nothing else.
 - **Every mark in a view means a state the socket reports.** A view draws
   what the floor page posts, and nothing it guesses.
-- **An agent never edits the floor's config.** The gate denies every write
+- **An agent never edits the floor's config.** The warden denies every write
   it can place under `~/.config/coppice`, `~/.local/share/coppice` and
   `~/.opendaisugi/coppice`, and every shell line that names them, before
   any envelope check. It expands `~`, `$HOME` and the XDG homes, follows
   each `cd`, and normalizes `./`, `//` and `../`. It answers `this is the
   floor's own config. Edit it yourself.` A relative write after a `cd` the
-  gate cannot follow is left to its tier, which is permanent. A plugin is
+  warden cannot follow is left to its tier, which is permanent. A plugin is
   something you add by hand.
 - **A note names its plugin.** A `floor.note` from a policy leads with the
   plugin id and names no pane.

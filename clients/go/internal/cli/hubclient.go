@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"daisugi-verify/internal/llm"
 	"daisugi-verify/internal/pyjson"
 	"daisugi-verify/internal/pystr"
 	"daisugi-verify/internal/supervise"
@@ -97,7 +98,7 @@ func (h *hubClient) send(method, url string, extra map[string]string) (*http.Res
 		return nil, errString("the Hub URL does not parse")
 	}
 	req.Header.Set("Accept", "*/*")
-	req.Header.Set("User-Agent", "opendaisugi")
+	req.Header.Set("User-Agent", llm.UserAgent)
 	if h.token != "" {
 		req.Header.Set("Authorization", "Bearer "+h.token)
 	}

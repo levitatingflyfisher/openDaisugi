@@ -588,10 +588,10 @@ func (s *Server) handleSubscribe(c *Client, r *proto.Request) proto.Response {
 	}
 	for _, k := range kinds {
 		switch k {
-		case "state", "layout", "frame", "note", "child", "presence", "messages":
+		case "state", "layout", "frame", "note", "child", "presence", "messages", "allotment", "report":
 		default:
 			return proto.ErrResp(r.ID, proto.ErrBadRequest,
-				fmt.Sprintf("kind %q is not state, layout, frame, note, child, presence or messages", k))
+				fmt.Sprintf("kind %q is not state, layout, frame, note, child, presence, messages, allotment or report", k))
 		}
 	}
 	var panes []string

@@ -11,12 +11,14 @@ from __future__ import annotations
 import logging
 import secrets
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
 from opendaisugi.llm import get_model_client, translate_llm_error
 from opendaisugi.models import ActionPlan, Envelope
+from opendaisugi.pathway_public import public_description
 from opendaisugi.permissions import intersect_permissions as _intersect_permissions
 from opendaisugi.verify import is_z3_timeout_violation, is_z3_timeout_warning
 from opendaisugi.verify import verify as _verify
@@ -173,6 +175,114 @@ def _cluster_by_similarity(
     return [cluster for cluster, _ in _cluster_with_centroids(indices, vecs, threshold=threshold)]
 
 
+class CosineRange(BaseModel):
+    """min, median and max of the members' cosines to their centroid."""
+
+    min: float
+    median: float
+    max: float
+
+
+class PermissionCount(BaseModel):
+    """How many permission entries survive the envelope intersection tend
+    makes over the cluster's train traces: the list entries of the shell
+    allowlist, file reads, file writes and network hosts. ``kept`` is None
+    when no train trace loads. ``with_lifting`` is the same count once each
+    run's context values are lifted (context_params)."""
+
+    kept: int | None
+    with_lifting: int | None = None
+
+
+class ClusterStats(BaseModel):
+    """One cluster in ``tend --explain-clusters``: numbers and project
+    folder names only, never a prompt, a task text, a command or a path.
+    ``projects`` is for information: the projects the members' transcripts
+    are in, in the order of their first trace, ``None`` for a trace with no
+    project. Clusters are not grouped by project (the owner, 15 Nov:
+    pathways should generalise across leads)."""
+
+    projects: list[str | None]
+    size: int
+    task: CosineRange
+    shape: CosineRange | None
+    permissions: PermissionCount
+
+
+class MatcherComparison(BaseModel):
+    """One matcher in ``--compare-matchers``: numbers only. The numbers
+    are None when the matcher is not available, and ``reason`` says why."""
+
+    matcher: str
+    today: bool
+    available: bool
+    reason: str | None
+    threshold: float | None
+    clusters: int | None
+    sizes: list[int] | None
+    task_median: float | None
+    shape_median: float | None
+    distillable: int | None
+
+
+class ClusterTotals(BaseModel):
+    clusters: int
+    traces: int
+    projects: int
+    distillable: int
+    min_traces: int
+
+
+class ClusterExplanation(BaseModel):
+    clusters: list[ClusterStats]
+    totals: ClusterTotals | None
+    warnings: list[str]
+    matchers: list[MatcherComparison] | None = None
+
+
+# The Permission list fields intersect_permissions intersects.
+_INTERSECTED_LISTS = ("shell_allowlist", "file_read", "file_write", "network_hosts")
+
+
+@dataclass
+class _Formed:
+    """The traces as tend clusters them, and the vectors it used."""
+
+    traces: list
+    projects: list[str | None]
+    task_vecs: np.ndarray
+    struct_vecs: np.ndarray | None
+    clusters: list[tuple[list[int], np.ndarray]]
+
+
+def _cosine_range(vecs: np.ndarray, members: list[int]) -> CosineRange:
+    """Each member's cosine to the members' mean vector, as the clustering
+    measures it, rounded to 4 places."""
+    cos = sorted(_cosines(vecs, members))
+    median = _median(cos)
+    return CosineRange(min=round(cos[0], 4), median=round(median, 4), max=round(cos[-1], 4))
+
+
+def _median(xs: list[float]) -> float:
+    xs = sorted(xs)
+    n = len(xs)
+    return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
+
+
+def _cosines(vecs: np.ndarray, members: list[int]) -> list[float]:
+    """Each member's cosine to the members' mean vector, in member order."""
+    import numpy as np
+
+    centroid = vecs[members].mean(axis=0)
+    c_norm = np.linalg.norm(centroid) or 1e-9
+    cos = []
+    for i in members:
+        v = vecs[i]
+        v_norm = np.linalg.norm(v) or 1e-9
+        cos.append(float(np.dot(v / v_norm, centroid / c_norm)))
+    return cos
+
+
 def _extract_pitfalls(records: list) -> list[str]:
     """Deduplicate violation messages from refinement records, preserving order."""
     seen: set[str] = set()
@@ -187,20 +297,49 @@ def _extract_pitfalls(records: list) -> list[str]:
 
 
 class GeneralizedTemplate(BaseModel):
-    """LLM response shape for template generalization."""
+    """A distilled template: the description the model wrote, and the plan."""
 
     task_description: str
     plan_template: ActionPlan
 
 
+class GeneralizedDescription(BaseModel):
+    """What the model writes for a cluster: only the task description."""
+
+    task_description: str
+
+
+# The model writes only the description. The template is the
+# cluster's representative plan, a real run that already verified; its
+# parameters come from diffing the cluster, never from the model (ADR-0008).
+# Asking the model for a whole ActionPlan put the plan schema (~12k tokens)
+# in every prompt, more than a 4,096-token local model holds.
 _GENERALIZE_SYSTEM = (
-    "You are a planner distilling multiple successful runs into a reusable template.\n"
-    "Produce a generalized task description and a concrete plan template.\n"
-    "The plan template must be a valid ActionPlan with REAL (not placeholder) values —\n"
-    "concrete paths, commands, URLs; use the cluster's most representative values.\n"
-    "At reuse, only the fields that varied across the cluster are re-bound (a typed,\n"
-    "re-verified data bind, ADR-0008); the rest run as-is. No <placeholder> tokens."
+    "You name a task that several successful runs had in common.\n"
+    "Write one task_description, broad enough for similar tasks and true of "
+    "every run. Plain words, one sentence."
 )
+
+
+def _plan_brief(plan: ActionPlan) -> str:
+    """The plan's steps, one short line each: the step type and its main
+    field (a command, a path, a URL, or server/tool), cut at 200 characters.
+    Every port writes the same words."""
+    lines = []
+    for step in plan.steps:
+        kind = str(getattr(step, "type", "") or type(step).__name__)
+        main = ""
+        for field in ("command", "path", "url"):
+            v = getattr(step, field, None)
+            if isinstance(v, str) and v:
+                main = v
+                break
+        else:
+            server, tool = getattr(step, "server", None), getattr(step, "tool", None)
+            if isinstance(server, str) and isinstance(tool, str):
+                main = f"{server}/{tool}"
+        lines.append(f"- {kind}: {main[:200]}" if main else f"- {kind}")
+    return "\n".join(lines) if lines else "(no steps)"
 
 
 async def _generalize_template(
@@ -210,30 +349,27 @@ async def _generalize_template(
     pitfalls: list[str],
     model: str,
 ) -> GeneralizedTemplate:
-    """Ask the LLM to generalize one representative plan into a template.
-
-    The envelope constrains what the template must respect; pitfalls list
-    failure modes to avoid. Returns a GeneralizedTemplate the caller stores
-    on the CompiledPathway.
-    """
+    """Ask the model for the cluster's task description; the template is the
+    representative plan. ``envelope`` is kept for the callers; the verify
+    after this call holds the template to it."""
     client = get_model_client(model)
     pitfall_block = "\n".join(f"- {p}" for p in pitfalls) if pitfalls else "(none recorded)"
     user = (
-        f"Representative plan:\n{plan.model_dump_json(indent=2)}\n\n"
-        f"Envelope constraints:\n{envelope.model_dump_json(indent=2)}\n\n"
+        f"Task as first given: {plan.task}\n\n"
+        f"Steps of a representative run:\n{_plan_brief(plan)}\n\n"
         f"Known pitfalls from past rejections:\n{pitfall_block}\n\n"
-        "Produce: a generalized task_description (broad enough for similar tasks) "
-        "and a plan_template with concrete representative values."
+        "Produce: a generalized task_description."
     )
-    return await client.chat.completions.create(
+    described = await client.chat.completions.create(
         model=model,
-        response_model=GeneralizedTemplate,
+        response_model=GeneralizedDescription,
         messages=[
             {"role": "system", "content": _GENERALIZE_SYSTEM},
             {"role": "user", "content": user},
         ],
         max_retries=2,
     )
+    return GeneralizedTemplate(task_description=described.task_description, plan_template=plan)
 
 
 # Why a pathway is not stored when a Z3 check did not finish.
@@ -380,13 +516,265 @@ class Distiller:
         reembedded = self.pathway_store.reembed_stale(embed=self._embed_tasks)
         if reembedded:
             warnings.append(f"re-embedded {reembedded} pathways under the current embedder.")
+        chosen = self._choose_groups(started, warnings)
+        if isinstance(chosen, TendReport):
+            return chosen
+        groups, skipped = chosen
         created = 0
         updated = 0
-        skipped = 0
         pathway_ids: list[str] = []
+        for cluster_traces, task_centroid, existing in groups:
+            pathway = await self._distill_cluster(cluster_traces, task_centroid, warnings)
+            if pathway is None:
+                skipped += 1
+                continue
+            from opendaisugi.pathway_local import store_pathway
 
+            refused = store_pathway(self.pathway_store, pathway)
+            if refused is not None:
+                warnings.append(f"pathway not stored: {refused}")
+                skipped += 1
+                continue
+            pathway_ids.append(pathway.id)
+            if existing is None:
+                created += 1
+            else:
+                updated += 1
+
+        return TendReport(
+            created=created,
+            updated=updated,
+            skipped=skipped,
+            pathways=pathway_ids,
+            duration_s=time.time() - started,
+            warnings=warnings,
+        )
+
+    def _data_dir(self):
+        """The data directory whose recorded endpoints decide locality: the
+        journal's (None for a journal with none: the data home)."""
+        return getattr(self.journal, "data_dir", None)
+
+    def count_candidates(self) -> int:
+        """The dry pass: how many groups ``tend`` would distil
+        now. It embeds and groups the traces as ``tend`` does, and calls no
+        model and stores nothing."""
+        chosen = self._choose_groups(time.time(), [])
+        if isinstance(chosen, TendReport):
+            return 0
+        return len(chosen[0])
+
+    def _choose_groups(self, started: float, warnings: list[str]):
+        """The groups to distil, each (traces, task centroid, the pathway it
+        would update or None), with the count skipped; or the TendReport that
+        ends the run early."""
+        formed = self._form_clusters(started, warnings)
+        if isinstance(formed, TendReport):
+            return formed
+        skipped = 0
+        groups: list = []
+        traces, task_vecs = formed.traces, formed.task_vecs
+        for cluster, _combined_centroid in formed.clusters:
+            if len(cluster) < self.min_traces:
+                skipped += 1
+                continue
+
+            cluster_traces = [traces[i] for i in cluster]
+            # Staleness check: if an existing pathway already covers this cluster
+            # and no cluster trace is newer than the pathway, skip.
+            existing = self._find_existing_covering(cluster_traces)
+            if existing is not None and not self._cluster_has_new_traces(existing, cluster_traces):
+                skipped += 1
+                continue
+
+            # Use the task-only centroid for the pathway — PathwayStore.find
+            # embeds incoming queries at task-text-only dimensionality, so the
+            # stored centroid must match. The structure component shaped the
+            # cluster boundary, but pathway lookup stays text-similarity.
+            task_centroid = task_vecs[cluster].mean(axis=0)
+            groups.append((cluster_traces, task_centroid, existing))
+        return groups, skipped
+
+    def explain_clusters(self) -> ClusterExplanation:
+        """The dry run of ``tend --explain-clusters``: the clusters exactly as
+        ``tend`` forms them, as numbers and project folder names only. It
+        calls no model and touches no store."""
+        warnings: list[str] = []
+        formed = self._form_clusters(time.time(), warnings)
+        if isinstance(formed, TendReport):
+            return ClusterExplanation(clusters=[], totals=None, warnings=formed.warnings)
+        out: list[ClusterStats] = []
+        distillable = 0
+        for cluster, _ in formed.clusters:
+            shape = None
+            if formed.struct_vecs is not None:
+                shape = _cosine_range(formed.struct_vecs, cluster)
+            out.append(
+                ClusterStats(
+                    projects=list(dict.fromkeys(formed.projects[i] for i in cluster)),
+                    size=len(cluster),
+                    task=_cosine_range(formed.task_vecs, cluster),
+                    shape=shape,
+                    permissions=self._kept_permissions([formed.traces[i] for i in cluster]),
+                )
+            )
+            if len(cluster) >= self.min_traces:
+                distillable += 1
+        totals = ClusterTotals(
+            clusters=len(out),
+            traces=len(formed.traces),
+            projects=len(set(formed.projects)),
+            distillable=distillable,
+            min_traces=self.min_traces,
+        )
+        return ClusterExplanation(clusters=out, totals=totals, warnings=warnings)
+
+    def _kept_permissions(self, cluster_traces: list) -> PermissionCount:
+        """How many list entries survive the intersection tend makes over
+        the cluster's train traces (``_distill_cluster``), as the runs
+        recorded them and with their context values lifted. A trace that
+        does not load is skipped with no warning: its error may quote it."""
+        from opendaisugi.context_params import lift_record
+
+        split_idx = max(1, int(len(cluster_traces) * self.validation_split))
+        records = []
+        for t in cluster_traces[:split_idx]:
+            try:
+                records.append(self.journal.load_trace(t.trace_id))
+            except Exception:  # noqa: BLE001 - counted as not loaded, as tend skips it
+                continue
+        if not records:
+            return PermissionCount(kept=None, with_lifting=None)
+
+        def _count(recs: list) -> int:
+            kept = _intersect_permissions([r.envelope.permissions for r in recs])
+            return sum(len(getattr(kept, f) or []) for f in _INTERSECTED_LISTS)
+
+        return PermissionCount(
+            kept=_count(records), with_lifting=_count([lift_record(r) for r in records])
+        )
+
+    def compare_matchers(self, keys: list[str]) -> list[MatcherComparison]:
+        """``--compare-matchers``: the same traces clustered with each
+        matcher in ``keys`` (today's first) that can run here with no
+        download, as numbers only. A matcher that cannot is listed with its
+        reason."""
+        import copy
+
+        from opendaisugi._search import local_embedder
+
+        out: list[MatcherComparison] = []
+        for key in keys:
+            emb, threshold, reason = self._local_embedder(key, local_embedder)
+            if emb is None:
+                out.append(
+                    MatcherComparison(
+                        matcher=key,
+                        today=not out,
+                        available=False,
+                        reason=reason,
+                        threshold=threshold,
+                        clusters=None,
+                        sizes=None,
+                        task_median=None,
+                        shape_median=None,
+                        distillable=None,
+                    )
+                )
+                continue
+            other = copy.copy(self)
+            other.similarity_threshold = threshold
+
+            def _tasks(tasks, emb=emb):
+                return emb.encode([_normalize_task_for_embedding(t) for t in tasks])
+
+            def _shapes(sigs, emb=emb):
+                return emb.encode([s or "" for s in sigs])
+
+            other._embed_tasks = _tasks
+            other._embed_plan_structures = _shapes
+            formed = other._form_clusters(time.time(), [])
+            if isinstance(formed, TendReport):
+                clusters: list = []
+                task_cos: list[float] = []
+                shape_cos: list[float] = []
+            else:
+                clusters = [c for c, _ in formed.clusters]
+                task_cos = [x for c in clusters for x in _cosines(formed.task_vecs, c)]
+                shape_cos = []
+                if formed.struct_vecs is not None:
+                    shape_cos = [x for c in clusters for x in _cosines(formed.struct_vecs, c)]
+            out.append(
+                MatcherComparison(
+                    matcher=key,
+                    today=not out,
+                    available=True,
+                    reason=None,
+                    threshold=threshold,
+                    clusters=len(clusters),
+                    sizes=[len(c) for c in clusters],
+                    task_median=round(_median(task_cos), 4) if task_cos else None,
+                    shape_median=round(_median(shape_cos), 4) if shape_cos else None,
+                    distillable=sum(1 for c in clusters if len(c) >= self.min_traces),
+                )
+            )
+        return out
+
+    def _local_embedder(self, key: str, local_embedder):
+        """The embedder for ``key`` with no download. Overridable in tests."""
+        return local_embedder(key)
+
+    def _form_clusters(self, started: float, warnings: list[str]):
+        """The traces, embedded and clustered, with each trace's project
+        for the explain pass; or the TendReport that ends the run early."""
         since = time.time() - (self.lookback_days * 86400)
         traces = self.journal.list_successful_traces(since=since)
+        # A session converted whole has the placeholder task: it names the
+        # session, not the work, and would cluster by the id.
+        from opendaisugi.hook import is_placeholder_task
+
+        named = [t for t in traces if not is_placeholder_task(t.task)]
+        if len(named) < len(traces):
+            warnings.append(
+                f"tend: left out {len(traces) - len(named)} captured-session trace(s) with no task text."
+            )
+        traces = named
+        # Every task may hold the owner's words, whoever wrote it: a model
+        # whose requests leave this machine and its network sees none
+        # (the security review).
+        if traces and not _model_is_local(self.model, self._data_dir()):
+            warnings.append(
+                f"tend: left out all {len(traces)} trace(s); {self.model} is not a local model, "
+                "and a trace's task may hold the owner's words."
+            )
+            traces = []
+        # A cut trace's task is a pointer (security round 3): the prompt is read
+        # from its transcript here, by a local tend only, and kept in memory.
+        # The pointer also names the trace's project, the folder its
+        # transcript lives in, which the explain pass shows. Any other trace
+        # has none.
+        from opendaisugi.hook import parse_pointer, resolve_pointer_project
+
+        texts: list[str] = []
+        projects: list[str | None] = []
+        resolved = []
+        for t in traces:
+            if parse_pointer(t.task) is None:
+                text, project = t.task, None
+            else:
+                found = resolve_pointer_project(t.task)
+                if found is None:
+                    continue
+                text, project = found
+            resolved.append(t)
+            texts.append(text)
+            projects.append(project)
+        if len(resolved) < len(traces):
+            warnings.append(
+                f"tend: left out {len(traces) - len(resolved)} trace(s) whose prompt its transcript "
+                "no longer gives."
+            )
+        traces = resolved
         if len(traces) < self.min_traces:
             msg = (
                 f"tend: only {len(traces)} successful trace(s) in the last "
@@ -403,7 +791,7 @@ class Distiller:
                 warnings=[*warnings, msg],
             )
 
-        tasks = [t.task for t in traces]
+        tasks = texts
         embed_started = time.time()
         try:
             task_vecs = self._embed_tasks(tasks)
@@ -447,6 +835,7 @@ class Distiller:
                 duration_s=time.time() - started,
                 warnings=[*warnings, msg],
             )
+        struct_vecs = None
         if self.structure_weight > 0:
             sigs = [t.structure_signature or "" for t in traces]
             struct_vecs = self._embed_plan_structures(sigs)
@@ -478,43 +867,12 @@ class Distiller:
             [len(c) for c, _ in clustered],
             self.similarity_threshold,
         )
-
-        for cluster, _combined_centroid in clustered:
-            if len(cluster) < self.min_traces:
-                skipped += 1
-                continue
-
-            cluster_traces = [traces[i] for i in cluster]
-            # Staleness check: if an existing pathway already covers this cluster
-            # and no cluster trace is newer than the pathway, skip.
-            existing = self._find_existing_covering(cluster_traces)
-            if existing is not None and not self._cluster_has_new_traces(existing, cluster_traces):
-                skipped += 1
-                continue
-
-            # Use the task-only centroid for the pathway — PathwayStore.find
-            # embeds incoming queries at task-text-only dimensionality, so the
-            # stored centroid must match. The structure component shaped the
-            # cluster boundary, but pathway lookup stays text-similarity.
-            task_centroid = task_vecs[cluster].mean(axis=0)
-            pathway = await self._distill_cluster(cluster_traces, task_centroid, warnings)
-            if pathway is None:
-                skipped += 1
-                continue
-            self.pathway_store.put(pathway)
-            pathway_ids.append(pathway.id)
-            if existing is None:
-                created += 1
-            else:
-                updated += 1
-
-        return TendReport(
-            created=created,
-            updated=updated,
-            skipped=skipped,
-            pathways=pathway_ids,
-            duration_s=time.time() - started,
-            warnings=warnings,
+        return _Formed(
+            traces=traces,
+            projects=projects,
+            task_vecs=task_vecs,
+            struct_vecs=struct_vecs,
+            clusters=clustered,
         )
 
     async def _distill_cluster(
@@ -540,11 +898,42 @@ class Distiller:
             warnings.append("cluster skipped: no loadable train traces after errors")
             return None
 
+        # The fenced-origin mark (security condition 3): one trace a fenced pane
+        # caused is enough. A trace whose body did not load has an origin
+        # nobody can read, so it counts as fenced (fail closed).
+        from opendaisugi.journal import is_fenced_origin
+
+        loaded = train_records + test_records
+        fenced_only = len(loaded) < len(cluster_traces) or any(
+            is_fenced_origin(getattr(r, "origin", None)) for r in loaded
+        )
+        # Each run's own context values in its paths become context
+        # parameters before the intersection, so two leads' runs of the same
+        # job keep {workspace}/... instead of losing every path (context
+        # params, step 2). A trace with no recorded context stays as it is.
+        from opendaisugi.context_params import lift_record
+
+        train_records = [lift_record(r) for r in train_records]
+        test_records = [lift_record(r) for r in test_records]
+
         # Intersect permissions across train envelopes.
         intersected = _intersect_permissions([r.envelope.permissions for r in train_records])
 
-        # Representative: most recent train plan.
+        # Representative: the last train run whose plan fits the permissions
+        # every train run shares, else the last train run. The shared
+        # permissions can leave out what one run used (a captured session's
+        # envelope admits exactly its own calls); that run's plan would then
+        # fail its own pathway's envelope, and the cluster would be dropped
+        # although another run fits. The envelope is never widened to fit.
         representative = train_records[-1]
+        for rec in reversed(train_records):
+            candidate = rec.envelope.model_copy(
+                update={"permissions": intersected, "generated_by": "distilled"}
+            )
+            fit = _verify(rec.plan, candidate)
+            if fit.ok and not _z3_timed_out(fit):
+                representative = rec
+                break
         intersected_envelope = representative.envelope.model_copy(
             update={"permissions": intersected, "generated_by": "distilled"},
         )
@@ -596,7 +985,7 @@ class Distiller:
                 )
                 return _CP(
                     id=f"pathway_{secrets.token_hex(4)}",
-                    task_description=cluster_traces[-1].task,
+                    task_description=public_description(salvaged),
                     task_embedding=centroid.tolist(),
                     embedding_model=active_model_name(),
                     embedding_model_version=_EMBEDDING_MODEL_VERSION,
@@ -608,6 +997,7 @@ class Distiller:
                     distilled_at=time.time(),
                     structure_signature=salvage_sig,
                     parameters=salvage_params,
+                    fenced_only=fenced_only,
                 )
             if salvage_timeout:
                 why = _Z3_TIMEOUT_REASON
@@ -632,23 +1022,23 @@ class Distiller:
                 f"... ({len(pitfalls) - _MAX_PITFALLS} more pitfall(s) truncated)"
             ]
 
-        # LLM generalization.
-        try:
-            generalized = await _generalize_template(
-                plan=representative.plan,
-                envelope=intersected_envelope,
-                pitfalls=pitfalls,
-                model=self.model,
-            )
-        except Exception as exc:
-            warnings.append(f"cluster generalization failed: {translate_llm_error(exc)}")
-            return None
+        # No model names the cluster (security round 3): a model's free text
+        # cannot be checked for the owner's words, so none is stored. The
+        # description is written from the step types when the pathway is
+        # stored, and the embedding comes from the prompts, in memory.
+        generalized = GeneralizedTemplate(
+            task_description=public_description(representative.plan),
+            plan_template=representative.plan,
+        )
+        _ = pitfalls
 
         # Validate against test set.
         test_plans = [r.plan for r in test_records]
         score, failing = _validate_envelope(intersected_envelope, test_plans)
 
-        if score < 0.5 and failing:
+        # The improvement pass shows the model the failing plans, commands
+        # as captured: a local model only (the one allow-list).
+        if score < 0.5 and failing and _model_is_local(self.model, self._data_dir()):
             try:
                 improved = await _improve_envelope(
                     envelope=intersected_envelope,
@@ -722,6 +1112,7 @@ class Distiller:
             distilled_at=time.time(),
             structure_signature=structure_sig,
             parameters=parameters,
+            fenced_only=fenced_only,
         )
 
     def _load_records(self, trace_metas: list, warnings: list[str]) -> list:
@@ -753,19 +1144,44 @@ class Distiller:
         return any(t.trace_id not in known for t in cluster_traces)
 
 
+def _model_is_local(model: str, data_dir: "str | None" = None) -> bool:
+    """Whether the model's requests stay local: its wire goes to exactly an
+    endpoint `daisugi tiers setup` recorded in ``data_dir`` (model_locality,
+    the one allow-list)."""
+    from opendaisugi.model_locality import model_is_local
+
+    return model_is_local(model, data_dir=data_dir)
+
+
 async def adapt_plan(
     match: "PathwayMatch",
     task: str,
     *,
     model: str,
     z3_timeout_ms: int,
-) -> ActionPlan:
+) -> ActionPlan | None:
     """Adapt a pathway's plan template to a specific task via LLM.
 
     On LLM failure or verification failure, the unmodified template is
     returned — callers always get back a plan that satisfies the pathway's
     envelope, never a half-validated adaptation.
+
+    The model sees the pathway's public view only, never prompt text; a
+    pathway whose steps hold free text is not sent, and no plan (None) is
+    returned, so its template never comes back.
     """
+    from opendaisugi.pathway_public import public_view
+
+    # The template and envelope as given: what a fallback returns, and what
+    # an adapted plan must satisfy. Only the prompt below sees the view.
+    given = match.pathway
+    view = public_view(given)
+    if view is None:
+        return None
+    # The fallback runs the given commands under the view's task (the
+    # step-type description), so no prompt text comes back with it.
+    fallback = given.plan_template.model_copy(update={"task": view.plan_template.task}, deep=True)
+    match = match.model_copy(update={"pathway": view})
     prompt = (
         "You are adapting a reusable plan template to a specific task.\n\n"
         f"Template plan (generalized):\n{match.pathway.plan_template.model_dump_json(indent=2)}\n\n"
@@ -792,13 +1208,13 @@ async def adapt_plan(
         )
     except Exception as exc:
         _log.warning("adapt_plan LLM call failed: %s — returning template", exc)
-        return match.pathway.plan_template
+        return fallback
 
-    verification = _verify(adapted, match.pathway.envelope, z3_timeout_ms=z3_timeout_ms)
+    verification = _verify(adapted, given.envelope, z3_timeout_ms=z3_timeout_ms)
     if not verification.ok:
         _log.warning(
             "adapted plan failed verification (%d violations) — returning template",
             len(verification.violations),
         )
-        return match.pathway.plan_template
+        return fallback
     return adapted

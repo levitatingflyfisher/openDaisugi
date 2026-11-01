@@ -16,6 +16,7 @@ package llm
 
 import (
 	"bytes"
+	"daisugi-verify/internal/pandoskip"
 	"errors"
 	"fmt"
 	"io"
@@ -62,6 +63,8 @@ type Env struct {
 // Client makes calls. It keeps the neutral working directory the oracle
 // makes once per process.
 type Client struct {
+	// Leaser, when set, is asked before each CompleteWith.
+	Leaser     Leaser
 	env        Env
 	proxies    *netproxy.Httpx
 	neutralCwd string
@@ -106,12 +109,26 @@ func Renamed(backend string) bool { return pystr.Strip(backend) == "litellm" }
 // llm_backend of <data home>/config.yaml, then auto-detection. Where
 // resolve_backend raises on the old name, this returns it; the caller
 // checks Renamed.
-func (c *Client) Backend() string {
+func (c *Client) Backend() string { return c.BackendFor("") }
+
+// HTTPWirePrefixes are llm.HTTP_WIRE_PREFIXES: model names served only over
+// the HTTP wire.
+var HTTPWirePrefixes = []string{"ollama/", "ollama_chat/", "openai/", "gemini/"}
+
+// BackendFor is resolve_backend(None, model=model): as Backend, but
+// auto-detection picks api for a model on the HTTP wire, which `claude -p`
+// cannot serve (the live box, 16 Nov). A named backend still wins.
+func (c *Client) BackendFor(model string) string {
 	if c.pinned != "" {
 		return c.pinned
 	}
 	if v := c.Configured(); v != "" {
 		return v
+	}
+	for _, p := range HTTPWirePrefixes {
+		if strings.HasPrefix(model, p) {
+			return "api"
+		}
 	}
 	if c.getenv("ANTHROPIC_API_KEY") != "" || c.getenv("ANTHROPIC_AUTH_TOKEN") != "" {
 		return "api"
@@ -142,7 +159,7 @@ func (c *Client) Configured() string {
 // read as httpx does.
 func (c *Client) Check(model string) error {
 	// The old backend name fails in preflight, as the oracle fails.
-	if b := c.Backend(); b == "claude-code" || Renamed(b) {
+	if b := c.BackendFor(model); b == "claude-code" || Renamed(b) {
 		return nil
 	}
 	if r := c.proxies.Refusal(); r != nil && r.Unported != "" {
@@ -209,13 +226,13 @@ type Call struct {
 // the old backend name, or a missing key or binary, as one error. The
 // oracle raises it as LLMNotConfigured, which is not a failed model call.
 func (c *Client) Preflight(model string) *Error {
-	return c.preflight(c.Backend(), model)
+	return c.preflight(c.BackendFor(model), model)
 }
 
 // Structured makes the call and returns the validated reply as a
 // model_dump() value.
 func (c *Client) Structured(call Call) (*pyjson.Object, error) {
-	backend := c.Backend()
+	backend := c.BackendFor(call.Model)
 	if e := c.preflight(backend, call.Model); e != nil {
 		return nil, e
 	}
@@ -235,7 +252,66 @@ const schemaPreamble = "Respond with ONLY a JSON object that validates against t
 // maxReasks is claude_code_llm._MAX_REASKS.
 const maxReasks = 3
 
+// OneShotIsolationArgs strip ambient tools, MCP servers, and session files
+// from one-shot `claude -p` calls so throwaway runs never pay a 100k cold
+// cache-write prefix.
+var OneShotIsolationArgs = []string{
+	"--tools", "",
+	"--strict-mcp-config",
+	`--mcp-config={"mcpServers":{}}`,
+}
+
+// withColdPrefixStrip inserts OneShotIsolationArgs (and
+// --no-session-persistence when no explicit session flag is set) before extra
+// flags whenever the caller did not already configure tools, MCP, or settings.
+func withColdPrefixStrip(base, extra []string) []string {
+	has := func(flag string) bool {
+		for _, list := range [][]string{base, extra} {
+			for _, a := range list {
+				if a == flag || strings.HasPrefix(a, flag+"=") {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	out := append([]string(nil), base...)
+	if !has("--no-session-persistence") && !has("--session-id") && !has("--resume") {
+		out = append(out, "--no-session-persistence")
+	}
+	if !has("--tools") && !has("--allowedTools") && !has("--mcp-config") && !has("--strict-mcp-config") && !has("--settings") {
+		out = append(out, OneShotIsolationArgs...)
+	}
+	return append(out, extra...)
+}
+
+// StableNeutralDir returns a deterministic, empty, user-owned 0700 directory
+// under base (or os.TempDir when base is empty). Reusing one neutral directory
+// eliminates throwaway /tmp/opendaisugi-claude-* folders and keeps the claude
+// working-directory prefix byte-stable across runs.
+func StableNeutralDir(base string) (string, error) {
+	if base == "" {
+		base = os.TempDir()
+	}
+	dir := filepath.Join(base, fmt.Sprintf("opendaisugi-claude-neutral-%d", os.Getuid()))
+	if err := os.MkdirAll(dir, 0o700); err == nil {
+		if fi, lerr := os.Lstat(dir); lerr == nil && fi.IsDir() && fi.Mode()&os.ModeSymlink == 0 {
+			if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) == os.Getuid() {
+				_ = os.Chmod(dir, 0o700)
+				return dir, nil
+			}
+		}
+	}
+	return os.MkdirTemp(base, "opendaisugi-claude-")
+}
+
 func (c *Client) claudeArgs() []string {
+	return withColdPrefixStrip(c.claudeBase(), []string{"--output-format", "json"})
+}
+
+// claudeBase is the argv of a plain `claude -p` call, before any output
+// format: the model flag, then DAISUGI_CLAUDE_ARGS.
+func (c *Client) claudeBase() []string {
 	args := []string{"-p", "--model=haiku"}
 	if raw := strings.TrimSpace(c.getenv("DAISUGI_CLAUDE_ARGS")); raw != "" {
 		// A text shlex cannot split is ignored; the oracle logs that on
@@ -244,7 +320,7 @@ func (c *Client) claudeArgs() []string {
 			args = append(args, extra...)
 		}
 	}
-	return append(args, "--output-format", "json")
+	return args
 }
 
 func (c *Client) cwd() (string, error) {
@@ -253,7 +329,7 @@ func (c *Client) cwd() (string, error) {
 		if base == "" {
 			base = os.Getenv("TMPDIR")
 		}
-		d, err := os.MkdirTemp(base, "opendaisugi-claude-")
+		d, err := StableNeutralDir(base)
 		if err != nil {
 			return "", err
 		}
@@ -265,6 +341,10 @@ func (c *Client) cwd() (string, error) {
 // runClaude is call_claude_p_async: stdout decoded and stripped, or the
 // oracle's error for a failed run. A timeout is asyncio's TimeoutError.
 func (c *Client) runClaude(prompt string, limit time.Duration) (string, error) {
+	return c.runClaudeArgs(c.claudeArgs(), prompt, limit)
+}
+
+func (c *Client) runClaudeArgs(argv []string, prompt string, limit time.Duration) (string, error) {
 	bin, err := c.env.LookPath("claude")
 	if err != nil {
 		return "", &Error{"claude binary not found: 'claude'"}
@@ -273,8 +353,11 @@ func (c *Client) runClaude(prompt string, limit time.Duration) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.Command(bin, c.claudeArgs()...)
+	sessArgs := pandoskip.SessionArgs(pandoskip.Environ(nil))
+	fullArgs := withColdPrefixStrip(argv, sessArgs)
+	cmd := exec.Command(bin, fullArgs...)
 	cmd.Dir = dir
+	cmd.Env = pandoskip.Environ(nil) // a model call of ours, not the owner's chat
 	cmd.Stdin = strings.NewReader(prompt)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -468,10 +551,13 @@ func (c *Client) SyncInEnv(dir, prompt, model string, timeoutS float64, environ 
 			args = append(args, more...)
 		}
 	}
-	args = append(args, extra...)
+	// Under a spawner's skip list the session is listed before it exists.
+	sessArgs := pandoskip.SessionArgs(pandoskip.Environ(environ))
+	tail := append(append([]string(nil), extra...), sessArgs...)
+	args = withColdPrefixStrip(args, tail)
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
-	cmd.Env = environ
+	cmd.Env = pandoskip.Environ(environ)
 	cmd.Stdin = strings.NewReader(prompt)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -593,4 +679,64 @@ func (c *Client) Metered(prompt, model string, timeoutS float64) (text string, t
 		}
 	}
 	return text, tokens, cost, nil
+}
+
+// Plain is client.chat.completions.create(model=model, messages=[one user
+// message]) with no response model: the reply's text, not validated.
+//
+//   - claude-code: `claude -p --model=haiku`, then DAISUGI_CLAUDE_ARGS,
+//     the prompt on stdin under a "[user]" line, stdout stripped.
+//   - the HTTP backend: one request with the prompt as the user message.
+//
+// class is the oracle's exception class for a failed call.
+func (c *Client) Plain(model, prompt string) (text, class string, err error) {
+	backend := c.BackendFor(model)
+	if backend == "claude-code" {
+		return c.ClaudeText(model, prompt)
+	}
+	if e := c.preflight(backend, model); e != nil {
+		return "", "LLMNotConfigured", e
+	}
+	if err := c.Check(model); err != nil {
+		return "", "RuntimeError", err
+	}
+	reply, err := c.Complete(model, []Message{{Role: "user", Content: prompt}}, BodyOpts{})
+	if err != nil {
+		return "", plainClass(err), err
+	}
+	return reply.Text, "", nil
+}
+
+// ClaudeText is call_claude_p_async after preflight: `claude -p
+// --model=haiku`, then DAISUGI_CLAUDE_ARGS and extra, the prompt on stdin
+// under a "[user]" line, bounded by ClaudeTimeout, stdout stripped.
+func (c *Client) ClaudeText(model, prompt string, extra ...string) (text, class string, err error) {
+	if e := c.preflight(c.BackendFor(model), model); e != nil {
+		return "", "LLMNotConfigured", e
+	}
+	out, err := c.runClaudeArgs(append(c.claudeBase(), extra...), "[user]\n"+prompt, c.ClaudeTimeout)
+	if err != nil {
+		return "", plainClass(err), err
+	}
+	return out, "", nil
+}
+
+func plainClass(err error) string {
+	var e *Error
+	if !errors.As(err, &e) {
+		return "RuntimeError"
+	}
+	if e.Msg == "TimeoutError" {
+		return "TimeoutError"
+	}
+	return "EnvelopeGenerationError"
+}
+
+// PlainText is str(exc) of a failed Plain call: a timeout has no text.
+func PlainText(err error) string {
+	var e *Error
+	if errors.As(err, &e) && e.Msg == "TimeoutError" {
+		return ""
+	}
+	return err.Error()
 }

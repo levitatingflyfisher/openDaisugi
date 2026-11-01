@@ -1,7 +1,8 @@
 {
-  "verified": false,
+  "verified": true,
   "source": "https://herdr.dev/docs/cli-reference/ fetched 2026-09-08",
-  "note": "no herdr on the box that recorded this. Re-run with herdr installed and set verified true.",
+  "verified_against": "herdr 0.9.1, a scratch headless server, 2026-11-18",
+  "note": "pane list and agent list take no --json flag; they answer a JSON envelope {id, result} by default. A fresh server has no workspace: tab create fails with workspace_not_found, and workspace create makes the first pane. pane run types one line into the pane's shell. agent explain --json names no authority field, so the authority path never matches and a herdr state is a manifest fact.",
   "spawn_chain": ["tab create", "pane run", "pane rename"],
   "spawn_chain_alternatives": [["pane split", "pane run", "pane rename"]],
   "json_commands": [
@@ -25,7 +26,8 @@
     "list_agents": ["agent", "list"],
     "prompt": ["agent", "prompt"],
     "explain": ["agent", "explain"],
-    "report_agent": ["pane", "report-agent"]
+    "report_agent": ["pane", "report-agent"],
+    "create_workspace": ["workspace", "create"]
   },
   "keys": {
     "enter": "enter", "esc": "esc", "escape": "esc", "tab": "tab",

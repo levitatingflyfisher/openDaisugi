@@ -1,0 +1,29 @@
+{
+  "id": "mattermost",
+  "kind": "policy",
+  "title": "Mattermost door",
+  "about": "A message from an allowed person in a lead's Mattermost channel goes to that lead's pane as a prompt, reports and blocked alerts go back to the channel, and leads can hand off to each other.",
+  "run": "mattermost.py",
+  "listens": ["report", "state"],
+  "needs": ["pane.list", "pane.send_text", "floor.note"],
+  "config": {
+    "url": "",
+    "token_file": "~/.config/opendaisugi/mattermost-hermes-bot.token",
+    "channels": {},
+    "allow_users": {},
+    "steward_label": "",
+    "poll_seconds": 3,
+    "fast_poll_seconds": 1,
+    "fast_poll_window_seconds": 30,
+    "state_file": "",
+    "allow_agent_handoffs": true,
+    "max_handoff_hops": 3,
+    "handoff_prefix": "@",
+    "handoff_cooldown_seconds": 30,
+    "alert_on_blocked": true,
+    "pando_store": "",
+    "pando_data_dir": "",
+    "pando_bin": "daisugi",
+    "pando_timeout_seconds": 5
+  }
+}

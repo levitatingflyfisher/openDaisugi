@@ -1,0 +1,75 @@
+{
+  "name": "sprig-coworker",
+  "title": "Standalone sprig for a coworker: profile, private Pando store, and warden",
+  "doc": "docs/how-to/coworker-setup.md",
+  "slots": {
+    "harness": "sprig (ours)",
+    "model": "any agent profile (openai, anthropic, agy, claude-code)",
+    "memory": "private Pando store (ours)",
+    "warden": "daisugi warden (ours)",
+    "multiplexer": "none (or coppice, optional)"
+  },
+  "params": {
+    "profile": {
+      "help": "name of the agent_profiles entry and default_profile",
+      "default": "coworker",
+      "metavar": "NAME"
+    },
+    "wire": {
+      "help": "model wire: openai, anthropic, agy, or claude-code",
+      "default": "openai",
+      "metavar": "WIRE"
+    },
+    "model": {
+      "help": "default model id for the profile (optional for CLI wires)",
+      "default": "",
+      "metavar": "MODEL"
+    },
+    "base_url": {
+      "help": "HTTP endpoint base URL for openai or anthropic wire (omit for CLI wires)",
+      "default": "",
+      "metavar": "URL"
+    },
+    "key_env": {
+      "help": "environment variable holding the provider API key (omit for local servers and CLI wires)",
+      "default": "",
+      "metavar": "VAR"
+    },
+    "pando_store": {
+      "help": "private Pando store name (never work or home)",
+      "default": "coworker",
+      "metavar": "STORE"
+    },
+    "workspace": {
+      "help": "the directory the starter warden envelope admits",
+      "required": false,
+      "metavar": "DIR"
+    }
+  },
+  "steps": [
+    {
+      "kind": "agent-profile",
+      "name": "{profile}",
+      "wire": "{wire}",
+      "model": "{model}",
+      "base_url": "{base_url}",
+      "key_env": "{key_env}",
+      "pando_store": "{pando_store}"
+    },
+    {
+      "kind": "config",
+      "set": {
+        "default_profile": "{profile}"
+      }
+    },
+    {
+      "kind": "warden-init",
+      "workspace": "{workspace}",
+      "when": "workspace"
+    },
+    {
+      "kind": "note",
+      "text": "Run sprig with: sprig --profile {profile} \"your task\" (uses private Pando store {pando_store} and the warden by default). Keep provider keys in ~/.config/opendaisugi/env or your shell, never in config.yaml."
+    }
+  ]
+}

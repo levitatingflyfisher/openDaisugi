@@ -1,0 +1,8 @@
+#rule: osc_title_blocked
+#osc_title: Action Required
+  Would you like to run the following command?
+
+  $ rm -rf target
+
+› 1. Yes, proceed (y)
+  2. No, and tell Codex what to do differently (esc)

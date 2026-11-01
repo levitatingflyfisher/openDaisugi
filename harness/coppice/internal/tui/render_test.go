@@ -8,7 +8,7 @@ import (
 )
 
 func TestRenderFitsTheScreenAndEndsWithThePrompt(t *testing.T) {
-	m := &Model{Rows: []Row{{ID: "a", Label: "gate-refactor", Harness: "claude", State: "blocked", Line: "wants git push --force"}}, NeedYou: 1}
+	m := &Model{Rows: []Row{{ID: "a", Label: "gear-refactor", Harness: "claude", State: "blocked", Line: "wants git push --force"}}, NeedYou: 1}
 	lines := Render(m, 80, 12)
 	if len(lines) != 12 {
 		t.Fatalf("%d lines", len(lines))
@@ -28,7 +28,7 @@ func TestRenderFitsTheScreenAndEndsWithThePrompt(t *testing.T) {
 
 func TestEveryLineIsExactlyColsWide(t *testing.T) {
 	m := &Model{Rows: []Row{
-		{ID: "a", Label: "gate-refactor", Harness: "claude", State: "blocked", Line: "wants git push --force"},
+		{ID: "a", Label: "gear-refactor", Harness: "claude", State: "blocked", Line: "wants git push --force"},
 		{ID: "b", Label: "docs", Harness: "pi", State: "working", Line: "editing README"},
 		{ID: "c", Label: "tests", Harness: "codex", State: "done"},
 		{ID: "d", State: "idle"},
@@ -107,15 +107,15 @@ func TestTheFooterWrapsAndKeepsEveryKey(t *testing.T) {
 // its state counts, and a count that is zero is left out.
 func TestTheRailGroupsByProjectWithCounts(t *testing.T) {
 	m := &Model{Rows: []Row{
-		{ID: "w1:p1", State: "working", Worktree: "/src/trellis"},
+		{ID: "w1:p1", State: "working", Worktree: "/src/trefoil"},
 		{ID: "w1:p2", State: "blocked", Worktree: "/src/glean"},
-		{ID: "w1:p3", State: "idle", Worktree: "/src/trellis"},
+		{ID: "w1:p3", State: "idle", Worktree: "/src/trefoil"},
 	}}
 	out := stripSGR(strings.Join(Render(m, 80, 12), "\n"))
 	glean := strings.Index(out, "▾ glean  1 needs")
-	trellis := strings.Index(out, "▾ trellis  1 working · 1 idle")
-	if glean < 0 || trellis < 0 || trellis > glean {
-		t.Fatalf("want trellis, made first, then glean: %s", out)
+	trefoil := strings.Index(out, "▾ trefoil  1 working · 1 idle")
+	if glean < 0 || trefoil < 0 || trefoil > glean {
+		t.Fatalf("want trefoil, made first, then glean: %s", out)
 	}
 	if strings.Contains(out, "0 ") {
 		t.Fatalf("a zero count shows: %s", out)
@@ -125,13 +125,13 @@ func TestTheRailGroupsByProjectWithCounts(t *testing.T) {
 // A task with a live agent gets a header, and agents with no task group
 // by project after the task groups. A task with no live agent gets none.
 func TestTheRailGroupsByTaskThenProject(t *testing.T) {
-	m := &Model{Tasks: []TaskRow{{ID: "t1", Label: "trellis-fix"}, {ID: "t2", Label: "empty"}}, Rows: []Row{
+	m := &Model{Tasks: []TaskRow{{ID: "t1", Label: "trefoil-fix"}, {ID: "t2", Label: "empty"}}, Rows: []Row{
 		{ID: "w1:p1", State: "idle", Worktree: "/src/glean"},
 		{ID: "w1:p2", State: "working", Task: "t1"},
 		{ID: "w1:p3", State: "blocked", Task: "t1"},
 	}}
 	out := stripSGR(strings.Join(Render(m, 80, 12), "\n"))
-	task := strings.Index(out, "▾ trellis-fix  1 needs · 1 working")
+	task := strings.Index(out, "▾ trefoil-fix  1 needs · 1 working")
 	project := strings.Index(out, "▾ glean  1 idle")
 	if task < 0 || project < 0 || project < task {
 		t.Fatalf("want the task group, then the project group: %s", out)
@@ -149,7 +149,7 @@ func TestHeadersKeepTheirPlaceWhenAStateChanges(t *testing.T) {
 		{ID: "w1:p2", State: "working", Worktree: "/src/b"},
 	}}
 	before := m.groups()
-	m.Event(map[string]any{"pane": "w1:p2", "state": "blocked", "source": "gate"})
+	m.Event(map[string]any{"pane": "w1:p2", "state": "blocked", "source": "warden"})
 	after := m.groups()
 	if before[0].Key != after[0].Key || after[0].Title != "a" {
 		t.Fatalf("groups moved: %v then %v", before, after)
@@ -180,7 +180,7 @@ func TestAHeaderFoldsAndRowsKeepTheirOrder(t *testing.T) {
 	if out := stripSGR(strings.Join(Render(m, 80, 10), "\n")); !strings.Contains(out, "w1:p10") {
 		t.Fatalf("Space did not open the group: %s", out)
 	}
-	m.Event(map[string]any{"pane": "w1:p10", "state": "blocked", "source": "gate"})
+	m.Event(map[string]any{"pane": "w1:p10", "state": "blocked", "source": "warden"})
 	if got := m.treeRows(); got[0].ID != "w1:p2" {
 		t.Fatalf("a state event moved the rows: %v", got)
 	}
@@ -289,9 +289,9 @@ func TestStripSGRRemovesOnlyTheCodes(t *testing.T) {
 
 func TestPeekRendersTheAskAndTheVerdictOnTheirOwnLines(t *testing.T) {
 	m := &Model{Rows: []Row{{ID: "a", Label: "x", State: "blocked"}}}
-	m.OpenPeek("line1\nline2", map[string]any{"tool": "git", "summary": "push --force", "gate": map[string]any{"verdict": "deny", "rule": 3}})
+	m.OpenPeek("line1\nline2", map[string]any{"tool": "git", "summary": "push --force", "warden": map[string]any{"verdict": "deny", "rule": 3}})
 	out := strings.Join(Render(m, 80, 20), "\n")
-	if !strings.Contains(out, "The gate says no") || !strings.Contains(out, "rule 3") {
+	if !strings.Contains(out, "The warden says no") || !strings.Contains(out, "rule 3") {
 		t.Fatalf("verdict missing: %s", out)
 	}
 	lines := Render(m, 80, 20)
@@ -303,7 +303,7 @@ func TestPeekRendersTheAskAndTheVerdictOnTheirOwnLines(t *testing.T) {
 			header = i
 		case strings.HasPrefix(plain, "asks: git: push --force"):
 			ask = i
-		case strings.HasPrefix(plain, "The gate says no, rule 3"):
+		case strings.HasPrefix(plain, "The warden says no, rule 3"):
 			verdict = i
 		}
 	}
@@ -317,19 +317,19 @@ func TestPeekRendersTheAskAndTheVerdictOnTheirOwnLines(t *testing.T) {
 
 func TestPeekWithAnAllowVerdict(t *testing.T) {
 	m := &Model{Rows: []Row{{ID: "a", State: "blocked"}}}
-	m.OpenPeek("", map[string]any{"summary": "ls", "gate": map[string]any{"verdict": "allow", "rule": 1.0}})
+	m.OpenPeek("", map[string]any{"summary": "ls", "warden": map[string]any{"verdict": "allow", "rule": 1.0}})
 	out := strings.Join(Render(m, 80, 20), "\n")
-	if !strings.Contains(out, "The gate says yes") {
+	if !strings.Contains(out, "The warden says yes") {
 		t.Fatalf("allow verdict missing: %s", out)
 	}
 }
 
-func TestPeekWithNoGateShowsNoVerdict(t *testing.T) {
+func TestPeekWithNoWardenShowsNoVerdict(t *testing.T) {
 	m := &Model{Rows: []Row{{ID: "a", State: "blocked"}}}
 	m.OpenPeek("text", map[string]any{"summary": "ls"})
 	out := strings.Join(Render(m, 80, 20), "\n")
-	if strings.Contains(out, "The gate says") {
-		t.Fatalf("a verdict with no gate data: %s", out)
+	if strings.Contains(out, "The warden says") {
+		t.Fatalf("a verdict with no warden data: %s", out)
 	}
 	if !strings.Contains(out, "asks: ls") {
 		t.Fatalf("ask missing: %s", out)
@@ -375,5 +375,37 @@ func TestAPaneLabelDrawsWithNoControlRunes(t *testing.T) {
 		if strings.Contains(stripSGR(l), "\x1b") || strings.Contains(l, "\x07") {
 			t.Fatalf("a control rune reached the screen: %q", l)
 		}
+	}
+}
+
+// O43: the floor's amber line carries both notices pane.list sends: agent
+// work with no fence, and a sandbox that cannot start.
+func TestFloorNoteJoinsTheFenceAndSandboxNotices(t *testing.T) {
+	for _, tc := range []struct {
+		res  map[string]any
+		want string
+	}{
+		{map[string]any{}, ""},
+		{map[string]any{"unconfined": "A."}, "A."},
+		{map[string]any{"unsandboxed": "B."}, "B."},
+		{map[string]any{"unconfined": "A.", "unsandboxed": "B."}, "A. B."},
+	} {
+		if got := floorNote(tc.res); got != tc.want {
+			t.Errorf("%v: %q, want %q", tc.res, got, tc.want)
+		}
+	}
+}
+
+// Plan task 4: the floor keeps the server's unconfined line on screen.
+func TestRenderShowsTheUnconfinedLine(t *testing.T) {
+	m := &Model{Unconfined: "Files are not confined: the warden checks commands."}
+	found := false
+	for _, l := range Render(m, 80, 12) {
+		if strings.Contains(stripSGR(l), "Files are not confined") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("no unconfined line")
 	}
 }

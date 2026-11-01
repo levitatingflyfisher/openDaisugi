@@ -78,6 +78,16 @@ report must say so.
 
 A file is written in one framing. The native envelope and the JSON-RPC 2.0
 form are both described in `../../PROTOCOL.md`. `pane-create.jsonl`,
-`flow.jsonl`, `fork.jsonl`, `notes.jsonl`, `tasks.jsonl` and `view-only.jsonl` are native. `jsonrpc.jsonl` carries the
+`flow.jsonl`, `fork.jsonl`, `notes.jsonl`, `tasks.jsonl`, `view-only.jsonl` and `allotment.jsonl` are native. `jsonrpc.jsonl` carries the
 `pane-create.jsonl` cases in JSON-RPC form. `acp-adjacent.jsonl` is JSON-RPC. It sends the verbs that
 sit beside four ACP methods.
+
+## What `allotment.jsonl` needs
+
+`allotment.jsonl` needs a server whose policy source gives the default policy
+and one card: gpu `0` on host `box`, 10000 MiB, backend `ollama`, no endpoint.
+A coppice server reads that source by running `daisugi allotment config
+--json`. The Go replay points `COPPICE_DAISUGI_BIN` at a script that prints it
+(`fakeDaisugi` in `internal/proto/conformance_test.go`), so it never runs a
+real `daisugi`. A replay in another language must do the same. With no
+endpoint on the card, the server reads no model server.

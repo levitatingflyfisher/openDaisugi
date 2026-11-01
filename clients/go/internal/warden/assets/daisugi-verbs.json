@@ -1,0 +1,736 @@
+{
+ "version": 1,
+ "help": [
+  "--help",
+  "-h"
+ ],
+ "commands": {
+  "agent-profiles": {
+   "subs": {
+    "bundle": {
+     "mark": "write"
+    },
+    "list": {
+     "mark": "read"
+    }
+   }
+  },
+  "allotment": {
+   "subs": {
+    "ads": {
+     "mark": "read"
+    },
+    "claim": {
+     "mark": "write"
+    },
+    "config": {
+     "mark": "read"
+    },
+    "door": {
+     "mark": "write"
+    },
+    "grants": {
+     "mark": "read"
+    },
+    "release": {
+     "mark": "write"
+    },
+    "renew": {
+     "mark": "write"
+    },
+    "run": {
+     "mark": "write"
+    },
+    "status": {
+     "mark": "read"
+    },
+    "statusline": {
+     "mark": "read"
+    },
+    "tokens": {
+     "mark": "read"
+    }
+   }
+  },
+  "backup": {
+   "mark": "write"
+  },
+  "batch": {
+   "subs": {
+    "prove": {
+     "mark": "read"
+    }
+   }
+  },
+  "bench": {
+   "mark": "write"
+  },
+  "calls": {
+   "mark": "read"
+  },
+  "config": {
+   "mark": "read"
+  },
+  "conformance": {
+   "subs": {
+    "bench": {
+     "mark": "write"
+    },
+    "export": {
+     "mark": "write"
+    },
+    "run": {
+     "mark": "write"
+    },
+    "serve": {
+     "mark": "write"
+    }
+   }
+  },
+  "coppice": {
+   "subs": {
+    "attach": {
+     "mark": "write"
+    },
+    "backends": {
+     "mark": "read"
+    },
+    "close": {
+     "mark": "write"
+    },
+    "floor": {
+     "mark": "write"
+    },
+    "herdr-bridge": {
+     "mark": "write"
+    },
+    "list": {
+     "mark": "read"
+    },
+    "prompt": {
+     "mark": "write"
+    },
+    "read": {
+     "mark": "read"
+    },
+    "send-keys": {
+     "mark": "write"
+    },
+    "spawn": {
+     "mark": "write"
+    },
+    "task": {
+     "mark": "write"
+    },
+    "wait": {
+     "mark": "read"
+    }
+   }
+  },
+  "dag": {
+   "subs": {
+    "compile": {
+     "mark": "write",
+     "reads_with": [
+      "--dry-run"
+     ]
+    },
+    "export-json": {
+     "mark": "read"
+    },
+    "inspect": {
+     "mark": "read"
+    }
+   }
+  },
+  "dashboard": {
+   "mark": "read"
+  },
+  "distill-repeats": {
+   "mark": "write"
+  },
+  "fence": {
+   "mark": "write"
+  },
+  "gardener": {
+   "subs": {
+    "merge": {
+     "mark": "write"
+    },
+    "prune": {
+     "mark": "write"
+    },
+    "run": {
+     "mark": "write"
+    },
+    "status": {
+     "mark": "read"
+    },
+    "watch": {
+     "mark": "write"
+    }
+   }
+  },
+  "generate-envelope": {
+   "mark": "write"
+  },
+  "graft": {
+   "subs": {
+    "install": {
+     "mark": "write"
+    },
+    "remove": {
+     "mark": "write"
+    },
+    "status": {
+     "mark": "read"
+    }
+   }
+  },
+  "help": {
+   "mark": "read"
+  },
+  "hook": {
+   "subs": {
+    "auto-tend": {
+     "mark": "write"
+    },
+    "list": {
+     "mark": "read"
+    },
+    "record": {
+     "mark": "write"
+    },
+    "report": {
+     "mark": "write"
+    },
+    "to-trace": {
+     "mark": "write"
+    }
+   }
+  },
+  "improve": {
+   "subs": {
+    "apply": {
+     "mark": "write"
+    },
+    "calls": {
+     "mark": "read",
+     "writes_with": [
+      "--propose"
+     ]
+    },
+    "list": {
+     "mark": "read"
+    },
+    "revert": {
+     "mark": "write"
+    }
+   }
+  },
+  "install": {
+   "mark": "write"
+  },
+  "job": {
+   "subs": {
+    "answer": {
+     "mark": "write"
+    },
+    "improve": {
+     "mark": "write"
+    },
+    "run": {
+     "mark": "write"
+    },
+    "runs": {
+     "mark": "read"
+    },
+    "validate": {
+     "mark": "read"
+    }
+   }
+  },
+  "journal": {
+   "subs": {
+    "ingest": {
+     "mark": "write"
+    },
+    "parse": {
+     "mark": "write"
+    },
+    "replay": {
+     "mark": "read"
+    },
+    "search": {
+     "mark": "read"
+    },
+    "stats": {
+     "mark": "read"
+    }
+   }
+  },
+  "lora": {
+   "subs": {
+    "export": {
+     "mark": "write"
+    },
+    "train": {
+     "mark": "write"
+    }
+   }
+  },
+  "mcp": {
+   "subs": {
+    "fenced-step": {
+     "mark": "write"
+    },
+    "serve": {
+     "mark": "write"
+    }
+   }
+  },
+  "metrics": {
+   "mark": "write"
+  },
+  "models": {
+   "subs": {
+    "list": {
+     "mark": "read"
+    },
+    "pin": {
+     "mark": "write"
+    },
+    "search": {
+     "mark": "read"
+    },
+    "use": {
+     "mark": "write"
+    }
+   }
+  },
+  "modules": {
+   "mark": "read"
+  },
+  "onboard": {
+   "mark": "write"
+  },
+  "orchestrate": {
+   "mark": "write"
+  },
+  "pack": {
+   "subs": {
+    "bundle": {
+     "mark": "write"
+    },
+    "install": {
+     "mark": "write"
+    },
+    "list": {
+     "mark": "read"
+    },
+    "remove": {
+     "mark": "write"
+    },
+    "run": {
+     "mark": "write"
+    },
+    "status": {
+     "mark": "read"
+    }
+   }
+  },
+  "pando": {
+   "subs": {
+    "append": {
+     "mark": "write"
+    },
+    "branch": {
+     "mark": "write"
+    },
+    "branches": {
+     "mark": "read"
+    },
+    "close": {
+     "mark": "write"
+    },
+    "context": {
+     "mark": "read"
+    },
+    "date": {
+     "mark": "read"
+    },
+    "flatten": {
+     "mark": "write",
+     "reads_with": [
+      "--dry-run"
+     ]
+    },
+    "follow": {
+     "mark": "write"
+    },
+    "hook": {
+     "mark": "write"
+    },
+    "import": {
+     "mark": "write",
+     "reads_with": [
+      "--dry-run"
+     ],
+     "writes_with": [
+      "--propose",
+      "--accept",
+      "--pause",
+      "--resume"
+     ]
+    },
+    "log": {
+     "mark": "read"
+    },
+    "migrate": {
+     "mark": "write"
+    },
+    "pending": {
+     "mark": "read"
+    },
+    "profile": {
+     "mark": "write",
+     "read_when_bare": true
+    },
+    "recall": {
+     "mark": "read"
+    },
+    "serve": {
+     "mark": "read"
+    },
+    "status": {
+     "mark": "read"
+    },
+    "stores": {
+     "mark": "read"
+    },
+    "tend": {
+     "mark": "write",
+     "reads_with": [
+      "--dry-run",
+      "--show-profile",
+      "--trial"
+     ],
+     "files": [
+      "--report",
+      "--pairs"
+     ]
+    },
+    "usage": {
+     "mark": "read"
+    },
+    "view": {
+     "mark": "read"
+    },
+    "zoom": {
+     "mark": "read"
+    }
+   }
+  },
+  "pathways": {
+   "subs": {
+    "delete": {
+     "mark": "write"
+    },
+    "export": {
+     "mark": "write"
+    },
+    "import": {
+     "mark": "write"
+    },
+    "list": {
+     "mark": "read"
+    },
+    "scrub-prompts": {
+     "mark": "write"
+    },
+    "show": {
+     "mark": "read"
+    },
+    "stats": {
+     "mark": "read"
+    }
+   }
+  },
+  "rank": {
+   "subs": {
+    "choose": {
+     "mark": "write"
+    },
+    "fit": {
+     "mark": "write"
+    },
+    "judge": {
+     "mark": "write"
+    },
+    "judges": {
+     "mark": "read"
+    },
+    "pivot": {
+     "mark": "read",
+     "writes_with": [
+      "--apply"
+     ]
+    },
+    "queue": {
+     "mark": "read"
+    },
+    "record": {
+     "mark": "write"
+    },
+    "show": {
+     "mark": "read"
+    }
+   }
+  },
+  "recipe": {
+   "subs": {
+    "apply": {
+     "mark": "read",
+     "writes_with": [
+      "--yes",
+      "-y"
+     ]
+    },
+    "list": {
+     "mark": "read"
+    },
+    "revert": {
+     "mark": "read",
+     "writes_with": [
+      "--yes",
+      "-y"
+     ]
+    },
+    "show": {
+     "mark": "read"
+    }
+   }
+  },
+  "registry": {
+   "subs": {
+    "init": {
+     "mark": "write"
+    },
+    "publish": {
+     "mark": "write"
+    },
+    "pull": {
+     "mark": "write"
+    },
+    "pull-and-tend": {
+     "mark": "write"
+    },
+    "status": {
+     "mark": "read"
+    }
+   }
+  },
+  "release": {
+   "subs": {
+    "keygen": {
+     "mark": "write"
+    },
+    "sign": {
+     "mark": "write"
+    },
+    "verify": {
+     "mark": "read"
+    }
+   }
+  },
+  "restore": {
+   "mark": "write"
+  },
+  "route": {
+   "mark": "read"
+  },
+  "router": {
+   "subs": {
+    "label": {
+     "mark": "write"
+    },
+    "report": {
+     "mark": "write"
+    },
+    "serve": {
+     "mark": "write"
+    },
+    "status": {
+     "mark": "read"
+    },
+    "stop": {
+     "mark": "write"
+    }
+   }
+  },
+  "run": {
+   "mark": "write"
+  },
+  "setup": {
+   "mark": "read"
+  },
+  "start": {
+   "mark": "write"
+  },
+  "status": {
+   "mark": "read"
+  },
+  "steward": {
+   "subs": {
+    "cost": {
+     "mark": "read"
+    },
+    "inbox": {
+     "mark": "read"
+    },
+    "ledger": {
+     "mark": "read"
+    },
+    "note-open": {
+     "mark": "read"
+    },
+    "notes": {
+     "mark": "write"
+    },
+    "run-once": {
+     "mark": "write"
+    },
+    "send": {
+     "mark": "write"
+    },
+    "serve": {
+     "mark": "write"
+    },
+    "shadow": {
+     "mark": "write"
+    },
+    "shape": {
+     "mark": "write"
+    }
+   }
+  },
+  "tend": {
+   "mark": "write"
+  },
+  "tiers": {
+   "subs": {
+    "setup": {
+     "mark": "write"
+    },
+    "stats": {
+     "mark": "read"
+    }
+   }
+  },
+  "tree": {
+   "subs": {
+    "adopt": {
+     "mark": "write"
+    },
+    "answer": {
+     "mark": "write"
+    },
+    "check": {
+     "mark": "read"
+    },
+    "end": {
+     "mark": "write"
+    },
+    "prune-branches": {
+     "mark": "write"
+    },
+    "root": {
+     "mark": "write"
+    },
+    "run": {
+     "mark": "write"
+    },
+    "spawn": {
+     "mark": "write"
+    },
+    "status": {
+     "mark": "read"
+    }
+   }
+  },
+  "verify": {
+   "mark": "read"
+  },
+  "viz": {
+   "mark": "write"
+  },
+  "voice": {
+   "subs": {
+    "arm": {
+     "mark": "write"
+    },
+    "disarm": {
+     "mark": "write"
+    },
+    "ptt": {
+     "mark": "write"
+    },
+    "serve": {
+     "mark": "write"
+    },
+    "status": {
+     "mark": "read"
+    }
+   }
+  },
+  "warden": {
+   "subs": {
+    "approve": {
+     "mark": "write"
+    },
+    "arm": {
+     "mark": "write"
+    },
+    "audit": {
+     "mark": "read"
+    },
+    "check": {
+     "mark": "read"
+    },
+    "disarm": {
+     "mark": "write"
+    },
+    "init": {
+     "mark": "write"
+    },
+    "proposals": {
+     "mark": "read"
+    },
+    "register": {
+     "mark": "write"
+    },
+    "replay": {
+     "mark": "read"
+    },
+    "report": {
+     "mark": "read"
+    },
+    "schemas": {
+     "mark": "write"
+    },
+    "serve": {
+     "mark": "write"
+    },
+    "settings": {
+     "mark": "read"
+    },
+    "status": {
+     "mark": "read"
+    }
+   }
+  },
+  "weave": {
+   "mark": "write"
+  }
+ }
+}

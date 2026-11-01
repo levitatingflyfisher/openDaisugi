@@ -5,10 +5,10 @@
 
 use std::process::Command;
 
-use super::gateroot::{join, path_str};
+use super::wardenroot::{join, path_str};
 use super::{exit, parse_args, Env, Opt, Res, Stop};
-use crate::gate::py::text::{repr, strip};
-use crate::gate::pyjson::{dumps, py_str, Value};
+use crate::warden::py::text::{repr, strip};
+use crate::warden::pyjson::{dumps, py_str, Value};
 use crate::lerr::{LErr, PyError};
 use crate::pathways::store::Store as LocalStore;
 use crate::registry::{self, called_process_error, look_path, no_git, Options};
@@ -363,7 +363,7 @@ impl Env {
         drop(s);
         self.out(&format!("pulled; {n} new pathway(s) cached\n"));
         let data_dir = path_str(&p.str("--data-dir", &self.data_home()));
-        if let Some(rep) = self.run_tend_quiet(&data_dir)? {
+        if let Some(rep) = self.run_tend_quiet(&data_dir, super::tendcmd::DEFAULT_MODEL)? {
             self.out(&format!(
                 "tend: created={} updated={} skipped={}\n",
                 rep.rep.created, rep.rep.updated, rep.rep.skipped

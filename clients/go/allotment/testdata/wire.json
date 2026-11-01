@@ -1,0 +1,332 @@
+{
+  "claim_request": {
+    "holder": "follower",
+    "gpu": "0",
+    "model": "gemma4-12b:q4_0",
+    "band": "scavenger",
+    "vram_mb": 6870
+  },
+  "claim_granted": {
+    "granted": true,
+    "lease": {
+      "token": 1,
+      "epoch": 0,
+      "host": "box",
+      "gpu": "0",
+      "owner": "local:pando",
+      "holder": "follower",
+      "band": "scavenger",
+      "share": 1,
+      "yield": "interruptible",
+      "acquired_at": "2026-11-08T12:00:00Z",
+      "expires_at": "2026-11-08T12:01:00Z",
+      "model": "gemma4-12b:q4_0",
+      "vram_mb": 6870,
+      "state": "held",
+      "remaining_s": 60,
+      "renew_in_s": 5
+    },
+    "card": {
+      "host": "box",
+      "gpu": "0",
+      "endpoint": "http://127.0.0.1:11435",
+      "backend": "ollama",
+      "vram_total_mb": 10000,
+      "models": [
+        "gemma4-12b:q4_0",
+        "granite4.2:8b"
+      ]
+    },
+    "resident": [
+      {
+        "model": "gemma4-12b:q4_0",
+        "vram_mb": 6870
+      }
+    ],
+    "resident_source": "observed",
+    "now": "2026-11-08T12:00:00Z"
+  },
+  "claim_queued": {
+    "granted": false,
+    "queued": {
+      "seq": 2,
+      "enqueued_at": "2026-11-08T12:00:40Z",
+      "expires_at": "2026-11-08T12:01:40Z",
+      "gpu": "0",
+      "owner": "pane:w1:p12",
+      "holder": "bench-x",
+      "band": "lead",
+      "share": 1,
+      "due_at": "2026-11-08T13:00:40Z",
+      "estimate_s": 2400,
+      "yield": "hold",
+      "model": "granite4.2:8b",
+      "vram_mb": 0,
+      "reserved": true,
+      "position": 1,
+      "wait_s": 0,
+      "bucket": 4
+    },
+    "retry_in_s": 20,
+    "notes": [
+      "band lowered to lead"
+    ],
+    "card": {
+      "host": "box",
+      "gpu": "0",
+      "endpoint": "http://127.0.0.1:11435",
+      "backend": "ollama",
+      "vram_total_mb": 10000,
+      "models": [
+        "gemma4-12b:q4_0",
+        "granite4.2:8b"
+      ]
+    },
+    "resident": [
+      {
+        "model": "gemma4-12b:q4_0",
+        "vram_mb": 6870
+      }
+    ],
+    "resident_source": "observed",
+    "now": "2026-11-08T12:00:40Z"
+  },
+  "claim_refused": {
+    "refused": {
+      "code": "low_ram",
+      "message": "this machine could not read its free RAM, so it takes no remote claim."
+    },
+    "granted": false,
+    "now": "2026-11-08T12:00:45Z"
+  },
+  "renew_request": {
+    "token": 1,
+    "load_s": 2
+  },
+  "renew_yielding": {
+    "lease": {
+      "token": 1,
+      "epoch": 0,
+      "host": "box",
+      "gpu": "0",
+      "owner": "local:pando",
+      "holder": "follower",
+      "band": "scavenger",
+      "share": 1,
+      "yield": "interruptible",
+      "acquired_at": "2026-11-08T12:00:00Z",
+      "expires_at": "2026-11-08T12:01:45Z",
+      "model": "gemma4-12b:q4_0",
+      "vram_mb": 6870,
+      "state": "yielding",
+      "yield_by": "2026-11-08T12:01:10Z",
+      "remaining_s": 60,
+      "renew_in_s": 5,
+      "yield_in_s": 25
+    },
+    "now": "2026-11-08T12:00:45Z"
+  },
+  "renew_lost": {
+    "refused": {
+      "code": "lease_lost",
+      "message": "lease 99 is gone: it ran out, or it was revoked."
+    },
+    "now": "2026-11-08T12:00:45Z"
+  },
+  "release_request": {
+    "token": 1
+  },
+  "release_reply": {
+    "unload": true,
+    "model": "gemma4-12b:q4_0",
+    "endpoint": "http://127.0.0.1:11435",
+    "backend": "ollama",
+    "now": "2026-11-08T12:00:46Z"
+  },
+  "status": {
+    "epoch": 0,
+    "now": "2026-11-08T12:00:45Z",
+    "cards": [
+      {
+        "host": "box",
+        "gpu": "0",
+        "vram_total_mb": 10000,
+        "vram_free_mb": 3130,
+        "loaded": [
+          {
+            "model": "gemma4-12b:q4_0",
+            "vram_mb": 6870
+          }
+        ],
+        "resident_source": "observed",
+        "leases": [
+          {
+            "token": 1,
+            "epoch": 0,
+            "host": "box",
+            "gpu": "0",
+            "owner": "local:pando",
+            "holder": "follower",
+            "band": "scavenger",
+            "share": 1,
+            "yield": "interruptible",
+            "acquired_at": "2026-11-08T12:00:00Z",
+            "expires_at": "2026-11-08T12:01:45Z",
+            "model": "gemma4-12b:q4_0",
+            "vram_mb": 6870,
+            "state": "yielding",
+            "yield_by": "2026-11-08T12:01:10Z",
+            "held_s": 45,
+            "remaining_s": 60,
+            "grace_s": 25
+          }
+        ],
+        "queue": [
+          {
+            "seq": 2,
+            "enqueued_at": "2026-11-08T12:00:40Z",
+            "expires_at": "2026-11-08T12:01:40Z",
+            "gpu": "0",
+            "owner": "pane:w1:p12",
+            "holder": "bench-x",
+            "band": "lead",
+            "share": 1,
+            "due_at": "2026-11-08T13:00:40Z",
+            "estimate_s": 2400,
+            "yield": "hold",
+            "model": "granite4.2:8b",
+            "vram_mb": 0,
+            "reserved": true,
+            "position": 1,
+            "wait_s": 5,
+            "bucket": 4
+          }
+        ],
+        "next_release_s": 25,
+        "next_release_why": "yield"
+      }
+    ],
+    "yields": [
+      {
+        "at": "2026-11-08T12:00:40Z",
+        "gpu": "0",
+        "token": 1,
+        "owner": "local:pando",
+        "holder": "follower",
+        "band": "scavenger",
+        "yield": "interruptible",
+        "held_s": 40,
+        "waiter_owner": "pane:w1:p12",
+        "waiter_holder": "bench-x",
+        "waiter_band": "lead",
+        "rule": "preempt"
+      }
+    ],
+    "notes": [
+      "the arbiter runs the default policy: daisugi allotment config did not answer."
+    ]
+  },
+  "ads": {
+    "ads": [
+      {
+        "host": "box",
+        "gpu": "0",
+        "endpoint": "http://127.0.0.1:11435",
+        "backend": "ollama",
+        "vram_total_mb": 10000,
+        "vram_free_mb": 3130,
+        "ram_free_mb": 21480,
+        "resident": [
+          "gemma4-12b:q4_0"
+        ],
+        "resident_source": "observed",
+        "models": [
+          "gemma4-12b:q4_0",
+          "granite4.2:8b"
+        ],
+        "owner_at_keyboard": true,
+        "place": "house",
+        "offered": true,
+        "remote_ceiling": "scavenger",
+        "queue_depth": 1,
+        "epoch": 0
+      }
+    ],
+    "now": "2026-11-08T12:00:45Z"
+  },
+  "config": {
+    "mode": "auto",
+    "policy": {
+      "ttl_s": 60,
+      "notice_s": 5,
+      "grace_lead_s": 60,
+      "grace_scavenger_s": 30,
+      "grace_idle_s": 30,
+      "min_run_s": 30,
+      "age_full_s": 600,
+      "usage_half_life_s": 14400,
+      "switch_cost_s": 60,
+      "max_hold_s": 1800,
+      "max_declared_hold_s": 7200,
+      "scavenger_floor_s": 7200,
+      "scavenger_floor_window_s": 600,
+      "weight_fairshare": 1,
+      "weight_age": 1,
+      "offered": true,
+      "remote_ceiling": "scavenger",
+      "place": "house",
+      "min_ram_free_mb": 4096,
+      "ram_budget_mb": 0,
+      "ram_reserve_mb": 6000,
+      "owners": {
+        "local:phone": {
+          "share": 1,
+          "ceiling": "interactive"
+        }
+      }
+    },
+    "cards": [
+      {
+        "host": "box",
+        "gpu": "0",
+        "endpoint": "http://127.0.0.1:11435",
+        "backend": "ollama",
+        "vram_total_mb": 10000,
+        "models": [
+          "gemma4-12b:q4_0",
+          "granite4.2:8b"
+        ]
+      }
+    ]
+  },
+  "release_run": {
+    "token": 7,
+    "run": {
+      "kind": "go test",
+      "peak_mb": 1180,
+      "end": "self"
+    }
+  },
+  "grant_request": {
+    "kind": "go test",
+    "fallback_mb": 2048
+  },
+  "grant_reply": {
+    "mb": 1792,
+    "runs": 3,
+    "now": "2026-11-08T12:00:46Z"
+  },
+  "grants": {
+    "kinds": [
+      {
+        "kind": "go test",
+        "runs": 3,
+        "natural": 3,
+        "killed": 0,
+        "peak_mb": 1180,
+        "grant_mb": 1792
+      }
+    ],
+    "now": "2026-11-08T12:00:46Z"
+  }
+}

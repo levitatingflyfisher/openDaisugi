@@ -67,8 +67,8 @@ func TestNewWithAnAmbiguousProjectNameRefusesAndListsThePaths(t *testing.T) {
 	t.Setenv("COPPICE_NO_AUTOSTART", "1")
 	saveFakeh(t)
 	parentA, parentB := t.TempDir(), t.TempDir()
-	projectA := filepath.Join(parentA, "trellis")
-	projectB := filepath.Join(parentB, "trellis")
+	projectA := filepath.Join(parentA, "trefoil")
+	projectB := filepath.Join(parentB, "trefoil")
 	if err := os.MkdirAll(projectA, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestNewWithAnAmbiguousProjectNameRefusesAndListsThePaths(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	code, _, errb := openCLI(t, sock, dir, "new", "trellis")
+	code, _, errb := openCLI(t, sock, dir, "new", "trefoil")
 	if code != 1 {
 		t.Fatalf("exit %d, want 1: %s", code, errb)
 	}

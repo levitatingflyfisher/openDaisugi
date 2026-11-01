@@ -1,14 +1,14 @@
 // Package claude runs Claude Code headlessly and normalises its stream-json
-// into coppice events. The gate still decides: an event here says working, and
-// a source: gate report saying blocked outranks it.
+// into coppice events. The warden still decides: an event here says working, and
+// a source: warden report saying blocked outranks it.
 //
 // This adapter never emits state "blocked". In -p mode, Claude's own
 // permission decisions do not surface on this stream at all - they go through
-// the gate hook (COPPICE_SOCK/COPPICE_PANE, wired by rule (a) below), which is
-// what reports blocked, with source gate, when it has something to report. No
+// the warden hook (COPPICE_SOCK/COPPICE_PANE, wired by rule (a) below), which is
+// what reports blocked, with source warden, when it has something to report. No
 // recorded fixture this package's tests replay carries a permission message,
 // so no wire shape for one has been invented here; a claude pane's only path
-// to blocked is the gate, not this file.
+// to blocked is the warden, not this file.
 //
 // Model text (Event.Text) is written into the pane's grid raw, unescaped -
 // rule (d) of pane.Adapter requires this file to say which choice it made.
@@ -29,6 +29,8 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 
 	"github.com/opendaisugi/coppice/internal/adapters"
 	"github.com/opendaisugi/coppice/internal/pane"
@@ -95,6 +97,7 @@ type proc struct {
 	cmd    *exec.Cmd
 	cancel context.CancelFunc
 	stdin  io.WriteCloser
+	outR   *os.File
 
 	events    chan pane.Event // the relay is the only sender and the only closer
 	stop      chan struct{}   // closed by Stop, once
@@ -102,6 +105,7 @@ type proc struct {
 	relayDone chan struct{} // closed by relay when events is closed
 
 	mu        sync.Mutex
+	writeMu   sync.Mutex
 	sessionID string
 }
 
@@ -123,7 +127,8 @@ func (adapter) Start(ctx context.Context, o pane.StartOpts, _ *pane.Grid) (pane.
 	name, args := pane.Wrapped(o.Wrap, binary(), argv)
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = o.Cwd
-	// Rule (a): this is the only path by which the gate hook finds
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// Rule (a): this is the only path by which the warden hook finds
 	// COPPICE_SOCK and COPPICE_PANE.
 	cmd.Env = pane.BuildEnv(os.Environ(), o.Env, o.Sock, o.PaneID, o.DataDir)
 
@@ -132,20 +137,24 @@ func (adapter) Start(ctx context.Context, o pane.StartOpts, _ *pane.Grid) (pane.
 		cancel()
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	outR, outW, err := os.Pipe()
 	if err != nil {
 		cancel()
 		return nil, err
 	}
+	cmd.Stdout = outW
 	cmd.Stderr = os.Stderr
 
 	if err := cmd.Start(); err != nil {
 		cancel()
+		outR.Close()
+		outW.Close()
 		return nil, fmt.Errorf("cannot start %s: %w", binary(), err)
 	}
+	outW.Close()
 
 	p := &proc{
-		cmd: cmd, cancel: cancel, stdin: stdin,
+		cmd: cmd, cancel: cancel, stdin: stdin, outR: outR,
 		events:    make(chan pane.Event, eventsBufferSize),
 		stop:      make(chan struct{}),
 		relayDone: make(chan struct{}),
@@ -155,7 +164,7 @@ func (adapter) Start(ctx context.Context, o pane.StartOpts, _ *pane.Grid) (pane.
 		// binary would send again on resume only confirms it.
 		p.sessionID = o.Resume
 	}
-	go p.relay(stdout)
+	go p.relay(outR)
 	return p, nil
 }
 
@@ -221,14 +230,15 @@ readLoop:
 	// actually is, and reap it so it does not become a zombie.
 	p.cancel()
 	if p.cmd.Process != nil {
+		if pid := p.cmd.Process.Pid; pid > 1 {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+		}
 		_ = p.cmd.Process.Kill()
 	}
-	// Wait always populates ProcessState once the process was actually
-	// started, which Start already guarantees by the time relay runs - so
-	// Wait's own returned error, once distinct from a nil ProcessState, is
-	// unreachable here and named nothing the ProcessState branch below does
-	// not already cover.
 	_ = p.cmd.Wait()
+	if p.outR != nil {
+		_ = p.outR.Close()
+	}
 
 	detail := "claude exited"
 	if !requested && p.cmd.ProcessState != nil {
@@ -462,7 +472,9 @@ func (p *proc) Prompt(text string) error {
 	if err != nil {
 		return err
 	}
+	p.writeMu.Lock()
 	_, err = p.stdin.Write(append(b, '\n'))
+	p.writeMu.Unlock()
 	return err
 }
 
@@ -481,7 +493,9 @@ func (p *proc) WriteStdin(b []byte) error {
 	if err := p.stoppedErr(); err != nil {
 		return err
 	}
+	p.writeMu.Lock()
 	_, err := p.stdin.Write(b)
+	p.writeMu.Unlock()
 	return err
 }
 
@@ -508,20 +522,29 @@ func (p *proc) SessionID() (string, bool) {
 	return p.sessionID, p.sessionID != ""
 }
 
-// Stop signals, cancels and kills, then waits for the relay to actually close
-// Events(): closing it here itself, instead of waiting for the relay to do
-// it, is exactly the race rule (c) forbids. stopOnce makes a second Stop (the
-// pump's own terminal-close path calls Stop again after an adapter-sent
-// EvEnd; a caller may also call it directly) a safe no-op past the first.
+// Stop signals, cancels and kills the entire process group, then waits for the
+// relay to close Events(), forcing outR closed after a bounded grace window if
+// a detached grandchild keeps stdout open.
 func (p *proc) Stop() error {
 	p.stopOnce.Do(func() {
 		close(p.stop)
 		p.cancel()
 		_ = p.stdin.Close()
 		if p.cmd.Process != nil {
+			if pid := p.cmd.Process.Pid; pid > 1 {
+				_ = syscall.Kill(-pid, syscall.SIGKILL)
+			}
 			_ = p.cmd.Process.Kill()
 		}
 	})
-	<-p.relayDone
-	return nil
+	select {
+	case <-p.relayDone:
+		return nil
+	case <-time.After(time.Second):
+		if p.outR != nil {
+			_ = p.outR.Close()
+		}
+		<-p.relayDone
+		return nil
+	}
 }

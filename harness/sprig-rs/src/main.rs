@@ -1,5 +1,5 @@
 //! sprig: a minimal, automatable coding-agent harness with a fail-closed
-//! gate. The thin binary; the harness is the library.
+//! warden. The thin binary; the harness is the library.
 
 use sprig::agent::Model;
 use sprig::cli::ModelOptions;
@@ -37,6 +37,13 @@ fn main() {
             (m.no_tools, m.system, m.system_set) = (o.no_tools, o.system.clone(), o.system_set);
             m.extra = o.extra.clone();
             return Ok(Box::new(m));
+        }
+        if o.wire != "claude-code" {
+            return Err(format!(
+                "--wire {}: not supported by sprig-rs yet (use Go sprig or --wire claude-code/anthropic/openai)",
+                o.wire
+            )
+            .into_bytes());
         }
         let mut m = ClaudeCodeModel::new();
         if !o.model.is_empty() {

@@ -48,10 +48,55 @@ func manifestDetail(r detect.Result) string {
 // IsTrustDetail reports whether a state detail came from the trust rule.
 func IsTrustDetail(detail string) bool { return proto.IsTrustDetail(detail) }
 
-// pasteGap, in foreman.go, is also the pause between a prompt's text and
+// pasteGap, in steward.go, is also the pause between a prompt's text and
 // its Enter. Claude Code reads a burst that ends in CR as a paste and
 // keeps the CR as a new line in the input box. A separate Enter after a
 // short pause submits it.
+
+// readsPastes reports whether pane id runs a harness on a pty. Such a
+// program reads a burst of input as a paste. Claude Code keeps a CR at the
+// end of one as a new line. Hermes reads an Enter less than 50 ms after
+// other input as a line break, and after a second such Enter the message
+// stays in its input (hermes_cli/cli_enter_burst.py at v0.23.0). So every
+// Enter the server writes to such a pane is a key press of its own.
+func (s *Server) readsPastes(id string, lp *LivePane) bool {
+	if lp.PTY == nil {
+		return false
+	}
+	rec, ok := s.tree.Pane(id)
+	return ok && (rec.Harness != "" || isHermes(rec))
+}
+
+// typeLine writes text to the pane, then Enter as a key press of its own.
+func (lp *LivePane) typeLine(text string) error {
+	if text != "" {
+		if err := lp.write([]byte(text)); err != nil {
+			return err
+		}
+	}
+	return lp.pressEnter()
+}
+
+// enterRounds is how many times pressEnter waits again because more input
+// went to the pane while it waited. Past it the Enter goes, so steady
+// typing into a pane cannot hold an Enter back for ever.
+const enterRounds = 4
+
+// pressEnter writes Enter no sooner than pasteGap after the last write to
+// the pane, whoever made that write. One Enter goes at a time, so two
+// callers never put two of them inside one gap.
+func (lp *LivePane) pressEnter() error {
+	lp.enterMu.Lock()
+	defer lp.enterMu.Unlock()
+	for range enterRounds {
+		wait := pasteGap - time.Since(time.Unix(0, lp.lastInput.Load()))
+		if wait <= 0 {
+			break
+		}
+		time.Sleep(wait)
+	}
+	return lp.write([]byte("\r"))
+}
 
 // resubmitWait is how long after the Enter the server looks at the input
 // box again. When the box still holds the start of the text, the Enter was
@@ -139,8 +184,11 @@ type promptQueue struct {
 
 // promptFields is what New sets up for the prompt queues.
 type promptFields struct {
-	promptMu  sync.Mutex
-	prompts   map[string]*promptQueue
+	promptMu sync.Mutex
+	prompts  map[string]*promptQueue
+	// parked is the prompts kept for a pane that ended and comes back by
+	// itself, by the ended pane's id. See promptstore.go.
+	parked    map[string][]savedPrompt
 	detectSet *detect.Set
 	// promptSending is true while a pane gets a prompt, from its text to
 	// the check for a second Enter. A second prompt waits for it.
@@ -195,8 +243,19 @@ func (s *Server) setDetectSet(set *detect.Set) {
 
 // screenVerdict reads pane id's screen against its harness's manifest. ok
 // is false when the pane is no pty pane, has no harness or no manifest, or
-// no manifest tick runs. Then the prompt gate does not apply.
+// no manifest tick runs. Then the prompt warden does not apply.
 func (s *Server) screenVerdict(id string) (detect.Result, bool) {
+	return s.screenRead(id, false)
+}
+
+// screenRaw is the manifest's own verdict on pane id's screen. A pane that
+// waits on background agents reads working here, where the prompt warden
+// reads it ready. The sleep watch uses this: such a pane must not sleep.
+func (s *Server) screenRaw(id string) (detect.Result, bool) {
+	return s.screenRead(id, true)
+}
+
+func (s *Server) screenRead(id string, raw bool) (detect.Result, bool) {
 	s.promptMu.Lock()
 	set := s.detectSet
 	s.promptMu.Unlock()
@@ -219,8 +278,36 @@ func (s *Server) screenVerdict(id string) (detect.Result, bool) {
 	if err != nil {
 		return detect.Result{State: detect.StateUnknown}, true
 	}
-	return c.Evaluate(in), true
+	v := c.Evaluate(in)
+	if !raw && v.Matched && backgroundWaitRules[v.RuleID] {
+		// The turn has ended and the harness waits on work it started in
+		// the background. The floor shows that as working, and it is. But
+		// the input box under that line takes text, so the prompt warden
+		// reads the screen without the line: ready when the input box
+		// shows, and working as before when it does not. An idle window
+		// title alone is not an input box.
+		under := c.EvaluateWithout(in, backgroundWaitRules)
+		if under.VisibleIdle && under.Region == inputBoxRegion {
+			return under, true
+		}
+	}
+	return v, true
 }
+
+// backgroundWaitRules are the manifest rules that read a pane as working
+// only because it waits on agents it started in the background. Such a
+// pane has ended its turn. On the floor of 9 November 2026 a lead in that
+// state held five stop orders in its queue for 25 minutes: a queue waits
+// on a working pane with no limit, and the pane read working for as long
+// as the agent ran. A turn that is still running is another rule and still
+// holds a prompt.
+var backgroundWaitRules = map[string]bool{
+	"background_agents_working": true,
+}
+
+// inputBoxRegion is the region a manifest reads a harness's input box
+// from. stillInBox reads the same one.
+const inputBoxRegion = "prompt_box_body"
 
 // hasIdleRule reports whether a manifest can ever read a screen as idle.
 // A manifest with no idle rule could never say the input box is ready,
@@ -235,14 +322,14 @@ func hasIdleRule(c *detect.Compiled) bool {
 	return false
 }
 
-// gated reports whether prompts to pane id go through the prompt gate.
-func (s *Server) gated(id string) bool {
+// checked reports whether prompts to pane id go through the prompt warden.
+func (s *Server) checked(id string) bool {
 	_, ok := s.screenVerdict(id)
 	return ok
 }
 
 // waitsOnQuestion reports whether pane id waits on a question: its screen
-// shows one, or another source says it is blocked, as a gate ask does.
+// shows one, or another source says it is blocked, as a warden ask does.
 func (s *Server) waitsOnQuestion(id string, v detect.Result) bool {
 	if v.Matched && v.State == detect.StateBlocked {
 		return true
@@ -277,7 +364,7 @@ type promptOutcome struct {
 
 // submitPrompt sends a prompt to pane id now when the pane is ready,
 // queues it when the pane is starting or working, and refuses it when the
-// pane waits on a question. The caller has checked that the gate applies.
+// pane waits on a question. The caller has checked that the warden applies.
 // from and c name the sender, which hears of a drop.
 func (s *Server) submitPrompt(id, text, from string, c *Client) (promptOutcome, error) {
 	label := s.labelOf(id)
@@ -321,6 +408,7 @@ func (s *Server) submitPrompt(id, text, from string, c *Client) (promptOutcome, 
 	q.items = append(q.items, queuedPrompt{text: text, done: done, from: from, client: c, wait: wait})
 	q.bytes += len(text)
 	out := promptOutcome{queued: len(q.items), done: done, wait: wait}
+	s.savePromptsLocked()
 	if !q.running {
 		q.running = true
 		go s.runPrompts(id)
@@ -367,7 +455,7 @@ func (s *Server) deliverPrompt(id, text string) error {
 	lp, ok := s.Live(id)
 	if !ok {
 		s.clearSending(id)
-		return errForemanGone
+		return errStewardGone
 	}
 	s.markInput(id, true)
 	if err := lp.write([]byte(text)); err != nil {
@@ -420,7 +508,7 @@ func (s *Server) stillInBox(id, text string) bool {
 	if err != nil {
 		return false
 	}
-	return boxHolds(detect.Region(in, "prompt_box_body"), text)
+	return boxHolds(detect.Region(in, inputBoxRegion), text)
 }
 
 // boxHolds reports whether an input box's text holds the start of text,
@@ -467,8 +555,13 @@ func (s *Server) runPrompts(id string) {
 		s.promptMu.Unlock()
 
 		rec, live := s.tree.Pane(id)
+		if live && s.willReturn(rec) {
+			// The pane comes back by itself: its prompts wait for it.
+			s.parkPrompts(id)
+			return
+		}
 		if !live || rec.Closed {
-			s.dropPrompts(id, errForemanGone)
+			s.dropPrompts(id, errStewardGone)
 			return
 		}
 		s.promptMu.Lock()
@@ -530,6 +623,9 @@ func (s *Server) sendHead(id string) {
 	q.items = q.items[1:]
 	q.bytes -= len(head.text)
 	s.promptSending[id] = true
+	// The file loses the prompt before the pane gets it: after a kill in
+	// between, a prompt sent twice is worse than one not sent.
+	s.savePromptsLocked()
 	s.promptMu.Unlock()
 	head.done <- s.deliverPrompt(id, head.text)
 }
@@ -574,8 +670,13 @@ func (s *Server) dropPrompts(id string, why error) {
 	// Only a pane that ended forgets its trust answer. A drop for any
 	// other reason leaves the grace to pruning, so a second pane.trust
 	// right after the first is still refused.
-	if errors.Is(why, errForemanGone) {
+	if errors.Is(why, errStewardGone) {
 		delete(s.trusted, id)
+	}
+	// A server that closes keeps the file: the next one reads it and the
+	// prompts follow their panes back.
+	if !errors.Is(why, errTalkStopped) {
+		s.savePromptsLocked()
 	}
 	s.promptMu.Unlock()
 	for _, p := range lost {
@@ -603,7 +704,7 @@ func (s *Server) dropPrompts(id string, why error) {
 		if p.from != "" && p.from != id && !told[p.from] {
 			told[p.from] = true
 			s.NoteTo(text, id, p.from)
-			if s.gated(p.from) {
+			if s.checked(p.from) {
 				// The sender's own queue keeps this line out of a
 				// question on its screen. A refusal is fine: the note
 				// stands.
@@ -619,7 +720,7 @@ func (s *Server) dropPrompts(id string, why error) {
 
 // isPromptRequest reports whether r is a text prompt: agent.prompt,
 // pane.run, or pane.send_text with text and Enter. Raw text and a bare
-// Enter are not. pane.run always ends in Enter, so on a gated pane it is
+// Enter are not. pane.run always ends in Enter, so on a checked pane it is
 // a prompt even with an empty line: that Enter would answer a question.
 func isPromptRequest(r *proto.Request) bool {
 	switch r.Cmd {
@@ -769,7 +870,7 @@ func promptErr(r *proto.Request, err error) proto.Response {
 	if errors.As(err, &refused) {
 		return proto.ErrResp(r.ID, proto.ErrBadRequest, refused.msg)
 	}
-	if errors.Is(err, errForemanGone) {
+	if errors.Is(err, errStewardGone) {
 		id, _ := r.Str("pane")
 		return proto.ErrResp(r.ID, proto.ErrPaneClosed,
 			fmt.Sprintf("pane %s has closed. Create a new one with: coppice pane create", id))
@@ -777,7 +878,7 @@ func promptErr(r *proto.Request, err error) proto.Response {
 	return proto.ErrResp(r.ID, proto.ErrInternal, err.Error())
 }
 
-// promptReply answers pane.send_text for a prompt to a gated pane: sent
+// promptReply answers pane.send_text for a prompt to a checked pane: sent
 // now, queued, or refused.
 func (s *Server) promptReply(c *Client, r *proto.Request, id, text string) proto.Response {
 	out, err := s.submitPrompt(id, text, senderPane(c), c)

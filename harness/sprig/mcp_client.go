@@ -133,9 +133,17 @@ var mcpToolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 // A server that fails to start fails the run: a turn must not go on
 // with a tool set the operator did not ask for. Notes go to note.
 func StartMCP(specs []MCPServerSpec, note io.Writer) (*MCPSet, error) {
+	return StartMCPWithOptions(specs, note, false)
+}
+
+// StartMCPWithOptions starts every server like StartMCP. When lean is true,
+// discovered tool definitions have verbose descriptions and non-validating
+// schema metadata stripped while preserving full schema validity and call
+// behavior.
+func StartMCPWithOptions(specs []MCPServerSpec, note io.Writer, lean bool) (*MCPSet, error) {
 	set := &MCPSet{}
 	for _, spec := range specs {
-		if err := set.add(spec, note); err != nil {
+		if err := set.add(spec, note, lean); err != nil {
 			set.Close()
 			return nil, fmt.Errorf("mcp server %s: %v", spec.Name, err)
 		}
@@ -143,7 +151,7 @@ func StartMCP(specs []MCPServerSpec, note io.Writer) (*MCPSet, error) {
 	return set, nil
 }
 
-func (m *MCPSet) add(spec MCPServerSpec, note io.Writer) error {
+func (m *MCPSet) add(spec MCPServerSpec, note io.Writer, lean bool) error {
 	s, err := startMCPServer(spec)
 	if err != nil {
 		return err
@@ -199,6 +207,9 @@ func (m *MCPSet) add(spec MCPServerSpec, note io.Writer) error {
 				schema = map[string]any{"type": "object"}
 			}
 			def := MCPToolDef{Name: full, Description: t.Description, Schema: schema}
+			if lean {
+				def = LeanMCPToolDef(def)
+			}
 			m.Defs = append(m.Defs, def)
 			m.Tools = append(m.Tools, &mcpTool{def: def, server: s, remote: t.Name})
 		}
@@ -207,6 +218,8 @@ func (m *MCPSet) add(spec MCPServerSpec, note io.Writer) error {
 		}
 		cursor = res.Next
 	}
+	// Keep tool definitions in deterministic sorted order for prompt-cache stability.
+	sort.SliceStable(m.Defs, func(i, j int) bool { return m.Defs[i].Name < m.Defs[j].Name })
 	return nil
 }
 

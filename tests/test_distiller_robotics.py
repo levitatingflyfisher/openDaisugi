@@ -22,6 +22,16 @@ from opendaisugi.models import (
 from opendaisugi.pathway_store import PathwayStore
 
 
+@pytest.fixture(autouse=True)
+def _a_local_model(monkeypatch):
+    """These tests are about distilling, not about which model may see a
+    task: the tend's model counts as local (tests/test_model_locality.py
+    and test_pathway_model_view.py test that rule)."""
+    import opendaisugi.distiller as _dist
+
+    monkeypatch.setattr(_dist, "_model_is_local", lambda model, data_dir=None: True)
+
+
 def _robot_plan_env(task: str) -> tuple[ActionPlan, Envelope]:
     env = Envelope(
         generated_by="test",

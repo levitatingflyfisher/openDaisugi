@@ -26,7 +26,7 @@ func newTestServer(t *testing.T) *Server {
 	t.Helper()
 	dir := t.TempDir()
 	s, err := New(Config{SocketPath: filepath.Join(dir, "server.sock"), DataDir: dir,
-		ForemanDir: filepath.Join(dir, "state", "coppice", "foreman"), HookHome: dir})
+		StewardDir: filepath.Join(dir, "state", "coppice", "steward"), HookHome: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,8 +36,34 @@ func newTestServer(t *testing.T) *Server {
 	if err := s.AcquireStartLock(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	// A runtime dir of its own: no test server makes or removes anything
+	// in the real one (TestMain also points XDG_RUNTIME_DIR at scratch).
+	rt := t.TempDir()
+	s.getenv = func(k string) string {
+		if k == "XDG_RUNTIME_DIR" {
+			return rt
+		}
+		return os.Getenv(k)
+	}
+	t.Cleanup(func() { closeAndSettle(s) })
 	return s
+}
+
+// closeAndSettle closes s and waits until its prompt queues have ended.
+// A queue reads package settings that a later test changes; taking the
+// queue's lock after its last step puts that read before the change.
+func closeAndSettle(s *Server) {
+	_ = s.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		s.promptMu.Lock()
+		n := len(s.prompts)
+		s.promptMu.Unlock()
+		if n == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // roundTrip drives ServeConn over an in-memory pipe, sending one line and

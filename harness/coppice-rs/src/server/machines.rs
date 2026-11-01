@@ -310,15 +310,15 @@ fn read_tailnet() -> (&'static str, TsStatus) {
 }
 
 /// The operator's agent profiles from `daisugi agent-profiles list --json`,
-/// run in the foreman's neutral compactor directory as Go does: name, base
+/// run in the steward's neutral compactor directory as Go does: name, base
 /// URL and whether the key is set, never a key. A profile with no base URL
 /// is left out.
-fn profile_rows() -> Option<Vec<(String, String, bool)>> {
+fn profile_rows(steward_dir: &str) -> Option<Vec<(String, String, bool)>> {
     let bin = std::env::var("COPPICE_DAISUGI_BIN")
         .ok()
         .filter(|b| !b.is_empty())
         .unwrap_or_else(|| "daisugi".to_string());
-    let dir = format!("{}/compactor", Server::foreman_dir());
+    let dir = format!("{steward_dir}/compactor");
     {
         use std::os::unix::fs::DirBuilderExt;
         std::fs::DirBuilder::new()
@@ -399,27 +399,17 @@ impl Server {
     /// floor.machines. See the module comment.
     fn handle_floor_machines(self: &Arc<Server>, _c: &Arc<Client>, r: &Request) -> Response {
         let (state, st) = read_tailnet();
-        // pools: the entries of the worker pools, with the state of each, so
-        // a machine that does not answer shows here as cooling (FM-R-94).
-        let pools: Vec<Value> = self
-            .pool_entries_view()
-            .iter()
-            .filter_map(|e| serde_json::from_str::<Value>(&serde_json::to_string(e).ok()?).ok())
-            .collect();
         let line = match state {
             "absent" => Some(ABSENT_LINE),
             "off" => Some(OFF_LINE),
             _ => None,
         };
         if let Some(line) = line {
-            let mut res = vec![
+            let res = vec![
                 ("tailscale", json!(state)),
                 ("machines", json!([])),
                 ("line", json!(line)),
             ];
-            if !pools.is_empty() {
-                res.push(("pools", Value::Array(pools)));
-            }
             return proto::ok_resp(&r.id, gojson::map(res));
         }
         let mut rows: Vec<Row> = vec![];
@@ -434,7 +424,7 @@ impl Server {
         });
         rows.extend(peers);
         let mut profiles_line = false;
-        match profile_rows() {
+        match profile_rows(&self.steward_dir()) {
             Some(list) => {
                 for (name, url, key_set) in list {
                     if let Some((i, mut p)) = locate(&rows, &url) {
@@ -523,9 +513,6 @@ impl Server {
         ];
         if profiles_line {
             res.push(("profiles_line", json!(PROFILES_LINE)));
-        }
-        if !pools.is_empty() {
-            res.push(("pools", Value::Array(pools)));
         }
         proto::ok_resp(&r.id, gojson::map(res))
     }

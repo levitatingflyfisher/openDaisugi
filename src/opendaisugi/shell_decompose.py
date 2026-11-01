@@ -1,6 +1,6 @@
 """Fail-closed compound-shell decomposition for the verifier.
 
-The verifier's default shell gate rejects any command containing a shell
+The verifier's default shell warden rejects any command containing a shell
 metacharacter (``;`` ``|`` ``&`` `` ` `` ``<`` ``>`` ``$(`` newline), because a
 single allowlisted head can smuggle more work past a head-classifier
 (``git status; rm -rf /``). That is correct but blunt: it also rejects every
@@ -435,6 +435,1171 @@ def _decompose(command: str, _depth: int = 0) -> Decomposition:
         reads=tuple(reads),
         writes=tuple(writes),
     )
+
+
+@dataclass(frozen=True)
+class Word:
+    """One argument of a simple command. ``literal`` is False when its text
+    is known only when the line runs (a variable, a substitution); ``text``
+    is then the word as typed."""
+
+    text: str
+    literal: bool
+
+
+@dataclass(frozen=True)
+class SimpleCommand:
+    """One simple command of a line: its head (None when the head is not
+    literal) and its arguments, with no redirect, heredoc body or prefix
+    assignment among them. ``text`` is the command as typed. ``assigns``
+    holds leading ``NAME=value`` prefix assignments on this command (value
+    is None when non-literal), and ``child_env`` holds the sorted literal
+    bindings inherited by a child process of this command."""
+
+    head: str | None
+    words: tuple[Word, ...]
+    text: str
+    assigns: tuple[tuple[str, str | None], ...] = ()
+    child_env: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def argv(self) -> list[str]:
+        return [self.head or "", *(w.text for w in self.words)]
+
+
+@dataclass(frozen=True)
+class Line:
+    """What a shell line runs: every simple command, the ones inside
+    substitutions too, in order. ``ok`` is False only when the parser
+    cannot read the line, and ``reason`` then says why."""
+
+    ok: bool
+    commands: tuple[SimpleCommand, ...] = ()
+    reason: str = ""
+    # True when the line is one chain of plain commands joined by && and
+    # nothing else runs: a command that fails ends the line, so a failed cd
+    # leaves no command to run from the cwd it left (O28).
+    and_chain: bool = False
+    # Resolved file redirect destinations (excluding fd dups and closes).
+    redirects: tuple[Word, ...] = ()
+    # Top-level variable assignments evaluated in order.
+    assigns: tuple[tuple[str, str | None], ...] = ()
+    # True when any heredoc body remains in the parsed line.
+    has_heredoc: bool = False
+    # True when the first command is a top-level cd preceded only by pure
+    # literal top-level assignments and followed by EOF, newline, ; or &&.
+    first_cd_sure: bool = False
+
+
+# A redirect, its target and a heredoc body are data the command reads or
+# writes, never one of its words.
+_NOT_WORDS = frozenset(
+    {"file_redirect", "heredoc_redirect", "herestring_redirect", "variable_assignment"}
+)
+_DECL_KEYWORDS = frozenset({"export", "readonly", "declare", "typeset"})
+_SCOPED_NODES = frozenset({"subshell", "pipeline", "command_substitution", "process_substitution"})
+# Local shells and transparent wrappers that inherit the caller's environment
+# into an extracted payload. Remote/user-switching wrappers (ssh, su, sudo,
+# doas, tmux, xargs) are deliberately excluded.
+_LOCAL_ENV_HEADS = frozenset(
+    {
+        "sh",
+        "bash",
+        "zsh",
+        "dash",
+        "ksh",
+        "fish",
+        "csh",
+        "tcsh",
+        "env",
+        "timeout",
+        "nice",
+        "ionice",
+        "stdbuf",
+        "time",
+        "command",
+        "nohup",
+        "setsid",
+        "find",
+    }
+)
+# Loop values past this many are not unrolled; the loop variable stays unknown.
+_MAX_LOOP_VALUES = 64
+_UNESCAPE = __import__("re").compile(r"\\(.)", __import__("re").S)
+
+
+def _text(node) -> str:
+    return node.text.decode("utf-8", "replace")
+
+
+def _var_name(node) -> str | None:
+    """The name a plain ``$NAME`` or ``${NAME}`` reads, else None."""
+    kids = [c for c in node.children if c.type not in ("$", "${", "}")]
+    if len(kids) == 1 and kids[0].type == "variable_name":
+        return _text(kids[0])
+    return None
+
+
+def _word_text(
+    node, env: dict[str, str], *, tilde: bool = True, allow_bare_tilde: bool = True
+) -> str | None:
+    """The text a word node stands for, or None when it is known only at run
+    time. A plain variable bound in env (a loop value, an earlier
+    ``NAME=value`` statement) reads as its value. When HOME is explicitly
+    bound in env, an unquoted leading ``~`` or ``~/...`` reads as that HOME."""
+    t = node.type
+    if t == "word":
+        # A backslash-newline joins two lines into one word; any other
+        # backslash quotes the character after it.
+        raw = _text(node)
+        text = _UNESCAPE.sub(r"\1", raw.replace("\\\n", ""))
+        if tilde and "HOME" in env:
+            if allow_bare_tilde and raw == "~":
+                return env["HOME"]
+            if raw.startswith("~/"):
+                return env["HOME"] + text[1:]
+        return text
+    if t in ("number",):
+        return _text(node)
+    if t == "raw_string":
+        return _text(node)[1:-1]
+    if t in ("simple_expansion", "expansion"):
+        name = _var_name(node)
+        return env.get(name) if name is not None else None
+    if t == "string":
+        out = []
+        for c in node.children:
+            if c.type == '"':
+                continue
+            if c.type == "string_content":
+                out.append(_text(c))
+                continue
+            v = (
+                _word_text(c, env, tilde=False, allow_bare_tilde=False)
+                if c.type in ("simple_expansion", "expansion")
+                else None
+            )
+            if v is None:
+                return None
+            out.append(v)
+        return "".join(out)
+    if t == "concatenation":
+        kids = node.children
+        parts = [
+            _word_text(
+                c,
+                env,
+                tilde=(tilde and idx == 0),
+                allow_bare_tilde=(allow_bare_tilde and idx == 0 and len(kids) == 1),
+            )
+            for idx, c in enumerate(kids)
+        ]
+        return None if any(x is None for x in parts) else "".join(parts)
+    return None
+
+
+def _top_level(node) -> bool:
+    """True when node stands at top level of the line (program or list of
+    program), outside any subshell, pipeline, substitution or function."""
+    p = node.parent
+    while p is not None and p.type == "list":
+        p = p.parent
+    return p is not None and p.type == "program"
+
+
+def _plain_declaration(node) -> bool:
+    """True for a top-level ``export``, ``readonly``, ``declare`` or
+    ``typeset`` statement with no option flags (no ``-n``, ``-f``, ``-i``,
+    ``-a``, ``-A`` etc.)."""
+    if node.type != "declaration_command" or not _top_level(node):
+        return False
+    kids = node.children
+    if not kids or kids[0].type not in _DECL_KEYWORDS:
+        return False
+    for c in kids[1:]:
+        if c.type == "word":
+            s = _text(c)
+            if s.startswith(("-", "+")):
+                return False
+    return True
+
+
+def _binds(node) -> bool:
+    """True when a ``NAME=value`` statement sets NAME for the commands after
+    it: it stands on its own in the line (or in a plain top-level export /
+    readonly / declare / typeset), outside any subshell, pipeline,
+    substitution or function, whose assignments do not reach the rest."""
+    if _top_level(node):
+        return True
+    p = node.parent
+    return p is not None and _plain_declaration(p)
+
+
+def _preorder(root):
+    """Every node under root, root first, left to right, with no recursion."""
+    stack = [root]
+    while stack:
+        n = stack.pop()
+        yield n
+        stack.extend(reversed(n.children))
+
+
+def _fused_offsets(root, src: bytes) -> list[int]:
+    """_all_fused_newline_offsets with no recursion: the newlines inside a
+    ``command`` node that no quote, heredoc or substitution holds and no
+    backslash continues."""
+    offsets: set[int] = set()
+    for node in _preorder(root):
+        if node.type != "command":
+            continue
+        protected: list[tuple[int, int]] = []
+        stack = [node]
+        while stack:
+            m = stack.pop()
+            if m.type in _MULTILINE_LEGAL_NODES:
+                protected.append((m.start_byte, m.end_byte))
+                continue
+            stack.extend(reversed(m.children))
+        for i in range(node.start_byte, node.end_byte):
+            if src[i : i + 1] not in (b"\n", b"\r"):
+                continue
+            if any(a <= i < b for a, b in protected):
+                continue
+            if i > 0 and src[i - 1 : i] == b"\\":
+                continue
+            offsets.add(i)
+    return sorted(offsets)
+
+
+def _loop_parts(node):
+    """A ``for`` loop's variable, its values and its body, read from the
+    order of its children: ``for NAME in VALUE... ; do BODY done``. The
+    values are None when the loop has no ``in`` (it runs over ``$@``)."""
+    kids = node.children
+    var = next((c for c in kids if c.type == "variable_name"), None)
+    body = next((c for c in kids if c.type == "do_group"), None)
+    types = [c.type for c in kids]
+    if "in" not in types or body is None:
+        return var, None, body
+    start = types.index("in") + 1
+    end = kids.index(body)
+    values = [c for c in kids[start:end] if c.type not in (";", "\n", "&")]
+    return var, values, body
+
+
+def _redirect_dest(node):
+    """The destination child of a ``file_redirect``, or None for fd dups/closes."""
+    operator = None
+    dest = None
+    for c in node.children:
+        if c.type == "file_descriptor":
+            continue
+        if operator is None:
+            operator = c.type
+            continue
+        if dest is not None:
+            return None
+        dest = c
+    if dest is None or dest.type == "number":
+        return None
+    return dest
+
+
+def _pure_assign_node(node) -> bool:
+    """True when node is a pure top-level assignment (or plain declaration)
+    that contains no command or process substitution."""
+    if node.type != "variable_assignment" and not _plain_declaration(node):
+        return False
+    for n in _preorder(node):
+        if n.type in ("command", "command_substitution", "process_substitution"):
+            return False
+    return True
+
+
+def _first_cd_sure(root, src: bytes) -> bool:
+    """True when the first statement that runs in the line is a top-level
+    ``cd`` command, preceded at top level only by pure literal assignments
+    (joined by newline, ``;`` or ``&&``), and followed immediately by EOF,
+    newline, ``;`` (not ``;;``) or ``&&``."""
+    # Flatten top-level program statements joined by ;, \n or &&.
+    stmts: list = []
+    stack = list(reversed(root.children))
+    while stack:
+        n = stack.pop()
+        if n.type in (";", "\n", "comment"):
+            continue
+        if n.type == "list":
+            kids = n.children
+            if len(kids) != 3 or kids[1].type not in (";", "\n", "&&"):
+                return False
+            stack.append(kids[2])
+            stack.append(kids[0])
+            continue
+        stmts.append(n)
+    for st in stmts:
+        if _pure_assign_node(st):
+            continue
+        if st.type != "command":
+            return False
+        # Must have no leading prefix assignments on the cd itself.
+        if any(c.type == "variable_assignment" for c in st.children):
+            return False
+        name = st.child_by_field_name("name")
+        if name is None or _text(name) != "cd":
+            return False
+        tail = src[st.end_byte :].decode("utf-8", "replace").lstrip(" \t")
+        if tail == "" or tail.startswith(("\n", "&&")):
+            return True
+        return tail.startswith(";") and not tail.startswith(";;")
+    return False
+
+
+def env_child_env(cmd: SimpleCommand) -> dict[str, str]:
+    """The literal environment bindings a child process of ``cmd`` inherits.
+
+    Starts from ``cmd.child_env`` (exported top-level assignments plus prefix
+    ``NAME=value`` assignments on ``cmd``). For ``env``, applies ``-i`` /
+    ``--ignore-environment`` / ``-`` (clear), ``-u`` / ``--unset`` (remove),
+    and leading literal ``NAME=value`` arguments; ``-S`` or an unknown long
+    option fails closed with an empty dict. Remote or privilege-changing
+    wrappers (ssh, su, sudo, doas, tmux, xargs) inherit nothing."""
+    from opendaisugi.interpreter_parse import _ENV_LONG, _ENV_VALUE_SHORT, resolve_long
+
+    base = (cmd.head or "").rsplit("/", 1)[-1]
+    if base not in _LOCAL_ENV_HEADS:
+        return {}
+    out = dict(cmd.child_env)
+    if base != "env":
+        return out
+    words = cmd.words
+    i = 0
+    n = len(words)
+    while i < n:
+        w = words[i]
+        t = w.text
+        if not w.literal and (t.startswith("-") or "=" not in t):
+            return {}
+        if t == "--":
+            break
+        if t == "-":
+            out.clear()
+            i += 1
+            continue
+        if t.startswith("--"):
+            got = resolve_long(t, _ENV_LONG)
+            if got is None:
+                return {}
+            name, value, kind = got
+            if name == "--split-string":
+                return {}
+            if name == "--ignore-environment":
+                out.clear()
+                i += 1
+                continue
+            if name == "--unset":
+                if value is not None:
+                    out.pop(value, None)
+                    i += 1
+                elif i + 1 < n:
+                    if words[i + 1].literal:
+                        out.pop(words[i + 1].text, None)
+                    else:
+                        out.clear()
+                    i += 2
+                else:
+                    i += 1
+                continue
+            i += 2 if kind == "v" and value is None else 1
+            continue
+        if t.startswith("-"):
+            skip = 1
+            for j, c in enumerate(t[1:], 1):
+                if c == "i":
+                    out.clear()
+                    continue
+                if c not in _ENV_VALUE_SHORT:
+                    continue
+                rest = t[j + 1 :]
+                if c == "S":
+                    return {}
+                if c == "u":
+                    if rest:
+                        out.pop(rest, None)
+                        skip = 1
+                    elif i + 1 < n:
+                        if words[i + 1].literal:
+                            out.pop(words[i + 1].text, None)
+                        else:
+                            out.clear()
+                        skip = 2
+                    else:
+                        skip = 1
+                else:
+                    skip = 1 if rest else 2
+                break
+            i += skip
+            continue
+        if "=" in t and not t.startswith("="):
+            k, v = t.split("=", 1)
+            if w.literal:
+                out[k] = v
+            else:
+                out.pop(k, None)
+            i += 1
+            continue
+        break
+    return out
+
+
+def env_command_index(words: tuple[Word, ...]) -> int:
+    """Index of the wrapped command in ``env``'s ``words``, or ``len(words)``."""
+    from opendaisugi.interpreter_parse import _ENV_LONG, _ENV_VALUE_SHORT, resolve_long
+
+    i = 0
+    n = len(words)
+    while i < n:
+        t = words[i].text
+        if t == "--":
+            return i + 1
+        if t == "-":
+            i += 1
+            continue
+        if t.startswith("--"):
+            got = resolve_long(t, _ENV_LONG)
+            if got is None:
+                return n
+            name, value, kind = got
+            if name == "--split-string":
+                return n
+            i += 2 if kind == "v" and value is None else 1
+            continue
+        if t.startswith("-"):
+            skip = 1
+            for j, c in enumerate(t[1:], 1):
+                if c not in _ENV_VALUE_SHORT:
+                    continue
+                if c == "S":
+                    return n
+                skip = 1 if t[j + 1 :] else 2
+                break
+            i += skip
+            continue
+        if "=" in t and not t.startswith("="):
+            i += 1
+            continue
+        return i
+    return n
+
+
+def read_line(command: str, initial_env: dict[str, str] | None = None) -> Line:
+    """Read what a shell line runs. See :func:`_read_line`. tree-sitter-bash
+    splits a word at a backslash-newline, which bash joins: ``dai\\<newline>sugi``
+    is the one word ``daisugi`` to bash. So a line that holds one is also
+    read with every backslash-newline removed, and the commands of both
+    readings are given."""
+    first = _read_line(command, initial_env)
+    if "\\\n" not in command:
+        return first
+    joined = _read_line(command.replace("\\\n", ""), initial_env)
+    # The joined reading is the one bash makes, so when it cannot be read the
+    # line cannot be read.
+    if not joined.ok or not first.ok:
+        return joined
+    seen = {c.text for c in first.commands}
+    extra = tuple(c for c in joined.commands if c.text not in seen)
+    rseen = {r.text for r in first.redirects}
+    rextra = tuple(r for r in joined.redirects if r.text not in rseen)
+    return Line(
+        True,
+        commands=first.commands + extra,
+        and_chain=first.and_chain and joined.and_chain,
+        redirects=first.redirects + rextra,
+        assigns=first.assigns or joined.assigns,
+        has_heredoc=first.has_heredoc or joined.has_heredoc,
+        first_cd_sure=first.first_cd_sure and joined.first_cd_sure,
+    )
+
+
+def _read_line(command: str, initial_env: dict[str, str] | None = None) -> Line:
+    """Read what a shell line runs, with the same bash grammar and G-4 repair
+    as :func:`decompose_command`, for the warden's rules that ask which
+    commands run with which words.
+
+    Unlike :func:`decompose_command` it does not give up on a redirect target
+    it cannot place: a rule that asks what runs has no use for the target. A
+    heredoc body, a redirect and a quoted word are data. A ``for`` loop over
+    literal words is read once per word, with the loop variable bound, and
+    an earlier ``NAME=value`` statement (or plain ``export``/``readonly``/
+    ``declare``/``typeset``) binds NAME for the commands after it.
+
+    The walk keeps its own stack, so a line nested as deep as the parser
+    allows is read, not refused for Python's recursion limit, and the Go
+    and Rust ports give the same answer with no frame count.
+    """
+    parser = _load_parser()
+    if parser is None:
+        return Line(False, reason=_PARSER_MISSING_REASON)
+    src = command.encode("utf-8")
+    for _ in range(_MAX_FUSION_SPLIT_DEPTH):
+        root = parser.parse(src).root_node
+        if root.has_error:
+            return Line(False, reason="malformed shell (parse error)")
+        fused = _fused_offsets(root, src)
+        if not fused:
+            break
+        ends = frozenset(n.end_byte for n in _preorder(root) if n.type == "comment")
+        rewritten = _rewrite_fused_newlines(src, fused, ends)
+        if rewritten == src or parser.parse(rewritten).root_node.has_error:
+            return Line(
+                False,
+                reason="ambiguous shell (bare newline inside command — parser statement fusion)",
+            )
+        src = rewritten
+    else:  # pragma: no cover - each pass removes newlines
+        return Line(False, reason="ambiguous shell (fusion repair did not settle)")
+
+    out: list[SimpleCommand] = []
+    redirects: list[Word] = []
+    line_assigns: list[tuple[str, str | None]] = []
+    has_heredoc = False
+
+    def command_node(node, env: dict[str, str], exported: set[str]) -> None:
+        name = node.child_by_field_name("name")
+        head = None
+        if name is not None and len(name.children) == 1:
+            head = _word_text(name.children[0], env)
+        words: list[Word] = []
+        assigns: list[tuple[str, str | None]] = []
+        seen_name = False
+        for c in node.children:
+            if name is not None and c == name:
+                seen_name = True
+                continue
+            if not seen_name:
+                if c.type == "variable_assignment":
+                    kids = c.children
+                    if kids and kids[0].type == "variable_name":
+                        val = kids[2] if len(kids) > 2 else None
+                        v = _word_text(val, env) if val is not None else ""
+                        assigns.append((_text(kids[0]), v))
+                continue
+            if c.type in _NOT_WORDS:
+                continue
+            v = _word_text(c, env)
+            words.append(Word(v if v is not None else _text(c), v is not None))
+        cenv = {k: env[k] for k in exported if k in env}
+        for k, v in assigns:
+            if v is None:
+                cenv.pop(k, None)
+            else:
+                cenv[k] = v
+        out.append(
+            SimpleCommand(
+                head,
+                tuple(words),
+                _text(node),
+                tuple(assigns),
+                tuple(sorted(cenv.items())),
+            )
+        )
+
+    # Each stack entry is a node to read with its bindings, or a binding to
+    # make once the nodes before it are read.
+    start_env = dict(initial_env) if initial_env else {}
+    start_exp = set(start_env)
+    stack: list[tuple] = [("node", root, start_env, start_exp)]
+    while stack:
+        item = stack.pop()
+        if item[0] == "bind":
+            _, env, exported, name, value, is_export = item
+            if value is None:
+                env.pop(name, None)
+                exported.discard(name)
+            else:
+                env[name] = value
+                if is_export or name == "HOME":
+                    exported.add(name)
+            continue
+        if item[0] == "mark_export":
+            _, env, exported, name = item
+            if name in env:
+                exported.add(name)
+            continue
+        _, node, env, exported = item
+        if node.is_missing:
+            return Line(False, reason="malformed shell (missing token)")
+        todo: list[tuple] = []
+        if node.type == "for_statement":
+            var, values, body = _loop_parts(node)
+            texts = [_word_text(v, env) for v in values] if values else []
+            if (
+                var is not None
+                and body is not None
+                and values
+                and len(values) <= _MAX_LOOP_VALUES
+                and all(t is not None and not any(ch in t for ch in "*?[") for t in texts)
+            ):
+                todo = [("node", v, env, exported) for v in values]
+                todo += [("node", body, {**env, _text(var): t}, set(exported)) for t in texts]
+            else:
+                inner = dict(env)
+                inner_exp = set(exported)
+                if var is not None:
+                    inner.pop(_text(var), None)
+                    inner_exp.discard(_text(var))
+                todo = [("node", c, inner, inner_exp) for c in node.children]
+        elif node.type == "declaration_command":
+            kids = node.children
+            if _plain_declaration(node):
+                is_exp = bool(kids and kids[0].type == "export")
+                for c in kids:
+                    todo.append(("node", c, env, exported))
+                    if is_exp and c.type == "variable_name":
+                        todo.append(("mark_export", env, exported, _text(c)))
+            else:
+                todo = [("node", c, env, exported) for c in kids]
+                for c in kids:
+                    if c.type == "variable_name":
+                        todo.append(("bind", env, exported, _text(c), None, False))
+                    elif (
+                        c.type == "variable_assignment"
+                        and c.children
+                        and c.children[0].type == "variable_name"
+                    ):
+                        todo.append(("bind", env, exported, _text(c.children[0]), None, False))
+        elif node.type == "unset_command":
+            kids = node.children
+            todo = [("node", c, env, exported) for c in kids]
+            for c in kids:
+                if c.type == "variable_name":
+                    todo.append(("bind", env, exported, _text(c), None, False))
+        elif node.type in _SCOPED_NODES:
+            inner = dict(env)
+            inner_exp = set(exported)
+            todo = [("node", c, inner, inner_exp) for c in node.children]
+        elif node.type == "variable_assignment":
+            kids = node.children
+            todo = [("node", c, env, exported) for c in kids]
+            if kids and kids[0].type == "variable_name":
+                vname = _text(kids[0])
+                if _binds(node):
+                    value = kids[2] if len(kids) > 2 else None
+                    v = _word_text(value, env) if value is not None else ""
+                    line_assigns.append((vname, v))
+                    p = node.parent
+                    is_exp = bool(
+                        p is not None
+                        and p.type == "declaration_command"
+                        and p.children
+                        and p.children[0].type == "export"
+                    )
+                    todo.append(("bind", env, exported, vname, v, is_exp))
+                elif node.parent is None or node.parent.type != "command":
+                    todo.append(("bind", env, exported, vname, None, False))
+        else:
+            if node.type == "command":
+                command_node(node, env, exported)
+            elif node.type == "file_redirect":
+                dest = _redirect_dest(node)
+                if dest is not None:
+                    v = _word_text(dest, env)
+                    redirects.append(Word(v if v is not None else _text(dest), v is not None))
+            elif node.type == "heredoc_body":
+                has_heredoc = True
+            # A command's words may hold substitutions, whose commands run too.
+            todo = [("node", c, env, exported) for c in node.children]
+        stack.extend(reversed(todo))
+    return Line(
+        True,
+        commands=tuple(out),
+        and_chain=_and_chain(root, len(out)),
+        redirects=tuple(redirects),
+        assigns=tuple(line_assigns),
+        has_heredoc=has_heredoc,
+        first_cd_sure=_first_cd_sure(root, src),
+    )
+
+
+# --- the data a line writes ------------------------------------
+#
+# The warden's standing rules judge what a line touches. Words in data the
+# line writes are not a path it touches: the body of ``cat > f <<EOF`` and
+# the words of ``echo "..." > f`` are text, as the content of a Write call
+# is. ``dataless`` gives the line with that data cut out, and the standing
+# rules read that line. The data is cut only where it can be nothing but
+# data:
+#
+# - a heredoc body fed to ``cat`` or ``tee``, and the arguments of ``echo``
+#   and ``printf`` (not ``printf -v``, which sets a variable);
+# - when the command's output goes to the terminal, a file named by a plain
+#   word (not under /dev/ or /proc/, except /dev/null), or fd 1 or 2, and to
+#   no pipe, substitution or other redirect;
+# - when the cut part holds no command or process substitution, which runs;
+# - and when the line holds no function, process substitution, ``exec``,
+#   ``eval``, ``source``, ``.``, ``coproc`` or ``alias``, no backslash-newline
+#   and no fused newline, each of which can turn data into code. Such a line,
+#   or one the parser cannot read, is judged whole, as before.
+#
+# A heredoc fed to an interpreter (``python3 - <<EOF``) is code and is never
+# cut. A file the line writes and a later line runs is not seen here, as a
+# file a Write call makes and a later call runs is not.
+
+_BODY_SINKS = frozenset({"cat", "tee"})
+_ARG_SINKS = frozenset({"echo", "printf"})
+_PLAIN_OUT_OPS = frozenset({">", ">>", ">|", "&>", "&>>"})
+_HEREDOC_PARTS = frozenset({"<<", "<<-", "heredoc_start", "heredoc_body", "heredoc_end"})
+_CODE_NODES = frozenset({"command_substitution", "process_substitution"})
+_NO_DATA_HEADS = frozenset({"exec", "eval", "source", ".", "coproc", "alias"})
+_ARG_TYPES = frozenset(
+    {
+        "word",
+        "string",
+        "raw_string",
+        "concatenation",
+        "ansi_c_string",
+        "number",
+        "simple_expansion",
+        "expansion",
+        "translated_string",
+    }
+)
+
+
+def _has_code(node) -> bool:
+    """True when bash would run something while it expands node: a command
+    or process substitution, or any arithmetic, which expands a variable's
+    value and so can reach a $(...) in it. Only a plain $name or ${name}
+    stays data (the security review)."""
+    for n in _preorder(node):
+        if n.type in _CODE_NODES or n.type == "arithmetic_expansion":
+            return True
+        if n.type == "expansion" and [c.type for c in n.children] != ["${", "variable_name", "}"]:
+            return True
+    return False
+
+
+def _plain_redirect(node) -> bool:
+    """True for a redirect that sends output to fd 1 or 2 or to a plain
+    file, or that is a plain heredoc."""
+    if node.type == "heredoc_redirect":
+        for c in node.children:
+            if c.type not in _HEREDOC_PARTS and not _plain_redirect(c):
+                return False
+        return True
+    if node.type != "file_redirect":
+        return False
+    kids = [c for c in node.children if c.type != "file_descriptor"]
+    if len(kids) != 2:
+        return False
+    op, dest = kids[0].type, kids[1]
+    text = _text(dest)
+    if op == ">&":
+        return dest.type in ("number", "word") and text in ("1", "2")
+    if op not in _PLAIN_OUT_OPS or dest.type != "word":
+        return False
+    return text == "/dev/null" or not text.startswith(("/dev/", "/proc/"))
+
+
+def _data_place(cmd) -> bool:
+    """True when a command's output goes nowhere that runs it: no pipe, no
+    substitution, and only plain redirects on it and around it."""
+    node = cmd
+    while node is not None:
+        if node.type in ("pipeline", "command_substitution", "process_substitution"):
+            return False
+        if node.type == "redirected_statement":
+            for c in node.children:
+                if c.type in ("file_redirect", "heredoc_redirect", "herestring_redirect"):
+                    if not _plain_redirect(c):
+                        return False
+        node = node.parent
+    return True
+
+
+def dataless(command: str) -> str:
+    """The line with the data it writes cut out. See the notes above. The
+    line comes back whole when the parser is missing or cannot read it, or
+    when it holds anything that can turn data into code."""
+    parser = _load_parser()
+    if parser is None or "\\\n" in command:
+        return command
+    try:
+        src = command.encode("utf-8")
+    except UnicodeEncodeError:
+        # A lone surrogate: the rules that read the line refuse it whole.
+        return command
+    root = parser.parse(src).root_node
+    if root.has_error or _fused_offsets(root, src):
+        return command
+    nodes = list(_preorder(root))
+    for n in nodes:
+        if n.is_missing or n.type in ("function_definition", "process_substitution"):
+            return command
+        if n.type == "command":
+            name = n.child_by_field_name("name")
+            if name is not None and _text(name) in _NO_DATA_HEADS:
+                return command
+    cuts: list[tuple[int, int, bytes]] = []
+    for n in nodes:
+        if n.type != "command":
+            continue
+        name = n.child_by_field_name("name")
+        if name is None or [c.type for c in name.children] != ["word"]:
+            continue
+        head = _text(name)
+        if head == "sed":
+            # A script of plain s commands writes data; it never runs.
+            if not _data_place(n):
+                continue
+            args = [c for c in n.children if c != name and c.type in _ARG_TYPES]
+            if any(_sed_reads_a_script_file(_text(a)) for a in args if a.type == "word"):
+                continue
+            for a in _sed_scripts(args):
+                if a.type == "raw_string" and _sed_data(_text(a)[1:-1]):
+                    cuts.append((a.start_byte, a.end_byte, b"''"))
+            continue
+        if head in _GREP_HEADS:
+            # A pattern is matched, never run and never stored: grep keeps
+            # it in its argv alone (cmd-2cee24265d08179f). grep prints lines
+            # that hold its text, so only output that reaches the terminal
+            # through plain filters lets it be cut.
+            if "POSIXLY_CORRECT" in command or not _print_place(n):
+                continue
+            args = [c for c in n.children if c != name and c.type in _ARG_TYPES]
+            for a in _grep_patterns(args) or []:
+                if not _has_code(a):
+                    cuts.append((a.start_byte, a.end_byte, b"''"))
+            continue
+        if head not in _BODY_SINKS and head not in _ARG_SINKS:
+            continue
+        if not _data_place(n):
+            continue
+        if head in _ARG_SINKS:
+            args = [c for c in n.children if c != name and c.type in _ARG_TYPES]
+            if head == "printf" and any(_text(a).startswith("-v") for a in args):
+                continue
+            for a in args:
+                if not _has_code(a):
+                    cuts.append((a.start_byte, a.end_byte, b"''"))
+            continue
+        stmt = _redirect_owner(n)
+        if stmt is None:
+            continue
+        for r in stmt.children:
+            if r.type != "heredoc_redirect" or not _plain_redirect(r):
+                continue
+            for body in r.children:
+                if body.type == "heredoc_body" and not _has_code(body):
+                    cuts.append((body.start_byte, body.end_byte, b""))
+    if not cuts:
+        return command
+    out = src
+    for start, end, put in sorted(cuts, reverse=True):
+        out = out[:start] + put + out[end:]
+    return out.decode("utf-8", "replace")
+
+
+_GREP_HEADS = frozenset({"grep", "egrep", "fgrep"})
+# grep's short options with no value, and those that take one.
+_GREP_SHORT_FLAGS = frozenset("EFGPiyvwxcLloqsbHhnTZzaIrRUV0123456789")
+_GREP_SHORT_VALUE = frozenset("efmABCdD")
+# grep's long options that take a value, and those that take none.
+_GREP_LONG_VALUE = frozenset(
+    {
+        "--regexp",
+        "--file",
+        "--max-count",
+        "--after-context",
+        "--before-context",
+        "--context",
+        "--directories",
+        "--devices",
+        "--include",
+        "--exclude",
+        "--exclude-dir",
+        "--exclude-from",
+        "--label",
+        "--binary-files",
+        "--group-separator",
+    }
+)
+_GREP_LONG_FLAGS = frozenset(
+    {
+        "--recursive",
+        "--dereference-recursive",
+        "--line-number",
+        "--ignore-case",
+        "--no-ignore-case",
+        "--invert-match",
+        "--word-regexp",
+        "--line-regexp",
+        "--count",
+        "--files-with-matches",
+        "--files-without-match",
+        "--only-matching",
+        "--quiet",
+        "--silent",
+        "--no-messages",
+        "--byte-offset",
+        "--with-filename",
+        "--no-filename",
+        "--initial-tab",
+        "--null",
+        "--null-data",
+        "--text",
+        "--extended-regexp",
+        "--fixed-strings",
+        "--basic-regexp",
+        "--perl-regexp",
+        "--color",
+        "--colour",
+        "--no-group-separator",
+        "--line-buffered",
+        "--binary",
+    }
+)
+# Node types bash passes to grep as one word, unchanged in number: a plain
+# word or number, or a quoted string.
+_ONE_WORD = frozenset({"word", "number", "raw_string", "string", "ansi_c_string"})
+_UNQUOTED_EXPANSIONS = frozenset({"simple_expansion", "expansion", "command_substitution"})
+
+
+# Filters that print what they read and act on nothing: no option of
+# theirs writes a file or runs a command.
+_PRINT_FILTERS = frozenset({"grep", "egrep", "fgrep", "head", "tail", "wc", "cut", "tr"})
+
+
+def _terminal_redirect(node) -> bool:
+    """True for a redirect that reads a file, joins fd 2 to fd 1 (or 1 to
+    2), or sends output to /dev/null: none of them puts output in a file
+    a later command could read."""
+    if node.type != "file_redirect":
+        return False
+    kids = [c for c in node.children if c.type != "file_descriptor"]
+    if len(kids) != 2:
+        return False
+    op, text = kids[0].type, _text(kids[1])
+    if op == "<":
+        return True
+    if op == ">&":
+        return text in ("1", "2")
+    return text == "/dev/null"
+
+
+def _print_place(cmd) -> bool:
+    """True when a command's output reaches only the terminal: through a
+    pipe of plain filters (_PRINT_FILTERS) at most, with no redirect into a
+    file, and in no substitution."""
+    node = cmd
+    while node is not None:
+        if node.type in ("command_substitution", "process_substitution"):
+            return False
+        if node.type == "redirected_statement":
+            for c in node.children:
+                if c.type in ("file_redirect", "heredoc_redirect", "herestring_redirect"):
+                    if not _terminal_redirect(c):
+                        return False
+        if node.type == "pipeline":
+            for c in node.children:
+                if c.type in ("|", "|&"):
+                    continue
+                inner = c
+                if c.type == "redirected_statement":
+                    for r in c.children:
+                        if r.type in ("file_redirect", "heredoc_redirect", "herestring_redirect"):
+                            if not _terminal_redirect(r):
+                                return False
+                    inner = c.child_by_field_name("body")
+                if inner is None or inner.type != "command":
+                    return False
+                name = inner.child_by_field_name("name")
+                if name is None or [k.type for k in name.children] != ["word"]:
+                    return False
+                if _text(name) not in _PRINT_FILTERS:
+                    return False
+        node = node.parent
+    return True
+
+
+def _grep_patterns(args: list) -> list:
+    """The pattern operands of a grep call: each operand of -e or
+    --regexp, or, with neither and no -f, the first operand that is not an
+    option. A pattern file (-f, --file) and each file operand are never a
+    pattern. Anything that can change which word is which before grep sees
+    it (an unquoted expansion, a brace, a backslash, a quoted option, an
+    option grep may not know) gives no pattern, and the line is judged
+    whole. A pattern word that a glob could split stays too."""
+    pats, operands = [], []
+    has_e = has_f = False
+    opts = True
+    i = 0
+    while i < len(args):
+        a = args[i]
+        word = _text(a)
+        if a.type in _UNQUOTED_EXPANSIONS or (
+            a.type == "concatenation" and any(c.type in _UNQUOTED_EXPANSIONS for c in a.children)
+        ):
+            return []
+        if a.type not in ("word", "number"):
+            if opts and word.lstrip("'\"$").startswith("-"):
+                return []
+            operands.append(a)
+            i += 1
+            continue
+        if word.startswith("\\") or "{" in word:
+            return []
+        if opts and word == "--":
+            opts = False
+        elif opts and word.startswith("--"):
+            opt, eq, _ = word.partition("=")
+            if opt in ("--regexp", "--file"):
+                has_e, has_f = has_e or opt == "--regexp", has_f or opt == "--file"
+                if not eq:
+                    if i + 1 >= len(args):
+                        return []
+                    if opt == "--regexp":
+                        pats.append(args[i + 1])
+                    i += 1
+            elif opt in _GREP_LONG_VALUE:
+                if not eq:
+                    i += 1
+            elif opt in _GREP_LONG_FLAGS:
+                if eq and opt not in ("--color", "--colour"):
+                    return []
+            else:
+                return []
+        elif opts and word.startswith("-") and word != "-":
+            for j, ch in enumerate(word[1:], 1):
+                if ch in _GREP_SHORT_FLAGS:
+                    continue
+                if ch not in _GREP_SHORT_VALUE:
+                    return []
+                has_e, has_f = has_e or ch == "e", has_f or ch == "f"
+                if j + 1 == len(word):
+                    if i + 1 >= len(args):
+                        return []
+                    if ch == "e":
+                        pats.append(args[i + 1])
+                    i += 1
+                break
+        else:
+            operands.append(a)
+        i += 1
+    if not has_e and not has_f and operands:
+        pats.append(operands[0])
+    return [
+        p
+        for p in pats
+        if p.type in _ONE_WORD and not (p.type == "word" and any(c in _text(p) for c in "*?["))
+    ]
+
+
+_SED_FLAGS = frozenset("gpiImM0123456789")
+
+
+def _sed_reads_a_script_file(word: str) -> bool:
+    """True for a sed option that names a script file (-f, --file)."""
+    if word.startswith("--"):
+        return word == "--file" or word.startswith("--file=")
+    return word.startswith("-") and "f" in word[1:]
+
+
+def _sed_scripts(args: list) -> list:
+    """The script operands of a sed call: each operand of -e or
+    --expression, or, with none, the first operand that is not an option.
+    A file operand is never a script, however it is spelled (the security
+    review)."""
+    out, first, i, opts = [], None, 0, True
+    while i < len(args):
+        a, word = args[i], _text(args[i]) if args[i].type == "word" else None
+        if opts and word == "--":
+            opts = False
+        elif opts and word in ("-e", "--expression"):
+            if i + 1 < len(args):
+                out.append(args[i + 1])
+            i += 1
+        elif opts and word in ("-l", "--line-length"):
+            i += 1
+        elif opts and word is not None and word.startswith("-") and word != "-":
+            pass
+        elif first is None:
+            first = a
+        i += 1
+    if out:
+        return out
+    return [first] if first is not None else []
+
+
+def _sed_data(script: str) -> bool:
+    """True when a sed script is only s commands with plain flags (g, p, i,
+    I, m, M, a number), apart by ; or blanks. Its replacement text is
+    data: no e, no w, no other command."""
+    i, n, seen = 0, len(script), False
+    while True:
+        while i < n and script[i] in " \t;":
+            i += 1
+        if i >= n:
+            return seen
+        if script[i] != "s" or i + 1 >= n:
+            return False
+        d = script[i + 1]
+        if not d.isascii() or d.isalnum() or d in "\\\n \t":
+            return False
+        i += 2
+        for _ in range(2):
+            while i < n and script[i] != d:
+                if script[i] == "\n":
+                    return False
+                i += 2 if script[i] == "\\" else 1
+            if i >= n:
+                return False
+            i += 1
+        while i < n and script[i] in _SED_FLAGS:
+            i += 1
+        if i < n and script[i] not in " \t;":
+            return False
+        seen = True
+
+
+def _redirect_owner(cmd):
+    """The redirected_statement whose redirects bash binds to cmd, or None.
+    The grammar puts the redirect of `a && b <<EOF` on the whole list, while
+    bash binds it to b, the last command. So a command that
+    ends an && list is taken up through the list; any other place in a list
+    has no redirect of its own here."""
+    node, stmt = cmd, cmd.parent
+    while stmt is not None and stmt.type == "list":
+        kids = stmt.children
+        if (
+            len(kids) != 3
+            or kids[1].type != "&&"
+            or kids[2].end_byte != node.end_byte
+            or kids[2].start_byte != node.start_byte
+        ):
+            return None
+        node, stmt = stmt, stmt.parent
+    if stmt is None or stmt.type != "redirected_statement":
+        return None
+    return stmt
+
+
+def _and_chain(root, n_commands: int) -> bool:
+    """True when the program is one statement, a list of plain commands
+    joined only by &&, and those are all the commands the line runs (no
+    substitution, subshell, pipeline, group or loop)."""
+    if len(root.children) != 1:
+        return False
+    leaves = 0
+    stack = [root.children[0]]
+    while stack:
+        n = stack.pop()
+        if n.type == "command":
+            leaves += 1
+            continue
+        if n.type != "list" or len(n.children) != 3 or n.children[1].type != "&&":
+            return False
+        stack += [n.children[0], n.children[2]]
+    return leaves == n_commands
 
 
 def parser_available() -> bool:

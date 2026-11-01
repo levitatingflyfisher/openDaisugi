@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "name": "default",
+  "description": "The warden's shipped default rules. daisugi install writes this file on every install. To change a rule, put a rule with the same id in policy/user.json; to leave one out, name its id in that file's drop list.",
+  "rules": [
+    {
+      "id": "private-chat",
+      "match": "private_chat",
+      "decision": "deny",
+      "reason": "the chat and an agent's messages are the operator's to read."
+    },
+    {
+      "id": "floor-config",
+      "match": "floor_config",
+      "decision": "deny",
+      "reason": "this is the floor's own config. Edit it yourself."
+    },
+    {
+      "id": "shell-start-files",
+      "match": "shell_start_files",
+      "decision": "deny",
+      "reason": "this is a shell's start file, which every shell reads first. Edit it yourself."
+    },
+    {
+      "id": "search-root",
+      "match": "search_root_above",
+      "decision": "deny",
+      "reason": "this search reaches coppice's secrets. Search a narrower directory."
+    },
+    {
+      "id": "pack-verbs",
+      "match": "pack_verbs",
+      "decision": "deny",
+      "reason": "only the operator installs, removes or bundles a pack. Run it yourself."
+    },
+    {
+      "id": "secret-files",
+      "match": "secret_path",
+      "decision": "deny",
+      "reason": "this is a secret file. An agent never reads one. Ask the owner."
+    },
+    {
+      "id": "warden-folder-read",
+      "match": "warden_folder_read",
+      "decision": "deny",
+      "reason": "this is the warden's own folder. Only the operator reads it."
+    }
+  ]
+}

@@ -83,7 +83,7 @@ def test_lexical_embedder_paraphrase_clears_threshold_unrelated_pair_does_not():
     )
     assert float(np.dot(a, b)) >= _LEXICAL_THRESHOLD
 
-    c, d = emb.encode(["rebuild the android apk", "write the ADR for the gateway"])
+    c, d = emb.encode(["rebuild the android apk", "write the ADR for the router"])
     assert float(np.dot(c, d)) < _LEXICAL_THRESHOLD
 
 
@@ -625,6 +625,14 @@ def test_find_uses_active_backend_identity(tmp_path):
     assert m is not None and m.pathway.id == "pot"
 
 
+@pytest.fixture
+def local_model(monkeypatch):
+    """The fake test-model counts as local, so tend may show it the traces.
+    The locality gate itself is tested in test_model_locality and the
+    distill tests; these tests are about what tend does with the traces."""
+    monkeypatch.setattr("opendaisugi.distiller._model_is_local", lambda *a, **k: True)
+
+
 def _write_success_trace(journal, task):
     import sqlite3
 
@@ -637,7 +645,11 @@ def _write_success_trace(journal, task):
     )
 
     env = Envelope(
-        generated_by="test", task=task, permissions=Permission(shell=True, shell_allowlist=["find"])
+        generated_by="test",
+        task=task,
+        permissions=Permission(
+            shell=True, shell_allowlist=["find"], file_read=["**"], file_write=["**"]
+        ),
     )
     plan = ActionPlan(
         source="t", task=task, steps=[ShellStep(id="s1", command="find /tmp -name '*.tmp'")]
@@ -655,7 +667,7 @@ def _write_success_trace(journal, task):
 
 
 @pytest.mark.asyncio
-async def test_tend_stamps_active_backend_identity(tmp_path, monkeypatch):
+async def test_tend_stamps_active_backend_identity(tmp_path, monkeypatch, local_model):
     from opendaisugi import distiller as dist_mod
     from opendaisugi.distiller import Distiller, GeneralizedTemplate
     from opendaisugi.journal import Journal
@@ -689,7 +701,9 @@ async def test_tend_stamps_active_backend_identity(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_tend_distills_with_real_lexical_embedder_end_to_end(tmp_path, monkeypatch):
+async def test_tend_distills_with_real_lexical_embedder_end_to_end(
+    tmp_path, monkeypatch, local_model
+):
     """Unlike test_tend_stamps_active_backend_identity above, this does NOT
     monkeypatch _embed_tasks — the REAL _LexicalEmbedder does the work, all the
     way through clustering and back out through PathwayStore.find().
@@ -739,7 +753,7 @@ async def test_tend_distills_with_real_lexical_embedder_end_to_end(tmp_path, mon
 
 
 @pytest.mark.asyncio
-async def test_lexical_path_never_imports_heavy_ml_packages(tmp_path, monkeypatch):
+async def test_lexical_path_never_imports_heavy_ml_packages(tmp_path, monkeypatch, local_model):
     """Zero-network guard (ADR-0019): the lexical path — driven end to end
     through the real Distiller and PathwayStore, exactly as the test above —
     must never import model2vec, sentence-transformers, huggingface_hub, or
@@ -940,7 +954,7 @@ def _int8_reachable() -> bool:
 
 
 def _pin_int8_offline(monkeypatch) -> str:
-    """Point OPENDAISUGI_INT8_MODEL at the cache dir the gate checked, so the
+    """Point OPENDAISUGI_INT8_MODEL at the cache dir the warden checked, so the
     embedder takes the offline branch. A stale cache then refuses. It never
     fetches from inside the suite. Returns the dir for a child process."""
     from opendaisugi._search import _int8_cache_dir
@@ -1075,7 +1089,7 @@ def test_int8_paraphrase_clears_threshold_unrelated_does_not(monkeypatch):
     )
     assert float(np.dot(a, b)) >= _search._INT8_THRESHOLD
 
-    c, d = model.encode(["rebuild the android apk", "write the ADR for the gateway"])
+    c, d = model.encode(["rebuild the android apk", "write the ADR for the router"])
     assert float(np.dot(c, d)) < _search._INT8_THRESHOLD
 
 

@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -117,11 +118,103 @@ func (d CADir) loadCA() (*x509.Certificate, *ecdsa.PrivateKey, error) {
 	return cert, key, nil
 }
 
+// localRanges are the private and local address ranges a phone CA may
+// sign for whatever the box's address is today: a new LAN address must not
+// need a new CA on the phone. No public site lives in them.
+var localRanges = []string{
+	"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8", "::1/128", "fc00::/7",
+}
+
+// noName is the one name an address-only CA permits. In X.509 no DNS
+// constraint means any name, so such a CA permits this name alone, which is
+// reserved and never names a real site (RFC 2606).
+const noName = "invalid"
+
+// permittedNames is the CA's DNS constraint: the names, or noName.
+func permittedNames(names []string) []string {
+	if len(names) == 0 {
+		return []string{noName}
+	}
+	return append([]string(nil), names...)
+}
+
+// permittedRanges is the CA's address constraint: the local ranges, and
+// each given address outside them on its own.
+func permittedRanges(ips []net.IP) []*net.IPNet {
+	var out []*net.IPNet
+	for _, r := range localRanges {
+		_, n, _ := net.ParseCIDR(r)
+		out = append(out, n)
+	}
+	for _, ip := range ips {
+		if inRanges(ip, out) {
+			continue
+		}
+		if v4 := ip.To4(); v4 != nil {
+			out = append(out, &net.IPNet{IP: v4, Mask: net.CIDRMask(32, 32)})
+		} else {
+			out = append(out, &net.IPNet{IP: ip.To16(), Mask: net.CIDRMask(128, 128)})
+		}
+	}
+	return out
+}
+
+func inRanges(ip net.IP, ranges []*net.IPNet) bool {
+	for _, n := range ranges {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// dnsCovered reports whether name is a permitted name or under one, as a
+// name constraint matches.
+func dnsCovered(name string, permitted []string) bool {
+	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	for _, p := range permitted {
+		p = strings.ToLower(strings.TrimSuffix(p, "."))
+		if name == p || strings.HasSuffix(name, "."+p) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkCovered refuses a CA with no name constraints (O32) and a name or
+// address it does not cover, so no leaf is issued that the phone would
+// reject, or that would come from a root that can sign for any site.
+func checkCovered(dir string, ca *x509.Certificate, names []string, ips []net.IP) error {
+	// Either constraint missing leaves the CA free to sign for any name or
+	// any address.
+	if len(ca.PermittedDNSDomains) == 0 || len(ca.PermittedIPRanges) == 0 {
+		return fmt.Errorf("the CA in %s can sign for any site, and the owner ruled that a phone trusts only a "+
+			"name-constrained CA. Move %s aside, run this again to make a constrained one, then install the "+
+			"new CA on every phone", dir, dir)
+	}
+	for _, n := range names {
+		if !dnsCovered(n, ca.PermittedDNSDomains) {
+			return notCovered(dir, n)
+		}
+	}
+	for _, ip := range ips {
+		if !inRanges(ip, ca.PermittedIPRanges) {
+			return notCovered(dir, ip.String())
+		}
+	}
+	return nil
+}
+
+func notCovered(dir, what string) error {
+	return fmt.Errorf("the CA in %s does not cover %s. Move %s aside, run this again with every name and "+
+		"address the phone uses, then install the new CA on every phone", dir, what, dir)
+}
+
 // createCA mints the root the phone installs once. It uses P-256 rather than
 // RSA: the certificate lands near 670 bytes of PEM, and a QR of it is still
 // narrow enough to draw in a terminal. An RSA-2048 root would be twice that
 // size and the code would be a wall nobody can scan.
-func (d CADir) createCA(now time.Time) (*x509.Certificate, *ecdsa.PrivateKey, error) {
+func (d CADir) createCA(now time.Time, names []string, ips []net.IP) (*x509.Certificate, *ecdsa.PrivateKey, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, nil, err
@@ -140,6 +233,11 @@ func (d CADir) createCA(now time.Time) (*x509.Certificate, *ecdsa.PrivateKey, er
 		IsCA:                  true,
 		MaxPathLen:            0,
 		MaxPathLenZero:        true,
+		// O32: the owner ruled for name-constrained CAs only. A phone
+		// trusts this root for these names and these addresses alone.
+		PermittedDNSDomainsCritical: true,
+		PermittedDNSDomains:         permittedNames(names),
+		PermittedIPRanges:           permittedRanges(ips),
 	}
 	// SubjectKeyId is left empty. For a CA template Go derives it from the
 	// public key.
@@ -196,7 +294,7 @@ func (d CADir) Init(names []string, ips []net.IP, now time.Time) (CAMeta, error)
 					"Move %s aside, or restore %s, then run this again",
 				d.file("ca.key"), d.file("ca.crt"), d.file("ca.key"), d.file("ca.crt"))
 		}
-		caCert, caKey, err = d.createCA(now)
+		caCert, caKey, err = d.createCA(now, names, ips)
 		if err != nil {
 			return CAMeta{}, err
 		}
@@ -208,6 +306,10 @@ func (d CADir) Init(names []string, ips []net.IP, now time.Time) (CAMeta, error)
 					"command will not replace it. Move %s aside to start a new one, then "+
 					"install the new CA on every phone", d.Path, err, d.Path)
 		}
+	}
+
+	if err := checkCovered(d.Path, caCert, names, ips); err != nil {
+		return CAMeta{}, err
 	}
 
 	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

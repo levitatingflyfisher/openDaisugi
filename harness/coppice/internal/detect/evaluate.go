@@ -40,6 +40,14 @@ func preview(s string) string {
 // A tie keeps the earlier rule, exactly as Herdr does: several bundled
 // manifests rely on file order as the tiebreak.
 func (c *Compiled) Evaluate(in Input) Result {
+	return c.EvaluateWithout(in, nil)
+}
+
+// EvaluateWithout is Evaluate with the rules named in skip left out, as if
+// the manifest did not hold them. It answers what the screen reads under a
+// rule that sits on top of another state: a line that says the harness
+// waits on background work, drawn above an input box.
+func (c *Compiled) EvaluateWithout(in Input, skip map[string]bool) Result {
 	// StateUnknown is the default so a no-match Result never reports the
 	// zero value "": a caller that reads r.State without also checking
 	// r.Matched should see "unknown", not an empty string that isn't one of
@@ -48,8 +56,11 @@ func (c *Compiled) Evaluate(in Input) Result {
 	res := Result{Agent: c.Manifest.ID, State: StateUnknown}
 	best := -1
 	for i, rule := range c.Manifest.Rules {
+		if skip[rule.ID] {
+			continue
+		}
 		text := Region(in, rule.Region)
-		matched := gateMatches(&c.gates[i], text, strings.ToLower(text))
+		matched := conditionMatches(&c.conditions[i], text, strings.ToLower(text))
 		res.Evaluated = append(res.Evaluated, Evaluated{
 			ID: rule.ID, Priority: rule.Priority, Region: rule.Region,
 			State: rule.EffectiveState(), Matched: matched,
@@ -80,7 +91,7 @@ func (c *Compiled) Evaluate(in Input) Result {
 	return res
 }
 
-func gateMatches(g *compiledGate, text, lower string) bool {
+func conditionMatches(g *compiledCondition, text, lower string) bool {
 	for _, needle := range g.contains {
 		if !strings.Contains(lower, needle) {
 			return false
@@ -107,14 +118,14 @@ func gateMatches(g *compiledGate, text, lower string) bool {
 		}
 	}
 	for i := range g.all {
-		if !gateMatches(&g.all[i], text, lower) {
+		if !conditionMatches(&g.all[i], text, lower) {
 			return false
 		}
 	}
 	if len(g.any) > 0 {
 		hit := false
 		for i := range g.any {
-			if gateMatches(&g.any[i], text, lower) {
+			if conditionMatches(&g.any[i], text, lower) {
 				hit = true
 				break
 			}
@@ -124,7 +135,7 @@ func gateMatches(g *compiledGate, text, lower string) bool {
 		}
 	}
 	for i := range g.not {
-		if gateMatches(&g.not[i], text, lower) {
+		if conditionMatches(&g.not[i], text, lower) {
 			return false
 		}
 	}

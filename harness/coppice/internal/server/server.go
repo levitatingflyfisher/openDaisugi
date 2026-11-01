@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/opendaisugi/coppice/internal/detect"
 	"github.com/opendaisugi/coppice/internal/layout"
 	"github.com/opendaisugi/coppice/internal/pane"
 	"github.com/opendaisugi/coppice/internal/proto"
@@ -91,17 +92,17 @@ const peerCloseHandlerWait = 130 * time.Second
 type Config struct {
 	SocketPath string
 	DataDir    string
-	// ForemanDir is where the floor's foreman works. Empty means
-	// ForemanDir(), under XDG_STATE_HOME.
-	ForemanDir string
-	// ForemanWait is how long the talk queue waits on the foreman before
-	// it writes a note. Zero means DefaultForemanWait.
-	ForemanWait time.Duration
-	// GateRoot is the gate directory agent.allow and agent.deny answer
-	// in. Empty means the gate directory beside DataDir.
-	GateRoot string
+	// StewardDir is where the floor's steward works. Empty means
+	// StewardDir(), under XDG_STATE_HOME.
+	StewardDir string
+	// StewardWait is how long the talk queue waits on the steward before
+	// it writes a note. Zero means DefaultStewardWait.
+	StewardWait time.Duration
+	// WardenRoot is the warden directory agent.allow and agent.deny answer
+	// in. Empty means the warden directory beside DataDir.
+	WardenRoot string
 	// HookHome is the home whose harness settings floor.facts reads to
-	// tell whether a daisugi gate hook is installed. Empty means the
+	// tell whether a daisugi warden hook is installed. Empty means the
 	// user's home directory.
 	HookHome string
 	// StartDir is where a pane.create with no cwd of its own falls back to
@@ -112,8 +113,8 @@ type Config struct {
 	// Voice says whether the server runs a voice server of its own. The
 	// zero value starts none until voice.start asks.
 	Voice VoiceConfig
-	// Foreman is the [foreman] table. The zero value is pane mode.
-	Foreman ForemanConfig
+	// Steward is the [steward] table. The zero value is pane mode.
+	Steward StewardConfig
 	// LayoutSaveSettle is how long after the last layout change the server
 	// writes layout.json. Zero or less writes at once on every change. The
 	// coppice config setting layout_save_settle sets it, 3s by default.
@@ -122,11 +123,21 @@ type Config struct {
 	// Empty means "auto" here; the CLI always sets it from the config,
 	// whose default is "off" (FN-R-33).
 	Fence string
+	// Sandbox is the coppice config setting sandbox: "auto", "on" or
+	// "off". Empty means "auto".
+	Sandbox string
+	// Memory is the [memory] table. The zero value makes no scopes.
+	Memory MemoryConfig
+	// Recover is the [recover] table. The zero value brings nothing back.
+	Recover RecoverConfig
+	// ContextCeiling caps one pane's single-turn context window in tokens.
+	// Zero uses config.DefaultContextCeiling (150,000); negative disables it.
+	ContextCeiling int
 }
 
 // EventQueue is how many unsent events one client may fall behind by. A PWA on
 // a stalled tailnet must not be able to hold up ApplyState for every pane,
-// including the pane.report_state response a gate hook is blocking on.
+// including the pane.report_state response a warden hook is blocking on.
 const EventQueue = 256
 
 // Client is one connection. Attached holds the per-client frame baselines, and
@@ -351,6 +362,11 @@ type Server struct {
 	// atomic access on 32-bit platforms, and only a struct's first word is
 	// guaranteed that.
 	inflight int64
+	// sandboxOnce runs the sandbox probe once per server: sandboxOK and
+	// sandboxWhy are its answer.
+	sandboxOnce sync.Once
+	sandboxOK   bool
+	sandboxWhy  string
 
 	cfg      Config
 	tree     *layout.Tree
@@ -370,14 +386,17 @@ type Server struct {
 	asksMu sync.Mutex
 	asks   map[string]map[string]notedAsk
 
-	// holds maps each pane whose ask a foreman hears first to that hold.
+	// holds maps each pane whose ask a steward hears first to that hold.
 	// surfaced holds, per pane, the ask ids that went to the operator, so
 	// none is held twice. holdFor is how long a hold lasts; a test
 	// shortens it. All three are under holdsMu.
-	holdsMu  sync.Mutex
-	holds    map[string]*hold
-	surfaced map[string][]string
-	holdFor  time.Duration
+	holdsMu sync.Mutex
+	// hermesLine is the line being typed into each unprompted Hermes pane.
+	hermesInMu sync.Mutex
+	hermesLine map[string]*lineIn
+	holds      map[string]*hold
+	surfaced   map[string][]string
+	holdFor    time.Duration
 	// nextHold numbers the holds. typed marks each pane someone typed into
 	// since it last went idle. Both are under holdsMu.
 	nextHold int
@@ -446,6 +465,9 @@ type Server struct {
 	lockMu sync.Mutex
 	lock   *startLock
 
+	// allot is the driver of the allotment ledger. See allotment.go.
+	allot *allotDriver
+
 	// factsMu guards facts and claims: what the floor knows about each
 	// pane beyond its state, and which pane reported each transcript
 	// path. See facts.go. A paneFacts has its own lock, and the two are
@@ -456,9 +478,9 @@ type Server struct {
 	// for good. It is loaded from the data dir on first use.
 	claims       map[string]claimRec
 	claimsLoaded bool
-	// journal is the last verdicts a gate told the server. See journal.go.
+	// journal is the last verdicts a warden told the server. See journal.go.
 	journal verdictJournal
-	// saved caches what floor.facts read from the gateway turn journal.
+	// saved caches what floor.facts read from the router turn journal.
 	saved        savedCache
 	claimsBroken bool
 	// factsEvery is the shortest time between two reads of one pane's
@@ -478,12 +500,16 @@ type Server struct {
 	// startVeto, when a test sets it, can refuse a pane's start before it
 	// runs, so a failed start can be tested without a broken machine.
 	startVeto func(layout.Pane) error
-	// outside caches the gateway address, its router and whether it
+	// outside caches the router address, its route and whether it
 	// answers, under outsideMu. See facts_stack.go.
 	outsideMu sync.Mutex
 	outside   outsideCache
-	// caps is what each gateway address said about the pane prefix, under
-	// outsideMu. See gatewayStamps.
+	// ventures caches the config that names each pane's venture, under
+	// venturesMu. See venture.go.
+	venturesMu sync.Mutex
+	ventures   venturesCache
+	// caps is what each router address said about the pane prefix, under
+	// outsideMu. See routerStamps.
 	caps map[string]capsAnswer
 
 	mu       sync.Mutex
@@ -498,6 +524,37 @@ type Server struct {
 	// the same mu.
 	endedSweepStop chan struct{}
 	restore        RestoreReport
+
+	// memAvailableMB reads the machine's MemAvailable. A test sets it.
+	memAvailableMB func() (int, bool)
+	// timerMu guards timers and timerSeq. See timers.go.
+	timerMu  sync.Mutex
+	timers   []Timer
+	timerSeq int
+	// recoveryDone closes when StartRecovery has brought back its last
+	// pane, or had none to bring back.
+	recoveryDone chan struct{}
+	recoveryOnce sync.Once
+	// pressureFields is the early warning's state. See pressure.go.
+	pressureFields
+	// sleepFields is the sleep watch's state. See sleep.go.
+	sleepFields
+	// waits are the waits of a recovery.
+	waits recoverWaits
+	// recoverMu guards recovered and lastSeen.
+	recoverMu sync.Mutex
+	// recovered is the labels of the panes the server brought back after
+	// a restart, in order.
+	recovered []string
+	// lastSeen is when the server before this one last wrote the layout.
+	lastSeen time.Time
+	// recoverTotal is how many panes StartRecovery set out to bring back,
+	// and recoverWait what it waits on now ("" when it waits on nothing).
+	recoverTotal int
+	recoverWait  string
+	// screenVerdictFor stands in for screenVerdict during recovery. A test
+	// sets it.
+	screenVerdictFor func(id string) (detect.Result, bool)
 	// restored holds the ids of the records Restore marked ended, under mu.
 	restored       map[string]bool
 	detectWarnings []string
@@ -513,18 +570,25 @@ type Server struct {
 	voice *voiceSup
 
 	// talkFields holds the owner's words on their way to the floor's
-	// foreman. See foreman.go.
+	// steward. See steward.go.
 	talkFields
-	foremanChatFields
 	workerFields
-	// standingFields holds the pane foreman's tool socket.
+	// standingFields holds the pane steward's tool socket.
 	standingFields
 	// chatFields holds the chat files and the watch for new messages.
 	chatFields
 
+	// reportFields holds what the report event last sent. See report.go.
+	reportFields
+
 	// promptFields holds the prompts that wait for a pane to be ready.
 	// See ready.go.
 	promptFields
+	// holdFields holds what is typed into a pane at a permission prompt.
+	// See prompthold.go.
+	holdFields
+	// askFields holds the last asks read from transcripts.
+	askFields
 
 	// tickScanned and tickSkipped (detect.go) count, since this Server
 	// started, how many pane-visits the manifest tick actually read the
@@ -644,18 +708,18 @@ func New(cfg Config) (*Server, error) {
 	if cfg.DataDir == "" {
 		cfg.DataDir = DataDir()
 	}
-	// Every pane is told this directory in COPPICE_DATA_DIR, and the gate
+	// Every pane is told this directory in COPPICE_DATA_DIR, and the warden
 	// takes only an absolute path there, so make a relative one absolute
 	// once, here.
 	if abs, err := filepath.Abs(cfg.DataDir); err == nil {
 		cfg.DataDir = abs
 	}
-	if cfg.ForemanWait <= 0 {
-		cfg.ForemanWait = DefaultForemanWait
+	if cfg.StewardWait <= 0 {
+		cfg.StewardWait = DefaultStewardWait
 	}
-	cfg.Foreman.fill()
-	if cfg.GateRoot == "" {
-		cfg.GateRoot = web.GateRoot(cfg.DataDir)
+	cfg.Steward.fill()
+	if cfg.WardenRoot == "" {
+		cfg.WardenRoot = web.WardenRoot(cfg.DataDir)
 	}
 	if cfg.HookHome == "" {
 		cfg.HookHome, _ = os.UserHomeDir()
@@ -669,39 +733,40 @@ func New(cfg Config) (*Server, error) {
 		cfg: cfg, tree: layout.New(), states: state.NewStore(),
 		started: time.Now(), peerUID: peerUID, peerPID: peerPID, procStat: procStat,
 		handlers: map[string]Handler{}, clients: map[*Client]bool{},
-		live:              map[string]*LivePane{},
-		resuming:          map[string]bool{},
-		children:          map[string]map[string]*child{},
-		asks:              map[string]map[string]notedAsk{},
-		holds:             map[string]*hold{},
-		surfaced:          map[string][]string{},
-		typed:             map[string]bool{},
-		open:              map[string]bool{},
-		holdFor:           DefaultHoldFor,
-		plugPIDs:          map[int]string{},
-		plugExited:        map[int]bool{},
-		plugSpecs:         map[string]PluginSpec{},
-		listPIDs:          listPIDs,
-		facts:             map[string]*paneFacts{},
-		claims:            map[string]claimRec{},
-		factsEvery:        time.Second,
-		pollWait:          50 * time.Millisecond,
-		pollDeadline:      5 * time.Second,
-		openTranscript:    openRegular,
-		getenv:            os.Getenv,
-		closeDone:         make(chan struct{}),
-		talkFields:        talkFields{talkStop: make(chan struct{}), foremanWait: cfg.ForemanWait},
-		foremanChatFields: foremanChatFields{compactRetry: time.Minute},
-		promptFields:      promptFields{prompts: map[string]*promptQueue{}, promptSending: map[string]bool{}, trusted: map[string]trustAnswer{}, trusting: map[string]bool{}},
+		live:           map[string]*LivePane{},
+		resuming:       map[string]bool{},
+		children:       map[string]map[string]*child{},
+		asks:           map[string]map[string]notedAsk{},
+		holds:          map[string]*hold{},
+		surfaced:       map[string][]string{},
+		typed:          map[string]bool{},
+		open:           map[string]bool{},
+		holdFor:        DefaultHoldFor,
+		plugPIDs:       map[int]string{},
+		plugExited:     map[int]bool{},
+		plugSpecs:      map[string]PluginSpec{},
+		listPIDs:       listPIDs,
+		facts:          map[string]*paneFacts{},
+		claims:         map[string]claimRec{},
+		factsEvery:     time.Second,
+		pollWait:       50 * time.Millisecond,
+		pollDeadline:   5 * time.Second,
+		openTranscript: openRegular,
+		getenv:         os.Getenv,
+		closeDone:      make(chan struct{}),
+		talkFields:     talkFields{talkStop: make(chan struct{}), stewardWait: cfg.StewardWait},
+		recoveryDone:   make(chan struct{}),
+		promptFields:   promptFields{prompts: map[string]*promptQueue{}, parked: map[string][]savedPrompt{}, promptSending: map[string]bool{}, trusted: map[string]trustAnswer{}, trusting: map[string]bool{}},
 		// Notes starts as [] rather than nil, so server.status reports
 		// "notes": [] for a server that has not restored anything yet -
 		// never called Restore, or called it against an empty data
 		// directory - instead of null.
 		restore: RestoreReport{Notes: []string{}},
 		voice:   newVoiceSup(cfg.Voice, cfg.DataDir),
+		allot:   newAllotDriver(),
 	}
-	if cfg.Foreman.Problem != "" {
-		s.Note(cfg.Foreman.Problem, "")
+	if cfg.Steward.Problem != "" {
+		s.Note(cfg.Steward.Problem, "")
 	}
 	_ = s.Handle("server.status", s.handleStatus)
 	// Every handler must be registered before Serve starts (Handle refuses
@@ -715,12 +780,16 @@ func New(cfg Config) (*Server, error) {
 	s.RegisterAgentCommands()
 	s.RegisterFloorCommands()
 	s.RegisterEndedCommands()
+	s.RegisterTimerCommands()
 	s.RegisterProjectCommands()
+	s.RegisterEnvelopeCommands()
+	s.RegisterWardenProposalCommands()
 	s.RegisterVoiceCommands()
 	s.RegisterMachinesCommands()
 	s.RegisterSpeechCommands()
-	s.RegisterForemanCommands()
+	s.RegisterStewardCommands()
 	s.RegisterMessageCommands()
+	s.RegisterAllotmentCommands()
 	return s, nil
 }
 
@@ -801,6 +870,8 @@ func (s *Server) Listen() error {
 	if already {
 		return ErrAlreadyListening
 	}
+	// Under the lock, any pane folder left in the runtime dir is stale.
+	s.sweepPaneSocks()
 	dir := filepath.Dir(s.cfg.SocketPath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -895,6 +966,8 @@ func (s *Server) factsOf(uc *net.UnixConn) *peerFacts {
 	defer s.plugMu.Unlock()
 	s.prunePlugins()
 	f := classifyPeer(pid, os.Getpid(), leadsSession(), s.panePIDs(), s.plugPIDs, s.procStat)
+	f.pid = pid
+	f.pidStart, _ = scopeProcStart(pid)
 	return &f
 }
 
@@ -1130,6 +1203,7 @@ func (s *Server) handleStatus(c *Client, r *proto.Request) proto.Response {
 		"restart_note":       RestartNote,
 		"restore":            s.restoreStatus(),
 		"detection_warnings": s.DetectionWarnings(),
+		"memory":             s.memoryStatus(),
 	})
 }
 
@@ -1224,19 +1298,20 @@ func (s *Server) Close() error {
 	// chance to run by now, so any pane it managed to start is caught here
 	// too, before the lock goes away.
 	s.teardownLivePanes()
+	// Each pane's own process group is gone now. What is left in a pane
+	// scope (a child that left the group) would run on with no server.
+	s.sweepScopes()
 
-	// The foreman's compactor stops and its chat closes before the data
-	// dir is shut.
-	// The turn loop ends before the chat closes: its last records are
-	// written, then nothing writes the log again.
-	s.turns.wg.Wait()
 	s.closeWorkers()
 	s.closeStanding()
-	s.closeForemanChat()
 
 	// The voice process goes before the lock, so a server started right
 	// after this one never finds the old voice server still running.
 	s.voice.stop()
+
+	// The allotment loop stops, and a ledger that is behind is written,
+	// before the data dir is shut.
+	s.closeAllotment()
 
 	// No write into the data dir may outlive the server: this waits for
 	// any write still in flight (a pump's terminal save, a sweep, a talk

@@ -5,36 +5,85 @@ package toolchain
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
-// GhosttyPrefix is where the tests look for libghostty-vt:
-// COPPICE_GHOSTTY_PREFIX when set; else ~/.local/ghostty-vt when a build is
-// already there; else $XDG_DATA_HOME/opendaisugi/ghostty-vt, with
-// ~/.local/share for an unset XDG_DATA_HOME.
-//
-// The ~/.local/ghostty-vt step is deliberate and differs from
-// scripts/toolchain.sh, which no longer installs there: the tests should
-// find a prefix a developer built by hand in an earlier checkout, and
-// they only skip when none exists. A friend who ran install.sh has the
-// native prefix and needs none of this.
+// GhosttyPrefix is where the tests look for libghostty-vt, by the rule
+// scripts/toolchain.sh and scripts/preflight.sh follow too:
+// COPPICE_GHOSTTY_PREFIX when set; else the native prefix
+// (clients/go/scripts/native.sh --print-prefix) when it holds the library,
+// the one build install.sh links; else
+// $XDG_CACHE_HOME/opendaisugi/ghostty-vt (~/.cache when unset), where
+// toolchain.sh builds one. Every place is under the cache dir, beside the
+// native prefix and the toolchain: the warden guards the data dir, so a
+// build line that names a prefix there is refused (board, 14 Nov).
 func GhosttyPrefix() string {
 	if p := os.Getenv("COPPICE_GHOSTTY_PREFIX"); p != "" {
 		return p
 	}
-	home, err := os.UserHomeDir()
+	if p := nativePrefix(); p != "" && hasPC(p) {
+		return p
+	}
+	cache := os.Getenv("XDG_CACHE_HOME")
+	if cache == "" {
+		home, _ := os.UserHomeDir()
+		cache = filepath.Join(home, ".cache")
+	}
+	return filepath.Join(cache, "opendaisugi", "ghostty-vt")
+}
+
+// nativeScript is the native.sh to ask: COPPICE_NATIVE_SH when set (a test
+// hook, the one toolchain.sh reads), else clients/go/scripts/native.sh of
+// the checkout around the working directory, "" outside one. The walk up
+// stops at the checkout's top level (the folder holding .git, a folder in a
+// clone and a file in a worktree), so it never runs another tree's script.
+func nativeScript() string {
+	if p := os.Getenv("COPPICE_NATIVE_SH"); p != "" {
+		return p
+	}
+	dir, err := os.Getwd()
 	if err != nil {
-		home = ""
+		return ""
 	}
-	legacy := filepath.Join(home, ".local", "ghostty-vt")
-	if hasPC(legacy) {
-		return legacy
+	for {
+		sh := filepath.Join(dir, "clients", "go", "scripts", "native.sh")
+		if st, err := os.Stat(sh); err == nil && !st.IsDir() {
+			return sh
+		}
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return "" // the top level: a native.sh above it is another tree's
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
 	}
-	data := os.Getenv("XDG_DATA_HOME")
-	if data == "" {
-		data = filepath.Join(home, ".local", "share")
+}
+
+// nativePrefix is what native.sh --print-prefix prints, "" when it fails.
+// The script only prints the place; it builds nothing. It refuses without
+// the pinned zig on PATH (the zig version is part of its stamp), so it is
+// asked with the pinned toolchain (toolchain.sh --print-path) first on PATH.
+func nativePrefix() string {
+	sh := nativeScript()
+	if sh == "" {
+		return ""
 	}
-	return filepath.Join(data, "opendaisugi", "ghostty-vt")
+	cmd := exec.Command(sh, "--print-prefix")
+	tc := filepath.Join(filepath.Dir(sh), "..", "..", "..", "harness", "coppice", "scripts", "toolchain.sh")
+	if out, err := exec.Command(tc, "--print-path").Output(); err == nil {
+		if p := strings.TrimSpace(string(out)); p != "" {
+			cmd.Env = append(os.Environ(), "PATH="+p+string(os.PathListSeparator)+os.Getenv("PATH"))
+		}
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func hasPC(prefix string) bool {

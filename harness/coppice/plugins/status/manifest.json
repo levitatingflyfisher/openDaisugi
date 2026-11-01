@@ -1,0 +1,7 @@
+{
+  "id": "status",
+  "kind": "view",
+  "title": "Status",
+  "about": "The steward's status page: what needs you, and one row per lead with its live state. A tap opens the lead's pane.",
+  "page": "index.html"
+}

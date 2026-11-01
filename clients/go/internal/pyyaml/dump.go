@@ -26,7 +26,30 @@ func SafeDump(v any) (out string, why *Unsupported) {
 			panic(p)
 		}
 	}()
-	e := &emitter{indent: -1, whitespace: true, indention: true}
+	return safeDump(v, bestWidth, false)
+}
+
+// SafeDumpWide is yaml.safe_dump(v, sort_keys=False, allow_unicode=True,
+// width=width): SafeDump with a line width of its own and printable
+// non-ASCII text written as it is.
+func SafeDumpWide(v any, width int) (out string, why *Unsupported) {
+	defer func() {
+		if p := recover(); p != nil {
+			if u, ok := p.(*Unsupported); ok {
+				out, why = "", u
+				return
+			}
+			panic(p)
+		}
+	}()
+	if width <= bestIndent*2 {
+		width = bestWidth
+	}
+	return safeDump(v, width, true)
+}
+
+func safeDump(v any, width int, unicode bool) (string, *Unsupported) {
+	e := &emitter{indent: -1, whitespace: true, indention: true, width: width, unicode: unicode}
 	e.node(v, true, false, false, false)
 	// DocumentEnd of an implicit document, then StreamEnd.
 	e.writeIndent()
@@ -53,6 +76,9 @@ type emitter struct {
 	column                                int
 	whitespace, indention                 bool
 	openEnded                             bool
+	// width is best_width; unicode is allow_unicode.
+	width   int
+	unicode bool
 }
 
 func (e *emitter) increaseIndent(flow, indentless bool) {
@@ -180,7 +206,7 @@ func (e *emitter) flowSequence(xs []any) {
 		if i > 0 {
 			e.writeIndicator(",", false, false, false)
 		}
-		if e.column > bestWidth {
+		if e.column > e.width {
 			e.writeIndent()
 		}
 		e.node(x, false, true, false, false)
@@ -198,7 +224,7 @@ func (e *emitter) flowMapping(o *pyjson.Object) {
 		if i > 0 {
 			e.writeIndicator(",", false, false, false)
 		}
-		if e.column > bestWidth {
+		if e.column > e.width {
 			e.writeIndent()
 		}
 		if !simpleKey(k) {
@@ -245,12 +271,12 @@ func (e *emitter) blockMapping(o *pyjson.Object) {
 
 // simpleKey is check_simple_key for a str key.
 func simpleKey(k string) bool {
-	a := analyze(k)
+	a := analyze(k, false)
 	return tagLen("str")+pystr.Len(k) < 128 && !a.empty && !a.multiline
 }
 
 func (e *emitter) scalar(tag, value string) {
-	a := analyze(value)
+	a := analyze(value, e.unicode)
 	implicitPlain := resolveTag(value) == tag
 	implicitQuoted := tag == "str"
 	style := e.chooseStyle(a, implicitPlain)
@@ -294,8 +320,15 @@ func isBlankOrEnd(r rune) bool {
 	return r == 0 || r == ' ' || r == '\t' || r == '\r' || isBreak(r)
 }
 
-// analyze is Emitter.analyze_scalar with allow_unicode off.
-func analyze(s string) analysis {
+// printableUnicode is the non-ASCII range PyYAML writes as it is under
+// allow_unicode.
+func printableUnicode(ch rune) bool {
+	return ch == 0x85 || (ch >= 0xa0 && ch <= 0xd7ff) || (ch >= 0xe000 && ch <= 0xfffd && ch != 0xfeff) ||
+		(ch >= 0x10000 && ch < 0x10ffff)
+}
+
+// analyze is Emitter.analyze_scalar; unicode is allow_unicode.
+func analyze(s string, unicode bool) analysis {
 	if s == "" {
 		return analysis{empty: true, allowBlockPlain: true, allowSingleQuoted: true}
 	}
@@ -339,8 +372,8 @@ func analyze(s string) analysis {
 		if isBreak(ch) {
 			lineBreaks = true
 		}
-		if !(ch == '\n' || (ch >= 0x20 && ch <= 0x7e)) {
-			// Any other character is special: allow_unicode is off.
+		if !(ch == '\n' || (ch >= 0x20 && ch <= 0x7e)) && !(unicode && printableUnicode(ch)) {
+			// Any other character is special.
 			special = true
 		}
 		switch {
@@ -442,7 +475,7 @@ func (e *emitter) writeSingleQuoted(text []rune, split bool) {
 		switch {
 		case spaces:
 			if ch == -1 || ch != ' ' {
-				if start+1 == end && e.column > bestWidth && split && start != 0 && end != n {
+				if start+1 == end && e.column > e.width && split && start != 0 && end != n {
 					e.writeIndent()
 				} else {
 					e.write(pystr.FromRunes(text[start:end]))
@@ -496,7 +529,7 @@ func (e *emitter) writeDoubleQuoted(text []rune, split bool) {
 			ch = text[end]
 		}
 		if ch == -1 || ch == '"' || ch == '\\' || ch == 0x85 || ch == 0x2028 || ch == 0x2029 || ch == 0xfeff ||
-			!(ch >= 0x20 && ch <= 0x7e) {
+			!((ch >= 0x20 && ch <= 0x7e) || (e.unicode && ((ch >= 0xa0 && ch <= 0xd7ff) || (ch >= 0xe000 && ch <= 0xfffd)))) {
 			if start < end {
 				e.write(pystr.FromRunes(text[start:end]))
 				start = end
@@ -516,7 +549,7 @@ func (e *emitter) writeDoubleQuoted(text []rune, split bool) {
 				start = end + 1
 			}
 		}
-		if 0 < end && end < n-1 && (ch == ' ' || start >= end) && e.column+(end-start) > bestWidth && split {
+		if 0 < end && end < n-1 && (ch == ' ' || start >= end) && e.column+(end-start) > e.width && split {
 			data := `\`
 			if start < end {
 				// text[start:end] is empty in Python when start is past end.
@@ -561,7 +594,7 @@ func (e *emitter) writePlain(text []rune, split bool) {
 		switch {
 		case spaces:
 			if ch != ' ' {
-				if start+1 == end && e.column > bestWidth && split {
+				if start+1 == end && e.column > e.width && split {
 					e.writeIndent()
 					e.whitespace = false
 					e.indention = false

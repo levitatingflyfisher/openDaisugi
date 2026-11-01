@@ -12,10 +12,10 @@ import (
 	"syscall"
 	"unicode/utf8"
 
-	"daisugi-verify/internal/gateroot"
 	"daisugi-verify/internal/pathways"
 	"daisugi-verify/internal/pyjson"
 	"daisugi-verify/internal/pystr"
+	"daisugi-verify/internal/wardenroot"
 )
 
 var pathwaysHelp = `Usage: daisugi pathways [OPTIONS] COMMAND [ARGS]...
@@ -23,12 +23,13 @@ var pathwaysHelp = `Usage: daisugi pathways [OPTIONS] COMMAND [ARGS]...
   Manage compiled pathways.
 
 Commands:
-  list     List all compiled pathways.
-  show     Show a compiled pathway in detail.
-  stats    Summarize stored pathways (count, total hits).
-  delete   Delete a compiled pathway.
-  export   Export a compiled pathway for sharing or inspection.
-  import   Import a pathway bundle, re-verify, and admit to the PathwayStore.
+  list           List all compiled pathways.
+  show           Show a compiled pathway in detail.
+  stats          Summarize stored pathways (count, total hits).
+  delete         Delete a compiled pathway.
+  scrub-prompts  Take prompt text out of an old journal and pathway store, once.
+  export         Export a compiled pathway for sharing or inspection.
+  import         Import a pathway bundle, re-verify, and admit to the PathwayStore.
 `
 
 var dataDirOpt = opt{names: []string{"--data-dir"}, value: true, metavar: "PATH", help: "Daisugi data directory."}
@@ -55,6 +56,8 @@ func (e *Env) pathways(args []string) error {
 		return e.pathwaysExport(rest)
 	case "import":
 		return e.pathwaysImport(rest)
+	case "scrub-prompts":
+		return e.pathwaysScrubPrompts(rest)
 	}
 	e.errf("Usage: daisugi pathways [OPTIONS] COMMAND [ARGS]...\nTry 'daisugi pathways --help' for help.\n\nError: No such command '%s'.\n", sub)
 	return exit(2)
@@ -295,11 +298,16 @@ func (e *Env) pathwaysExport(args []string) error {
 		e.errf("Pathway %s not found.\n", pystr.Repr(id))
 		return exit(1)
 	}
-	text, err := pathways.Export(match.Full(), format, version())
+	// An export leaves the box: its public copy, with no prompt text.
+	pub, err := e.publicCopy(match.Full())
+	if err != nil {
+		return e.notPublic(err)
+	}
+	text, err := pathways.Export(pub, format, version())
 	if err != nil {
 		return e.storeErr(cmd, err)
 	}
-	out := gateroot.PathStr(output)
+	out := wardenroot.PathStr(output)
 	if err := os.MkdirAll(filepath.Dir(out), 0o777); err != nil {
 		return e.failPy(cmd, err)
 	}
@@ -356,9 +364,9 @@ func (e *Env) pathwaysImport(args []string) error {
 	var parseErr error
 	if readErr == nil {
 		if pathways.IsSkill(text) {
-			pw, parseErr = pathways.ParseSkill(text, gateroot.PathStr(source))
+			pw, parseErr = pathways.ParseSkill(text, wardenroot.PathStr(source))
 		} else {
-			pw, parseErr = pathways.ParseBundle(text, gateroot.PathStr(source))
+			pw, parseErr = pathways.ParseBundle(text, wardenroot.PathStr(source))
 		}
 		if errors.Is(parseErr, pathways.ErrNotYet) {
 			return e.notYet("daisugi pathways import of this skill file's frontmatter")

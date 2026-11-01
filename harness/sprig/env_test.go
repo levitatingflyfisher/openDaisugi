@@ -7,6 +7,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"daisugi-verify/pando"
 )
 
 func TestChildEnvDropsKeysAndScrubNamesSorted(t *testing.T) {
@@ -169,12 +171,14 @@ type keyedErrModel struct{ errModel }
 func (keyedErrModel) HeldKey() string { return "sk-from-env" }
 
 func TestCLIRedactsTheKeyTheBackendHolds(t *testing.T) {
+	t.Setenv(pando.StoreVar, "")
+	t.Setenv(pando.SkipVar, "")
 	cli := &CLI{Version: "0", NewModel: func(ModelOptions) (Model, error) {
 		return keyedErrModel{errModel{"echo sk-from-env"}}, nil
 	}}
 	var out, errb bytes.Buffer
 	cli.Run([]string{"task"}, strings.NewReader(""), &out, &errb)
-	if errb.String() != "sprig: echo [key]\n" {
+	if errb.String() != "sprig: "+pando.NoStoreNotice+"\nsprig: echo [key]\n" {
 		t.Fatalf("stderr %q", errb.String())
 	}
 }

@@ -1,0 +1,5 @@
+# The meta-job runs no script of its own, so its envelope allows none.
+generated_by: daisugi job
+task: write a script for a step of another job
+permissions:
+  shell: false

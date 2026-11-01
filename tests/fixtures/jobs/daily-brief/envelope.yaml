@@ -1,0 +1,16 @@
+# The brief's envelope: the job may run its own scripts, and two of them
+# (fetch and post) use the network.
+generated_by: hand
+task: make the daily brief
+permissions:
+  shell: true
+  shell_allowlist:
+    - scripts/fetch.py
+    - scripts/filter.py
+    - scripts/charts.py
+    - scripts/check.py
+    - scripts/format.py
+    - scripts/post.py
+    - scripts/new_names.py
+  network: true
+  max_execution_time_s: 600

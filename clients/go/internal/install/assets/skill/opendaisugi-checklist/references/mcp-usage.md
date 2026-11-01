@@ -4,15 +4,16 @@ When the openDaisugi MCP server is available (`daisugi mcp serve` or
 launched as part of an MCP-aware agent runtime), the full Checklist
 workflow is callable as MCP tools — no Python imports required.
 
-## The nine tools
+## The tools
 
 | tool | when to call |
 |---|---|
 | `envelope_for(task, stakes, context)` | Before drafting a plan; lets the server generate an envelope tailored to the task |
-| `find_pathway(task)` | Before drafting from scratch; reuses verified pathways for similar past work |
+| `find_pathway(task)` | Before drafting from scratch; gives a handle (`pathway_id`) to a stored pathway for similar past work |
+| `recall(task, envelope)` | The same, checked against your envelope: a hit runs by its id |
 | `verify_plan(plan, envelope)` | Right after authoring; confirms structural + Z3 + DAG checks pass |
 | `verify_completed_step(step, envelope)` | Stage-2 check after step execution but before its effect commits externally |
-| `run_plan(plan, envelope)` | Execute under supervision; returns receipts and integrity result |
+| `run_plan(plan, envelope)` or `run_plan(pathway_id, envelope)` | Execute under supervision; returns receipts and integrity result |
 | `receipts_for_run(run_id)` | Audit a past run — every step that actually executed left a receipt |
 | `recent_runs(limit)` | Discovery — what's been run recently, what task, what status |
 | `list_pathways()` | What reusable pathways are in the store |
@@ -21,8 +22,9 @@ workflow is callable as MCP tools — no Python imports required.
 ## Typical flow
 
 ```
-1. find_pathway(task)
-   → if matched, fetch pathway envelope + plan_template; skip to step 4
+1. recall(task, envelope)
+   → if hit, run_plan(pathway_id=..., envelope) and stop: the server runs
+     the stored plan on this machine, and the plan is never shown to you
    → else continue
 2. envelope_for(task, stakes)
    → server returns a verified envelope dict

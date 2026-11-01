@@ -1,16 +1,16 @@
-"""The gate's rule that no agent answers an ask.
+"""The warden's rule that no agent answers an ask.
 
 An agent can propose. Only the operator can allow. A pane's agent could try
 to allow in three ways: run ``coppice agent allow``, write the answer file
-the gate reads under ``asks/`` or ``answers/`` in the gate directory, or
+the warden reads under ``asks/`` or ``answers/`` in the warden directory, or
 take the phone's bearer token and call the phone's answer route. This
-module finds all three in a tool call. The gate denies such a call before
+module finds all three in a tool call. The warden denies such a call before
 any envelope check, in every mode.
 
 A wire call of ``agent.set_mode`` counts as an allow: it lowers an agent
 from enforcing to watching, which only the operator may do (F11-R-11).
 
-``coppice agent deny`` is not an allow and passes here. A task foreman
+``coppice agent deny`` is not an allow and passes here. A task steward
 denies the asks it holds that way, and coppice-server lets a pane deny
 only an ask it holds now. The server knows a pane only by the caller's
 process tree and session, so a deny that leaves both reads as the
@@ -34,8 +34,8 @@ a config file that holds no secret is left to the envelope.
 
 The chat and the journal are private, not keys, but they hold the owner's
 whole working life: ``chat/`` keeps the owner's words to the floor's
-foreman, one ``YYYY-MM-DD.jsonl`` file a day, and ``journal/verdicts.jsonl``
-keeps the gate's verdicts. The door takes a chat day file or the journal
+steward, one ``YYYY-MM-DD.jsonl`` file a day, and ``journal/verdicts.jsonl``
+keeps the warden's verdicts. The door takes a chat day file or the journal
 file by name, as it takes a key, and the two directories by their place
 under the default data directory (``opendaisugi/coppice/chat`` and
 ``.../journal``) in any text. Under a data directory a pane names through
@@ -44,26 +44,28 @@ directory that holds a secret, and a read inside it, through ``cd`` or
 the call's cwd, is the floor rule's. ``$COPPICE_DATA_DIR``, which every
 pane has, ``$OPENDAISUGI_HOME`` and the XDG homes expand as ``$HOME``
 does. What is not seen is a path a program builds at run time, or one a
-variable the gate does not expand holds.
+variable the warden does not expand holds.
 
-The foreman's own directories are private the same way. Its log dir
+The steward's own directories are private the same way. Its log dir
 (``main/``, ``tree/``, ``view.json``, ``turns.jsonl``, ``work/``) sits
 beside the coppice data dir under each data home, and under each
-COPPICE_DATA_DIR; its turn dir is ``coppice/foreman`` under the state
+COPPICE_DATA_DIR; its turn dir is ``coppice/steward`` under the state
 home. The door takes the dir by its place in any text, and a file read
 whose path is the dir or lies under it, through any tool and from any
 cwd, is denied; Glob included, since the log holds the owner's words and
 the file names in it say which node they sit in. The floor rule counts the
 log dir too, so a shell word that names it and a ``cd`` into it are
-refused (not the turn dir: the pane-mode foreman works from it). The search
+refused (not the turn dir: the pane-mode steward works from it). The search
 rule counts both, so a search rooted above one is refused.
 
 The check reads the call's text. It finds the command through the shell
 decomposition when that parses, and through plain text matches always, so
 ``x && coppice agent allow``, ``sh -c '...'``, a raw ``agent.allow`` wire
 line, and a path to the ask files or any of these secret files, in any
-common spelling, are all caught. A file read's path and an MCP tool's
-arguments also go through the gate's path normalizer, so a doubled
+common spelling, are all caught. A secret file is matched as whole path
+components: web/token is the token wherever it stands, in a command or in
+a program's text, and internal/web/token.go is another file. A file read's path and an MCP tool's
+arguments also go through the warden's path normalizer, so a doubled
 slash, a bare ``.`` segment, or a bogus segment a ``..`` undoes cannot
 spell a secret's path past the plain text match. A program that builds
 the path at run time is not caught here, nor is a secret an operator
@@ -111,7 +113,7 @@ _ALLOW_TEXT = re.compile(r"\bcoppice\b[^\n;&|]*?\bagent\b[\s'\"]+(allow)\b")
 # the CLI words as a list in a program. A bare mention, as in a grep for
 # the verb name, is left to the envelope. agent.set_mode counts as an allow
 # (F11-R-11): it lowers an agent to watching, and a pane may not, so the
-# gate refuses a typed call of it in every mode, as coppice refuses it
+# warden refuses a typed call of it in every mode, as coppice refuses it
 # from a pane.
 _WIRE_TEXT = re.compile(
     r"['\"]?(cmd|method)\\?['\"]?\s*[:=]\s*\\?['\"]agent\.(allow|set_mode)\\?['\"]"
@@ -121,6 +123,13 @@ _WIRE_TEXT = re.compile(
 # an agent's messages are the operator's to read.
 _CHAT_WIRE_TEXT = re.compile(
     r"['\"]?(cmd|method)\\?['\"]?\s*[:=]\s*\\?['\"](floor\.chat|pane\.messages)\\?['\"]"
+)
+# A way to send a request to a server: a socket tool, a socket by name or
+# by API, an HTTP or websocket client, or the coppice CLI.
+_CHAT_TRANSPORT = re.compile(
+    r"\b(nc|ncat|netcat|socat|curl|wget|websocat|telnet)\b|socket|\.sock\b|_SOCK\b|AF_UNIX"
+    r"|XDG_RUNTIME_DIR|[Uu][Nn][Ii][Xx][:-]|\bhttps?\b|\bwss?:|requests|urllib|aiohttp|httpx"
+    r"|(^|[\s;&|(`'\"])coppice\s"
 )
 # A deny in the CLI form or the wire form.
 _DENY_TEXT = re.compile(
@@ -184,24 +193,37 @@ _SECRET_NAMES = (
     "web/tls/tailscale.key",
     "voice/token",
 )
+# A secret's path as whole path components: the directory and the file name,
+# with no more of a name before the first or after the last. So web/token,
+# ./web/token and /d/web/token are the token, in a command, in a quoted line
+# or in a program's text, and internal/web/token.go, x-web/token and
+# web/token.bak are other files. A plain word boundary let the first of those
+# three through as the token, and a prompt that named that source file was
+# refused as an allow.
 _SECRET_FILE = re.compile(
-    r"(^|[^A-Za-z0-9_])"
+    r"(^|[^A-Za-z0-9_.-])"
     r"(web/token|web/ca/ca\.key|web/ca/leaf\.key|web/tls/tailscale\.key|voice/token"
     r"|chat/[0-9]{4}-[0-9]{2}-[0-9]{2}\.jsonl|journal/verdicts\.jsonl)"
-    r"\b"
+    r"(?![A-Za-z0-9_./-])"
 )
 # The chat and journal directories under the default data directory, in
 # any text: ~/.opendaisugi/coppice, or $XDG_DATA_HOME/opendaisugi/coppice.
 _PRIVATE_DIR_TEXT = re.compile(r"opendaisugi/coppice/(chat|journal)($|[/ \t\n\r'\"`;&|)])")
-# The foreman's log dir under the default data home and its turn dir under
+# The steward's log dir under the default data home and its turn dir under
 # the state home, in any text. The log dir holds the owner's whole log of
-# words to the foreman, its summaries, the turn records and the workers'
+# words to the steward, its summaries, the turn records and the workers'
 # session files.
-_FOREMAN_DIR_TEXT = re.compile(r"(opendaisugi|coppice)/foreman($|[/ \t\n\r'\"`;&|)*])")
+# The Pando dir (ADR-0023) under the default data home in either spelling:
+# ~/.opendaisugi/pando or ~/.local/share/opendaisugi/pando. A bare
+# opendaisugi/pando is the Python package's source and is left alone.
+_STEWARD_DIR_TEXT = re.compile(  # names-ok: foreman is the old log dir name on disk
+    r"((opendaisugi|coppice)/(steward|foreman)|(\.opendaisugi|share/opendaisugi)/pando)"  # names-ok
+    r"($|[/ \t\n\r'\"`;&|)*])"
+)
 _WEB_ANSWER_ROUTE = "/api/ask/answer"
 
-# A gate directory's ask files in a relative or home spelling.
-_ASK_PATH_TEXT = re.compile(r"(^|[\s'\"=:(/])gate/(asks|answers)\b")
+# A warden directory's ask files in a relative or home spelling.
+_ASK_PATH_TEXT = re.compile(r"(^|[\s'\"=:(/])warden/(asks|answers)\b")
 
 # Global options of the coppice CLI that take a value.
 _VALUE_OPTIONS = frozenset({"--socket", "--remote", "--data-dir"})
@@ -225,6 +247,56 @@ def _is_allow_words(words: list[str]) -> bool:
             j += 2 if words[j] in _VALUE_OPTIONS else 1
         if j + 1 < len(words) and words[j] == "agent" and words[j + 1] == "allow":
             return True
+    return False
+
+
+_DAISUGI_MODULES = frozenset({"opendaisugi.cli", "opendaisugi.cli_entry"})
+
+
+def _daisugi_arg_starts(words: list[str]) -> list[int]:
+    """The index after each word that names the daisugi program: the
+    ``daisugi`` word, or ``python -m opendaisugi.cli`` (also ``cli_entry``,
+    ``python3``, behind ``uv run``)."""
+    starts: list[int] = []
+    for i, w in enumerate(words):
+        if os.path.basename(w) == "daisugi":
+            starts.append(i + 1)
+        elif (
+            w == "-m"
+            and i >= 1
+            and os.path.basename(words[i - 1]).startswith("python")
+            and i + 1 < len(words)
+            and words[i + 1] in _DAISUGI_MODULES
+        ):
+            starts.append(i + 2)
+    return starts
+
+
+# The refusal of a write to the owner's conversation memory (Pando, ADR-0023).
+# It is an ask where the host can ask (warden._decide runs it after every
+# deny), and a deny elsewhere.
+PANDO_REFUSAL = (
+    "this writes the owner's conversation memory (Pando). Run it yourself, or "
+    "allow it at the prompt."
+)
+
+
+def _pando_write_words(words: list[str], data_dirs: list[str], cwd: str | None) -> bool:
+    """True when a word list runs ``daisugi [options] pando`` in a use that
+    writes, as the command table says (daisugi_verbs): any verb of the
+    owner's conversation memory (ADR-0023) that is not a read. A read of
+    the memory (log, view, recall, zoom, date, pending, branches, tend
+    --show-profile, a dry run, help) is the owner's ruling of 21 Nov 2026:
+    an agent may read the chat through daisugi. Every word that starts with
+    ``-`` before ``pando`` is an option (``-q``, ``-v``, ``--quiet``)."""
+    from opendaisugi.daisugi_verbs import is_read
+
+    for j in _daisugi_arg_starts(words):
+        while j < len(words) and words[j].startswith("-"):
+            j += 2 if words[j] in _VALUE_OPTIONS else 1
+        if j < len(words) and words[j] == "pando":
+            if not is_read(words[j:], data_dirs, cwd):
+                return True
     return False
 
 
@@ -252,7 +324,7 @@ def web_door(text: str) -> bool:
         _WEB_TOKEN_CMD.search(text)
         or _SECRET_FILE.search(text)
         or _PRIVATE_DIR_TEXT.search(text)
-        or _FOREMAN_DIR_TEXT.search(text)
+        or _STEWARD_DIR_TEXT.search(text)
         or _WEB_ANSWER_ROUTE in text
     )
 
@@ -291,7 +363,19 @@ def chat_wire_hit(payload: dict[str, Any], record: dict[str, Any] | None) -> boo
     if not record or record.get("step_type") != "shell":
         return False
     command = str(record.get("command") or "")
-    return bool(_CHAT_WIRE_TEXT.search(command) or _CHAT_WIRE_TEXT.search(json_unescaped(command)))
+    if not (_CHAT_WIRE_TEXT.search(command) or _CHAT_WIRE_TEXT.search(json_unescaped(command))):
+        return False
+    # A chat verb is read only when it is sent: the line must open a way to
+    # a server (a socket tool, a socket, an HTTP client, the coppice CLI) or
+    # run outside the pane's tree, where any server reads it as the
+    # operator's. A script that only writes a test file
+    # holding the verb's words opens no way and passes.
+    return bool(
+        _CHAT_TRANSPORT.search(command)
+        or _OTHER_SERVER.search(command)
+        or _WRAPPER_HEAD.search(command)
+        or _WRAPPER_ANYWHERE.search(command)
+    )
 
 
 def shell_allows(command: str) -> bool:
@@ -316,12 +400,38 @@ def shell_allows(command: str) -> bool:
     )
 
 
+def pando_write_hit(payload: dict[str, Any], record: dict[str, Any] | None) -> bool:
+    """True when a shell call writes the owner's conversation memory through
+    ``daisugi pando``. A file a read names (``tend --trial --report``) must
+    lie outside every data home. Any error counts as a hit."""
+    try:
+        if not record or record.get("step_type") != "shell":
+            return False
+        command = record.get("command")
+        if not isinstance(command, str):
+            return False
+        from opendaisugi.datahome import guarded_data_dirs
+
+        dirs = [str(d) for d in guarded_data_dirs()]
+        cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else None
+        for cmd in _commands(command):
+            try:
+                words = shlex.split(cmd)
+            except ValueError:
+                words = cmd.split()
+            if _pando_write_words(words, dirs, cwd):
+                return True
+        return False
+    except Exception:  # noqa: BLE001 - fail closed
+        return True
+
+
 def _roots(root: Path | None) -> list[Path]:
-    """The gate roots to guard: the one in force and the default one."""
-    from opendaisugi.gate import DEFAULT_GATE_ROOT
+    """The warden roots to guard: the one in force and the default one."""
+    from opendaisugi.warden import DEFAULT_WARDEN_ROOT
 
     out: list[Path] = []
-    for r in (root, DEFAULT_GATE_ROOT):
+    for r in (root, DEFAULT_WARDEN_ROOT):
         if r is None:
             continue
         for p in (Path(r).expanduser(), Path(r).expanduser().resolve(strict=False)):
@@ -340,7 +450,7 @@ def _under_ask_dirs(path: Path, roots: list[Path]) -> bool:
 
 
 def path_touches_asks(raw: str, cwd: str, root: Path | None) -> bool:
-    """True when a tool's file path is inside a gate's asks or answers."""
+    """True when a tool's file path is inside a warden's asks or answers."""
     if not raw:
         return False
     p = Path(_home_spellings(raw)).expanduser()
@@ -354,8 +464,8 @@ def path_touches_asks(raw: str, cwd: str, root: Path | None) -> bool:
 def path_names_secret(raw: str, cwd: str) -> bool:
     """True when a file path, as typed and as the OS resolves it from
     cwd, names one of the coppice secrets ``_SECRET_FILE`` matches. Both
-    spellings go through the gate's one path normalizer, the same as
-    ``path_touches_asks`` does for the gate's own ask files, so a doubled
+    spellings go through the warden's one path normalizer, the same as
+    ``path_touches_asks`` does for the warden's own ask files, so a doubled
     slash, a bare ``.`` segment, or a bogus segment a ``..`` undoes
     cannot spell past the plain substring check ``web_door`` runs on the
     text as typed."""
@@ -407,10 +517,10 @@ def path_holds_secret(raw: str, cwd: str) -> bool:
     return os.path.normpath(str(p)) in dirs or str(p.resolve(strict=False)) in dirs
 
 
-def path_in_foreman(raw: str, cwd: str) -> bool:
+def path_in_steward(raw: str, cwd: str) -> bool:
     """True when a path, as typed, normalized and resolved from cwd, is a
-    foreman directory or lies under one."""
-    from opendaisugi.floor_config import foreman_dirs
+    steward directory or lies under one."""
+    from opendaisugi.floor_config import steward_dirs
 
     if not raw:
         return False
@@ -418,7 +528,7 @@ def path_in_foreman(raw: str, cwd: str) -> bool:
     if not p.is_absolute():
         p = Path(cwd or os.getcwd()) / p
     cands = (os.path.normpath(str(p)), str(p.resolve(strict=False)))
-    dirs = [str(d) for d in foreman_dirs()]
+    dirs = [str(d) for d in steward_dirs()]
     return any(c == d or c.startswith(d + "/") for d in dirs for c in cands)
 
 
@@ -431,18 +541,20 @@ def _search_refuses(command: str, cwd: str) -> bool:
 
 
 def shell_globs_secret(command: str, cwd: str) -> bool:
-    """True when a word in a shell line holds a glob that, placed from the
-    cwd the line has reached, can match a coppice secret file."""
-    from opendaisugi.effects import _next_cwd
+    """True when a word in a shell line holds a glob that, placed from any
+    cwd the line may have reached (O28), can match a coppice secret file."""
+    from opendaisugi.effects import cd_lookup, next_cwds
     from opendaisugi.floor_config import _expand_home
     from opendaisugi.search_rule import _GLOB, glob_matches, secret_files
-    from opendaisugi.shell_decompose import decompose_command
+    from opendaisugi.shell_decompose import decompose_command, read_line
 
     dec = decompose_command(command)
     if not dec.ok or not dec.commands:
         return False
+    chain = read_line(command).and_chain
+    look = cd_lookup(command)
     files = secret_files()
-    here: str | None = cwd or None
+    heres: list[str | None] = [cwd or None]
     for text in dec.commands:
         try:
             raw = shlex.split(text)
@@ -452,19 +564,20 @@ def shell_globs_secret(command: str, cwd: str) -> bool:
         for w in tokens:
             if w.startswith("-") and "=" in w:
                 w = w.split("=", 1)[1]
-            if not _GLOB.search(w) or not (os.path.isabs(w) or here):
+            if not _GLOB.search(w):
                 continue
-            if glob_matches(w, here or "/", files):
-                return True
-        here = _next_cwd(tokens, here)
+            for here in heres:
+                if (os.path.isabs(w) or here) and glob_matches(w, here or "/", files):
+                    return True
+        heres = next_cwds(tokens, heres, keep=not chain, look=look)
     return False
 
 
 def shell_touches_asks(command: str, cwd: str, root: Path | None) -> bool:
-    """True when a shell line names a gate's asks or answers: by a full path,
-    by the gate directory and one of the two names, by a ``gate/asks`` or
-    ``gate/answers`` fragment, or by a relative name from a working
-    directory inside the gate directory."""
+    """True when a shell line names a warden's asks or answers: by a full path,
+    by the warden directory and one of the two names, by a ``warden/asks`` or
+    ``warden/answers`` fragment, or by a relative name from a working
+    directory inside the warden directory."""
     text = _home_spellings(command)
     if _ASK_PATH_TEXT.search(text):
         return True
@@ -521,11 +634,11 @@ def pane_rule_hit(
             return path_touches_asks(str(record.get("path") or ""), cwd, root)
         if step == "file_read":
             path = str(record.get("path") or "")
-            if web_door(path) or path_names_secret(path, cwd) or path_in_foreman(path, cwd):
+            if web_door(path) or path_names_secret(path, cwd) or path_in_steward(path, cwd):
                 return True
             tool = str(record.get("tool_name") or "")
             if tool in _NAMES_ONLY:
-                return path_in_foreman(cwd, cwd)
+                return path_in_steward(cwd, cwd)
             if path_holds_secret(path, cwd):
                 return True
             if tool not in _ONE_FILE:
@@ -533,11 +646,11 @@ def pane_rule_hit(
 
                 paths = search_paths(payload)
                 if paths is None or any(
-                    path_holds_secret(p, cwd) or path_in_foreman(p, cwd) for p in paths
+                    path_holds_secret(p, cwd) or path_in_steward(p, cwd) for p in paths
                 ):
                     return True
             return tool not in _ONE_FILE and (
-                path_holds_secret(cwd, cwd) or path_in_foreman(cwd, cwd)
+                path_holds_secret(cwd, cwd) or path_in_steward(cwd, cwd)
             )
         if step == "mcp":
             return any(

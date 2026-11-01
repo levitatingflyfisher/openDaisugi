@@ -22,7 +22,7 @@ type Rule struct {
 	Mode string `json:"mode"`
 }
 
-// Envelope is the part of the gate's envelope the fence reads.
+// Envelope is the part of the warden's envelope the fence reads.
 type Envelope struct {
 	FileRead  []string `json:"file_read"`
 	FileWrite []string `json:"file_write"`
@@ -38,7 +38,7 @@ type Input struct {
 	Env        map[string]string `json:"env"`
 	PathDirs   []string          `json:"path_dirs"`
 	ExeDirs    []string          `json:"exe_dirs"`
-	GateRoot   string            `json:"gate_root"`
+	WardenRoot string            `json:"warden_root"`
 	Envelope   Envelope          `json:"envelope"`
 	Allow      []string          `json:"allow"`
 	Workdirs   []string          `json:"workdirs"`
@@ -46,6 +46,11 @@ type Input struct {
 	Real       map[string]string `json:"real"`
 	NeverExtra []string          `json:"never_extra"`
 	StateExtra []string          `json:"state_extra"`
+	// GitDirs are a linked worktree's gitdir and the repo's common dir
+	// (Pando fix 2, G2). The Go gatherer no longer fills it (fix 3, H1:
+	// the common dir holds the owner's config and hooks); the plan keeps
+	// the field so it agrees with the oracle's cases.
+	GitDirs []string `json:"git_dirs,omitempty"`
 }
 
 // Output is fence.plan's answer. Any refusal means the harness must not
@@ -54,14 +59,24 @@ type Output struct {
 	Rules    []Rule   `json:"rules"`
 	Notes    []string `json:"notes"`
 	Refusals []string `json:"refusals"`
+	// Private are the harness's private dirs (mode "private" in Harness):
+	// never in Rules. The sandbox mounts an empty tmpfs at each, and the
+	// fence inside it grants that read and write (SandboxRules).
+	Private []string `json:"private,omitempty"`
 }
 
 // Secrets are the paths under HOME that hold keys and tokens (fence.SECRETS).
+// Memory is fence.MEMORY: the memory stores under each data dir, Pando R2's
+// store and the steward's old directory. No fenced agent reads or writes
+// them; only --allow opens one.
+var Memory = []string{"pando", "foreman"} // names-ok: the on-disk store name
+
 var Secrets = []string{
 	".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config/gh", ".config/gcloud",
 	".config/rclone", ".config/hub", ".config/doctl", ".config/op", ".config/Bitwarden",
 	".config/google-chrome", ".config/chromium", ".config/BraveSoftware", ".config/Code",
 	".config/git/credentials", ".config/sops", ".config/age", ".config/huggingface", ".config/tailscale",
+	".config/cloudflare",
 	".mozilla", ".thunderbird", ".age", ".pki", ".ollama", ".cache/huggingface/token",
 	".netrc", ".npmrc", ".pypirc", ".git-credentials", ".password-store", ".local/share/keyrings",
 	".cargo/credentials", ".cargo/credentials.toml", ".gem/credentials", ".vault-token",
@@ -75,14 +90,27 @@ type homePath struct{ rel, mode string }
 // ~/.claude.json and OpenCode's config, binaries and plugin packages are
 // read only (FN-R-22). OpenCode's snapshot repos are read only, and of
 // Claude's projects dir only this workspace's own project dir is read and
-// write (Plan, FN-R-31).
+// write (Plan, FN-R-31). ~/.claude is granted entry by entry, never whole,
+// so the other projects' transcripts stay shut (Pando fix 1).
 var Harness = map[string][]homePath{
 	"claude": {
-		{".claude", "ro"}, {".claude/todos", "rw"},
-		{".claude/shell-snapshots", "rw"}, {".claude/statsig", "rw"}, {".claude/session-env", "rw"},
-		{".claude/file-history", "rw"}, {".claude/plans", "rw"}, {".claude/debug", "rw"},
-		{".claude/ide", "rw"}, {".claude/.credentials.json", "rw"}, {".claude.json", "ro"},
-		{".config/claude", "ro"}, {".cache/claude", "rw"}, {".local/state/claude", "rw"},
+		{".claude/settings.json", "ro"}, {".claude/settings.local.json", "ro"}, {".claude/CLAUDE.md", "ro"}, {".claude/agents", "ro"}, {".claude/commands", "ro"}, {".claude/skills", "ro"}, {".claude/hooks", "ro"}, {".claude/output-styles", "ro"}, {".claude/plugins", "ro"}, {".claude/keybindings.json", "ro"}, {".claude/local", "ro"},
+		// A legacy cache current versions no longer write (security Low 4).
+		{".claude/statsig", "ro"},
+		{".claude/.credentials.json", "rw"},
+		// Mode "private": never granted. The sandbox gives each pane its own,
+		// an empty tmpfs; without it the harness has none. Claude sources
+		// these env files into every session's Bash (the sandbox trial).
+		{".claude/session-env", "private"},
+		{".claude.json", "ro"},
+		{".config/claude", "ro"},
+		// The native installer stages new binaries here, then copies them to
+		// ~/.local/share/claude/versions, which every session runs: read only,
+		// and HarnessEnviron turns the updater off (security Low 4).
+		{".cache/claude", "ro"},
+		// Lock files only (the installer's version locks): nothing in it is
+		// run or sourced, and the running Claude locks its own version.
+		{".local/state/claude", "rw"},
 		{".local/share/claude", "ro"},
 	},
 	"codex": {
@@ -97,11 +125,67 @@ var Harness = map[string][]homePath{
 		{".local/state/opencode", "rw"}, {".cache/opencode", "ro"},
 	},
 	"sprig": {{".local/share/sprig", "ro"}},
+	"hermes": {
+		{".hermes", "ro"}, {".hermes/sessions", "rw"}, {".hermes/logs", "rw"}, {".hermes/memories", "rw"},
+		{".hermes/auth.json", "rw"}, {".hermes/state.db", "rw"}, {".hermes/state.db-wal", "rw"},
+		{".hermes/state.db-shm", "rw"},
+	},
+	"agy": {
+		{".gemini/antigravity-cli/settings.json", "ro"},
+		{".gemini/antigravity-cli/settings.local.json", "ro"},
+		{".gemini/antigravity-cli/builtin", "ro"},
+		{".gemini/antigravity-cli/bin", "ro"},
+		{".gemini/antigravity-cli/config", "ro"},
+		{".gemini/antigravity-cli/hooks", "ro"},
+		{".gemini/antigravity-cli/mcp_config.json", "ro"},
+		{".gemini/antigravity-cli/plugins", "ro"},
+		{".gemini/antigravity-cli/projects", "ro"},
+		{".gemini/antigravity-cli/skills", "ro"},
+		{".gemini/antigravity-cli/workflows", "ro"},
+		{".gemini/antigravity-cli/GEMINI.md", "ro"},
+		{".gemini/antigravity-cli/AGENTS.md", "ro"},
+		{".gemini/config", "ro"},
+		{".cache/antigravity/bin", "ro"},
+		{".cache/antigravity/python", "ro"},
+		{".gemini/antigravity-cli/brain", "private"},
+		{".gemini/antigravity-cli/daemon", "private"},
+		{".gemini/antigravity-cli/persistent_terminals", "private"},
+		{".gemini/antigravity-cli/cache", "private"},
+	},
 }
 
 // ClaudeProjectNameMax is fence.CLAUDE_PROJECT_NAME_MAX: past it Claude
 // Code shortens the name and adds a hash the fence cannot know.
 const ClaudeProjectNameMax = 200
+
+// ClaudeMCPLogs is fence.CLAUDE_MCP_LOGS: Claude Code's MCP server logs,
+// one dir per project named like its projects/ dir. Only this workspace's
+// own is read and write.
+const ClaudeMCPLogs = ".cache/claude-cli-nodejs"
+
+// CoppiceSecretDirs is fence.COPPICE_SECRET_DIRS: the dirs under a coppice
+// data dir that hold its secrets (pane_rule._SECRET_DIRS, but the data dir
+// itself, whose socket a pane connects to).
+var CoppiceSecretDirs = []string{"web", "web/ca", "web/tls", "voice", "chat", "journal"}
+
+// CoppiceDataDirs is fence.coppice_data_dirs: each spelling of a coppice
+// data dir, coppice under every data dir, as spelled and as resolved
+// (stateExtra), and COPPICE_DATA_DIR.
+func CoppiceDataDirs(env map[string]string, homes, stateExtra []string) []string {
+	var out []string
+	for _, h := range homes {
+		for _, d := range DataDirs(env, h) {
+			out = appendUniq(out, d+"/coppice")
+		}
+	}
+	for _, x := range stateExtra {
+		out = appendUniq(out, norm(x)+"/coppice")
+	}
+	if c := env["COPPICE_DATA_DIR"]; strings.HasPrefix(c, "/") {
+		out = appendUniq(out, norm(c))
+	}
+	return out
+}
 
 // ClaudeProjectName is fence.claude_project_name: Claude Code's dir name
 // for workspace under ~/.claude/projects, every character but an ASCII
@@ -174,6 +258,11 @@ func merge(a, b string) string {
 }
 
 func norm(p string) string { return path.Clean(p) }
+
+// Norm and Covers are fence.norm and fence.covers (a is b or an ancestor of b).
+func Norm(p string) string { return norm(p) }
+
+func Covers(a, b string) bool { return covers(a, b) }
 
 // Expand is fence.expand: ~ and ~/ to home, a relative path joined to base.
 func Expand(p, home, base string) string { return expand(p, home, base) }
@@ -356,12 +445,37 @@ func Plan(in Input) Output {
 			stateDirs = appendUniq(stateDirs, d)
 		}
 	}
+	// The memory stores hold every conversation: shut like a secret, read
+	// and write (plan task 5).
+	// A data dir that is a link has a second spelling (StateExtra), and its
+	// stores close under that one too. A store that is itself a link comes in
+	// as a NeverExtra spelling.
 	state := append([]string{}, stateDirs...)
-	if in.GateRoot != "" {
-		state = appendUniq(state, norm(in.GateRoot))
+	if in.WardenRoot != "" {
+		state = appendUniq(state, norm(in.WardenRoot))
 	}
+	storeDirs := append([]string{}, stateDirs...)
 	for _, x := range in.StateExtra {
 		state = appendUniq(state, norm(x))
+		storeDirs = appendUniq(storeDirs, norm(x))
+	}
+	for _, d := range storeDirs {
+		for _, m := range Memory {
+			secrets = appendUniq(secrets, d+"/"+m)
+		}
+	}
+	// The coppice data dir's secret dirs, under each spelling that is not a
+	// secret as a whole already (the sandbox trial).
+	whole := map[string]bool{}
+	for _, s := range secrets {
+		whole[s] = true
+	}
+	for _, c := range CoppiceDataDirs(env, homes, in.StateExtra) {
+		if !whole[c] {
+			for _, sub := range CoppiceSecretDirs {
+				secrets = appendUniq(secrets, c+"/"+sub)
+			}
+		}
 	}
 	sort.Strings(secrets)
 	sort.Strings(homeSecrets)
@@ -441,7 +555,7 @@ func Plan(in Input) Output {
 		}
 		if mode != "ro" {
 			if s := stateHit(p); s != "" {
-				out.Refusals = append(out.Refusals, who+" "+p+" would let the agent write the gate's state under "+s+
+				out.Refusals = append(out.Refusals, who+" "+p+" would let the agent write the warden's state under "+s+
 					". Name another directory, or run with --no-fence.")
 				return
 			}
@@ -456,7 +570,7 @@ func Plan(in Input) Output {
 		}
 		if mode == "rw" {
 			if s := stateHit(p); s != "" {
-				out.Refusals = append(out.Refusals, "--allow "+p+" would let the agent write the gate's state under "+s+
+				out.Refusals = append(out.Refusals, "--allow "+p+" would let the agent write the warden's state under "+s+
 					". Name another directory, or run with --no-fence.")
 				return
 			}
@@ -495,16 +609,50 @@ func Plan(in Input) Output {
 		}
 	}
 	for _, h := range Harness[in.Harness] {
-		strict(resolved(norm(home+"/"+h.rel)), h.mode, "the harness path")
+		if h.mode != "private" {
+			strict(resolved(norm(home+"/"+h.rel)), h.mode, "the harness path")
+			continue
+		}
+		// The path as the harness spells it: the sandbox mounts its own
+		// there, whatever is on the host.
+		p := norm(home + "/" + h.rel)
+		s := secretHit(p)
+		if s == "" {
+			s = stateHit(p)
+		}
+		if s != "" {
+			out.Refusals = append(out.Refusals, "the harness path "+p+" would reach "+s+
+				". Name another HOME, or run with --no-fence.")
+			continue
+		}
+		out.Private = append(out.Private, p)
+		out.Notes = append(out.Notes, p+": private to each sandbox (an empty tmpfs); without --sandbox it is not granted.")
 	}
 	if in.Harness == "claude" {
 		projects := resolved(norm(home + "/.claude/projects"))
 		if name, ok := ClaudeProjectName(workspace); ok {
 			strict(projects+"/"+name, "rw", "the harness path")
+		} else if underAllow(projects, "rw") {
+			put(projects, "rw")
 		} else {
-			strict(projects, "rw", "the harness path")
-			out.Notes = append(out.Notes, "the fence cannot name Claude's project dir for this workspace; "+
-				"~/.claude/projects stays writable, the memory of every project with it.")
+			// Granting all of projects/ would open every project's chats
+			// (Pando fix 2, G7): refuse, unless --allow names it.
+			out.Refusals = append(out.Refusals, "the fence cannot name Claude's project dir for this workspace (its path is not ASCII or is "+
+				"longer than 200 bytes), and granting ~/.claude/projects would open the chats of every project. "+
+				"Use a shorter ASCII path, --allow ~/.claude/projects:rw, or --no-fence.")
+		}
+		logs := resolved(norm(home + "/" + ClaudeMCPLogs))
+		if name, ok := ClaudeProjectName(workspace); ok {
+			strict(logs+"/"+name, "rw", "the harness path")
+		} else {
+			out.Notes = append(out.Notes, logs+": the fence cannot name this workspace's MCP log dir; not granted.")
+		}
+	}
+	// A linked git worktree keeps its index in a gitdir and its objects and
+	// refs in the repo's common dir, both outside the workspace (G2).
+	for _, d := range in.GitDirs {
+		if strings.HasPrefix(d, "/") {
+			strict(norm(d), "rw", "the git dir")
 		}
 	}
 	for _, d := range in.PathDirs {
@@ -518,11 +666,11 @@ func Plan(in Input) Output {
 		}
 	}
 	for _, d := range stateDirs {
-		put(d+"/gate", "sock")
+		put(d+"/warden", "sock")
 		put(d+"/config.yaml", "ro")
 	}
-	if in.GateRoot != "" {
-		put(norm(in.GateRoot), "sock")
+	if in.WardenRoot != "" {
+		put(norm(in.WardenRoot), "sock")
 	}
 
 	wide := append(append([]string{}, socketWide...), homes...)
@@ -547,7 +695,9 @@ sockets:
 				continue sockets
 			}
 		}
-		put(d, "unix")
+		// The socket file only, never its dir: a coppice pane's plan.json
+		// sits beside its socket, and the pane must not reach it.
+		put(norm(sock), "unix")
 	}
 
 	for _, kind := range []struct {
@@ -572,7 +722,7 @@ sockets:
 			case secretHit(pre) != "":
 				out.Notes = append(out.Notes, "envelope "+kind.key+" "+pat+": would reach a secret directory; dropped.")
 			case kind.mode == "rw" && stateHit(pre) != "":
-				out.Notes = append(out.Notes, "envelope "+kind.key+" "+pat+": would reach the gate's state; dropped.")
+				out.Notes = append(out.Notes, "envelope "+kind.key+" "+pat+": would reach the warden's state; dropped.")
 			default:
 				put(pre, kind.mode)
 				continue pats
@@ -621,24 +771,47 @@ func NewGuard(in Input) *Guard {
 		env = map[string]string{}
 	}
 	g := &Guard{}
+	var dataDirs []string
 	for _, h := range Homes(in.Home, in.OtherHomes) {
 		for _, s := range Secrets {
 			g.secrets = appendUniq(g.secrets, norm(h+"/"+s))
 		}
 		g.secrets = append(g.secrets, CoppiceDirs(env, h)...)
-		g.state = append(g.state, DataDirs(env, h)...)
+		dataDirs = append(dataDirs, DataDirs(env, h)...)
 	}
 	for _, x := range in.NeverExtra {
 		g.secrets = append(g.secrets, norm(x))
 	}
-	if in.GateRoot != "" {
-		g.state = append(g.state, norm(in.GateRoot))
+	g.state = append(g.state, dataDirs...)
+	if in.WardenRoot != "" {
+		g.state = append(g.state, norm(in.WardenRoot))
 	}
 	for _, x := range in.StateExtra {
 		g.state = append(g.state, norm(x))
+		dataDirs = append(dataDirs, norm(x))
+	}
+	// The memory stores, under each data dir as spelled and as resolved.
+	for _, d := range dataDirs {
+		for _, m := range Memory {
+			g.secrets = append(g.secrets, d+"/"+m)
+		}
+	}
+	// The coppice data dir's secret dirs (Plan; a whole secret covers them
+	// already, so every spelling is listed here).
+	for _, c := range CoppiceDataDirs(env, Homes(in.Home, in.OtherHomes), in.StateExtra) {
+		for _, sub := range CoppiceSecretDirs {
+			g.secrets = append(g.secrets, c+"/"+sub)
+		}
 	}
 	return g
 }
+
+// Lists are the guard's protected paths: the secrets and the warden's
+// state. The sandbox hands them to the fence inside it.
+func (g *Guard) Lists() (secrets, state []string) { return g.secrets, g.state }
+
+// GuardFrom is the guard with these protected paths.
+func GuardFrom(secrets, state []string) *Guard { return &Guard{secrets: secrets, state: state} }
 
 // Check is the plan's test run again on the path a rule's root resolved
 // to: why the rule must not stand, or "".
@@ -652,7 +825,7 @@ func (g *Guard) Check(real, mode, spelled string) string {
 	if mode == "rw" || mode == "rw+unix" {
 		for _, s := range g.state {
 			if covers(real, s) || covers(s, real) {
-				return "the rule " + spelled + " now resolves to " + real + ", inside the gate's state under " + s +
+				return "the rule " + spelled + " now resolves to " + real + ", inside the warden's state under " + s +
 					". Nothing was run."
 			}
 		}

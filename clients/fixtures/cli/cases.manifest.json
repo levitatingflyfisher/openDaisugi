@@ -1,5 +1,13 @@
 {
  "v": 1,
- "count": 725,
- "sha256": "7f436bf52d583f5402e70b462e36d35e0c27dc03875da9a492471cfdfa5178d8"
+ "count": 935,
+ "sha256": "b705eb7b96acdadda94667820ccdaec8cd8cd63f6de83c087d8510825d7a2694",
+ "kept": [
+  "journal search int8",
+  "journal search minilm",
+  "status gpu bad number",
+  "status gpu fails",
+  "status gpu no comma",
+  "status pathways minilm"
+ ]
 }

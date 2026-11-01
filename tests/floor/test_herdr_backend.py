@@ -160,7 +160,7 @@ def test_report_state_never_raises_when_herdr_is_not_on_path(monkeypatch):
 
     monkeypatch.setattr("shutil.which", lambda name: None)
     ev = PaneStateEvent(
-        session_id="s1", harness="claude-code", state="working", source="gate", ts=1.0, pane="p1"
+        session_id="s1", harness="claude-code", state="working", source="warden", ts=1.0, pane="p1"
     )
     HerdrBackend().report_state(PaneRef("herdr", "p1"), ev)  # must not raise
 
@@ -442,13 +442,13 @@ def test_read_passes_the_pinned_source_names(fake_herdr):
 def test_report_state_uses_report_agent_with_the_daisugi_source(fake_herdr):
     from opendaisugi.floor import PaneStateEvent
 
-    # A gate-sourced blocked event always carries an Ask; PaneStateEvent
+    # A warden-sourced blocked event always carries an Ask; PaneStateEvent
     # refuses one that does not.
     ev = PaneStateEvent(
         session_id="s1",
         harness="claude-code",
         state="blocked",
-        source="gate",
+        source="warden",
         ts=1.0,
         pane="p1",
         ask=Ask(id="a1", tool="Bash", summary="rm -rf build/", deadline=61.0),
@@ -475,12 +475,12 @@ def test_the_pin_records_the_authority_path_not_a_substring_rule():
     assert verbs.authority_value == "daisugi"
 
 
-def test_a_blocked_row_sources_as_manifest_with_a_gate_blocked_detail_when_the_field_says_daisugi(
+def test_a_blocked_row_sources_as_manifest_with_a_warden_blocked_detail_when_the_field_says_daisugi(
     fake_herdr,
 ):
-    """agent list gives no Ask, so a blocked row can never be a gate source.
+    """agent list gives no Ask, so a blocked row can never be a warden source.
 
-    PaneStateEvent refuses source gate on state blocked without an Ask. A
+    PaneStateEvent refuses source warden on state blocked without an Ask. A
     block Herdr attributes to daisugi is reported as manifest instead, and
     the detail says where it really came from.
     """
@@ -488,7 +488,7 @@ def test_a_blocked_row_sources_as_manifest_with_a_gate_blocked_detail_when_the_f
         fake_herdr, {"agent": "claude-code", "state": "blocked", "authority": {"source": "daisugi"}}
     )
     assert states and states[0].source == "manifest"
-    assert states[0].detail == "reported by herdr as gate-blocked"
+    assert states[0].detail == "reported by herdr as warden-blocked"
 
 
 def test_state_source_is_manifest_when_the_field_names_someone_else(fake_herdr):
@@ -497,10 +497,10 @@ def test_state_source_is_manifest_when_the_field_names_someone_else(fake_herdr):
         {"agent": "claude-code", "state": "blocked", "authority": {"source": "screen-manifest"}},
     )
     assert states and states[0].source == "manifest"
-    assert states[0].detail != "reported by herdr as gate-blocked"
+    assert states[0].detail != "reported by herdr as warden-blocked"
 
 
-def test_daisugi_anywhere_else_in_the_document_never_forges_a_gate_source(fake_herdr):
+def test_daisugi_anywhere_else_in_the_document_never_forges_a_warden_source(fake_herdr):
     """The operator's own repo lives at .../openDaisugi. A cwd is not an authority."""
     states = _explain(
         fake_herdr,
@@ -514,16 +514,16 @@ def test_daisugi_anywhere_else_in_the_document_never_forges_a_gate_source(fake_h
         },
     )
     assert states and states[0].source == "manifest"
-    assert states[0].detail != "reported by herdr as gate-blocked"
+    assert states[0].detail != "reported by herdr as warden-blocked"
 
 
-def test_a_missing_authority_field_is_manifest_not_gate(fake_herdr):
+def test_a_missing_authority_field_is_manifest_not_warden(fake_herdr):
     states = _explain(fake_herdr, {"agent": "claude-code", "state": "blocked"})
     assert states and states[0].source == "manifest"
-    assert states[0].detail != "reported by herdr as gate-blocked"
+    assert states[0].detail != "reported by herdr as warden-blocked"
 
 
-def test_an_authority_field_of_the_wrong_shape_is_manifest_not_gate(fake_herdr):
+def test_an_authority_field_of_the_wrong_shape_is_manifest_not_warden(fake_herdr):
     for payload in (
         {"authority": "daisugi"},  # not a dict at the first hop
         {"authority": {"source": {"name": "daisugi"}}},  # a dict where a name belongs
@@ -533,20 +533,20 @@ def test_an_authority_field_of_the_wrong_shape_is_manifest_not_gate(fake_herdr):
         payload.update({"agent": "claude-code", "state": "blocked"})
         states = _explain(fake_herdr, payload)
         assert states and states[0].source == "manifest", payload
-        assert states[0].detail != "reported by herdr as gate-blocked", payload
+        assert states[0].detail != "reported by herdr as warden-blocked", payload
 
 
-def test_explain_that_fails_is_manifest_not_gate(fake_herdr):
+def test_explain_that_fails_is_manifest_not_warden(fake_herdr):
     fake_herdr.reply("pane list", out="p1\n", rc=0)
     fake_herdr.reply("agent explain", out="", rc=1)
     fake_herdr.reply("agent list", out="p1 claude-code blocked\n", rc=0)
     infos = HerdrBackend().list()
     states = [i.state for i in infos if i.state is not None]
     assert states and states[0].source == "manifest"
-    assert states[0].detail != "reported by herdr as gate-blocked"
+    assert states[0].detail != "reported by herdr as warden-blocked"
 
 
-def test_state_source_is_gate_for_a_non_blocked_state_when_the_field_says_daisugi(fake_herdr):
+def test_state_source_is_warden_for_a_non_blocked_state_when_the_field_says_daisugi(fake_herdr):
     """Only a blocked state needs an Ask. Idle, working and unknown do not."""
     fake_herdr.reply("pane list", out="p1\n", rc=0)
     fake_herdr.reply(
@@ -559,7 +559,7 @@ def test_state_source_is_gate_for_a_non_blocked_state_when_the_field_says_daisug
     fake_herdr.reply("agent list", out="p1 claude-code working\n", rc=0)
     infos = HerdrBackend().list()
     states = [i.state for i in infos if i.state is not None]
-    assert states and states[0].state == "working" and states[0].source == "gate"
+    assert states and states[0].state == "working" and states[0].source == "warden"
 
 
 def test_the_pin_records_every_verb_the_backend_runs():
@@ -624,3 +624,115 @@ def test_against_real_herdr_when_it_is_installed():
             "herdr is installed but herdr_verbs.json is still unverified. "
             "Confirm the spawn chain and the --json ladder, then set verified true."
         )
+
+
+# --- herdr 0.9.1's real output ---------------------------------------------
+# Recorded from a herdr 0.9.1 server in a scratch HOME (18 Nov 2026), cut to
+# the fields the backend reads. Every list verb answers a JSON envelope by
+# default, with no --json flag: {"id": ..., "result": {...}}.
+
+_TAB_CREATED = {
+    "id": "cli:tab:create",
+    "result": {
+        "root_pane": {"agent_status": "unknown", "cwd": "/w", "pane_id": "w1:p2"},
+        "tab": {"label": "contract", "tab_id": "w1:t2", "workspace_id": "w1"},
+        "type": "tab_created",
+    },
+}
+_NO_WORKSPACE = {
+    "error": {"code": "workspace_not_found", "message": "no active workspace"},
+    "id": "cli:tab:create",
+}
+_WORKSPACE_CREATED = {
+    "id": "cli:workspace:create",
+    "result": {
+        "root_pane": {"agent_status": "unknown", "cwd": "/w", "pane_id": "w1:p1"},
+        "type": "workspace_created",
+    },
+}
+_PANE_LIST = {
+    "id": "cli:pane:list",
+    "result": {
+        "panes": [
+            {"agent_status": "unknown", "cwd": "/w", "pane_id": "w1:p1"},
+            {"agent": "claude", "agent_status": "blocked", "cwd": "/w", "label": "lab",
+             "pane_id": "w1:p2"},
+        ],
+        "type": "pane_list",
+    },
+}  # fmt: skip
+_AGENT_LIST = {
+    "id": "cli:agent:list",
+    "result": {
+        "agents": [{"agent": "claude", "agent_status": "blocked", "pane_id": "w1:p2"}],
+        "type": "agent_list",
+    },
+}
+
+
+def test_spawn_reads_the_pane_id_from_tab_creates_json_envelope(fake_herdr, tmp_path):
+    fake_herdr.reply("tab create", out=json.dumps(_TAB_CREATED), rc=0)
+    ref = HerdrBackend().spawn(cwd=tmp_path, cmd=["true"], env={}, label="l", kind="pty")
+    assert ref == PaneRef("herdr", "w1:p2")
+
+
+def test_spawn_execs_the_command_with_shell_quoting(fake_herdr, tmp_path):
+    """`pane run` types its text into the pane's shell. The command is quoted
+    as one shell line, and exec'd, so the pane ends when the process does,
+    as a tmux or coppice pane does."""
+    fake_herdr.reply("tab create", out=json.dumps(_TAB_CREATED), rc=0)
+    HerdrBackend().spawn(
+        cwd=tmp_path, cmd=["sh", "-c", "echo READY; sleep 2"], env={}, label="l", kind="pty"
+    )
+    run = next(a for a in fake_herdr.argv() if a[:2] == ["pane", "run"])
+    assert " ".join(run[3:]) == "exec sh -c 'echo READY; sleep 2'"
+
+
+def test_spawn_on_a_server_with_no_workspace_creates_one(fake_herdr, tmp_path):
+    """A fresh headless herdr server has no workspace, and tab create refuses
+    to run without one. spawn then makes a workspace, whose root pane is the
+    new pane."""
+    fake_herdr.reply("tab create", out=json.dumps(_NO_WORKSPACE), rc=1)
+    fake_herdr.reply("workspace create", out=json.dumps(_WORKSPACE_CREATED), rc=0)
+    ref = HerdrBackend().spawn(cwd=tmp_path, cmd=["true"], env={"A": "1"}, label="l", kind="pty")
+    assert ref == PaneRef("herdr", "w1:p1")
+    made = next(a for a in fake_herdr.argv() if a[:2] == ["workspace", "create"])
+    assert "--cwd" in made and "--env" in made and "A=1" in made
+
+
+def test_list_reads_pane_list_and_agent_list_json_envelopes(fake_herdr):
+    fake_herdr.reply("pane list", out=json.dumps(_PANE_LIST), rc=0)
+    fake_herdr.reply("agent list", out=json.dumps(_AGENT_LIST), rc=0)
+    infos = {i.ref.id: i for i in HerdrBackend().list()}
+    assert set(infos) == {"w1:p1", "w1:p2"}
+    assert infos["w1:p2"].label == "lab" and infos["w1:p2"].cwd == "/w"
+    assert infos["w1:p1"].state is None
+    st = infos["w1:p2"].state
+    assert st is not None and st.state == "blocked" and st.harness == "claude"
+    assert st.source == "manifest"
+
+
+def test_pane_ids_reads_the_json_envelope(fake_herdr):
+    fake_herdr.reply("pane list", out=json.dumps(_PANE_LIST), rc=0)
+    assert HerdrBackend()._pane_ids() == {"w1:p1", "w1:p2"}
+
+
+def test_a_warden_fact_reaches_a_pane_herdr_lists_as_no_agent(fake_herdr):
+    """A plain pane is in pane list but not in agent list. A warden fact for
+    it still shows on list(), the same as on tmux."""
+    from opendaisugi.floor import PaneStateEvent
+
+    fake_herdr.reply("pane list", out=json.dumps(_PANE_LIST), rc=0)
+    fake_herdr.reply("agent list", out=json.dumps({"result": {"agents": []}}), rc=0)
+    ev = PaneStateEvent(
+        session_id="s1",
+        harness="claude-code",
+        state="blocked",
+        source="warden",
+        ts=time.time(),
+        pane="w1:p1",
+        ask=Ask(id="a1", tool="Bash", summary="rm", deadline=time.time() + 600),
+    )
+    infos = {i.ref.id: i for i in HerdrBackend(warden_states=lambda: {"w1:p1": ev}).list()}
+    st = infos["w1:p1"].state
+    assert st is not None and st.state == "blocked" and st.source == "warden"

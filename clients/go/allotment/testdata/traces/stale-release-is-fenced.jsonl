@@ -1,0 +1,9 @@
+# A holder dies and its lease runs out. Its late release unloads nothing, and its late renew is
+# answered lease_lost. The fencing token keeps a dead holder away from the next holder's model.
+{"policy":{"owners":{"local:phone":{"ceiling":"interactive"},"local:pando":{"ceiling":"scavenger"}}}}
+{"now":"2026-11-08T12:00:00Z","event":{"claim":{"owner":"local:pando","holder":"follower","model":"gemma","band":"scavenger","vram_mb":6870}},"effects":[{"grant":{"token":1,"epoch":0,"host":"box","gpu":"0","owner":"local:pando","holder":"follower","band":"scavenger","share":1,"yield":"interruptible","acquired_at":"2026-11-08T12:00:00Z","expires_at":"2026-11-08T12:01:00Z","model":"gemma","vram_mb":6870,"state":"held"}},{"persist":{}},{"notify":{}}]}
+{"now":"2026-11-08T12:01:01Z","event":{"claim":{"owner":"local:bench","holder":"bench-x","model":"granite","band":"lead"}},"effects":[{"grant":{"token":2,"epoch":0,"host":"box","gpu":"0","owner":"local:bench","holder":"bench-x","band":"lead","share":1,"yield":"interruptible","acquired_at":"2026-11-08T12:01:01Z","expires_at":"2026-11-08T12:02:01Z","model":"granite","vram_mb":0,"state":"held"}},{"persist":{}},{"notify":{}}]}
+{"now":"2026-11-08T12:01:10Z","event":{"release":{"token":1}},"effects":[]}
+{"now":"2026-11-08T12:01:11Z","event":{"renew":{"token":1}},"effects":[{"lease_lost":{"token":1}}]}
+{"now":"2026-11-08T12:01:20Z","event":{"release":{"token":2}},"effects":[{"persist":{}},{"notify":{}}]}
+{"now":"2026-11-08T12:01:21Z","event":{"release":{"token":2}},"effects":[]}

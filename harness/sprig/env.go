@@ -14,10 +14,14 @@ import (
 )
 
 // KeyNames are the environment variables that can hold a provider key.
-// No process sprig starts (a bash call, the claude backend, the gate)
+// No process sprig starts (a bash call, the claude backend, the warden)
 // gets them, so a key in the operator's shell never reaches a tool, a
 // session file or an answer.
-var KeyNames = []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "SPRIG_API_KEY"}
+var KeyNames = []string{
+	"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY",
+	"GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
+	"SPRIG_API_KEY",
+}
 
 var (
 	scrubMu    sync.Mutex
@@ -37,7 +41,26 @@ func SetScrubEnv(names []string) {
 	}
 }
 
+// isSecretEnvName matches ambient credential environment variables that must
+// never leak into child processes (matching and extending agentprof.IsKeyName).
+func isSecretEnvName(name string) bool {
+	if name == "OPENCODE_PURE" {
+		return true
+	}
+	for _, suffix := range []string{
+		"_API_KEY", "_TOKEN", "_SECRET", "_SECRET_KEY", "_PRIVATE_KEY", "_PASSWORD",
+	} {
+		if strings.HasSuffix(name, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 func scrubbed(name string) bool {
+	if isSecretEnvName(name) {
+		return true
+	}
 	for _, n := range KeyNames {
 		if n == name {
 			return true

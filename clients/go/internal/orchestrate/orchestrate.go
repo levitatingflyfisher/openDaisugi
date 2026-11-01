@@ -48,10 +48,27 @@ type Options struct {
 	// Warn prints the store's stale-embeddings warning (once per process);
 	// nil prints nothing.
 	Warn func(string)
+	// FencedCaller is a caller known for certain to run under a fence: only
+	// then is a fenced_only pathway reused (security condition 3). orchestrate
+	// runs in the caller's own process, where nothing proves a fence, so the
+	// command never sets it.
+	FencedCaller bool
+	// BindContext is the caller's own context a lifted pathway binds from
+	// (ctxparams.CallerContext), never the prompt's; nil binds nothing, so
+	// a lifted body is no reuse.
+	BindContext map[string]string
 	// Agentic runs agentic steps (a reused delegated pathway has them);
 	// nil leaves them with no executor.
 	Agentic supervise.Executor
+	// ModelIsLocal says whether a model's requests stay local
+	// (model_locality); asked of DecomposeModel only when a reused pathway
+	// has parameters, since binding shows the model their observed
+	// values. nil is never local.
+	ModelIsLocal func(model string) bool
 }
+
+// bindParameters is pathway_bind.bind_parameters; a test swaps it.
+var bindParameters = envgen.Bind
 
 // Result is orchestrator.OrchestrationResult.
 type Result struct {
@@ -79,11 +96,25 @@ func (o *Options) maybeReuse() *pyjson.Object {
 	if err != nil || r.Match == nil {
 		return nil
 	}
-	p := r.Match.Pathway
-	if params, ok := p.Obj.Value("parameters").([]any); ok && len(params) > 0 {
-		return envgen.Bind(o.LLM, p.Obj, o.Prompt, o.VEnv, o.DecomposeModel, o.Z3TimeoutMs)
+	// The plan runs on this box: the pathway's local body, the commands as
+	// captured (security round 3). Only a model whose requests stay local may
+	// bind its parameters; it sees the observed values. A local body this
+	// binary cannot read is no reuse.
+	body, err := pathways.LocalPathwayBound(o.Store, r.Match.Pathway.ID(), o.BindContext)
+	if err != nil || body == nil {
+		// No local body (a registry pull, an old row): the public row is
+		// not a runnable plan, so nothing is reused; plan fresh (the security review).
+		return nil
 	}
-	return envgen.DeepCopy(p.Obj.Value("plan_template").(*pyjson.Object))
+	if (body.Obj.Value("fenced_only") == true || r.Match.Pathway.Obj.Value("fenced_only") == true) && !o.FencedCaller {
+		// Distilled from a fenced pane's work: it runs only under a fence.
+		return nil
+	}
+	if params, ok := body.Obj.Value("parameters").([]any); ok && len(params) > 0 &&
+		o.ModelIsLocal != nil && o.ModelIsLocal(o.DecomposeModel) {
+		return bindParameters(o.LLM, body.Obj, o.Prompt, o.VEnv, o.DecomposeModel, o.Z3TimeoutMs)
+	}
+	return envgen.DeepCopy(body.Obj.Value("plan_template").(*pyjson.Object))
 }
 
 // Run is Orchestrator.orchestrate.

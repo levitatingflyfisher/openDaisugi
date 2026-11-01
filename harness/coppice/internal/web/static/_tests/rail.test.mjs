@@ -21,17 +21,17 @@ test('with no tasks and one project the rail is a flat list, blocked first', () 
 
 test('with no tasks the agents group by project, the groups by name', () => {
   const rows = [
-    r('a', 'idle', { cwd: '/src/trellis' }),
+    r('a', 'idle', { cwd: '/src/trefoil' }),
     r('b', 'working', { cwd: '/src/glean' }),
-    r('c', 'blocked', { cwd: '/src/trellis' }),
+    r('c', 'blocked', { cwd: '/src/trefoil' }),
   ];
   const entries = railEntries(rows, [], new Set());
-  assert.deepEqual(kinds(entries), ['g:glean', 'b', 'g:trellis', 'c', 'a']);
+  assert.deepEqual(kinds(entries), ['g:glean', 'b', 'g:trefoil', 'c', 'a']);
   const rowDepths = entries.filter((e) => e.type === 'row').map((e) => e.depth);
   assert.deepEqual(rowDepths, [1, 1, 1]);
-  const trellis = entries.find((e) => e.label === 'trellis');
-  assert.deepEqual(trellis.counts, { blocked: 1, working: 0, idle: 1, unknown: 0, done: 0 });
-  assert.equal(trellis.key, 'dir:/src/trellis');
+  const trefoil = entries.find((e) => e.label === 'trefoil');
+  assert.deepEqual(trefoil.counts, { blocked: 1, working: 0, idle: 1, unknown: 0, done: 0 });
+  assert.equal(trefoil.key, 'dir:/src/trefoil');
 });
 
 test('an agent with no directory groups under a plain name', () => {
@@ -143,8 +143,8 @@ test('a drop on a window: a dragged header swaps, a dragged row puts its agent t
 });
 
 test('a Recent row says the project, how it ended, and how long ago', () => {
-  assert.equal(recentLine({ cwd: '/src/trellis', exit_code: 3, ended_at: 1000 }, 1000 + 7200), 'trellis · exit 3 · 2h ago');
-  assert.equal(recentLine({ cwd: '/src/trellis', exit_code: null, ended_at: 1000 }, 1030), 'trellis · 30s ago');
+  assert.equal(recentLine({ cwd: '/src/trefoil', exit_code: 3, ended_at: 1000 }, 1000 + 7200), 'trefoil · exit 3 · 2h ago');
+  assert.equal(recentLine({ cwd: '/src/trefoil', exit_code: null, ended_at: 1000 }, 1030), 'trefoil · 30s ago');
   assert.equal(recentLine({ cwd: '', exit_code: 0 }, 5), 'exit 0');
 });
 

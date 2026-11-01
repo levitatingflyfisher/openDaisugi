@@ -3,10 +3,10 @@
 //   node web.mjs BASE_URL TOKEN SHOTS_DIR
 //
 // BASE_URL serves the floor and TOKEN signs in, the way a scanned QR does.
-// run.sh has made the panes "e2e shell", "e2e ask" (with a gate ask held on
+// run.sh has made the panes "e2e shell", "e2e ask" (with a warden ask held on
 // it) and "e2e trust" (fake-trust.sh, claude's folder trust screen). Every check
 // that fails saves a screenshot named after it and exits 1. After the desk
-// checks it starts the floor's foreman, fake-foreman.sh, through rpc.mjs
+// checks it starts the floor's steward, fake-steward.sh, through rpc.mjs
 // on the scratch socket that run.sh exports as $sock, for the phone's chat.
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -28,7 +28,13 @@ if (!shots) {
 }
 mkdirSync(shots, { recursive: true });
 
-const browser = await chromium.launch();
+// Playwright turns the Chromium sandbox off by default; turn it on. The one
+// exception is a CI runner (CI is set there): its kernel forbids the user
+// namespaces the sandbox needs, and Chromium then does not start at all. The
+// page under test is this repo's own, served on loopback.
+const sandbox = !process.env.CI;
+if (!sandbox) console.log('e2e: CI is set, so the test browser runs with no sandbox');
+const browser = await chromium.launch({ chromiumSandbox: sandbox });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const page = await context.newPage();
 const pageErrors = [];
@@ -78,6 +84,21 @@ await check('the roster lists every pane', async () => {
   await shot('roster');
 });
 
+// The queue is the top of the floor at every width: an agent that waits on the
+// owner has a card with its name, the ask and the way to answer, and every
+// agent is still one compact row below.
+await check('the wide floor lists what needs the owner as cards above the rows', async () => {
+  const needs = page.locator('#needs');
+  await needs.locator('.card', { hasText: 'e2e ask' }).locator('button', { hasText: /deny/i }).first().waitFor({ timeout: 15000 });
+  const trust = needs.locator('.card', { hasText: 'e2e trust' });
+  await trust.locator('button', { hasText: 'Trust this folder' }).waitFor({ timeout: 15000 });
+  await trust.locator('button', { hasText: 'Not now' }).waitFor({ timeout: 5000 });
+  const above = await page.evaluate(() => document.getElementById('needs').getBoundingClientRect().bottom <= document.getElementById('roster').getBoundingClientRect().top + 1);
+  if (!above) throw new Error('the cards are not above the rows');
+  if (await page.locator('#roster .card.ask').count()) throw new Error('a card sits in the rows too');
+  await shot('needs-desk');
+});
+
 await check('a tile shows the pane live and takes typed keys', async () => {
   const t = await openTile('e2e shell');
   await t.click();
@@ -92,7 +113,7 @@ await check('a tile shows the pane live and takes typed keys', async () => {
   await shot('tile');
 });
 
-await check('a gate ask shows its ask bar with Deny and Allow', async () => {
+await check('a warden ask shows its ask bar with Deny and Allow', async () => {
   await openTile('e2e ask');
   const bar = page.locator('.askbar:not(.trustbar)').filter({ hasText: 'git push origin main' }).first();
   await bar.waitFor({ timeout: 15000 });
@@ -243,18 +264,18 @@ await check('the garden opens over the floor, saves a PNG picture, expands, and 
     window.realFacts = window.coppice.facts;
     const row = (id, label, state, extra) => ({ id, label, state, ...extra });
     window.coppice.state.panes = [
-      row('z0', 'foreman', 'working'),
+      row('z0', 'steward', 'working'),
       row('z1', 'auth rewrite', 'working', { parent_pane: 'z0' }),
       row('z2', 'docs', 'idle', { parent_pane: 'z0' }),
       row('z3', 'run tests', 'blocked', { parent_pane: 'z0', ask: { summary: 'git push' } }),
       row('z4', 'build', 'done', { parent_pane: 'z0' }),
-      row('z5', 'deploy', 'idle', { parent_pane: 'z0', gate: { decision: 'deny' } }),
+      row('z5', 'deploy', 'idle', { parent_pane: 'z0', warden: { decision: 'deny' } }),
       row('z6', 'lint', 'working', { parent_pane: 'z1' }),
       row('z7', 'fixtures', 'idle', { parent_pane: 'z1' }),
       row('z8', 'fix flaky test', 'working', { parent_pane: 'z3' }),
       row('z9', 'scratch shell', 'idle'),
     ];
-    window.coppice.facts = () => ({ foreman: { pane: 'z0' } });
+    window.coppice.facts = () => ({ steward: { pane: 'z0' } });
     window.dispatchEvent(new CustomEvent('coppice:panes'));
     return keep;
   });
@@ -280,6 +301,32 @@ await check('the garden opens over the floor, saves a PNG picture, expands, and 
   await page.keyboard.press('g');
   await page.locator('#garden').waitFor({ state: 'hidden', timeout: 5000 });
   await floorDrawn('after the garden closed');
+});
+
+// The Pando view: the strip of the summary tree, the branch tiles with their
+// venture, today's line, and a click that opens a node and then a message
+// word for word. The fake daisugi holds one made-up store.
+await check('the Pando view draws the memory and opens a node down to a message', async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => { location.hash = '#/view/pando'; });
+  const view = page.frameLocator('#view-frame');
+  await view.locator('#pando-strip .pando-block').first().waitFor({ timeout: 15000 });
+  const blocks = await view.locator('#pando-strip .pando-block').count();
+  if (blocks !== 3) throw new Error(`the strip has ${blocks} blocks, want 2 nodes and the waiting messages`);
+  await view.locator('#pando-branches', { hasText: 'alpha' }).waitFor({ timeout: 5000 });
+  await view.locator('#pando-today', { hasText: 'please look at the e2e parser' }).waitFor({ timeout: 5000 });
+  const bar = await view.locator('#pando-bar').innerText();
+  if (/\bhome\b/.test(bar)) throw new Error(`the home store shows: ${bar}`);
+  await shot('pando');
+  const out = process.env.PANDO_SHOTS;
+  if (out) await page.screenshot({ path: path.join(out, 'pando-desk.png') });
+  await view.locator('#pando-strip button.pando-block').first().click();
+  await view.locator('#pando-zoom', { hasText: 'the second half of the work' }).waitFor({ timeout: 10000 });
+  await view.locator('#pando-today button[data-node="9+1"]').click();
+  await view.locator('#pando-zoom pre', { hasText: 'line two' }).waitFor({ timeout: 10000 });
+  await shot('pando-zoom');
+  if (out) await page.screenshot({ path: path.join(out, 'pando-zoom.png') });
+  await page.evaluate(() => { location.hash = '#/roster'; });
 });
 
 // stripTiles reloads the desk at 1440 by height, with the strip pinned or
@@ -308,19 +355,19 @@ for (const height of [760, 820, 900, 1000]) {
   });
 }
 
-// The floor's foreman for the chat: fake-foreman.sh, the claude table. The
+// The floor's steward for the chat: fake-steward.sh, the claude table. The
 // desk checks ran before it, so their windows never held it. No sentence
-// goes in first: floor.chat holds the tracked foreman's replies anyway.
-await check('the floor starts the fake foreman', async () => {
-  rpcCall('floor.foreman', { harness: 'claude' });
+// goes in first: floor.chat holds the tracked steward's replies anyway.
+await check('the floor starts the fake steward', async () => {
+  rpcCall('floor.steward', { harness: 'claude' });
 });
 
 // The chat is a window on the desk, and takes a window the way an agent
-// does: only a free one. The desk is full here, so the foreman's roster row
+// does: only a free one. The desk is full here, so the steward's roster row
 // says it holds a reply, and a click on the row puts the chat in a window
 // with the reply, drawn from floor.chat, and a line of its own. Screen in
-// its header shows the foreman's terminal (its canvas), and Chat returns.
-await check('with no free window the foreman row shows its reply, and its window draws the chat', async () => {
+// its header shows the steward's terminal (its canvas), and Chat returns.
+await check('with no free window the steward row shows its reply, and its window draws the chat', async () => {
   const mark = page.locator('#roster .reply');
   await mark.first().waitFor({ timeout: 40000 });
   if (await page.locator('#tiles .chat-window').count()) throw new Error('the chat took a window that was not free');
@@ -333,7 +380,7 @@ await check('with no free window the foreman row shows its reply, and its window
   await shot('desk-chat');
 });
 
-await check('Screen in the chat window header shows the foreman terminal, and Chat returns', async () => {
+await check('Screen in the chat window header shows the steward terminal, and Chat returns', async () => {
   await page.locator('#tiles .chat-window .screen-toggle').click();
   const term = page.locator('#tiles section:has(.screen-toggle) canvas');
   await term.first().waitFor({ timeout: 5000 });
@@ -372,7 +419,7 @@ await check('a phone-sized page shows the roster in its fold', async () => {
   await p.locator('#agents-fold').click();
 });
 
-await check('the phone chat shows the fake foreman\'s reply', async () => {
+await check('the phone chat shows the fake steward\'s reply', async () => {
   await p.locator('#chat-list .msg-agent', { hasText: 'I can see e2e shell' }).first().waitFor({ timeout: 30000 });
 });
 
@@ -565,9 +612,9 @@ await check('alone, the shell agent is fitted to the phone and draws with no sid
   await closeSheet();
 });
 
-// The fake foreman has a transcript, so its sheet opens on the reading view.
+// The fake steward has a transcript, so its sheet opens on the reading view.
 await check('an agent with a transcript opens on the reading view, and the compose bar types into it', async () => {
-  await openSheetOf('foreman');
+  await openSheetOf('steward');
   await p.locator('#reading').waitFor({ state: 'visible', timeout: 10000 });
   if (await p.locator('#canvas-wrap').isVisible()) throw new Error('the screen shows over the reading view');
   const line = await p.locator('#view-line').textContent();
@@ -613,6 +660,241 @@ await check('the trust agent\'s bar shows over its view on the phone', async () 
   if (!(await p.locator('#canvas-wrap').isVisible())) throw new Error('the trust agent shows no view under its bar');
   await sideways();
   await shot('phone-trust', p);
+});
+
+// The phone at 390 x 844 with a card open, from the owner's first use: the
+// page scrolls the same way everywhere, the inputs say who they send to,
+// the floor names a venture and never a folder, and the circles row has
+// room and draws no selection box.
+
+// home goes back to the phone's home and waits for the card that needs you.
+async function home() {
+  await p.evaluate(() => { location.hash = '#/roster'; });
+  await p.locator('#screen-pane').waitFor({ state: 'hidden', timeout: 10000 });
+  await p.locator('#needs .card', { hasText: 'e2e ask' }).first().waitFor({ timeout: 15000 });
+}
+
+// scrollTraps lists every box on the phone's home that scrolls on its own:
+// the page is the one scroller there, so none may.
+const scrollTraps = () => p.evaluate(() => {
+  const out = [];
+  for (const el of document.querySelectorAll('#screen-roster *')) {
+    if (!el.getClientRects().length || el.tagName === 'IFRAME') continue;
+    const oy = getComputedStyle(el).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) out.push(el.id || el.className || el.tagName);
+  }
+  return out;
+});
+
+// pageScrolls is whether the page itself scrolls: it is not held still
+// and a scroll to the end moves it.
+const pageScrolls = () => p.evaluate(async () => {
+  const held = [document.documentElement, document.body].some((el) => getComputedStyle(el).overflowY === 'hidden');
+  window.scrollTo(0, 0);
+  await new Promise((r) => requestAnimationFrame(r));
+  window.scrollTo(0, document.documentElement.scrollHeight);
+  await new Promise((r) => requestAnimationFrame(r));
+  const moved = window.scrollY > 0;
+  return { held, moved, tall: document.documentElement.scrollHeight > window.innerHeight + 1 };
+});
+
+await check('on a phone the rail groups a lead by its venture, never its folder', async () => {
+  for (const [label, dir] of [['e2e acme', 'lead-acme'], ['e2e zeta', 'lead-zeta']]) {
+    rpcCall('pane.create', { cwd: path.join(process.env.E2E_DIR, 'proj', dir), kind: 'pty', label, cmd_argv: ['bash', '--norc', '--noprofile'] });
+  }
+  await home();
+  await p.waitForFunction(() => ['e2e acme', 'e2e zeta'].every((l) => (window.coppice.state.panes || []).some((x) => x.label === l)), null, { timeout: 15000 });
+  if ((await p.locator('#agents-fold').getAttribute('aria-expanded')) !== 'true') await p.locator('#agents-fold').click();
+  await p.waitForFunction(() => {
+    const groups = [...document.querySelectorAll('#roster .glabel')].map((g) => g.textContent);
+    return groups.includes('lead Acme') && groups.includes('lead zeta');
+  }, null, { timeout: 15000 });
+  const words = await p.locator('#rail').textContent();
+  if (/lead-acme|lead-zeta/.test(words)) throw new Error('the rail shows a folder name');
+  await sideways();
+  await shot('phone-ventures', p);
+});
+
+await check('on a phone each input says who it sends to, in the field and on the send button', async () => {
+  const tell = await p.evaluate(() => [document.getElementById('tell-text').placeholder, document.getElementById('tell-send').textContent]);
+  if (!/^To steward\b/.test(tell[0]) || !/^Send to steward\b/.test(tell[1])) throw new Error(`the chat bar says ${JSON.stringify(tell)}`);
+  await openSheetOf('e2e acme');
+  // On a phone the field names the agent alone; the button keeps the venture.
+  await p.waitForFunction(() => document.getElementById('text').placeholder === 'To e2e acme'
+    && document.getElementById('send-enter').textContent === 'Send to e2e acme (Acme)', null, { timeout: 10000 });
+  if (!(await p.locator('#pane-stack').textContent()).includes('Acme')) throw new Error('the sheet does not name the venture');
+  const bar = await p.locator('#compose').boundingBox();
+  if (bar.y + bar.height > 844 + 1) throw new Error(`the compose bar ends at ${bar.y + bar.height}, below the screen`);
+  await sideways();
+  // The sheet slides in; the picture waits for it to land.
+  await p.waitForTimeout(500);
+  await shot('phone-sheet-who', p);
+});
+
+// The steward, on the first phone pictures: the send button cut the label short
+// ("Send to e2e acme (Acm…"), and with a real name the venture is lost. The
+// button wraps, so the whole name shows, for a label as long as the floor's
+// longest.
+await check('on a phone the send buttons show the whole name, however long', async () => {
+  rpcCall('pane.create', { cwd: path.join(process.env.E2E_DIR, 'proj', 'lead-long'), kind: 'pty', label: 'e2e longest-label', cmd_argv: ['bash', '--norc', '--noprofile'] });
+  await home();
+  await p.waitForFunction(() => (window.coppice.state.panes || []).some((x) => x.label === 'e2e longest-label'), null, { timeout: 15000 });
+  await openSheetOf('e2e longest-label');
+  const want = 'Send to e2e longest-label (Long Venture Name Here)';
+  await p.waitForFunction((w) => document.getElementById('send-enter').textContent === w, want, { timeout: 10000 });
+  const clipped = await p.evaluate(() => {
+    const b = document.getElementById('send-enter');
+    return { w: b.scrollWidth - b.clientWidth, h: b.scrollHeight - b.clientHeight };
+  });
+  if (clipped.w > 1 || clipped.h > 1) throw new Error(`the send button clips its label by ${clipped.w} x ${clipped.h} px`);
+  const bar = await p.locator('#compose').boundingBox();
+  if (bar.y + bar.height > 844 + 1) throw new Error(`the compose bar ends at ${bar.y + bar.height}, below the screen`);
+  await sideways();
+  await p.waitForTimeout(500);
+  await shot('phone-sheet-long-name', p);
+});
+
+await check('on a phone home with a card open the page is the one scroller, and the chat\'s end clears the bar', async () => {
+  await home();
+  const traps = await scrollTraps();
+  if (traps.length) throw new Error(`these boxes scroll on their own: ${traps.join(', ')}`);
+  const s = await pageScrolls();
+  if (s.held) throw new Error('the page is held still');
+  if (!s.tall) throw new Error('the home fits the screen, so this check scrolled nothing');
+  if (!s.moved) throw new Error('a scroll to the end did not move the page');
+  const last = await p.locator('#chat-list > li').last().boundingBox();
+  const tell = await p.locator('#tell').boundingBox();
+  if (last.y + last.height > tell.y + 1) throw new Error(`the newest line ends at ${last.y + last.height}, under the bar at ${tell.y}`);
+  await shot('phone-home-end', p);
+  await p.evaluate(() => window.scrollTo(0, 0));
+  const deny = await p.locator('#needs .card', { hasText: 'e2e ask' }).locator('button', { hasText: /deny/i }).first().boundingBox();
+  const head = await p.locator('#bar').boundingBox();
+  if (deny.y < head.y + head.height - 1 || deny.y + deny.height > tell.y) throw new Error('the card\'s Deny is not in view at the top of the page');
+  await sideways();
+  await shot('phone-home-card', p);
+});
+
+await check('on a phone the header is one line and the circles row has room and lets a finger scroll', async () => {
+  const tops = await p.evaluate(() => ['title', 'go-new', 'go-machines', 'go-settings']
+    .map((id) => document.getElementById(id).getBoundingClientRect()).map((r) => Math.round(r.top + r.height / 2)));
+  if (Math.max(...tops) - Math.min(...tops) > 4) throw new Error(`the header wraps: ${tops}`);
+  const strip = await p.locator('#strip').boundingBox();
+  if (!strip) throw new Error('no circles row on the phone');
+  if (strip.height < 72) throw new Error(`the circles row is ${strip.height}px tall, a sliver`);
+  const frame = p.frameLocator('#strip-frame');
+  await frame.locator('#colony-field').waitFor({ timeout: 10000 });
+  const ta = await frame.locator('#colony-field').evaluate((c) => getComputedStyle(c).touchAction);
+  if (ta === 'none') throw new Error('the circles row takes every touch');
+});
+
+await check('on a phone a sheet with its ask open keeps the screen, the ask and the compose bar in view', async () => {
+  await openSheetOf('e2e ask');
+  await p.locator('#ask').waitFor({ state: 'visible', timeout: 10000 });
+  await p.locator('#text').fill('seq 1 120');
+  await p.locator('#send-enter').click();
+  await p.waitForFunction(() => /\b120\b/.test(document.getElementById('grid-text').textContent), null, { timeout: 15000 });
+  for (const sel of ['#deny', '#allow', '#compose']) {
+    const b = await p.locator(sel).boundingBox();
+    if (!b || b.y < 0 || b.y + b.height > 844 + 1) throw new Error(`${sel} is not on the screen: ${JSON.stringify(b)}`);
+  }
+  const wrap = await p.locator('#canvas-wrap').boundingBox();
+  if (!wrap || wrap.height < 150) throw new Error(`the screen under the ask is ${wrap && wrap.height}px tall`);
+  await sideways();
+  await p.waitForTimeout(500);
+  await shot('phone-sheet-ask', p);
+  await home();
+  const s = await pageScrolls();
+  if (s.held) throw new Error('the page stayed held after the sheet closed');
+});
+
+// The Status view shows the steward's page, what needs the owner
+// and one row per lead, and a tap on a lead's row opens that lead's pane.
+await check('on a phone the Status view shows the steward\'s page and a row opens its pane', async () => {
+  await p.evaluate(() => { location.hash = '#/view/status'; });
+  await p.locator('#overlay').waitFor({ state: 'visible', timeout: 10000 });
+  const f = p.frameLocator('#view-frame');
+  await f.locator('#status-needs li').first().waitFor({ timeout: 15000 });
+  const needs = await f.locator('#status-needs').textContent();
+  if (!needs.includes("Acme: book the lawyer's hour.")) throw new Error(`needs read ${JSON.stringify(needs)}`);
+  const rows = await f.locator('#status-leads li').allTextContents();
+  if (rows.length !== 2 || !rows[0].includes('e2e acme (Acme)') || !rows[1].includes('no pane')) {
+    throw new Error(`rows read ${JSON.stringify(rows)}`);
+  }
+  if (!(await f.locator('#status-head').textContent()).includes('12 November, 01:00')) throw new Error('no roll time');
+  await sideways();
+  await shot('phone-view-status', p);
+  await f.locator('#status-leads li.live').first().click();
+  await p.waitForFunction(() => document.getElementById('send-enter')
+    && /e2e acme/.test(document.getElementById('send-enter').textContent), null, { timeout: 10000 });
+  await p.evaluate(() => { location.hash = '#/roster'; });
+  await p.waitForTimeout(300);
+});
+
+// Every view at 390 x 844 with the card still open: a screenshot each, and
+// none scrolls sideways.
+await check('on a phone every view opens over the home with no sideways scroll', async () => {
+  const ids = await p.evaluate(async () => {
+    const r = await window.coppice.api('/api/views');
+    return (r.views || []).map((v) => v.id);
+  });
+  if (!ids.length) throw new Error('no views listed');
+  for (const id of ids) {
+    await p.evaluate((v) => { location.hash = '#/view/' + v; }, id);
+    await p.locator('#overlay').waitFor({ state: 'visible', timeout: 10000 });
+    await p.waitForTimeout(500);
+    await sideways();
+    await shot(`phone-view-${id}`, p);
+    await p.locator('#overlay-close').click();
+    await p.locator('#overlay').waitFor({ state: 'hidden', timeout: 10000 });
+  }
+  for (const [name, open] of [['new', () => { location.hash = '#/new'; }], ['settings', () => { location.hash = '#/settings'; }]]) {
+    await p.evaluate(open);
+    await p.waitForTimeout(400);
+    await sideways();
+    await shot(`phone-panel-${name}`, p);
+    await p.evaluate(() => { location.hash = '#/roster'; });
+    await p.waitForTimeout(300);
+  }
+});
+
+// An agent that finished and ended on a question is a card with a field to
+// answer in. Sending the answer types it to the agent, and the card goes.
+await check('an idle agent that ends on a question has a card to answer in, on the phone and the desk', async () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  rpcCall('pane.create', {
+    cwd: path.join(process.env.E2E_DIR, 'proj', 'beta'), kind: 'pty', harness: 'claude', label: 'e2e asker',
+    cmd_argv: ['bash', path.join(here, 'fake-asker.sh')],
+  });
+  const card = (pg) => pg.locator('#needs .card', { hasText: 'e2e asker' });
+  await card(p).locator('.need-line', { hasText: 'Should I push it to the fake remote?' }).waitFor({ timeout: 30000 });
+  // The desk page was closed after its checks, so a new one shows the same card.
+  const deskCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const desk = await deskCtx.newPage();
+  await desk.goto(`${base}/#t=${token}`, { waitUntil: 'load', timeout: 20000 });
+  await card(desk).locator('.need-line', { hasText: 'Should I push it to the fake remote?' }).waitFor({ timeout: 30000 });
+  await shot('desk-needs-question', desk);
+  await p.evaluate(() => { location.hash = '#/roster'; });
+  await sideways();
+  await card(p).scrollIntoViewIfNeeded();
+  await shot('phone-needs-question', p);
+  const input = card(p).locator('input.need-input');
+  await input.fill('yes, push it');
+  await card(p).locator('button', { hasText: 'Send' }).click();
+  await card(p).waitFor({ state: 'detached', timeout: 15000 });
+  await card(desk).waitFor({ state: 'detached', timeout: 15000 });
+  await deskCtx.close();
+  const said = await p.locator('#status').textContent();
+  if (!/Sent to e2e asker\./.test(said)) throw new Error(`the status line said ${JSON.stringify(said)}`);
+});
+
+// The owner could not scroll past a card after answering it.
+await check('on a phone the page still scrolls after a card is answered', async () => {
+  await p.locator('#needs .card', { hasText: 'e2e asker' }).waitFor({ state: 'detached', timeout: 5000 });
+  const traps = await scrollTraps();
+  if (traps.length) throw new Error(`these boxes scroll on their own: ${traps.join(', ')}`);
+  const s = await pageScrolls();
+  if (s.held) throw new Error('the page is held still');
+  if (s.tall && !s.moved) throw new Error('a scroll to the end did not move the page');
 });
 
 await phone.close();

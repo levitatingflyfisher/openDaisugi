@@ -20,7 +20,7 @@ import (
 // Claude Code's ~57-86k rented context. It needs an API key, so it is OFF by
 // default and breaks the exposure freeze by design — you opt in explicitly.
 //
-// The gate is unchanged: sprig's loop still runs every returned call through the
+// The warden is unchanged: sprig's loop still runs every returned call through the
 // in-process Executor, so "own the boundary" holds exactly as in A/B.
 type APIModel struct {
 	APIKey    string
@@ -40,12 +40,31 @@ type APIModel struct {
 	SystemSet bool
 	// Extra are more tools (from MCP servers) the request offers after the
 	// wall's. With NoTools they are the only tools.
-	Extra  []MCPToolDef
+	Extra []MCPToolDef
+	// StrictPrefixAssert fails closed with ErrPrefixCacheDrift before sending
+	// an HTTP request if the static (model, system, tools) prefix SHA-256
+	// mutates between turns.
+	StrictPrefixAssert bool
+	// OnPrefixDrift, when non-nil, is called whenever a turn's static prefix
+	// SHA-256 differs from turn 1.
+	OnPrefixDrift func(turn uint64, baseline, current string)
+
+	prefix prefixGuard
 	httpDo func(*http.Request) (*http.Response, error) // overridable for tests
 }
 
+// PrefixTelemetry returns a snapshot of KV prefix-cache stability counters
+// recorded across turns of this APIModel instance.
+func (m *APIModel) PrefixTelemetry() PrefixCacheTelemetry { return m.prefix.snapshot() }
+
+// anthropicWireModel strips a single anthropic/ wire prefix so one profile
+// model name works across both HTTP summaries and sprig --wire anthropic.
+func anthropicWireModel(model string) string {
+	return strings.TrimPrefix(model, "anthropic/")
+}
+
 // ModelName is the model this backend asks for.
-func (m *APIModel) ModelName() string { return m.Model }
+func (m *APIModel) ModelName() string { return anthropicWireModel(m.Model) }
 
 // HeldKey is the key this backend sends, for redaction.
 func (m *APIModel) HeldKey() string { return m.APIKey }
@@ -58,7 +77,7 @@ const apiSystemPrompt = "You are sprig, a minimal coding agent. Use the tools " 
 // NewAPIModel reads ANTHROPIC_API_KEY and refuses to start without it — E is opt-in.
 // ANTHROPIC_BASE_URL (the standard SDK env var) overrides the endpoint, so the same
 // binary can drive a local mock, an Anthropic-compatible proxy, or the openDaisugi
-// gateway — not only api.anthropic.com.
+// router — not only api.anthropic.com.
 func NewAPIModel() (*APIModel, error) { return NewAPIModelFor("", false, "") }
 
 // DefaultAnthropicBase is the anthropic wire's base URL when neither
@@ -71,15 +90,15 @@ const DefaultAnthropicBase = "https://api.anthropic.com"
 // A key is required only for the default base: a local server gets no
 // x-api-key header.
 func NewAPIModelFor(key string, keySet bool, base string) (*APIModel, error) {
-	if !keySet {
-		key = os.Getenv("ANTHROPIC_API_KEY")
-	}
 	if base == "" {
 		base = os.Getenv("ANTHROPIC_BASE_URL")
 	}
 	base = strings.TrimRight(base, "/") // or the path becomes //v1/messages
 	if base == "" {
 		base = DefaultAnthropicBase
+	}
+	if !keySet && base == DefaultAnthropicBase {
+		key = os.Getenv("ANTHROPIC_API_KEY")
 	}
 	if key == "" && base == DefaultAnthropicBase {
 		return nil, fmt.Errorf("the api backend needs ANTHROPIC_API_KEY — E talks the raw API and breaks the exposure freeze, so set a key to opt in")
@@ -145,13 +164,19 @@ func (m *APIModel) Next(history []Message) (Message, error) {
 	if text := system.(string); m.SystemSet && text != "" {
 		system = []apiBlock{{Type: "text", Text: text, CacheControl: ephemeral}}
 	}
+	wireModel := anthropicWireModel(m.Model)
+	tools := m.toolDefs(wall)
+	prefixHash := ComputePrefixHash(wireModel, system, tools)
+	if err := m.prefix.observe(prefixHash, m.StrictPrefixAssert, m.OnPrefixDrift); err != nil {
+		return Message{}, err
+	}
 	reqBody := map[string]any{
-		"model":      m.Model,
+		"model":      wireModel,
 		"max_tokens": m.maxTokens(),
 		"system":     system,
 		"messages":   buildMessages(history, m.SystemSet && (!m.NoTools || len(m.Extra) > 0)),
 	}
-	if tools := m.toolDefs(wall); len(tools) > 0 {
+	if len(tools) > 0 {
 		reqBody["tools"] = tools
 	}
 	body, _ := json.Marshal(reqBody)
@@ -409,12 +434,14 @@ func apiTools() []map[string]any {
 		{"name": "bash", "description": "Run a shell command.", "input_schema": obj([]string{"cmd"}, "cmd")},
 		{"name": "spawn", "description": "Start a child agent on a task inside a narrower envelope, wait, and return its answer.",
 			"input_schema": spawnSchema()},
+		{"name": "help", "description": HelpDescription, "input_schema": helpSchema()},
 	}
 }
 
 // spawnSchema is the spawn tool's input: the task and the child's
 // envelope, and optionally the agent profile, the model, the child's
-// tools, its token and turn reservation and its turn limit.
+// tools, its token and turn reservation and its turn limit, and attempts
+// (2 to 8, with why) to start that many children on one task.
 func spawnSchema() map[string]any {
 	str := map[string]any{"type": "string"}
 	num := map[string]any{"type": "integer"}
@@ -424,8 +451,21 @@ func spawnSchema() map[string]any {
 			"task": str, "envelope": map[string]any{"type": "object"}, "profile": str, "model": str,
 			"tools":  map[string]any{"type": "array", "items": str},
 			"tokens": num, "turns": num, "max_turns": num,
+			"attempts": num, "why": str,
 		},
 		"required": []string{"task", "envelope"},
+	}
+}
+
+// helpSchema is the help tool's input: kind, one of three, and the text.
+func helpSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"kind": map[string]any{"type": "string", "enum": HelpKinds},
+			"text": map[string]any{"type": "string"},
+		},
+		"required": []string{"kind", "text"},
 	}
 }
 
@@ -445,4 +485,63 @@ func hasErrorText(data []byte) bool {
 		} `json:"error"`
 	}
 	return json.Unmarshal(data, &e) == nil && strings.TrimSpace(e.Error.Message) != ""
+}
+
+// DefaultNewModel builds the backend of a wire, as the sprig binary does.
+// claude -p is the default (subscription, no API key). --wire anthropic
+// (or SPRIG_BACKEND=api) opts into the direct Messages API, and --wire
+// openai into chat completions: a minimal prompt, and a key from --key-fd
+// unless --base-url names a server that needs none. --model overrides the
+// backend's default model (and SPRIG_MODEL on the API); --tools sets the
+// tools the backend offers.
+func DefaultNewModel(o ModelOptions) (Model, error) {
+	switch o.Wire {
+	case "anthropic":
+		m, err := NewAPIModelFor(o.Key, o.KeySet, o.BaseURL)
+		if err != nil {
+			return nil, err
+		}
+		if o.Model != "" {
+			m.Model = o.Model
+		}
+		m.Tools = o.Tools
+		m.NoTools, m.System, m.SystemSet = o.NoTools, o.System, o.SystemSet
+		m.Extra = o.Extra
+		return m, nil
+	case "openai":
+		m, err := NewOpenAIModel(o.Key, o.KeySet, o.BaseURL, o.Model)
+		if err != nil {
+			return nil, err
+		}
+		m.Tools = o.Tools
+		m.NoTools, m.System, m.SystemSet = o.NoTools, o.System, o.SystemSet
+		m.Extra = o.Extra
+		return m, nil
+	case "agy":
+		m := NewAgyModel()
+		if o.Model != "" {
+			m.Model = o.Model
+		}
+		m.Tools = o.Tools
+		m.NoTools, m.System, m.SystemSet = o.NoTools, o.System, o.SystemSet
+		m.Extra = o.Extra
+		return m, nil
+	case "opencode":
+		m := NewOpenCodeModel()
+		if o.Model != "" {
+			m.Model = o.Model
+		}
+		m.Tools = o.Tools
+		m.NoTools, m.System, m.SystemSet = o.NoTools, o.System, o.SystemSet
+		m.Extra = o.Extra
+		return m, nil
+	}
+	m := NewClaudeCodeModel()
+	if o.Model != "" {
+		m.Model = o.Model
+	}
+	m.Tools = o.Tools
+	m.NoTools, m.System, m.SystemSet = o.NoTools, o.System, o.SystemSet
+	m.MCPConfig, m.MCPServers = o.MCPConfig, o.MCPServers
+	return m, nil
 }

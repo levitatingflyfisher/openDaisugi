@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"daisugi-verify/pando"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,9 +23,10 @@ import (
 	"github.com/opendaisugi/coppice/internal/attach"
 	"github.com/opendaisugi/coppice/internal/broken"
 	"github.com/opendaisugi/coppice/internal/config"
-	"github.com/opendaisugi/coppice/internal/foreman"
+	"github.com/opendaisugi/coppice/internal/pane"
 	"github.com/opendaisugi/coppice/internal/plugins"
 	"github.com/opendaisugi/coppice/internal/server"
+	"github.com/opendaisugi/coppice/internal/steward"
 	"github.com/opendaisugi/coppice/internal/tmuxmirror"
 	"github.com/opendaisugi/coppice/internal/tui"
 	"github.com/opendaisugi/coppice/internal/web"
@@ -37,7 +39,7 @@ const usage = `coppice: panes, agents and their state, on one machine.
   coppice                                  open the floor
   coppice claude [ARGS...]                 open that harness here and attach
   coppice open HARNESS [ARGS...]           the long form
-  coppice server start|stop|status|token
+  coppice server start|stop|status|token|install
   coppice workspace create [--cwd DIR] [--label TEXT]
   coppice workspace list
   coppice tab create [--label TEXT] [--workspace ID]
@@ -58,21 +60,26 @@ const usage = `coppice: panes, agents and their state, on one machine.
   coppice new [PROJECT] [--no-attach]     the default harness, in a project by name or
                                            path, or here; attaches, unless --no-attach
   coppice project add|list|rm [DIR]       pin, list or unpin a working directory
+  coppice envelope propose PROJECT FILE   a steward proposes a project envelope; the owner approves it
+  coppice envelope list|approve|decline [PROJECT]   the owner answers (a pane cannot)
   coppice agent list|get|prompt|wait|read
-  coppice agent allow|deny PANE ASK [--reason TEXT]   answer a gate ask; a pane cannot,
-                                           but a foreman may deny an ask it holds
+  coppice agent allow|deny PANE ASK [--reason TEXT]   answer a warden ask; a pane cannot,
+                                           but a steward may deny an ask it holds
   coppice agent allow PANE ASK --confirm NAME  allow a permanent ask by its pane name
   coppice agent allow PANE ASK --scope task    allow an undoable ask for the task
   coppice floor note TEXT                  print one line on the floor
-  coppice floor talk TEXT                  say TEXT to the floor's foreman; starts one if none runs
-  coppice skill foreman                    print the page that makes a pane the foreman
-  coppice backup [FILE]                    foreman log and memory, layout and config in one .tgz
+  coppice floor talk TEXT                  say TEXT to the floor's steward; starts one if none runs
+  coppice timer add --label L --at HH:MM TEXT   send TEXT to the pane labelled L every day
+  coppice timer add --label L --every 30m|--in 2h TEXT   or at an interval, or once
+  coppice timer list|remove ID             the server keeps timers; they last past any pane
+  coppice skill steward                    print the page that makes a pane the steward
+  coppice backup [FILE]                    Pando R2 log, layout and config in one .tgz
   coppice restore FILE [--force]           put it back; stop the server first
   coppice task create --label NAME [--parent ID] [--cwd DIR] [--worktree] [--model NAME]
   coppice task list [--tree]
   coppice task close ID [--keep-worktree]
   coppice task move ID --parent ID
-  coppice task set-foreman ID --pane PANE  name the pane that hears the task's asks first
+  coppice task set-steward ID --pane PANE  name the pane that hears the task's asks first
   coppice attach [PANE]
   coppice tmux-mirror [--session NAME] [--tmux-socket PATH]
                                            one tmux window per pane, each attached
@@ -127,12 +134,12 @@ func (c *CLI) stdinIsTerminal() bool {
 }
 
 // Run returns the process exit code: 0 success, 1 user error, 3 unreachable.
-// A gate deny is 2, which only the harness paths can produce; the CLI never
+// A warden deny is 2, which only the harness paths can produce; the CLI never
 // does.
 func (c *CLI) Run(argv []string) int {
 	remote := ""
 	// dataDirFlag is --data-dir when given here; c.DataDir also holds the
-	// default, which coppice foreman must not mistake for a choice.
+	// default, which coppice steward must not mistake for a choice.
 	dataDirFlag := ""
 	for len(argv) > 0 && strings.HasPrefix(argv[0], "--") {
 		switch argv[0] {
@@ -179,19 +186,16 @@ func (c *CLI) Run(argv []string) int {
 	}
 
 	switch argv[0] {
-	case "foreman":
-		// Hidden: it reads the foreman's chat files and dials no socket.
+	case "steward":
+		// Hidden: it reads the steward's chat files and dials no socket.
 		if remote != "" {
-			fmt.Fprintln(c.Err, "coppice foreman reads local files; it is not wired for --remote.")
+			fmt.Fprintln(c.Err, "coppice steward reads local files; it is not wired for --remote.")
 			return 1
 		}
 		if len(argv) > 1 && argv[1] == "tools" {
-			return foreman.ToolsMainIn(dataDirFlag, argv[2:], c.In, c.Out, c.Err)
+			return steward.ToolsMainIn(dataDirFlag, argv[2:], c.In, c.Out, c.Err)
 		}
-		if len(argv) > 1 && argv[1] == "hook" {
-			return foreman.HookMain(c.In, c.Err)
-		}
-		return foreman.Main(argv[1:], dataDirFlag, c.Out, c.Err)
+		return steward.Main(argv[1:], dataDirFlag, c.Out, c.Err)
 	case "server":
 		return c.runServer(remote, argv[1:])
 	case "attach":
@@ -204,7 +208,7 @@ func (c *CLI) Run(argv []string) int {
 		return c.runTask(remote, argv)
 	case "workspace", "tab", "pane", "agent", "session":
 		return c.runVerb(remote, argv)
-	case "floor":
+	case "floor", "timer":
 		return c.runVerb(remote, argv)
 	case "skill":
 		return c.runSkill(argv[1:])
@@ -224,6 +228,8 @@ func (c *CLI) Run(argv []string) int {
 		return c.runNew(remote, argv[1:])
 	case "project":
 		return c.runProject(remote, argv[1:])
+	case "envelope":
+		return c.runEnvelope(remote, argv[1:])
 	default:
 		// A word that is not a verb is a harness name to open, or an
 		// unknown command. open decides, and prints the usage after its
@@ -334,6 +340,9 @@ func (c *CLI) openAt(remote string, argv []string, bare bool, cwdOverride string
 					name, strings.Join(names, ", "))
 			}
 			return 1
+		}
+		for _, n := range config.FoundNotes(disc) {
+			fmt.Fprintln(c.Err, n)
 		}
 		fresh := config.FromFound(disc, name)
 		save = &fresh
@@ -549,6 +558,21 @@ func listOf(res map[string]any, key string) []map[string]any {
 	return rows
 }
 
+// printAsleep names each pane asleep, by label, under the live ones. A
+// send to its id wakes it.
+func (c *CLI) printAsleep(res map[string]any) {
+	rows, _ := res["asleep"].([]any)
+	for _, r := range rows {
+		m, _ := r.(map[string]any)
+		since := "-"
+		if at, ok := m["since"].(float64); ok && at > 0 {
+			since = time.Unix(int64(at), 0).Format("15:04")
+		}
+		fmt.Fprintf(c.Out, "%-10v %-10v %-10v %-10v %v asleep since %s\n",
+			orDash(m["id"]), "-", "asleep", "-", orDash(m["label"]), since)
+	}
+}
+
 // printHuman is the table, or the line, for a person. --json is the data for
 // a program. They are deliberately different outputs for two audiences: a
 // table that also has to parse as data serves neither well.
@@ -579,11 +603,49 @@ func (c *CLI) printHuman(group, verb string, res map[string]any) {
 				// token instead of printing identically to a live one.
 				if closed, _ := m["closed"].(bool); closed {
 					line += " closed"
+					// Why it ended, and whether it stays down.
+					if by, _ := m["ended_by"].(string); by != "" {
+						line += " (" + by + ")"
+					}
+					if held, _ := m["held"].(bool); held {
+						line += " held"
+					}
+				}
+				// An idle pane with a background shell still running is not
+				// plain idle: the count goes beside the row.
+				if n, ok := m["shells"]; ok {
+					line += fmt.Sprintf(" shells=%v", n)
+				}
+				// How the pane runs, and the rule behind each (O43).
+				if f, ok := m["fence"]; ok {
+					line += fmt.Sprintf(" fence %v (%v), sandbox %v (%v)",
+						f, orDash(m["fence_rule"]), orDash(m["sandbox"]), orDash(m["sandbox_rule"]))
 				}
 				fmt.Fprintln(c.Out, line)
 			}
+			c.printAsleep(res)
+			// The floor's notices: agent work with no fence, a sandbox
+			// that cannot start.
+			for _, k := range []string{"unconfined", "unsandboxed"} {
+				if note, _ := res[k].(string); note != "" {
+					fmt.Fprintln(c.Out, note)
+				}
+			}
 			return
 		}
+	}
+	if group == "timer" && verb == "list" {
+		rows, _ := res["timers"].([]any)
+		if len(rows) == 0 {
+			fmt.Fprintln(c.Out, "no timers")
+			return
+		}
+		for _, r := range rows {
+			m, _ := r.(map[string]any)
+			fmt.Fprintf(c.Out, "%-5v %-12v next %v  %-22v %v\n",
+				orDash(m["id"]), orDash(m["label"]), orDash(m["next_at"]), orDash(m["when"]), orDash(m["text"]))
+		}
+		return
 	}
 	// No list key: print every scalar the reply carries, sorted, rather than
 	// a hand-kept list of the fields worth showing. pane.close's own
@@ -598,21 +660,31 @@ func (c *CLI) printHuman(group, verb string, res map[string]any) {
 		fmt.Fprintln(c.Out, "ok")
 		return
 	}
+	// A queued or held prompt has not gone yet, and "queued" or "held" and
+	// the note say so.
+	// "sent 0" beside them read as a failure, so it is left out.
+	_, queued := res["queued"]
+	if _, held := res["held"]; held {
+		queued = true
+	}
 	for _, k := range keys {
+		if k == "sent" && queued && fmt.Sprint(res[k]) == "0" {
+			continue
+		}
 		fmt.Fprintf(c.Out, "%s %v\n", k, res[k])
 	}
 }
 
 func (c *CLI) runServer(remote string, argv []string) int {
 	if len(argv) == 0 {
-		fmt.Fprintln(c.Err, "coppice server needs start, stop, status or token")
+		fmt.Fprintln(c.Err, "coppice server needs start, stop, status, token or install")
 		return 1
 	}
 	sub, rest := argv[0], argv[1:]
 	switch sub {
-	case "start", "stop", "status", "token":
+	case "start", "stop", "status", "token", "install":
 	default:
-		fmt.Fprintf(c.Err, "unknown server command %q. Try start, stop, status or token\n", sub)
+		fmt.Fprintf(c.Err, "unknown server command %q. Try start, stop, status, token or install\n", sub)
 		return 1
 	}
 	foreground, asJSON, errMsg := parseServerFlags(sub, rest)
@@ -632,6 +704,8 @@ func (c *CLI) runServer(remote string, argv []string) int {
 		return c.serverStop(remote, asJSON)
 	case "status":
 		return c.serverStatus(remote, asJSON)
+	case "install":
+		return c.serverInstall(asJSON)
 	default: // "token"
 		return c.serverToken(asJSON)
 	}
@@ -698,7 +772,8 @@ func (c *CLI) serverStart(foreground, asJSON bool) int {
 	if !c.fenceConfigOK() {
 		return 1
 	}
-	s, err := server.New(server.Config{SocketPath: c.Socket, DataDir: c.DataDir, Voice: voiceConfig(), Foreman: foremanConfig(), LayoutSaveSettle: applyStateSettings(), Fence: fenceSetting()})
+	c.warnPath()
+	s, err := server.New(server.Config{SocketPath: c.Socket, DataDir: c.DataDir, Voice: voiceConfig(), Steward: stewardConfig(), LayoutSaveSettle: applyStateSettings(), Fence: fenceSetting(), Sandbox: sandboxSetting(), Memory: memoryConfig(), Recover: recoverConfig(), ContextCeiling: contextCeilingSetting()})
 	if err != nil {
 		fmt.Fprintln(c.Err, err)
 		return 1
@@ -719,6 +794,13 @@ func (c *CLI) serverStart(foreground, asJSON bool) int {
 	// also why the function returns here, on any error below, rather than
 	// falling through to Serve on a Server that never bound a listener.
 	defer s.Close()
+	// Once at server start: the warden is on and no fence runs.
+	if line := s.UnconfinedNotice(); line != "" {
+		fmt.Fprintln(c.Err, line)
+	}
+	if line := s.SandboxNotice(); line != "" {
+		fmt.Fprintln(c.Err, line)
+	}
 
 	if err := registerAll(s); err != nil {
 		fmt.Fprintln(c.Err, err)
@@ -728,19 +810,30 @@ func (c *CLI) serverStart(foreground, asJSON bool) int {
 		fmt.Fprintln(c.Err, err)
 		return 1
 	}
-	// Restore runs after Listen, not before: a resumed pane's gate hook
+	// Restore runs after Listen, not before: a resumed pane's warden hook
 	// dials COPPICE_SOCK, and Listen's own backlog is what makes that
 	// connection queue instead of refuse while Restore is still running.
 	if err := s.Restore(); err != nil {
 		fmt.Fprintln(c.Err, err)
 		return 1
 	}
+	// The panes that ended with the last server come back by themselves,
+	// one at a time, when [recover] auto is on.
+	s.StartRecovery()
+	// The timers run once the panes are back, so a timer that came due
+	// while the server was down finds its pane.
+	s.StartTimers()
+	// The early warning: the floor reads the memory pressure oomd reads,
+	// and sheds in the owner's order before oomd acts.
+	s.StartPressureWatch()
+	// The card watch names a process on the graphics card that holds no
+	// lease: a card job that forgot to claim.
+	s.StartCardWatch()
 	// Restore already ran the at-start half of the seven-day sweep on
 	// whatever it just found ended. This is the hourly half, for as long
 	// as this process keeps running.
 	s.StartEndedSweep()
-	// In chat mode the foreman's log opens now, and its compactor starts.
-	s.StartForeman()
+	s.StartSleepWatch()
 	// Voice starts on its own goroutine, so a model that loads slowly never
 	// holds up the socket or the started line.
 	s.StartVoice()
@@ -757,8 +850,10 @@ func (c *CLI) serverStart(foreground, asJSON bool) int {
 	stopWeb, err := web.AutoStart(context.Background(), web.ConfigPath(c.DataDir), web.Options{
 		Dial:   web.UnixDialer{Path: c.Socket},
 		Tokens: web.TokenStore{Path: web.TokenPath(c.DataDir)},
-		Gate:   web.AskChannel{Root: web.GateRoot(c.DataDir)},
-		Views:  plugins.ViewsOf(enabled),
+		Warden: web.AskChannel{Root: web.WardenRoot(c.DataDir)},
+		// The steward's branching spawns open their cards in its work dir.
+		ExtraDataDirs: []string{filepath.Join(steward.LogDir(c.DataDir), "work")},
+		Views:         plugins.ViewsOf(enabled),
 		// The library the views import ships with the binary.
 		ViewLib: plugins.SharedLib(),
 	})
@@ -1422,6 +1517,53 @@ func (c *CLI) fenceConfigOK() bool {
 	return true
 }
 
+// memoryConfig is the coppice config's [memory] table as the server takes
+// it. With pane_scope on and no /usr/bin/systemd-run the panes start bare,
+// and one line on stderr says so: a floor without its guard is better
+// than no floor.
+func memoryConfig() server.MemoryConfig {
+	cfg, _, _ := config.Load()
+	m := cfg.Memory
+	if !m.PaneScopeOn() {
+		return server.MemoryConfig{}
+	}
+	// The system's systemd-run by path, never through PATH, where a pane
+	// could put its own first (the security review, O39 class).
+	const bin = server.SystemdRunPath
+	if err := server.SystemBin(bin); err != nil {
+		fmt.Fprintln(os.Stderr, "coppice: memory.pane_scope is on and "+bin+" cannot be used ("+err.Error()+"). Panes start without a memory scope.")
+		return server.MemoryConfig{}
+	}
+	d := m.PaneCaps()
+	out := server.MemoryConfig{Scopes: true, RunBin: bin, Slice: m.SliceName(),
+		Pane: pane.Caps{High: d.High, Max: d.Max, SwapMax: d.SwapMax,
+			CPUWeight: m.CPUWeight(), OOMPref: m.OomdPref()}}
+	out.WarnPressure, out.ShedPressure = m.Pressures()
+	out.ShedOrder = m.ShedOrderOr(cfg.Recover.Order)
+	out.ShedBelowMB = m.ShedBelow()
+	for label, l := range m.Label {
+		if out.Label == nil {
+			out.Label = map[string]pane.Caps{}
+		}
+		out.Label[label] = pane.Caps{High: l.High, Max: l.Max, SwapMax: l.SwapMax}
+	}
+	return out
+}
+
+// recoverConfig is the coppice config's [recover] table as the server
+// takes it.
+func recoverConfig() server.RecoverConfig {
+	cfg, _, _ := config.Load()
+	r := cfg.Recover
+	return server.RecoverConfig{Auto: r.Auto, Order: r.Order, MemFloorMB: r.MemFloor(), SleepAfter: r.SleepAfter()}
+}
+
+// sandboxSetting is the coppice config's sandbox setting.
+func sandboxSetting() string {
+	cfg, _, _ := config.Load()
+	return cfg.SandboxMode()
+}
+
 // fenceSetting is the coppice config's fence setting.
 func fenceSetting() string {
 	cfg, _, _ := config.Load()
@@ -1435,5 +1577,7 @@ func fenceSetting() string {
 func applyStateSettings() time.Duration {
 	cfg, _, _ := config.Load()
 	broken.SetKeep(cfg.BrokenKeepN())
+	// The Pando store keeps its own count; the owner's one setting sets both.
+	pando.SetBrokenKeep(cfg.BrokenKeepN())
 	return cfg.LayoutSettle()
 }

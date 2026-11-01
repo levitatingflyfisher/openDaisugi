@@ -139,7 +139,9 @@ func (s *Store) asMigrated(r Row) {
 // Open is PathwayStore(db_path): the parent directories made, the table
 // created when absent, and the additive and dropped columns applied.
 func Open(dbPath string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o777); err != nil {
+	// The data folder holds the commands as captured: a folder made here is
+	// 0700 (security distill-pointers Low); one already there keeps its mode.
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		return nil, err
 	}
 	// Python's sqlite3.connect takes the path as a file name.
@@ -218,11 +220,36 @@ func (r Row) Str(col string) (string, bool) {
 	return v, ok
 }
 
+// fresh is a connection whose schema is current. SQLite expands SELECT *
+// when a statement is prepared, from the schema the connection last read,
+// and the driver keeps those column names even when the step re-prepares
+// on a changed schema. A pooled connection would then miss a column
+// another connection or process added since (fenced_only, on a long-lived
+// store). One step that reads the table first makes the connection
+// reload a changed schema.
+func (s *Store) fresh(ctx context.Context) (*sql.Conn, error) {
+	c, err := s.db.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := c.ExecContext(ctx, "SELECT 1 FROM pathways LIMIT 0"); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
 func (s *Store) query(q string, args ...any) ([]Row, error) {
 	if s.noTable {
 		return nil, nil
 	}
-	rows, err := s.db.Query(q, args...)
+	ctx := context.Background()
+	c, err := s.fresh(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	rows, err := c.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -292,10 +319,40 @@ func (s *Store) Stats() (count int64, totalHits any, err error) {
 
 // Put is PathwayStore.put: INSERT OR REPLACE of every column, each
 // already in its stored text or number form.
+//
+// The fenced_only column is added the first time a marked pathway is put:
+// a store that never held fenced work keeps the schema every port reads.
+// A row put without the mark reads as unmarked.
 func (s *Store) Put(v PutRow) error {
-	_, err := s.db.Exec(insertSQL, v.args()...)
+	if !v.FencedOnly {
+		_, err := s.db.Exec(insertSQL, v.args()...)
+		return err
+	}
+	cols, err := s.columns()
+	if err != nil {
+		return err
+	}
+	if !cols["fenced_only"] {
+		if _, err := s.db.Exec(fencedOnlyColumn); err != nil {
+			return err
+		}
+	}
+	_, err = s.db.Exec(insertFencedSQL, append(v.args(), 1)...)
 	return err
 }
+
+// fencedOnlyColumn is _FENCED_ONLY_COLUMN: the fenced-origin mark (security
+// condition 3), added on the first put of a marked pathway, never on open.
+const fencedOnlyColumn = "ALTER TABLE pathways ADD COLUMN fenced_only INTEGER NOT NULL DEFAULT 0"
+
+const insertFencedSQL = "INSERT OR REPLACE INTO pathways " +
+	"(id, task_description, task_embedding_json, envelope_json, " +
+	"plan_template_json, source_trace_ids_json, " +
+	"version, hit_count, distilled_at, " +
+	"embedding_model, embedding_model_version, " +
+	"last_activation_at, failure_count, " +
+	"structure_signature, parameters_json, fenced_only) " +
+	"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 
 const insertSQL = "INSERT OR REPLACE INTO pathways " +
 	"(id, task_description, task_embedding_json, envelope_json, " +
@@ -320,6 +377,8 @@ type PutRow struct {
 	Model, ModelVersion                         string
 	Signature                                   any // string or nil
 	Parameters                                  string
+	// FencedOnly is the fenced-origin mark (see Put).
+	FencedOnly bool
 }
 
 func (r PutRow) String() string { return fmt.Sprintf("pathway %s", r.ID) }
@@ -367,7 +426,13 @@ func (s *Store) scanParts(cols string, fn func(part int, rows *sql.Rows) error) 
 		}
 		go func(k int, a, b int64) {
 			defer func() { done <- k }()
-			rows, err := s.db.Query("SELECT "+cols+" FROM pathways WHERE rowid BETWEEN ? AND ? ORDER BY rowid", a, b)
+			c, err := s.fresh(ctx)
+			if err != nil {
+				errs[k] = err
+				return
+			}
+			defer c.Close()
+			rows, err := c.QueryContext(ctx, "SELECT "+cols+" FROM pathways WHERE rowid BETWEEN ? AND ? ORDER BY rowid", a, b)
 			if err != nil {
 				errs[k] = err
 				return
@@ -403,5 +468,11 @@ func (s *Store) UpdateEmbedding(id, embedding, model, version string) error {
 func (s *Store) IncrementHit(id string) error {
 	now := float64(time.Now().UnixNano()) / 1e9
 	_, err := s.db.Exec("UPDATE pathways SET hit_count = hit_count + 1, last_activation_at = ? WHERE id = ?", now, id)
+	return err
+}
+
+// Vacuum is VACUUM: no deleted row's text stays in a free page.
+func (s *Store) Vacuum() error {
+	_, err := s.db.Exec("VACUUM")
 	return err
 }

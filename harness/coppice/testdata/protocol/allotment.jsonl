@@ -1,0 +1,66 @@
+# Allotment: the lease ledger for shared GPUs. See PROTOCOL.md, Allotment.
+# This file needs a server whose policy source gives the default policy and
+# one card: gpu "0", 10000 MiB, backend "ollama", no endpoint. The README
+# says how the Go replay does that. With no endpoint the server reads no
+# model server.
+# A refusal of the ledger is part of an ok reply. The error codes are for a
+# request the server cannot read.
+{"id":"1","cmd":"allotment.status"}
+{"id":"$id","ok":true,"result":{"epoch":1,"cards":[{"host":"box","gpu":"0","vram_total_mb":10000,"vram_free_mb":10000,"leases":[],"queue":[],"next_release_s":null}]}}
+{"id":"2","cmd":"allotment.claim","holder":"follower","model":"gemma","band":"scavenger","vram_mb":6870}
+{"id":"$id","ok":true,"result":{"granted":true,"lease":{"token":"$tok","epoch":1,"host":"box","gpu":"0","owner":"local","holder":"follower","band":"scavenger","yield":"interruptible","model":"gemma","vram_mb":6870,"state":"held","remaining_s":60,"renew_in_s":5},"card":{"gpu":"0","backend":"ollama","vram_total_mb":10000},"resident":[{"model":"gemma","vram_mb":6870}],"resident_source":"reported","now":"*"}}
+# The same owner, holder and card is the same claim: it keeps its lease.
+{"id":"3","cmd":"allotment.claim","holder":"follower","model":"gemma","band":"scavenger","vram_mb":6870}
+{"id":"$id","ok":true,"result":{"granted":true,"lease":{"owner":"local","holder":"follower","state":"held"}}}
+# A second claim of the same band does not fit, and waits. Nothing preempts
+# within a band.
+{"id":"4","cmd":"allotment.claim","holder":"second","model":"granite","band":"scavenger","vram_mb":6000}
+{"id":"$id","ok":true,"result":{"granted":false,"queued":{"seq":"*","owner":"local","holder":"second","band":"scavenger","model":"granite","position":1,"wait_s":0},"retry_in_s":5,"card":{"gpu":"0"}}}
+# The holder now owes the waiter a turn at max_hold, so status can say when
+# the card is next free.
+{"id":"5","cmd":"allotment.renew","token":"$tok","load_s":2}
+{"id":"$id","ok":true,"result":{"lease":{"token":"$tok2","state":"held","remaining_s":60,"renew_in_s":5},"now":"*"}}
+{"id":"6","cmd":"allotment.status"}
+{"id":"$id","ok":true,"result":{"cards":[{"gpu":"0","vram_free_mb":3130,"loaded":[{"model":"gemma","vram_mb":6870}],"resident_source":"reported","leases":[{"holder":"follower","state":"held","held_s":"*","remaining_s":"*"}],"queue":[{"holder":"second","position":1,"bucket":"*"}],"next_release_s":"*","next_release_why":"max_hold"}]}}
+{"id":"7","cmd":"allotment.ads"}
+{"id":"$id","ok":true,"result":{"ads":[{"host":"box","gpu":"0","backend":"ollama","vram_total_mb":10000,"vram_free_mb":3130,"ram_free_mb":"*","resident":["gemma"],"resident_source":"reported","owner_at_keyboard":false,"offered":true,"remote_ceiling":"scavenger","queue_depth":1,"epoch":1}],"now":"*"}}
+# The release hands the card to the waiter, who wants another model, so the
+# holder is told to unload.
+{"id":"8","cmd":"allotment.release","token":"$tok"}
+{"id":"$id","ok":true,"result":{"unload":true,"model":"gemma","backend":"ollama","now":"*"}}
+{"id":"9","cmd":"allotment.claim","holder":"second","model":"granite","band":"scavenger","vram_mb":6000}
+{"id":"$id","ok":true,"result":{"granted":true,"lease":{"token":"$tok3","holder":"second","model":"granite","state":"held"}}}
+# The first token names no live lease now. A renew is refused as lease_lost,
+# inside an ok reply. A late release is no refusal, and unloads nothing.
+{"id":"10","cmd":"allotment.renew","token":"$tok"}
+{"id":"$id","ok":true,"result":{"refused":{"code":"lease_lost","message":"*"},"now":"*"}}
+{"id":"11","cmd":"allotment.release","token":"$tok"}
+{"id":"$id","ok":true,"result":{"unload":false,"now":"*"}}
+# A claim that came over HTTP is marked remote by the web route. The host's
+# guard applies to it. A caller that sets the mark only lowers its own rights:
+# here the remote ceiling brings a lead claim down to scavenger.
+{"id":"12","cmd":"allotment.claim","holder":"far","band":"lead","vram_mb":1000,"remote":true}
+{"id":"$id","ok":true,"result":{"granted":true,"lease":{"owner":"token:operator","band":"scavenger"},"notes":["band lowered to scavenger"]}}
+# A request the server cannot read is bad_request.
+{"id":"13","cmd":"allotment.claim","band":"boss"}
+{"id":"$id","ok":false,"error":{"code":"bad_request","message":"*"}}
+{"id":"14","cmd":"allotment.claim","owner":"local:phone"}
+{"id":"$id","ok":false,"error":{"code":"bad_request","message":"*"}}
+{"id":"15","cmd":"allotment.claim","gpu":"7"}
+{"id":"$id","ok":false,"error":{"code":"bad_request","message":"*"}}
+{"id":"16","cmd":"allotment.renew"}
+{"id":"$id","ok":false,"error":{"code":"bad_request","message":"allotment.renew needs the token of the lease."}}
+{"id":"17","cmd":"allotment.status","reload":true}
+{"id":"$id","ok":false,"error":{"code":"bad_request","message":"*"}}
+# A pane is its own owner, and is capped at lead whatever it asks for.
+{"id":"18","cmd":"hello","role":"pane","pane":"w9:p9"}
+{"id":"$id","ok":true,"result":"*"}
+{"id":"19","cmd":"allotment.claim","holder":"bench","band":"interactive","operator":true,"vram_mb":1000}
+{"id":"$id","ok":true,"result":{"granted":true,"lease":{"owner":"pane:w9:p9","holder":"bench","band":"lead"},"notes":["band lowered to lead"]}}
+# The run book (ADR-0035): a kind with no runs gets the caller's own size.
+{"id":"20","cmd":"allotment.grant","kind":"go test","fallback_mb":4096}
+{"id":"$id","ok":true,"result":{"mb":4096,"runs":0}}
+{"id":"21","cmd":"allotment.grant","kind":"go test"}
+{"id":"$id","ok":false,"error":{"code":"bad_request","message":"allotment.grant needs a kind and a fallback_mb above 0."}}
+{"id":"22","cmd":"allotment.grants"}
+{"id":"$id","ok":true,"result":{"kinds":[]}}

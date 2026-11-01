@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from opendaisugi.approval import ApprovalStrategy, CallbackStrategy
@@ -70,13 +71,13 @@ def _task_step_prompt(step) -> str:
 
 
 class BudgetAwareDelegatingExecutor(DelegatingExecutor):
-    """A DelegatingExecutor whose model choice is gated by a live budget.
+    """A DelegatingExecutor whose model choice is checked by a live budget.
 
     This is where the token budget is enforced *during* a run. On each step:
 
     1. The step is sized against the tracker's *current* remaining budget (not a
        static up-front decision), honoring an explicit ``preferred_model`` as the
-       starting rung and downgrading it when the budget is tight — the routing gate.
+       starting rung and downgrading it when the budget is tight — the routing warden.
     2. If the tracker is in strict-budget mode and even the cheapest rung is
        unaffordable, the step fails *without* an LLM call — a clean stop rather
        than a silent overspend.
@@ -113,7 +114,7 @@ class BudgetAwareDelegatingExecutor(DelegatingExecutor):
     def parallel_safe(self) -> bool:
         """Whether this executor's task steps may run concurrently (v0.40).
 
-        True only under an *unlimited* budget. Budget gating is inherently
+        True only under an *unlimited* budget. Budget checking is inherently
         sequential — each step's model is downgraded on what prior steps spent —
         but with no budget ``remaining()`` is +inf, so ``size_step`` never
         downgrades and the model choice is order-independent: concurrent execution
@@ -153,7 +154,7 @@ class BudgetAwareDelegatingExecutor(DelegatingExecutor):
             )
         except BudgetExceeded:
             # strict_budget: the spend is already counted (tracker exhausted → the
-            # next step's pre-gate stops and synthesis goes deterministic). Keep
+            # next step's pre-warden stops and synthesis goes deterministic). Keep
             # THIS step's completed result rather than discarding it as an error.
             pass
         return result
@@ -175,6 +176,15 @@ class OrchestrationResult:
     @property
     def status(self) -> str:
         return self.session.status.value
+
+
+def _model_is_local(model: str, data_dir: "str | None" = None) -> bool:
+    """Whether the model's requests stay local: its wire goes to exactly an
+    endpoint `daisugi tiers setup` recorded in ``data_dir`` (model_locality,
+    the one allow-list)."""
+    from opendaisugi.model_locality import model_is_local
+
+    return model_is_local(model, data_dir=data_dir)
 
 
 class Orchestrator:
@@ -200,8 +210,19 @@ class Orchestrator:
         agent: str = "claude",
         agent_tokens: int | None = None,
         agent_turns: int | None = None,
+        fenced_caller: bool = False,
+        caller=None,
     ) -> None:
         self.ladder = ladder
+        # The fenced caller itself (resident.PaneCaller), when there is one:
+        # a reused pathway's context parameters bind from its pane, else
+        # from this process (context_params.caller_context).
+        self.caller = caller
+        # Whether the caller is known for certain to run under a fence. A
+        # fenced_only pathway is reused only then (security condition 3).
+        # orchestrate runs in the caller's own process, where nothing proves
+        # it (a variable anyone can set does not), so the default is False.
+        self.fenced_caller = fenced_caller
         # The budget of each agentic step's tree (None: no budget).
         self.agent_tokens = agent_tokens
         self.agent_turns = agent_turns
@@ -259,16 +280,41 @@ class Orchestrator:
         if match is None:
             return None
         _log.info("orchestrate.reuse_pathway", extra={"pathway_id": match.pathway.id})
-        if not match.pathway.parameters:
+        # The plan runs on this box: the pathway's local body, the commands as
+        # captured (security round 3). Only a model whose requests stay local may
+        # bind its parameters; it sees the observed values.
+        from opendaisugi.context_params import caller_context
+        from opendaisugi.pathway_local import local_pathway
+
+        # Context parameters bind from the caller's own context, never from
+        # the prompt (step 3).
+        if self.fenced_caller:
+            bind_ctx = caller_context(caller=self.caller) if self.caller is not None else {}
+        else:
+            bind_ctx = caller_context()
+        body = local_pathway(self.pathway_store, match.pathway.id, context=bind_ctx)
+        if body is None:
+            # No local body (a registry pull, an old row): the public row is
+            # not a runnable plan, so nothing is reused; plan fresh (the security review).
+            return None
+        if (body.fenced_only or match.pathway.fenced_only) and not self.fenced_caller:
+            # Distilled from a fenced pane's work: it runs only under a fence
+            # (security condition 3). For any other caller it is no reuse.
+            return None
+        data_dir = getattr(self.pathway_store, "_db_path", None)
+        data_dir = (
+            None if data_dir is None or str(data_dir) == ":memory:" else Path(data_dir).parent
+        )
+        if not body.parameters or not _model_is_local(self.decompose_model, data_dir):
             # Frozen. Deep-copy: sizing mutates preferred_model, and the store's
             # template is shared/cached — mutating it would corrupt it.
-            return match.pathway.plan_template.model_copy(deep=True)
+            return body.plan_template.model_copy(deep=True)
         # Typed skill: bind the holes for this task, re-verified against the caller's
         # envelope; falls back to the frozen template on any bind/verify failure.
-        from opendaisugi.pathway_bind import bind_parameters
+        from opendaisugi import pathway_bind
 
-        return await bind_parameters(
-            match.pathway,
+        return await pathway_bind.bind_parameters(
+            body,
             prompt,
             envelope=envelope,
             model=self.decompose_model,
@@ -295,7 +341,7 @@ class Orchestrator:
         ``envelope`` is the authorization boundary — the decomposed plan must
         verify against it and each step is re-verified before execution. Steps
         are auto-approved by default (the verified envelope is the authorization);
-        pass ``approval=`` to gate execution differently.
+        pass ``approval=`` to warden execution differently.
 
         ``budget_tokens`` bounds the *mid-plan step routing*: each executed step is
         sized against what remains and downgraded when tight. The decompose and
@@ -343,7 +389,7 @@ class Orchestrator:
 
         # Static, budget-free sizing = the capability plan (difficulty → cheapest
         # capable model). It sets each task step's preferred_model. The live,
-        # budget-gated routing happens in the executor and is reported back below.
+        # budget-checked routing happens in the executor and is reported back below.
         planned = size_plan(plan, ladder=self.ladder)
         _apply_preferred_models(plan, planned)
 

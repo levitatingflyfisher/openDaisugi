@@ -114,6 +114,9 @@ func ApplyBindings(template *pyjson.Object, ps []*pyjson.Object, values *pyjson.
 			return nil, nil
 		}
 		field := str(p.Value("field"))
+		if field == "path" && !plainName(value, head) {
+			return nil, nil
+		}
 		declared, isStr := isStrField(st, field)
 		if !declared || !isStr {
 			return nil, &PyError{"ValueError", fmt.Sprintf("the %s step has no string field %s", st, pystr.Repr(field))}
@@ -121,6 +124,17 @@ func ApplyBindings(template *pyjson.Object, ps []*pyjson.Object, values *pyjson.
 		step.Set(field, value)
 	}
 	return plan, nil
+}
+
+// plainName is pathway_params._plain_name: a path hole's bound name, the
+// part after its directory, may not hold a "/" or "..", so the value
+// cannot leave its folder.
+func plainName(value, head string) bool {
+	name := value
+	if head != "" && strings.HasPrefix(value, head) {
+		name = strings.TrimLeft(value[len(head):], "/")
+	}
+	return name != "" && name != "." && !strings.Contains(name, "/") && !strings.Contains(name, "..")
 }
 
 // verifyPlan is the verify PlanVerifies runs; a test swaps it to make a
@@ -131,12 +145,23 @@ var verifyPlan = verify.Verify
 // that did not finish is a failure here, where the oracle's lenient
 // verify keeps it as a warning (GW-11, K1-3).
 func PlanVerifies(plan *pyjson.Object, env verify.Envelope, z3ms int) bool {
+	ok, _ := PlanVerdict(plan, env, z3ms)
+	return ok
+}
+
+// PlanVerdict is PlanVerifies with the messages of the violations, for the
+// reason recall gives.
+func PlanVerdict(plan *pyjson.Object, env verify.Envelope, z3ms int) (bool, []string) {
 	p, err := verify.ParsePlan(json.RawMessage(pathways.DumpJSON(plan)))
 	if err != nil {
-		return false
+		return false, nil
 	}
 	r := verifyPlan(p, env, verify.VerifyOptions{Z3TimeoutMs: z3ms})
-	return r.OK && len(r.Timeouts) == 0
+	var msgs []string
+	for _, v := range r.Violations {
+		msgs = append(msgs, v.Message)
+	}
+	return r.OK && len(r.Timeouts) == 0, msgs
 }
 
 // Bind is bind_parameters: a verified concrete plan for task, or the

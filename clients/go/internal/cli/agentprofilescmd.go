@@ -101,7 +101,7 @@ func (e *Env) agentProfilesList(args []string) error {
 		return e.usage(cmd, err)
 	}
 	if p.help {
-		return e.cmdHelp(cmd, "", "List the agent profiles: name, wire, base URL, model, and whether the key is set.", opts)
+		return e.cmdHelp(cmd, "", "List the agent profiles: name, wire, base URL, model, whether the key is set, the summary settings and the pando store.", opts)
 	}
 	profiles := agentprof.Resolve(agentprof.ConfiguredTable(e.dataHome()), e.lookup)
 	rows := agentprof.ListRows(profiles)
@@ -129,7 +129,14 @@ func (e *Env) agentProfilesList(args []string) error {
 		if o.Value("key_set") == true {
 			key = "key set"
 		}
-		e.out("%s\t%s\t%s\t%s\t%s\n", str("name"), str("wire"), str("base_url"), str("model"), key)
+		num := func(k string) string {
+			if n, ok := o.Value(k).(pyjson.Int); ok {
+				return n.Text
+			}
+			return "-"
+		}
+		e.out("%s\t%s\t%s\t%s\t%s\tmax_tokens %s\tthinking %s\ttimeout_s %s\tpando_store %s\n", str("name"), str("wire"), str("base_url"), str("model"), key,
+			num("max_tokens"), str("thinking"), num("timeout_s"), str("pando_store"))
 	}
 	return nil
 }

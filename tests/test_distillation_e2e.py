@@ -18,6 +18,16 @@ from opendaisugi.models import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _a_local_model(monkeypatch):
+    """These tests are about distilling, not about which model may see a
+    task: the tend's model counts as local (tests/test_model_locality.py
+    and test_pathway_model_view.py test that rule)."""
+    import opendaisugi.distiller as _dist
+
+    monkeypatch.setattr(_dist, "_model_is_local", lambda model, data_dir=None: True)
+
+
 def _success(journal, task: str):
     """Seed a successful trace.
 
@@ -31,7 +41,9 @@ def _success(journal, task: str):
     env = Envelope(
         generated_by="test",
         task=task,
-        permissions=Permission(shell=True, shell_allowlist=["find"]),
+        permissions=Permission(
+            shell=True, shell_allowlist=["find"], file_read=["**"], file_write=["**"]
+        ),
     )
     plan = ActionPlan(
         source="t",
@@ -85,7 +97,9 @@ async def test_full_loop_accumulate_tend_consume(tmp_path, mock_llm_client, monk
     env_tmpl = Envelope(
         generated_by="distilled",
         task="T",
-        permissions=Permission(shell=True, shell_allowlist=["find"]),
+        permissions=Permission(
+            shell=True, shell_allowlist=["find"], file_read=["**"], file_write=["**"]
+        ),
     )
     plan_tmpl = ActionPlan(
         source="template",

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { describe, poolText, answerText, seenText, paintMachines, mountMachines, NO_PROFILE, MACHINES_MS, KEY_NOT_SET } from '../machines.js';
+import { describe, answerText, seenText, paintMachines, mountMachines, NO_PROFILE, MACHINES_MS, KEY_NOT_SET, durText, describeAllotment, paintAllotment, NO_LEASE } from '../machines.js';
 import { reset, element } from './browser-stub.mjs';
 
 const REPLY = {
@@ -122,14 +122,109 @@ test('Esc closes the panel except while the keys are in a window; the x closes i
   assert.equal(up.isOpen(), false);
 });
 
-test('a worker pool entry reads with its slots and why it is cooling', () => {
-  assert.equal(poolText({ pool: 'desk', name: 'a', slots: 2, running: 1, state: 'busy' }), 'desk/a: 1 of 2 slots, busy');
-  assert.equal(
-    poolText({ pool: 'desk', name: 'b', slots: 1, running: 0, state: 'cooling', until: '2026-10-24T12:15:00Z', reason: 'cannot connect' }),
-    'desk/b: 0 of 1 slots, cooling until 12:15 UTC (cannot connect)',
-  );
-  const v = describe({ tailscale: 'off', line: 'x', machines: [], pools: [{ pool: 'p', name: 'e', slots: 1, running: 0, state: 'cooling', until: '2026-10-24T12:15:00Z' }] });
-  assert.equal(v.pools.length, 1);
-  assert.equal(v.pools[0].down, true);
-  assert.equal(describe({ tailscale: 'ok', machines: [] }).pools.length, 0);
+// The allotment block: who holds each GPU, who waits, and when it is next
+// free. STATUS is the shape of an allotment.status result.
+const STATUS = {
+  epoch: 3,
+  cards: [{
+    host: 'box', gpu: '0', vram_total_mb: 10000, vram_free_mb: 0,
+    loaded: [{ model: 'granite4.2:8b', vram_mb: 7088 }, { model: 'stray', vram_mb: 900 }],
+    resident_source: 'observed',
+    unleased: [{ model: 'stray', vram_mb: 900 }],
+    leases: [{ token: 7, owner: 'pane:w1:p12', holder: 'bench-x', band: 'lead', state: 'held', yield: 'hold', estimate_s: 2400, held_s: 1260, remaining_s: 40 }],
+    queue: [
+      { seq: 9, owner: 'local:pando', holder: 'follower', band: 'scavenger', position: 1, wait_s: 180, bucket: 5 },
+      { seq: 8, owner: 'pane:w1:p9', holder: 'garden-distill', band: 'idle', position: 2, wait_s: 2460, bucket: 4 },
+    ],
+    next_release_s: 1140, next_release_why: 'declared',
+  }],
+};
+
+test('a time reads in the largest unit that fits', () => {
+  assert.equal(durText(0), '0 s');
+  assert.equal(durText(45), '45 s');
+  assert.equal(durText(180), '3 min');
+  assert.equal(durText(1140), '19 min');
+  assert.equal(durText(7200), '2 h');
+  assert.equal(durText(9540), '2 h 39 min');
+  assert.equal(durText(-5), '0 s');
+  assert.equal(durText('soon'), '0 s');
+});
+
+test('the allotment block names the card, each holder, each waiter in order, and the next release', () => {
+  const v = describeAllotment(STATUS);
+  assert.equal(v.cards.length, 1);
+  const c = v.cards[0];
+  assert.equal(c.head, 'box gpu 0 · 9.8 GB · loaded granite4.2:8b, stray (observed)');
+  assert.deepEqual(c.lines.map((l) => l.text), [
+    'Held · lead · pane:w1:p12 · bench-x · 21 min of 40 min declared, hold',
+    'Waiting 1 · scavenger · local:pando · follower · 3 min',
+    'Waiting 2 · idle · pane:w1:p9 · garden-distill · 41 min',
+    'Loaded with no lease: stray',
+    'Next release: in about 19 min (declared)',
+  ]);
+});
+
+test('a lease that was asked to yield shows its grace, and a floored waiter says so', () => {
+  const v = describeAllotment({ cards: [{ host: 'box', gpu: '0', vram_total_mb: 6144, loaded: [], resident_source: 'reported',
+    leases: [{ owner: 'local:pando', holder: 'follower', band: 'scavenger', state: 'yielding', held_s: 45, grace_s: 25 }],
+    queue: [{ owner: 'local:x', holder: '', band: 'scavenger', position: 1, wait_s: 7300, floored: true }],
+    next_release_s: 25, next_release_why: 'yield' }] });
+  assert.equal(v.cards[0].head, 'box gpu 0 · 6.0 GB · nothing loaded (reported)');
+  assert.deepEqual(v.cards[0].lines.map((l) => [l.text, l.down]), [
+    ['Yielding · scavenger · local:pando · follower · held 45 s, 25 s of grace left', true],
+    ['Waiting 1 · scavenger · local:x · 2 h 1 min, has the floor', false],
+    ['Next release: in about 25 s (end of a grace)', false],
+  ]);
+});
+
+test('an empty card says no lease, and a next release that is not known says so', () => {
+  const v = describeAllotment({ cards: [{ host: 'box', gpu: '0', vram_total_mb: 10000, loaded: [], leases: [], queue: [], next_release_s: null }] });
+  assert.deepEqual(v.cards[0].lines.map((l) => l.text), [NO_LEASE]);
+  const held = describeAllotment({ cards: [{ host: 'box', gpu: '0', vram_total_mb: 10000, loaded: [], queue: [],
+    leases: [{ owner: 'local', holder: 'bench', band: 'lead', state: 'held', held_s: 600 }], next_release_s: null }] });
+  assert.deepEqual(held.cards[0].lines.map((l) => l.text), ['Held · lead · local · bench · 10 min', 'Next release: not known']);
+  const turn = describeAllotment({ cards: [{ host: 'box', gpu: '0', vram_total_mb: 10000, loaded: [], leases: [{ owner: 'local', holder: 'a', band: 'lead', state: 'held', held_s: 600 }],
+    queue: [{ owner: 'local:b', holder: 'b', band: 'lead', position: 1, wait_s: 5 }], next_release_s: 1200, next_release_why: 'max_hold' }] });
+  assert.equal(turn.cards[0].lines.at(-1).text, 'Next release: in about 20 min (max hold)');
+});
+
+test('a server with no ledger, a refusal and a reply of another shape draw nothing; notes are kept', () => {
+  assert.deepEqual(describeAllotment(null), { cards: [], notes: [] });
+  assert.deepEqual(describeAllotment(REPLY), { cards: [], notes: [] });
+  assert.deepEqual(describeAllotment({ refused: { code: 'not_arbiter', message: 'm' }, cards: [] }), { cards: [], notes: [] });
+  const v = describeAllotment({ cards: [], notes: ['the arbiter runs the default policy with no card: x.'] });
+  assert.deepEqual(v, { cards: [], notes: ['the arbiter runs the default policy with no card: x.'] });
+});
+
+test('the block is drawn under the machines as text, never as markup', () => {
+  const list = document.createElement('ul');
+  paintMachines(list, describe(REPLY));
+  const evil = structuredClone(STATUS);
+  evil.cards[0].leases[0].holder = '<img src=x onerror=alert(1)>';
+  paintAllotment(list, describeAllotment(evil));
+  assert.equal(list.children.length, 4);
+  const card = list.children[3];
+  assert.equal(card.children[0].textContent, 'box gpu 0 · 9.8 GB · loaded granite4.2:8b, stray (observed)');
+  assert.equal(card.children[1].children.length, 5);
+  assert.match(card.children[1].children[0].textContent, /<img src=x onerror=alert\(1\)>/);
+  // Painting again replaces the block; it does not stack a second one.
+  paintMachines(list, describe(REPLY));
+  paintAllotment(list, describeAllotment(STATUS));
+  assert.equal(list.children.length, 4);
+});
+
+test('an open panel reads the ledger with the machines, and a server that lacks the verb changes nothing', async () => {
+  const asked = [];
+  const { d, up } = mount(async (cmd) => { asked.push(cmd); return cmd === 'allotment.status' ? STATUS : REPLY; });
+  up.open();
+  await up.read();
+  assert.deepEqual(asked.slice(0, 2), ['floor.machines', 'allotment.status']);
+  assert.equal(d.list.children.length, 4);
+  up.close();
+  const old = mount(async (cmd) => { if (cmd === 'allotment.status') throw new Error('no command "allotment.status"'); return REPLY; });
+  old.up.open();
+  await old.up.read();
+  assert.equal(old.d.list.children.length, 3);
+  assert.equal(old.d.line.hidden, true);
 });

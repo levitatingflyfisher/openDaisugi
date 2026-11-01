@@ -7,17 +7,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	"daisugi-verify/internal/capture"
 	"daisugi-verify/internal/config"
-	"daisugi-verify/internal/gateroot"
+	"daisugi-verify/internal/ctxparams"
 	"daisugi-verify/internal/pathways"
 	"daisugi-verify/internal/pyjson"
 	"daisugi-verify/internal/pystr"
 	"daisugi-verify/internal/tracejournal"
 	"daisugi-verify/internal/verify"
+	"daisugi-verify/internal/wardenroot"
+	"daisugi-verify/pando"
 )
 
 func (e *Env) hook(args []string) error {
@@ -45,48 +48,113 @@ func (e *Env) hook(args []string) error {
 	return e.notYet("daisugi hook " + args[0])
 }
 
-// conversion is one session this run converts, checked before anything
-// is written.
+// conversion is one trace of captured calls, checked before anything is
+// written.
 type conversion struct {
+	task   string
+	env    *pyjson.Object
+	plan   *pyjson.Object
+	result *pyjson.Object
+	// origin is the whole session's capture origin (capture.Origin): one
+	// fenced call marks every trace of the session.
+	origin *pyjson.Object
+	// ctx is the session's recorded context with the part's own date, for
+	// the trace's body; nil when the session recorded none.
+	ctx *pyjson.Object
+}
+
+// sessionConversion is one session this run converts: a trace for each
+// prompt it is cut at (hook.captures_to_traces), checked before anything
+// is written.
+type sessionConversion struct {
 	session capture.Session
-	task    string
-	env     *pyjson.Object
-	plan    *pyjson.Object
-	result  *pyjson.Object
-	// skip is why captures_to_trace raised a ValueError the command
+	parts   []*conversion
+	// skip is why captures_to_traces raised a ValueError the command
 	// prints and skips; the session is not converted.
 	skip string
 }
 
-// prepareConversion is captures_to_trace up to the journal write, under
-// the default task: the records read, the envelope inferred, the plan
-// built and verified. A session captures_to_trace raises ValueError on is
-// skipped with its text, as auto-tend skips it; an exception of another
-// kind, or a capture this binary does not read the Python way, is an
-// error.
-func prepareConversion(s capture.Session, root string, decompose bool) (*conversion, error) {
-	path := gateroot.Join(gateroot.PathStr(root), s.ID+".jsonl")
-	c, err := convertCapture(path, s.ID, "captured session "+s.ID, decompose)
+// prepareConversion is captures_to_traces up to the journal writes: the
+// records read, cut at the prompts of the session's transcript (or one
+// part under the placeholder task, or none when onlyCut), and each part's
+// envelope inferred and plan built and verified. A session
+// captures_to_traces raises ValueError on is skipped with its text, as
+// auto-tend skips it; an exception of another kind, or a capture this
+// binary does not read the Python way, is an error.
+func prepareConversion(s capture.Session, root, home string, decompose, onlyCut bool) (*sessionConversion, error) {
+	path := wardenroot.Join(wardenroot.PathStr(root), s.ID+".jsonl")
+	sc := &sessionConversion{session: s}
+	err := func() error {
+		recs, err := readCapture(path)
+		if err != nil {
+			return err
+		}
+		type part struct {
+			task string
+			recs []*pyjson.Object
+		}
+		// A cut part's task is a pointer to its prompt, never the prompt
+		// (security round 3).
+		var parts []part
+		for _, p := range capture.SessionTasks(recs, home, s.ID) {
+			parts = append(parts, part{capture.PointerTask(s.ID, p.N), p.Records})
+		}
+		if len(parts) == 0 {
+			if onlyCut {
+				return nil
+			}
+			parts = []part{{capture.PlaceholderTask(s.ID), recs}}
+		}
+		for _, p := range parts {
+			c, err := buildConversion(p.recs, s.ID, p.task, decompose)
+			if err != nil {
+				return err
+			}
+			c.origin = capture.Origin(recs)
+			sc.parts = append(sc.parts, c)
+		}
+		// The session's recorded context, with each part's own date, goes
+		// in its trace's body; a session with none gives traces with none.
+		if sessionCtx := ctxparams.Read(path); sessionCtx != nil {
+			for k, p := range parts {
+				sc.parts[k].ctx = partContext(sessionCtx, p.recs)
+			}
+		}
+		return nil
+	}()
 	var pe *capture.PyErr
 	if errors.As(err, &pe) && (pe.Type == "ValueError" || pe.Type == "UnicodeDecodeError") {
-		return &conversion{session: s, skip: pe.Msg}, nil
+		return &sessionConversion{session: s, skip: pe.Msg}, nil
 	}
 	var invalid *capture.InvalidPlan
 	if errors.As(err, &invalid) {
-		return &conversion{session: s, skip: invalid.Text}, nil
+		return &sessionConversion{session: s, skip: invalid.Text}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	c.session = s
-	return c, nil
+	return sc, nil
 }
 
-// convertCapture is captures_to_trace up to the journal write. An
-// exception Python raises is a *capture.PyErr (a plan that does not
-// validate is a *capture.InvalidPlan); input this binary does not read
-// the Python way is ErrUnreadable.
-func convertCapture(path, id, task string, decompose bool) (*conversion, error) {
+// partContext is {**session_ctx, "date": run_date(recs)}: the session's
+// keys in their file's (sorted) order, then the part's date when it has one.
+func partContext(sessionCtx map[string]string, recs []*pyjson.Object) *pyjson.Object {
+	keys := make([]string, 0, len(sessionCtx))
+	for k := range sessionCtx {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	o := pyjson.NewObject()
+	for _, k := range keys {
+		o.Set(k, sessionCtx[k])
+	}
+	if d, ok := ctxparams.RunDate(recs); ok {
+		o.Set("date", d)
+	}
+	return o
+}
+
+func readCapture(path string) ([]*pyjson.Object, error) {
 	recs, err := capture.Records(path)
 	if err != nil {
 		return nil, err
@@ -94,6 +162,29 @@ func convertCapture(path, id, task string, decompose bool) (*conversion, error) 
 	if len(recs) == 0 {
 		return nil, &capture.PyErr{Type: "ValueError", Msg: "no records in " + path}
 	}
+	return recs, nil
+}
+
+// convertCapture is captures_to_trace up to the journal write. An
+// exception Python raises is a *capture.PyErr (a plan that does not
+// validate is a *capture.InvalidPlan); input this binary does not read
+// the Python way is ErrUnreadable.
+func convertCapture(path, id, task string, decompose bool) (*conversion, error) {
+	recs, err := readCapture(path)
+	if err != nil {
+		return nil, err
+	}
+	c, err := buildConversion(recs, id, task, decompose)
+	if err != nil {
+		return nil, err
+	}
+	c.origin = capture.Origin(recs)
+	return c, nil
+}
+
+// buildConversion is one trace of captured calls under a task, up to the
+// journal write.
+func buildConversion(recs []*pyjson.Object, id, task string, decompose bool) (*conversion, error) {
 	env, err := capture.InferEnvelope(recs, task, decompose)
 	if err != nil {
 		return nil, err
@@ -120,10 +211,10 @@ func convertCapture(path, id, task string, decompose bool) (*conversion, error) 
 func (e *Env) autoTend(args []string) error {
 	const cmd = "hook auto-tend"
 	opts := []opt{
-		{names: []string{"--captures-root"}, value: true, metavar: "PATH"},
+		capturesRootOpt,
 		{names: []string{"--data-dir"}, value: true, metavar: "PATH"},
 		{names: []string{"--min-interval"}, value: true, metavar: "INTEGER", help: "Skip if last auto-tend was newer than this many seconds."},
-		{names: []string{"--force"}, help: "Ignore the min-interval gate."},
+		{names: []string{"--force"}, help: "Ignore the min-interval warden."},
 		{names: []string{"--skip-distill"}, help: "Convert captures-to-traces but don't run tend afterwards."},
 		{names: []string{"--allow-shell-decomposition"}, neg: "--no-allow-shell-decomposition",
 			help: "Let the envelope admit compound shell (ADR-0010)."},
@@ -139,8 +230,8 @@ func (e *Env) autoTend(args []string) error {
 	if err != nil {
 		return e.usage(cmd, err)
 	}
-	root := p.str("--captures-root", filepath.Join(e.dataHome(), "captures"))
 	dataDir := p.str("--data-dir", e.dataHome())
+	roots := e.captureRoots(p, dataDir)
 	force := p.flag("--force")
 	cfg, err := config.Load(filepath.Join(dataDir, "config.yaml"))
 	if errors.Is(err, config.ErrInvalid) {
@@ -170,7 +261,7 @@ func (e *Env) autoTend(args []string) error {
 	}
 	// Everything this run would convert is read and checked first, so a
 	// capture this binary cannot convert changes nothing.
-	sessions, err := capture.ListSessions(root)
+	sessions, err := capture.ListSessionsIn(roots)
 	if err != nil {
 		return e.autoTendErr(cmd, err)
 	}
@@ -182,38 +273,53 @@ func (e *Env) autoTend(args []string) error {
 		}
 		defer jr.Close()
 	}
-	var todo []*conversion
-	var skipped []string
+	var todo []*sessionConversion
 	for _, s := range sessions {
+		// A session converted whole, with the placeholder task, is
+		// converted again once its transcript gives the prompts to cut it
+		// at.
+		redo := false
 		if jr != nil {
-			done, err := jr.IsConverted(s.ID)
+			task, done, err := jr.ConvertedTask(s.ID)
 			if err != nil {
 				return e.failPy(cmd, err)
 			}
-			if done {
+			if !done {
+				// Converted to a trace that is gone counts as converted.
+				if done, err = jr.IsConverted(s.ID); err != nil {
+					return e.failPy(cmd, err)
+				}
+				if done {
+					continue
+				}
+			} else if !capture.IsPlaceholderTask(task) {
 				continue
+			} else {
+				redo = true
 			}
 		}
-		c, err := prepareConversion(s, root, decompose)
+		c, err := prepareConversion(s, s.Root, pando.GateHome(), decompose, redo)
 		if err != nil {
 			return e.autoTendErr(cmd, err)
 		}
-		if c == nil {
-			skipped = append(skipped, s.ID)
+		if redo && (c.skip != "" || len(c.parts) == 0) {
+			continue
 		}
 		todo = append(todo, c)
 	}
 	nconv := 0
 	for _, c := range todo {
-		if c != nil && c.skip == "" {
-			nconv++
+		if c.skip == "" {
+			nconv += len(c.parts)
 		}
 	}
-	if nconv > 0 && !p.flag("--skip-distill") {
+	// The model the tend may use; nil means it waits.
+	choice := autoTendModel(cfg, dataDir)
+	if choice != nil && !p.flag("--skip-distill") {
 		// The tend that follows the conversions must not refuse after
 		// they are written: its checks run now, with the conversions
 		// counted in.
-		if _, err := e.tendCheck(dataDir, "anthropic/claude-sonnet-4-20250514", 3, 30, false, nconv, nowSeconds()); err != nil {
+		if _, err := e.tendCheck(dataDir, choice.Model, 3, 30, false, nconv, nowSeconds()); err != nil {
 			// Daisugi() raises only after the conversions, in Python; that
 			// one is reported when tend runs.
 			var raised *raisedError
@@ -224,12 +330,17 @@ func (e *Env) autoTend(args []string) error {
 	}
 	// The trace ids are drawn before the first write, so a failed draw
 	// changes nothing.
-	ids := map[string]string{}
+	ids := map[string][]string{}
 	for _, c := range todo {
-		if c != nil && c.skip == "" {
-			if ids[c.session.ID], err = randHex8(); err != nil {
+		if c.skip != "" {
+			continue
+		}
+		for range c.parts {
+			h, err := randHex8()
+			if err != nil {
 				return e.failPy(cmd, err)
 			}
+			ids[c.session.ID] = append(ids[c.session.ID], h)
 		}
 	}
 	if jr != nil {
@@ -243,39 +354,40 @@ func (e *Env) autoTend(args []string) error {
 	var converted []string
 	for _, s := range sessions {
 		c := findConversion(todo, s.ID)
-		if c != nil && c.skip != "" {
+		if c == nil {
+			continue
+		}
+		if c.skip != "" {
 			e.errf("  skipped %s: %s\n", s.ID, c.skip)
 			continue
 		}
-		if c == nil {
-			for _, sk := range skipped {
-				if sk == s.ID {
-					e.errf("  skipped %s: no records in %s\n", s.ID, filepath.Join(root, s.ID+".jsonl"))
-				}
+		var traceIDs []string
+		for k, part := range c.parts {
+			created := time.Now().UTC().Format("2006-01-02T15:04:05Z")
+			traceID := created[:10] + "-" + ids[s.ID][k]
+			if err := j.LogTrace(part.task, part.env, part.plan, part.result, traceID, created, part.origin, part.ctx); err != nil {
+				return e.autoTendErr(cmd, err)
 			}
-			continue
+			traceIDs = append(traceIDs, traceID)
 		}
-		created := time.Now().UTC().Format("2006-01-02T15:04:05Z")
-		traceID := created[:10] + "-" + ids[s.ID]
-		if err := j.Log(c.task, c.env, c.plan, c.result, traceID, created); err != nil {
-			return e.autoTendErr(cmd, err)
-		}
-		if err := j.MarkConverted(s.ID, traceID, nowSeconds()); err != nil {
+		last := traceIDs[len(traceIDs)-1]
+		if err := j.MarkConverted(s.ID, last, nowSeconds()); err != nil {
 			return e.failPy(cmd, err)
 		}
-		converted = append(converted, traceID)
-		e.out("  converted %s → %s\n", s.ID, traceID)
+		converted = append(converted, last)
+		e.out("  converted %s → %s\n", s.ID, strings.Join(traceIDs, ", "))
 	}
 	e.out("converted %d sessions\n", len(converted))
-	if len(converted) > 0 && !p.flag("--skip-distill") {
-		rep, err := e.runTendQuiet(dataDir)
-		if err != nil {
+	if !p.flag("--skip-distill") {
+		if err := e.autoTendStages(dataDir, choice, force); err != nil {
 			return err
 		}
-		if rep != nil {
-			e.out("tend: created=%d updated=%d skipped=%d\n", rep.Created, rep.Updated, rep.Skipped)
-		}
+		// The distill stage's lease would linger on the card through its
+		// TTL, and the night's Pando claim would queue behind it.
+		e.closeLeasers()
+		e.autoTendPando(dataDir)
 	}
+	e.autoTendCalls(dataDir, time.Now())
 	if err := os.MkdirAll(dataDir, 0o777); err != nil {
 		return e.failPy(cmd, err)
 	}
@@ -285,12 +397,13 @@ func (e *Env) autoTend(args []string) error {
 	return nil
 }
 
-// runTendQuiet is Daisugi(data_dir=...).tend() as auto-tend runs it: the
-// defaults, and a failure reported as "tend failed" rather than raised.
-func (e *Env) runTendQuiet(dataDir string) (*tendReport, error) {
+// runTendQuiet is Daisugi(data_dir=..., model=...).tend() as auto-tend
+// runs it: the defaults, and a failure reported as "tend failed" rather
+// than raised.
+func (e *Env) runTendQuiet(dataDir, model string) (*tendReport, error) {
 	e.tendFailed = true
 	defer func() { e.tendFailed = false }()
-	rep, err := e.runTend(dataDir, "anthropic/claude-sonnet-4-20250514", 3, 30, false, nil)
+	rep, err := e.runTend(dataDir, model, 3, 30, false, nil)
 	if err != nil {
 		if e.raised {
 			return nil, err
@@ -306,9 +419,9 @@ func (e *Env) runTendQuiet(dataDir string) (*tendReport, error) {
 	return &rep, nil
 }
 
-func findConversion(todo []*conversion, id string) *conversion {
+func findConversion(todo []*sessionConversion, id string) *sessionConversion {
 	for _, c := range todo {
-		if c != nil && c.session.ID == id {
+		if c.session.ID == id {
 			return c
 		}
 	}

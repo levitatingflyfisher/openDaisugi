@@ -1,5 +1,5 @@
 // The session tree on path E: sprig owns the loop, so it writes the same
-// JSONL shape daisugi's gate writes on path D (docs/plans/2026-08-27-cockpit-spec.md
+// JSONL shape daisugi's warden writes on path D (docs/plans/2026-08-27-cockpit-spec.md
 // §6.1) — one append-only file per session, id/parentId on every entry, the
 // head persisted as the last write wins.
 //
@@ -17,6 +17,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -34,7 +35,7 @@ type ToolUse struct{ ID, Name string }
 // Implementations must be cheap and must not block the loop for long — a
 // SessionWriter's own writes are the only I/O it does, and a write failure
 // there is swallowed (best-effort: a session-tree failure must never abort
-// the agent's actual work, the same contract daisugi's gate holds for
+// the agent's actual work, the same contract daisugi's warden holds for
 // _log_tree on path D).
 type SessionObserver interface {
 	OnPrompt(text string)
@@ -85,10 +86,29 @@ func newID() string {
 
 func now() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 
+// ValidateSessionID ensures a session identifier is a plain filename safe to
+// join inside --session-dir without path traversal.
+func ValidateSessionID(sessionID string) error {
+	if sessionID == "" || len(sessionID) > 128 || sessionID == "." || sessionID == ".." {
+		return fmt.Errorf("invalid session id %q", sessionID)
+	}
+	for i := 0; i < len(sessionID); i++ {
+		c := sessionID[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+		if !ok {
+			return fmt.Errorf("invalid session id %q: only ASCII letters, digits, '.', '_' and '-' are allowed", sessionID)
+		}
+	}
+	return nil
+}
+
 // NewSessionWriter creates a fresh session file and writes its header.
 // Refuses to overwrite an existing file — a session id collision must be
 // visible, not silently merged into someone else's tree.
 func NewSessionWriter(dir, sessionID, cwd string) (*SessionWriter, error) {
+	if err := ValidateSessionID(sessionID); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -111,6 +131,9 @@ func NewSessionWriter(dir, sessionID, cwd string) (*SessionWriter, error) {
 // OpenSessionWriter reopens an existing session file, restoring the head by
 // scanning it once (a cold instance, same as session_tree.py's SessionTree.open).
 func OpenSessionWriter(dir, sessionID string) (*SessionWriter, error) {
+	if err := ValidateSessionID(sessionID); err != nil {
+		return nil, err
+	}
 	w := &SessionWriter{path: filepath.Join(dir, sessionID+".jsonl")}
 	if _, err := os.Stat(w.path); err != nil {
 		return nil, err
@@ -220,7 +243,7 @@ func truncateRunes(s string, n int) string {
 }
 
 // detailOf picks the one input field worth showing at a glance — the same
-// "command, then path" preference the gate's own detail extraction uses.
+// "command, then path" preference the warden's own detail extraction uses.
 func detailOf(name string, input map[string]any) string {
 	for _, k := range []string{"command", "cmd", "path", "file_path", "url"} {
 		if v, ok := input[k].(string); ok {
@@ -351,6 +374,14 @@ func HistoryFromEntries(entries []Entry) []Message {
 			text, _ := e.Data["text"].(string)
 			model, _ := e.Data["model"].(string)
 			msg := Message{Role: "assistant", Text: text, Model: model}
+			if u, ok := e.Data["usage"].(map[string]any); ok {
+				msg.Usage = Usage{
+					Fresh:      int(num(u["fresh"])),
+					CacheRead:  int(num(u["cacheRead"])),
+					CacheWrite: int(num(u["cacheWrite"])),
+					Out:        int(num(u["out"])),
+				}
+			}
 			if raw, ok := e.Data["toolUses"].([]any); ok {
 				for _, ru := range raw {
 					m, ok := ru.(map[string]any)

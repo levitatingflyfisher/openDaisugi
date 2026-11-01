@@ -202,7 +202,9 @@ fn declined_and_cut_reasons() {
     let (port, _, _guard) = serve(vec![("/v1/chat/completions", 200, cut)]);
     let ep = format!("http://127.0.0.1:{port}/v1");
     let (_, out, _) = setup("cut", &[], &["--endpoint", &ep, "--model", "m"]);
-    assert!(out.contains("token budget"), "{out}");
+    // 56c1cf37 (4 November) words a cut reply as stopping "at the token
+    // limit", with the advice to turn thinking off or raise the limit.
+    assert!(out.contains("token limit") && out.contains("Turn thinking off"), "{out}");
 }
 
 #[test]

@@ -190,4 +190,6 @@ def test_fetch_names_itself_so_a_host_that_refuses_urllib_serves_it(tmp_path):
     finally:
         httpd.shutdown()
     assert dest.read_bytes() == BLOB
-    assert _AgentCheckingHandler.agents == ["opendaisugi"]
+    assert _AgentCheckingHandler.agents == [
+        "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0"
+    ]

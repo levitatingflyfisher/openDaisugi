@@ -1,25 +1,30 @@
-"""The gate's rules that keep the owner's verbs for the owner.
+"""The warden's rules that keep the owner's verbs for the owner.
 
-Some ``daisugi`` verbs change what the gate checks or how it enforces. An
+Some ``daisugi`` verbs change what the warden checks or how it enforces. An
 agent that could run one could widen its own authority:
 
 - ``daisugi rank record`` writes a ranking vote as the owner
   (``rank_rule``);
-- ``daisugi gate register`` and ``gate init``, ``daisugi start``, and
-  ``daisugi tree root``, ``spawn``, ``end`` and ``answer`` register an
-  envelope or write the delegation tree (``tree_rule``);
-- ``daisugi gate disarm`` turns the gate off; ``gate arm`` turns it on
-  again; ``gate serve`` starts the resident gate, the process the hooks
+- ``daisugi warden register`` and ``warden init``, ``daisugi start``,
+  ``daisugi tree root``, ``end`` and ``answer``, and ``agent-profiles
+  bundle`` would widen a node of the delegation tree with no edge proof;
+  ``tree run`` and ``tree spawn`` start a child, which is allowed under
+  the caller's own node (``tree_rule``);
+- ``daisugi warden disarm`` turns the warden off; ``warden arm`` turns it on
+  again; ``warden serve`` starts the resident warden, the process the hooks
   trust for a verdict; ``daisugi install`` writes, changes the mode of, or
-  removes the gate hook; ``daisugi graft install`` and ``graft remove``
+  removes the warden hook; ``daisugi graft install`` and ``graft remove``
   write and remove the graft rules (this module, ``REFUSAL``);
 - ``daisugi router label`` records a task's outcome, which decides a graft
   trial (this module, ``LABEL_REFUSAL``);
 - ``daisugi pack install``, ``remove`` and ``bundle`` fetch code or change
   the Python the binaries run as a worker (this module, ``PACK_REFUSAL``).
 
-The gate denies an agent's shell line that runs one of them, before any
-envelope check, in every mode, and no operator ask can turn that deny.
+The warden denies an agent's shell line that runs one of them, before any
+envelope check, in every mode, and no operator ask can turn that deny. A
+use that only reads is no hit: the command table (``daisugi_verbs``) says
+which uses read (``--help``, a dry run, a subcommand that reads), so a
+read of daisugi is never refused by these rules.
 
 The line is read as the shell runs it. ``shell_decompose`` splits it into
 its simple commands, the ones inside a substitution included. Each simple
@@ -29,15 +34,15 @@ command is split into words with ``shlex``. A word whose last path part is
 the words: so a path, an ``env``, ``nohup`` or ``uv run`` wrapper and
 ``python -m opendaisugi`` are all seen. The words after the head that do
 not start with ``-`` are its arguments. The first argument that names a
-top-level command (``COMMANDS``) is the command; for a group in
-``SUBCOMMANDS``, the first later argument that names one of its
-subcommands is the subcommand. The root takes no option with a value, so
-any other word there cannot be one; it is skipped, which can only find
-more. The line is a hit when the command, or the command and its
-subcommand, is one of the verbs.
+top-level command (``COMMANDS``) is the command; for a group, every later
+argument that names one of its subcommands is a candidate, since the rule
+does not know which options take a value. The root takes no option with
+a value, so any other word there cannot be one; it is skipped, which can
+only find more. The line is a hit when a candidate is one of the verbs
+and the use is not a read.
 
 So ``daisugi status && npm start`` is not a hit: ``start`` is npm's. And
-``echo daisugi gate disarm`` is a hit: the rule does not know what echo
+``echo daisugi warden disarm`` is a hit: the rule does not know what echo
 does with its words.
 
 Four fallbacks read words in order, as the rules did before they parsed:
@@ -48,7 +53,7 @@ character outside ``_WORD`` (the payload of ``sh -c``, ``bash -lc`` or
 ``eval``, or a quoted message). Line continuations are joined, backslashes
 and quotes are dropped, a word is a run of ``_WORD`` characters, and the
 text is a hit when a head word comes before the command word, which comes
-before the subcommand word. So ``sh -c 'daisugi gate disarm'`` is a hit, and so is a
+before the subcommand word. So ``sh -c 'daisugi warden disarm'`` is a hit, and so is a
 commit message that names the three words in that order.
 
 Words the shell builds at run time (a variable, a command substitution
@@ -62,108 +67,60 @@ from __future__ import annotations
 import shlex
 from typing import Any
 
-REFUSAL = "only the operator changes how the gate enforces. Run it yourself."
+from opendaisugi import daisugi_verbs as _verbs
 
-# Every top-level command of the daisugi CLI, hidden ones included.
-COMMANDS = frozenset(
-    {
-        "agent-profiles",
-        "batch",
-        "bench",
-        "config",
-        "conformance",
-        "coppice",
-        "dashboard",
-        "distill-repeats",
-        "gardener",
-        "gate",
-        "gateway",
-        "gateway-report",
-        "generate-envelope",
-        "graft",
-        "help",
-        "hook",
-        "install",
-        "journal",
-        "lora",
-        "mcp",
-        "metrics",
-        "models",
-        "modules",
-        "onboard",
-        "orchestrate",
-        "pack",
-        "pathways",
-        "rank",
-        "registry",
-        "release",
-        "route",
-        "router",
-        "run",
-        "setup",
-        "start",
-        "status",
-        "tend",
-        "tiers",
-        "tree",
-        "verify",
-        "viz",
-        "voice",
-        "weave",
-    }
-)
+REFUSAL = "only the operator changes how the warden enforces. Run it yourself."
 
-# The subcommands of each group that holds an owner's verb.
+# Every top-level command of the daisugi CLIs, hidden ones included, and the
+# subcommands of each group: the command table (daisugi_verbs), which tests
+# check against both CLIs.
+COMMANDS = frozenset(_verbs.commands())
 SUBCOMMANDS: dict[str, frozenset[str]] = {
-    "gate": frozenset(
-        {
-            "arm",
-            "audit",
-            "check",
-            "disarm",
-            "init",
-            "proposals",
-            "register",
-            "replay",
-            "report",
-            "serve",
-            "settings",
-            "status",
-        }
-    ),
-    "graft": frozenset({"install", "remove", "status"}),
-    "pack": frozenset({"bundle", "install", "list", "remove", "run", "status"}),
-    "router": frozenset({"label", "status", "stop"}),
-    "rank": frozenset({"choose", "fit", "queue", "record"}),
-    "tree": frozenset({"answer", "check", "end", "root", "run", "spawn", "status"}),
-    "agent-profiles": frozenset({"bundle", "list"}),
+    name: frozenset(e["subs"]) for name, e in _verbs.commands().items() if "subs" in e
 }
 
 RANK_VERBS = frozenset({("rank", "record")})
+# `rank pivot` shows a plan; with `--apply` it undoes work and applies a patch,
+# which only the owner does (W3K-4). The flag is read in rank_rule.
+PIVOT_VERBS = frozenset({("rank", "pivot")})
+# The tree verbs that would widen a node: each registers an envelope with no
+# edge proof, ends a node (its use decides what its parent gets back),
+# answers an ask (allow starts a child that failed the proof), or hands out
+# every provider key. tree_rule names what each one would escalate.
 TREE_VERBS = frozenset(
     {
-        ("gate", "register"),
-        ("gate", "init"),
+        ("warden", "register"),
+        ("warden", "init"),
         ("start",),
         ("tree", "root"),
-        ("tree", "spawn"),
-        ("tree", "run"),
         ("tree", "end"),
         ("tree", "answer"),
         ("agent-profiles", "bundle"),
-        ("agent-profiles", "list"),
     }
 )
-GATE_VERBS = frozenset(
+# The verbs that start a child: allowed when the child's parent is the
+# caller's own node and the line points the tree nowhere else (tree_rule).
+# The command proves the edge and the budget itself.
+TREE_START_VERBS = frozenset({("tree", "run"), ("tree", "spawn")})
+WARDEN_VERBS = frozenset(
     {
-        ("gate", "disarm"),
-        ("gate", "arm"),
-        ("gate", "serve"),
+        ("warden", "disarm"),
+        ("warden", "arm"),
+        ("warden", "serve"),
+        # The owner's yes to one refused call.
+        ("warden", "approve"),
         ("install",),
         ("graft", "install"),
         ("graft", "remove"),
+        # A recipe installs the warden hook, and a revert removes it.
+        ("recipe", "apply"),
+        ("recipe", "revert"),
     }
 )
+
+# The verbs that change how the warden enforces, for the Codex rules file:
+# these and the two that register an envelope (TREE_VERBS).
+ENFORCEMENT_VERBS = WARDEN_VERBS | {("warden", "register"), ("warden", "init")}
 
 LABEL_VERBS = frozenset({("router", "label")})
 LABEL_REFUSAL = "only the operator labels a task's outcome. Label it yourself."
@@ -172,9 +129,6 @@ LABEL_REFUSAL = "only the operator labels a task's outcome. Label it yourself."
 # changes the Python the binaries run as a worker (PK-R-12).
 PACK_VERBS = frozenset({("pack", "install"), ("pack", "remove"), ("pack", "bundle")})
 PACK_REFUSAL = "only the operator installs, removes or bundles a pack. Run it yourself."
-
-# The shell forms shlex splits differently from the shell.
-_SHLEX_GAPS = ("\\\n", "$'", '$"')
 
 _WORD = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./:=+@%,-")
 
@@ -227,69 +181,124 @@ def scan_words(text: str, verbs: frozenset[tuple[str, ...]]) -> bool:
 
 
 def command_path(args: list[str]) -> tuple[str, ...]:
-    """The command and subcommand the arguments of one daisugi head name:
-    () when none, (command,) or (command, subcommand)."""
-    pos = [a for a in args if not a.startswith("-")]
-    for i, w in enumerate(pos):
-        if w in COMMANDS:
-            subs = SUBCOMMANDS.get(w)
-            if subs is not None:
-                for x in pos[i + 1 :]:
-                    if x in subs:
-                        return (w, x)
-            return (w,)
-    return ()
+    """The first command path the arguments of one daisugi head name: ()
+    when none, (command,) or (command, subcommand)."""
+    got = _verbs.candidates(args)
+    return got[0] if got else ()
 
 
-def _simple_commands(command: str) -> list[str] | None:
-    """The simple commands of a shell line, or None when it does not
-    decompose (or the parser raises)."""
-    try:
-        from opendaisugi.shell_decompose import decompose_command
-
-        d = decompose_command(command)
-        if d.ok and d.commands:
-            return list(d.commands)
-    except Exception:  # noqa: BLE001 - a parser failure reads the words in order
-        pass
-    return None
+def verb_hit(args: list[str], verbs: frozenset[tuple[str, ...]]) -> bool:
+    """True when the arguments of one daisugi head may run one of ``verbs``
+    and the use is not a read (daisugi_verbs): ``--help``, a dry run, a
+    subcommand that only reads."""
+    if not any(p in verbs for p in _verbs.candidates(args)):
+        return False
+    return not _verbs.is_read(args)
 
 
-def _simple_hit(simple: str, verbs: frozenset[tuple[str, ...]]) -> bool:
-    """One simple command: a daisugi head whose arguments name a verb, or a
-    word that holds a command string naming one."""
-    try:
-        tokens = shlex.split(simple)
-    except ValueError:
-        return scan_words(simple, verbs)
-    for i, tok in enumerate(tokens):
+# Programs that run their words as a command line somewhere: the shells,
+# xargs, find, the opaque interpreters (SHELL_INTERPRETERS), and these,
+# which run it on another account, session or machine.
+RUNS_ITS_WORDS = frozenset({"ssh", "su", "tmux", "at", "dtach"})
+# How deep a payload inside a payload is followed.
+_MAX_PAYLOAD_DEPTH = 4
+
+
+def runs_its_words(head: str) -> bool:
+    """True when the program ``head`` names may run its words as a line."""
+    from opendaisugi.models import SHELL_INTERPRETERS
+
+    base = head.rsplit("/", 1)[-1]
+    return base in SHELL_INTERPRETERS or base in RUNS_ITS_WORDS
+
+
+def payloads(argv: list[str]) -> list[str] | None:
+    """The shell lines a command runs as payload (``sh -c LINE``, ``xargs
+    CMD``, ``find -exec CMD``, ``timeout N CMD``), or None when they cannot
+    be known: an opaque interpreter, a word known only at run time, or a
+    program that runs its words elsewhere."""
+    from opendaisugi.interpreter_parse import parse_interpreter
+
+    if argv[0].rsplit("/", 1)[-1] in RUNS_ITS_WORDS:
+        return None
+    p = parse_interpreter(shlex.join(argv))
+    if p is None or p.opaque:
+        return None
+    return list(p.inner_commands)
+
+
+class _Unread(Exception):
+    """A use the rule reads only as text names a verb: the word-order
+    fallback hit, so no argument list can be given."""
+
+
+def _command_uses(cmd, verbs: frozenset[tuple[str, ...]], depth: int, out: list[list[str]]) -> None:
+    """One simple command from ``read_line``: add to ``out`` the arguments
+    of each daisugi head whose use runs a verb (``verb_hit``), wherever the
+    head stands among its literal words, and of each payload that runs
+    one. A quoted word of any other program is data. Raises _Unread when
+    the command names a verb in a form only the word scan reads."""
+    argv = cmd.argv
+    joined = " ".join(argv)
+    literal = cmd.head is not None and all(w.literal for w in cmd.words)
+    if cmd.head is None:
+        if scan_words(joined, verbs):
+            raise _Unread
+        return
+    for i, tok in enumerate(argv):
         if is_head(tok):
-            if command_path(tokens[i + 1 :]) in verbs:
-                return True
-        elif any(ch not in _WORD for ch in tok) and scan_words(tok, verbs):
-            return True
-    # shlex does not read a line continuation or $'...' and $"..." quoting
-    # as the shell does; a command that holds one is also read by word
-    # order.
-    if any(form in simple for form in _SHLEX_GAPS):
-        return scan_words(simple, verbs)
-    return False
+            if not literal:
+                if scan_words(joined, verbs):
+                    raise _Unread
+                return
+            if verb_hit(argv[i + 1 :], verbs):
+                out.append(argv[i + 1 :])
+    if not runs_its_words(cmd.head):
+        return
+    inner = payloads(argv) if literal else None
+    if inner is None or depth >= _MAX_PAYLOAD_DEPTH:
+        if scan_words(joined, verbs):
+            raise _Unread
+        return
+    for line in inner:
+        got = verb_uses(line, verbs, depth + 1)
+        if got is None:
+            raise _Unread
+        out.extend(got)
 
 
-def runs_verb(command: str, verbs: frozenset[tuple[str, ...]]) -> bool:
-    """True when the shell line ``command`` runs one of ``verbs``."""
-    simples = _simple_commands(command)
-    if simples is None:
-        return scan_words(command, verbs)
-    for simple in simples:
-        if _simple_hit(simple, verbs):
-            return True
-    return False
+def verb_uses(
+    command: str, verbs: frozenset[tuple[str, ...]], depth: int = 0
+) -> list[list[str]] | None:
+    """The argument lists (the words after the daisugi head) of each use in
+    the shell line ``command`` that runs one of ``verbs``, or None when the
+    line names one in a form only the word scan reads. A line the parser
+    cannot read is not this rule's: the unread rule refuses it when it
+    names a verb (``search_rule.line_unreadable``)."""
+    from opendaisugi.shell_decompose import read_line
+
+    line = read_line(command)
+    if not line.ok:
+        return []
+    out: list[list[str]] = []
+    try:
+        for c in line.commands:
+            _command_uses(c, verbs, depth, out)
+    except _Unread:
+        return None
+    return out
 
 
-def names_gate_change(text: str) -> bool:
-    """True when ``text`` runs a verb that changes how the gate enforces."""
-    return runs_verb(text, GATE_VERBS)
+def runs_verb(command: str, verbs: frozenset[tuple[str, ...]], depth: int = 0) -> bool:
+    """True when the shell line ``command`` runs one of ``verbs`` in a use
+    that is not a read."""
+    got = verb_uses(command, verbs, depth)
+    return got is None or bool(got)
+
+
+def names_warden_change(text: str) -> bool:
+    """True when ``text`` runs a verb that changes how the warden enforces."""
+    return runs_verb(text, WARDEN_VERBS)
 
 
 def shell_hit(record: dict[str, Any] | None, verbs: frozenset[tuple[str, ...]]) -> bool:
@@ -304,10 +313,10 @@ def shell_hit(record: dict[str, Any] | None, verbs: frozenset[tuple[str, ...]]) 
         return True
 
 
-def gate_change_hit(payload: dict[str, Any], record: dict[str, Any] | None) -> bool:
-    """True when a shell call runs a verb that changes how the gate
+def warden_change_hit(payload: dict[str, Any], record: dict[str, Any] | None) -> bool:
+    """True when a shell call runs a verb that changes how the warden
     enforces."""
-    return shell_hit(record, GATE_VERBS)
+    return shell_hit(record, WARDEN_VERBS)
 
 
 def label_hit(payload: dict[str, Any], record: dict[str, Any] | None) -> bool:

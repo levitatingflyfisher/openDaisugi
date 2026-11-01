@@ -208,7 +208,7 @@ mod tests {
         );
         assert_eq!(
             err(r#"{"steps":[{"id":5}]}"#),
-            b"weave: bad JSON: json: cannot unmarshal number into Go struct field Step.steps.id of type string"
+            b"weave: bad JSON: json: cannot unmarshal number into Go struct field Workflow.steps.0.id of type string"
         );
         assert_eq!(
             err(r#"{"steps":[{"task":"t"}]}"#),

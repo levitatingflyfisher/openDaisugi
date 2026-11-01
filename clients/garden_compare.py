@@ -40,6 +40,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import garden_cases  # noqa: E402 - sibling module, run as a script
 from fixture_paths import leaks  # noqa: E402
 from garden_cases import (  # noqa: E402 - sibling module, run as a script
     DAY,
@@ -462,6 +463,8 @@ def main() -> int:
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--no-cases", action="store_true")
     args = ap.parse_args()
+    # Both sides snap alike: the cases were recorded under the same snap.
+    garden_cases.NOW_SNAP_S = garden_cases.GARDEN_SNAP_S
     binary = str(Path(args.binary).resolve())
     SCRATCH.mkdir(parents=True, exist_ok=True)
     failed = False

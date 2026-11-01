@@ -34,6 +34,21 @@ body.offline #tiles, body.offline #roster { opacity: .45; }
 #queue-head h2 { font-size: 1.1rem; margin: 0; color: var(--blocked); }
 #queue-head p { margin: .1rem 0 0; }
 .card.ask { border-color: var(--blocked); }
+.card.envelope { border-color: var(--accent); }
+.card.envelope .envelope-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .15rem .6rem; margin: .4rem 0; }
+.card.envelope dt { color: var(--muted); }
+.card.envelope dd { margin: 0; overflow-wrap: anywhere; }
+.card.envelope .envelope-actions { display: flex; gap: .5rem; margin: .4rem 0 0; }
+/* In a box that scrolls, the buttons stay at its foot: Approve is never out of reach. */
+#envelopes .card.envelope .envelope-actions { position: sticky; bottom: 0; background: var(--bg); padding: .4rem 0; margin: 0; }
+/* On a phone the page scrolls under the chat bar, so Approve stays above it. */
+body.phone #envelopes .card.envelope .envelope-actions { bottom: calc(var(--tell-h) + env(safe-area-inset-bottom)); }
+.card.envelope button { min-height: 44px; min-width: 44px; }
+#envelopes[hidden] { display: none; }
+#warden-proposals[hidden] { display: none; }
+#warden-proposals .warden-command { white-space: pre-wrap; word-break: break-all; margin: .3rem 0; }
+/* A card waits for an answer, so the floor is not quiet. */
+#envelopes:not([hidden]) ~ #quiet { display: none; }
 .card.ask code.summary { display: block; margin: .3rem 0 0; color: var(--blocked); white-space: pre-wrap; word-break: break-word; }
 .card.ask .verdict { margin: .3rem 0 0; font-weight: bold; }
 .card.row { padding: .4rem .8rem; flex-wrap: nowrap; align-items: center; cursor: pointer; }
@@ -213,13 +228,26 @@ section input.ask-name, input.ask-name { width: auto; min-width: 12rem; max-widt
    sideways in its body. */
 #canvas-wrap { overflow: auto; touch-action: pan-x pan-y; overscroll-behavior: contain; background: #0b0f10; }
 canvas { display: block; }
-/* The bottom bar: Keys, the field, the mic and Enter. The keyboard's own
-   Enter only types; the Enter button presses Enter. */
+/* The bottom bar: the field on its own line, then Keys, the mic and Send
+   to, which names the agent. The keyboard's own Enter only types; Send to
+   types and presses Enter. */
 #compose { display: flex; gap: .4rem; align-items: center; padding: .4rem .5rem;
   border-top: 1px solid var(--line); background: var(--bg); }
-section #compose input { flex: 1; min-width: 0; width: auto; margin: 0; }
+section #compose input { flex: 1 1 100%; order: -1; min-width: 0; width: auto; margin: 0; }
 #compose button { flex: none; padding: 0 .6rem; }
-#compose #send-enter { border-color: var(--accent); color: var(--accent); font-weight: bold; }
+/* The words so far, under the mic while it records. Words grow at the end,
+   so the line keeps its last three lines and clips the top. */
+#compose { flex-wrap: wrap; }
+.voice-partial { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.3; overflow-wrap: anywhere;
+  display: flex; flex-direction: column; justify-content: flex-end; max-height: 3.9em; overflow: hidden; }
+.voice-partial[hidden] { display: none; }
+#compose .voice-partial { flex: 1 1 100%; order: 10; padding: 0 .2rem; }
+#tell .voice-partial { grid-column: 1 / -1; padding: 0 .2rem; }
+/* The send button names the agent in full: a long name wraps to a second
+   line rather than losing its venture to an ellipsis. */
+#compose #send-enter { flex: 1 1 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.2;
+  min-height: 44px; height: auto; padding: .3rem .6rem;
+  border-color: var(--accent); color: var(--accent); font-weight: bold; }
 #keys-toggle[aria-expanded="true"] { background: #26312f; }
 #keys { display: flex; gap: .3rem; padding: .4rem .5rem 0; flex-wrap: wrap; border-top: 1px solid var(--line); }
 #keys button { flex: 1 0 auto; min-width: 44px; padding: 0 .4rem; }
@@ -237,9 +265,9 @@ section #compose input { flex: 1; min-width: 0; width: auto; margin: 0; }
 #pane-head #pane-source { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: .8rem; }
 #pane-head #pane-chip { flex: none; }
 #sheet-back { flex: none; font-size: 1.5rem; line-height: 1; padding: 0 .5rem; }
-#pane-gate { display: inline-flex; align-items: center; flex: none; }
-#pane-gate button.gate { min-height: 32px; min-width: 32px; padding: 0 .3rem; border: 0; background: transparent; font-weight: bold; }
-#pane-gate .gate-tip { display: none; }
+#pane-warden { display: inline-flex; align-items: center; flex: none; }
+#pane-warden button.warden { min-height: 32px; min-width: 32px; padding: 0 .3rem; border: 0; background: transparent; font-weight: bold; }
+#pane-warden .warden-tip { display: none; }
 #pane-stack { display: flex; gap: .5rem; align-items: center; min-height: 22px; padding: 0 .6rem .3rem; white-space: nowrap;
   overflow: hidden; font-size: .74rem; }
 #pane-stack .stackbar .seg { min-height: 22px; line-height: 22px; }
@@ -265,10 +293,12 @@ section > button { margin: .8rem; }
    bottom. An agent's sheet slides in from the right over most of the
    screen, and the overview stays in sight at the left edge. A tap on that
    edge goes back. */
-body.phone { --edge: 44px; --tell-h: 64px; }
+body.phone { --edge: 44px; --tell-h: 112px; }
 /* The facts line takes its own row under the bar's buttons, and says only
    who works and who needs you. */
-body.phone #bar { flex-wrap: wrap; row-gap: .3rem; }
+body.phone #bar { flex-wrap: wrap; row-gap: .3rem; gap: .35rem; padding: .35rem .5rem; z-index: 16; }
+body.phone #bar button { min-height: 40px; padding: 0 .5rem; font-size: .85rem; }
+body.phone #bar #new-menu-btn { min-width: 36px; padding: 0 .3rem; }
 body.phone #bar h1 { flex: 1 1 auto; }
 body.phone #facts { order: 10; flex: 1 1 100%; }
 body.phone #facts .fact { display: none; }
@@ -284,8 +314,19 @@ body.phone #rail[data-fold="shut"] #agents, body.phone #rail[data-fold="shut"] #
 body.phone #rail[data-fold="shut"] #view-list { display: none; }
 body.phone #needs { padding-top: .3rem; }
 #needs[hidden] { display: none; }
+/* A card that waits on the owner: who, the one-line ask, and the way to
+   answer from the card. The controls are at least 44px tall. */
+body:not(.phone) #needs { max-height: 55vh; overflow-y: auto; }
+#needs .card.need, #needs .card.ask { margin-bottom: .4rem; }
+.card.need .need-line { margin: .3rem 0 0; overflow-wrap: anywhere; }
+.card.need .need-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: .4rem 0 0; }
+.card.need .need-actions button { min-height: 36px; min-width: 36px; }
+body.phone .card.need .need-actions button { min-height: 44px; min-width: 44px; }
+.card.need .need-input { flex: 1 1 8rem; min-width: 0; min-height: 36px; box-sizing: border-box; }
+body.phone .card.need .need-input { min-height: 44px; }
+.card.need button:disabled { opacity: .5; }
 body.phone .card.row.amber .label { color: var(--blocked); }
-body.phone #strip { margin: .4rem .8rem 0; height: 52px; }
+body.phone #strip { margin: .3rem .5rem 0; height: 84px; }
 body.phone #pane-source { display: none; }
 /* A phone has no keys to route, so no rail row carries the selected border. */
 body.phone .card.selected { border-color: var(--line); box-shadow: none; }
@@ -312,26 +353,36 @@ body.phone #screen-pane #status-row { margin: .2rem .6rem; }
    microphone only fills the line. On a wide page it sits at the foot of the
    rail, above Recent. On a phone it is docked at the bottom of the screen,
    above the on-screen keyboard, and an open sheet covers it. */
-#tell { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .4rem; padding: .4rem .8rem; align-items: center; }
-#tell label { grid-column: 1 / -1; margin: 0; }
+#tell { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .4rem; padding: .4rem .8rem; align-items: center; }
+#tell label, #tell input { grid-column: 1 / -1; margin: 0; }
+#tell-send { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; min-height: 44px; height: auto; padding: .3rem .6rem; }
 section #tell input { width: 100%; margin: 0; }
 body.phone #tell { position: fixed; left: 0; right: 0; bottom: var(--kb, 0px); z-index: 15; min-height: var(--tell-h);
   padding: .4rem .5rem calc(.4rem + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
 body.phone #tell label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 body.phone #tell button { padding: 0 .6rem; }
 body.phone #tell-send { border-color: var(--accent); color: var(--accent); font-weight: bold; }
+/* The send buttons name the agent, so they take a smaller type to fit it. */
+body.phone #tell-send, body.phone #compose #send-enter { font-size: .85rem; }
 body.phone.sheet-open #tell { display: none; }
 /* The agents fold and the chat are the phone's. The desk gets its chat
    window later. */
 body:not(.phone) #chat, body:not(.phone) #agents-fold { display: none; }
 #agents-fold { margin: .4rem .8rem 0; text-align: left; color: var(--muted); }
 #agents-fold[aria-expanded="true"] { color: var(--fg); }
-/* The chat with the foreman: oldest at the top, newest above the bar. */
+/* The chat with the steward: oldest at the top, newest above the bar. */
 #chat { margin: .4rem 0 0; padding: .4rem .8rem; border-top: 1px solid var(--line); }
-.import-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 .55rem; padding: .4rem .6rem; border: 1px solid currentColor; border-radius: 6px; }
-.import-bar[hidden] { display: none; }
-.import-bar .import-text { flex: 1 1 12rem; }
-.import-bar button { min-height: 44px; min-width: 44px; }
+/* The phone's home is one page that scrolls, the way every other phone
+   page does. No box on it scrolls on its own, so a card never holds the
+   page still: the cards, the agents and the chat all scroll with the page.
+   The bar stays at the top, the chat bar at the bottom, and a scroll to a
+   line keeps it clear of both. */
+html:has(body.phone) { scroll-padding-top: 4.5rem; scroll-padding-bottom: calc(112px + 1rem); }
+body.phone #rail, body.phone #needs, body.phone #envelopes, body.phone #warden-proposals, body.phone #quiet, body.phone #recent,
+body.phone #view-list, body.phone #agents, body.phone #chat { max-height: none; overflow: visible; }
+/* The facts line already says how many need you, so the queue's own head
+   gives its room to the cards. */
+body.phone #queue-head { display: none; }
 #chat-list, #reading-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .55rem; }
 .msg p { margin: 0; }
 .msg-head { font-size: .78rem; color: var(--muted); }
@@ -368,7 +419,7 @@ button.chip-agent { min-height: 44px; min-width: 44px; padding: 0 .65rem; margin
 @media (max-width: 899px) {
   #overlay { position: fixed; left: 0; right: 0; bottom: 0; height: 65vh; z-index: 30; border-radius: 12px 12px 0 0; }
 }
-/* The journal: the gate verdicts, newest first. */
+/* The journal: the warden verdicts, newest first. */
 #journal { flex: 1; min-height: 0; overflow: auto; padding: .4rem .7rem; font-size: .85rem; }
 #journal[hidden] { display: none; }
 #journal .journal-bar { display: flex; gap: .6rem; align-items: center; }
@@ -379,7 +430,7 @@ button.chip-agent { min-height: 44px; min-width: 44px; padding: 0 .65rem; margin
 .journal-row { display: grid; grid-template-columns: 5.2em 1.2em minmax(5em, 11em) minmax(0, 1fr); gap: .5rem;
   padding: .15rem 0; border-bottom: 1px solid var(--line); align-items: baseline; }
 .journal-row > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.journal-row .gate-mark { font-weight: bold; text-align: center; }
+.journal-row .warden-mark { font-weight: bold; text-align: center; }
 /* The New form and Settings are panels over the floor, like a view: from
    900 px a panel over part of the windows, below that a sheet that rises
    from the bottom. The rail and a window stay in sight. */
@@ -429,10 +480,10 @@ body.pane-page #screen-pane { position: fixed; inset: 0; z-index: 20; background
 #facts .fact-fix { padding: 0 .4rem; margin-left: .25rem; font: inherit; }
 /* The install hint in the rail: shown where the header row is hidden, on a
    phone and on a narrow screen. */
-#gate-hint { margin: .4rem .8rem 0; padding: .35rem .6rem; border-radius: 8px;
+#warden-hint { margin: .4rem .8rem 0; padding: .35rem .6rem; border-radius: 8px;
   background: color-mix(in srgb, var(--blocked) 14%, transparent); }
-#gate-hint[hidden] { display: none; }
-@media (min-width: 600px) { body:not(.phone) #gate-hint { display: none; } }
+#warden-hint[hidden] { display: none; }
+@media (min-width: 600px) { body:not(.phone) #warden-hint { display: none; } }
 @media (max-width: 899px) { #facts .fact-tokens, #facts .fact-working { display: none; } }
 body.phone #status-row:has(#status:empty):has(#status-fix[hidden]) { display: none; }
 /* The stack bar: one bar per window header, in steps like an order
@@ -458,13 +509,13 @@ body.phone #status-row:has(#status:empty):has(#status-fix[hidden]) { display: no
 @media (prefers-reduced-motion: reduce) {
   .stackbar .seg.lit { animation: none; background: color-mix(in srgb, var(--h) 55%, #12181a); }
 }
-/* The gate mark: the last verdict. */
-.tile .head button.gate { flex: none; min-height: 0; min-width: 0; padding: 0 .3rem; border: 0; background: transparent;
+/* The warden mark: the last verdict. */
+.tile .head button.warden { flex: none; min-height: 0; min-width: 0; padding: 0 .3rem; border: 0; background: transparent;
   font-weight: bold; line-height: 1.4; }
-.gate-allow { color: var(--ok); } .gate-deny { color: var(--bad); } .gate-ask { color: var(--warn); }
-.tile .head .gate-tip { display: none; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+.warden-allow { color: var(--ok); } .warden-deny { color: var(--bad); } .warden-ask { color: var(--warn); }
+.tile .head .warden-tip { display: none; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
   font-size: .75rem; color: var(--fg); }
-.tile .head .gate:focus-visible + .gate-tip { display: inline; }
+.tile .head .warden:focus-visible + .warden-tip { display: inline; }
 .tile .head .dot { flex: none; }
 /* The header's second line: the stack bar, the state word and the
    directory, 18 px tall. The bar keeps its words; the directory gives way
@@ -487,7 +538,7 @@ body.phone #status-row:has(#status:empty):has(#status-fix[hidden]) { display: no
 .stack-details .details-note { margin: .1rem 0 0; }
 .stack-details .mode-row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: .2rem 0; }
 .stack-details .mode-ask { flex-basis: 100%; margin: 0; }
-.stack-details .router-set:disabled { opacity: .45; cursor: not-allowed; }
+.stack-details .route-set:disabled { opacity: .45; cursor: not-allowed; }
 .stack-details .swap-input { flex: 1 1 8rem; min-width: 0; min-height: 26px; padding: 0 .4rem; font-size: .8rem; }
 /* A headless agent's window: no keys reach it; its line sends whole
    messages. */
@@ -524,7 +575,7 @@ body.phone #status-row:has(#status:empty):has(#status-fix[hidden]) { display: no
 .machine-key { color: var(--blocked); }
 .machine-address { overflow-wrap: anywhere; }
 #machines-line, #machines-note, .machines-foot { margin: .4rem .7rem; }
-/* The foreman's window on the desk: the chat in place of the terminal, with
+/* The steward's window on the desk: the chat in place of the terminal, with
    its own line under it. The Screen button in the header shows the terminal. */
 .tile.chat-window .chat-body { flex: 1; min-height: 0; overflow: auto; background: #0b0f10; margin-top: 4px; padding: .3rem .5rem; cursor: text; }
 .tile.chat-window .chat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }

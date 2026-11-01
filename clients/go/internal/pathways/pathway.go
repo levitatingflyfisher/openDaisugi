@@ -265,6 +265,11 @@ func FromRow(r Row) (*Pathway, error) {
 		return nil, err
 	}
 	out.Set("parameters", plist)
+	// bool(row.get("fenced_only") or 0): the column a store gains on its
+	// first marked put; absent, the pathway is unmarked.
+	if v, has := r["fenced_only"]; has && v != nil && v != int64(0) && v != float64(0) {
+		out.Set("fenced_only", true)
+	}
 	return &Pathway{Obj: out, embText: embStr}, nil
 }
 

@@ -4,13 +4,20 @@
 # cannot. Every failure line names the command that fixes it.
 set -uo pipefail
 
-# The prefix rule of toolchain.sh and internal/toolchain.GhosttyPrefix.
+# The prefix rule of toolchain.sh and internal/toolchain.GhosttyPrefix:
+# the override; else the native prefix when it holds the library; else the
+# cache dir. COPPICE_NATIVE_SH names the native.sh to ask (a test hook).
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+native_sh="${COPPICE_NATIVE_SH:-$here/../../../clients/go/scripts/native.sh}"
+# native.sh prints its prefix only with the pinned zig on PATH.
+pinned="$("$here/toolchain.sh" --print-path 2>/dev/null || true)"
+native_prefix="$(PATH="$pinned:$PATH" "$native_sh" --print-prefix 2>/dev/null || true)"
 if [ -n "${COPPICE_GHOSTTY_PREFIX:-}" ]; then
   prefix="$COPPICE_GHOSTTY_PREFIX"
-elif [ -f "$HOME/.local/ghostty-vt/share/pkgconfig/libghostty-vt-static.pc" ]; then
-  prefix="$HOME/.local/ghostty-vt"
+elif [ -n "$native_prefix" ] && [ -f "$native_prefix/share/pkgconfig/libghostty-vt-static.pc" ]; then
+  prefix="$native_prefix"
 else
-  prefix="${XDG_DATA_HOME:-$HOME/.local/share}/opendaisugi/ghostty-vt"
+  prefix="${XDG_CACHE_HOME:-$HOME/.cache}/opendaisugi/ghostty-vt"
 fi
 missing=0
 

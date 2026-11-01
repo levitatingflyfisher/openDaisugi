@@ -159,7 +159,9 @@ func TestStopKillsThePolicyAndWhatItStarted(t *testing.T) {
 		t.Fatalf("pids %v", nums)
 	}
 	r.Stop()
-	waitFor(t, "the policy and its child to go", func() bool { return !alive(nums[0]) && !alive(nums[1]) })
+	waitFor(t, "the policy and its child to go", func() bool {
+		return (!alive(nums[0]) || zombie(nums[0])) && (!alive(nums[1]) || zombie(nums[1]))
+	})
 	if strings.Contains(log.String(), "gave up") {
 		t.Fatalf("a stop is not a failure:\n%s", log.String())
 	}

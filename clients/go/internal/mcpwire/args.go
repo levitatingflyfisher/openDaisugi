@@ -49,9 +49,11 @@ var Args = map[string]*pmodel.Model{
 	"list_pathways": {Name: "list_pathwaysArguments"},
 	"pathway_stats": {Name: "pathway_statsArguments"},
 	"run_plan": {Name: "run_planArguments", Fields: []pmodel.Field{
-		{Name: "plan", Schema: dict, Required: true},
 		{Name: "envelope", Schema: dict, Required: true},
+		{Name: "plan", Schema: pmodel.Nullable{Inner: dict}, Default: constant(nil)},
 		{Name: "dry_run", Schema: pmodel.Bool{}, Default: constant(true)},
+		{Name: "pathway_id", Schema: str, Default: constant("")},
+		{Name: "task", Schema: str, Default: constant("")},
 	}},
 	"receipts_for_run": {Name: "receipts_for_runArguments", Fields: []pmodel.Field{
 		{Name: "run_id", Schema: str, Required: true},
@@ -59,7 +61,7 @@ var Args = map[string]*pmodel.Model{
 	"recent_runs": {Name: "recent_runsArguments", Fields: []pmodel.Field{
 		{Name: "limit", Schema: pmodel.Int{}, Default: constant(pyjson.Int{Text: "20"})},
 	}},
-	"delegate": {Name: "delegateArguments", Fields: []pmodel.Field{
+	"spawn": {Name: "spawnArguments", Fields: []pmodel.Field{
 		{Name: "path", Schema: str, Required: true},
 		{Name: "question", Schema: str, Required: true},
 		{Name: "mode", Schema: str, Default: constant("bulk_read")},
@@ -69,7 +71,7 @@ var Args = map[string]*pmodel.Model{
 // strOnly are the fields annotated exactly str: pre_parse_json leaves
 // their values alone.
 var strOnly = map[string]bool{"task": true, "stakes": true, "run_id": true, "path": true, "question": true,
-	"mode": true}
+	"mode": true, "pathway_id": true}
 
 // PreParse is FuncMetadata.pre_parse_json: a str value given for a field
 // not annotated str is read with json.loads, and kept when that gives a

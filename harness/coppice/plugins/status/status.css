@@ -1,0 +1,17 @@
+:root { color-scheme: dark; --bg: #12181a; --fg: #e8eae7; --muted: #98a3a0; --line: #26312f; }
+html, body { margin: 0; }
+body { padding: .6rem .8rem; box-sizing: border-box; background: var(--bg); color: var(--fg);
+  font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+h2 { font-size: 1rem; margin: .8rem 0 .3rem; }
+#status-head, .hint, .muted { color: var(--muted); }
+#status-head { margin: 0; }
+ul { list-style: none; margin: 0; padding: 0; }
+#status-needs li { padding: .2rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#status-leads li { display: grid; grid-template-columns: .8rem 1fr auto; column-gap: .5rem; padding: .4rem .3rem;
+  border-bottom: 1px solid var(--line); }
+#status-leads li.live { cursor: pointer; }
+#status-leads li.live:focus { outline: 1px solid var(--fg); }
+#status-leads .dot { width: .6rem; height: .6rem; border-radius: 50%; align-self: center; background: var(--line); }
+#status-leads p { margin: 0; }
+#status-leads .who { font-weight: bold; overflow-wrap: anywhere; }
+#status-leads .line { grid-column: 2 / -1; color: var(--muted); overflow-wrap: anywhere; }

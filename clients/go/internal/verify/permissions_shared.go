@@ -43,6 +43,17 @@ func isEnvAssignToken(tok string) bool {
 	return i < len(tok) && tok[i] == '='
 }
 
+// leadingAssignments ports interpreter_parse.leading_assignments: how many
+// of tokens are leading NAME=value assignments. The parser, the allowlist
+// key and the write-path walk all use it, so they agree on the head (O13).
+func leadingAssignments(tokens []string) int {
+	i := 0
+	for i < len(tokens) && isEnvAssignToken(tokens[i]) {
+		i++
+	}
+	return i
+}
+
 // extractShellHead ports verify._extract_shell_head. Returns ("", false) for
 // lines that execute nothing (blank, comment-only, env-assignments only).
 func extractShellHead(stripped string) (string, bool) {
@@ -52,11 +63,14 @@ func extractShellHead(stripped string) (string, bool) {
 	if strings.HasPrefix(stripped, "#") {
 		return "", false
 	}
-	for _, tok := range strings.Fields(stripped) {
-		if isEnvAssignToken(tok) {
-			continue
-		}
-		return tok, true
+	// Split by shell rules, as ParseInterpreter does; unbalanced quotes fall
+	// back to whitespace words.
+	tokens, err := posixSplit(stripped)
+	if err != nil {
+		tokens = strings.Fields(stripped)
+	}
+	if i := leadingAssignments(tokens); i < len(tokens) {
+		return tokens[i], true
 	}
 	return "", false
 }

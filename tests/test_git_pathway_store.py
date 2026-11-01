@@ -61,8 +61,19 @@ def _initial_commit(repo: Path, *, trusted_signers: dict[str, str] | None = None
 
 
 def _pathway() -> CompiledPathway:
+    """A pathway as publish takes it: its public copy (no prompt text)."""
+    from opendaisugi.pathway_public import public_copy
+
+    return public_copy(_local_pathway(), embed=lambda _t: [0.1] * 4, embedding_model="test")
+
+
+def _local_pathway() -> CompiledPathway:
     env = Envelope(
-        generated_by="t", task="t", permissions=Permission(shell=True, shell_allowlist=["echo"])
+        generated_by="t",
+        task="t",
+        permissions=Permission(
+            shell=True, shell_allowlist=["echo"], file_read=["**"], file_write=["**"]
+        ),
     )
     plan = ActionPlan(
         source="t",

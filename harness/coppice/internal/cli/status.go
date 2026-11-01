@@ -51,11 +51,47 @@ func statusText(res map[string]any) string {
 		}
 	}
 
+	if m, ok := res["memory"].(map[string]any); ok {
+		b.WriteString(memoryText(m))
+	}
+
 	if ws, ok := res["detection_warnings"].([]any); ok && len(ws) > 0 {
 		fmt.Fprintln(&b, "\nagent detection warnings:")
 		for _, w := range ws {
 			fmt.Fprintf(&b, "  %v\n", w)
 		}
 	}
+	return b.String()
+}
+
+// memoryText renders the memory guard's part of server.status.
+func memoryText(m map[string]any) string {
+	var b strings.Builder
+	on := func(k string) bool { v, _ := m[k].(bool); return v }
+	if on("pane_scopes") {
+		fmt.Fprintf(&b, "memory: each pane in its own scope (high %v, max %v, swap %v)\n",
+			orDash(m["pane_high"]), orDash(m["pane_max"]), orDash(m["pane_swap_max"]))
+	} else {
+		fmt.Fprintln(&b, "memory: panes share the server's cgroup; one kill for memory takes every pane. Set [memory] pane_scope = \"on\".")
+	}
+	if on("recover_auto") {
+		fmt.Fprintln(&b, "recovery: ended panes come back by themselves")
+	} else {
+		fmt.Fprintln(&b, "recovery: off; an ended pane waits for pane resume")
+	}
+	if r, _ := m["recovery"].(string); r != "" {
+		fmt.Fprintf(&b, "recovery after the last restart: %s\n", r)
+	}
+	if on("pressure_held") {
+		fmt.Fprintln(&b, "MEMORY PRESSURE: over the warning level; no heavy job is granted")
+	}
+	if held, ok := m["held_panes"].([]any); ok && len(held) > 0 {
+		names := make([]string, len(held))
+		for i, h := range held {
+			names[i] = fmt.Sprint(h)
+		}
+		fmt.Fprintf(&b, "held down after three kills for memory: %s\n", strings.Join(names, ", "))
+	}
+	fmt.Fprintf(&b, "%s timers, %s kept prompts\n", formatNumber(m["timers"]), formatNumber(m["kept_prompts"]))
 	return b.String()
 }

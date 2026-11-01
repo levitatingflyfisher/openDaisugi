@@ -234,7 +234,7 @@ func FetchFile(url, digest, dest string, size *int64, env ModelEnv) error {
 		return &FetchError{Err: err}
 	}
 	req.Header.Set("Accept-Encoding", "identity")
-	req.Header.Set("User-Agent", "opendaisugi")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0")
 	resp, err := client.Do(req)
 	if err != nil {
 		return &FetchError{Err: err}

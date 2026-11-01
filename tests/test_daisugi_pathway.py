@@ -44,7 +44,9 @@ def _put_pathway(store):
     env = Envelope(
         generated_by="distilled",
         task="T",
-        permissions=Permission(shell=True, shell_allowlist=["find"]),
+        permissions=Permission(
+            shell=True, shell_allowlist=["find"], file_read=["**"], file_write=["**"]
+        ),
     )
     plan = ActionPlan(source="t", task="T", steps=[ShellStep(id="s1", command="find /tmp")])
     p = CompiledPathway(
@@ -96,10 +98,12 @@ async def test_tend_runs_distiller(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_adapt_plan_returns_adapted_or_falls_back(tmp_path, monkeypatch):
     from opendaisugi.pathway import PathwayMatch
+    from opendaisugi.pathway_local import store_pathway
 
     d = Daisugi(data_dir=tmp_path)
-    p = _put_pathway(d.pathway_store)
-    match = PathwayMatch(pathway=p, similarity=0.9)
+    p = _put_pathway(d.pathway_store).model_copy(update={"id": "pathway_m00000003"}, deep=True)
+    assert store_pathway(d.pathway_store, p) is None
+    match = PathwayMatch(pathway=d.pathway_store.get(p.id), similarity=0.9)
 
     # Stub the instructor client to return a new plan.
     adapted_plan = ActionPlan(
@@ -124,4 +128,28 @@ async def test_adapt_plan_returns_adapted_or_falls_back(tmp_path, monkeypatch):
 
     result = await d.adapt_plan(match, "find stale /var/tmp files")
     # Either the adapted plan or the template (on verify failure).
-    assert result.source in ("adapted", "t")
+    assert result is not None and result.source in ("adapted", "t")
+
+
+@pytest.mark.asyncio
+async def test_adapt_plan_works_from_the_local_body_and_without_one_gives_no_plan(tmp_path):
+    """Jack's Low (distill-pointers follow-up): a match from find() holds the
+    store's public row. The facade adapts the pathway's local body; a
+    pathway with no local body gives no plan, never the view's template."""
+    from opendaisugi.pathway import PathwayMatch
+    from opendaisugi.pathway_local import store_pathway
+
+    d = Daisugi(data_dir=tmp_path, model="test-model")
+    full = _put_pathway(d.pathway_store)  # a raw row: no local body
+    row = d.pathway_store.get(full.id)
+    assert await d.adapt_plan(PathwayMatch(pathway=row, similarity=0.9), "t") is None
+
+    kept = full.model_copy(update={"id": "pathway_m00000002"}, deep=True)
+    assert store_pathway(d.pathway_store, kept) is None
+    row = d.pathway_store.get(kept.id)
+    plan = await d.adapt_plan(
+        PathwayMatch(pathway=row, similarity=0.9), "find stale /var/tmp files"
+    )
+    # The model is not configured, so the fallback: the local body's template.
+    assert plan is not None and plan.source == "t"
+    assert [s.command for s in plan.steps] == ["find /tmp"]

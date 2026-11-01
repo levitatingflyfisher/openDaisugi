@@ -152,7 +152,9 @@ func scoped(abi int) uint64 {
 	return 0
 }
 
-var fileRights = uint64(accExecute | accWriteFile | accReadFile | accTruncate | accIoctlDev)
+// fileRights are the rights a rule on a non-directory may carry. The
+// connect right is among them: a socket grant names the socket file.
+var fileRights = uint64(accExecute | accWriteFile | accReadFile | accTruncate | accIoctlDev | accResolveUnx)
 
 const roRights = accExecute | accReadFile | accReadDir
 

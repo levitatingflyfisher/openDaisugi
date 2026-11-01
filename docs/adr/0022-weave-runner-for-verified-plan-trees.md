@@ -9,10 +9,10 @@
 ### The intent
 
 The owner, 2026-08-26, on what weave was for (recorded in
-`docs/plans/2026-09-24-omarchy/strategy-2026-09-26.md`, "What weave was for"): "the directed
-graph of distilled actions, each steps some of which are more deterministic and scripty and some
-of which are LLM based small model with constrained token grammar output and some of which are
-large very wide open bleeding edge", and "LLMs are esp good at ON THE FLY DSLs".
+`docs/plans/2026-09-24-omarchy/strategy-2026-09-26.md`, "What weave was for"): a directed graph
+of distilled actions. Some steps are close to plain scripts, some are small models whose output
+follows a constrained token grammar, and some are large frontier models. Models are good at
+small languages made up on the fly.
 
 `docs/harness/harness-designs.md`, Design C, gave weave a small grammar (`step`, `parallel`,
 `gate`, `on-fail`), control flow in code at zero model tokens, a model only at the leaves,
@@ -77,7 +77,7 @@ to the kernel predicate algebra. In weave a small-model step would write its out
 grammar, not free text. This helps only where the output is action-shaped: a sub-plan, a bind,
 or an envelope or policy edit. That output unfolds to kernel terms or typed steps, and `verify`
 and Z3 check it. Prose from a `task` step goes to the synthesizer, and a dialect does not make it
-checkable. This is the "constrained token grammar" in the owner's quote. No dialect code
+checkable. This is the constrained token grammar of the intent above. No dialect code
 exists. The only constrained model output today is `pathway_bind.Bindings`, a Pydantic schema.
 
 ### What exists and what is missing
@@ -144,7 +144,7 @@ then, make `--gate` the default in weave and sprig, so they fail closed.
 
 1. **Data flow between steps.** Today no step output reaches a later step; task outputs go only
    to the synthesizer (`orchestrator._task_step_prompt`). This is the injection boundary: a step
-   output never becomes a command. The owner's "graph of distilled actions" suggests data flows.
+   output never becomes a command. The owner's graph of distilled actions suggests data flows.
    Options: (a) outputs to the synthesizer only, as now; (b) typed data slots only, filled like a
    bind and verified again, never a capability; (c) free-text flow into later prompts, never
    into commands. **Recommendation: (b).** (c) lets a poisoned output steer a later model.

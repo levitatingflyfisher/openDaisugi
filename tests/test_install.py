@@ -47,7 +47,10 @@ def test_detect_hermes_by_dir(tmp_path):
     assert any(isinstance(r, HermesRuntime) for r in runtimes)
 
 
-def test_detect_returns_empty_when_nothing_present(tmp_path):
+def test_detect_returns_empty_when_nothing_present(tmp_path, monkeypatch):
+    # Detection also looks on PATH (codex, claude): an empty PATH, so a box
+    # that has them installed still tests "nothing present" (18 Nov).
+    monkeypatch.setenv("PATH", str(tmp_path / "no-bin"))
     assert detect_runtimes(home=tmp_path) == []
 
 
@@ -94,7 +97,9 @@ def test_install_adds_pretooluse_hook(tmp_path):
     commands = [
         h["command"] for entry in pre for h in entry.get("hooks", []) if h.get("type") == "command"
     ]
-    assert any("daisugi" in c and "hook" in c for c in commands)
+    # One PreToolUse hook: the warden, which also captures (cut card row 7).
+    assert len(pre) == 1
+    assert any("opendaisugi.warden" in c and " --captures-root " in c for c in commands)
 
 
 def test_install_no_longer_adds_session_start_hook(tmp_path):
@@ -102,7 +107,10 @@ def test_install_no_longer_adds_session_start_hook(tmp_path):
     (tmp_path / ".claude").mkdir()
     install(home=tmp_path, yes=True)
     settings = json.loads((tmp_path / ".claude" / "settings.json").read_text())
-    assert "SessionStart" not in settings.get("hooks", {})
+    # The pando layer's SessionStart hook gives a new chat the memory view; the
+    # old print-skill hook is not added.
+    commands = [h["command"] for e in settings["hooks"].get("SessionStart", []) for h in e["hooks"]]
+    assert commands and all(c.endswith(" pando hook") for c in commands)
 
 
 def test_install_idempotent_settings(tmp_path):
@@ -212,7 +220,8 @@ def test_install_result_lists_modified_files(tmp_path):
     assert any("settings.json" in str(f) for f in result.modified_files)
 
 
-def test_install_result_no_runtimes_detected(tmp_path):
+def test_install_result_no_runtimes_detected(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path / "no-bin"))  # codex may be installed on the box
     result = install(home=tmp_path, yes=True)
     assert result.modified_files == []
     assert "no supported" in result.summary.lower()
@@ -239,40 +248,67 @@ def test_install_step_carries_layer_and_target(tmp_path):
 from opendaisugi.install import ClaudeCodeRuntime
 
 
-def test_claude_install_symlinks_skill_to_agents_dir(tmp_path):
+def test_claude_install_puts_the_skill_in_claudes_own_skills_dir(tmp_path):
+    """Claude Code reads only ~/.claude/skills: a skill in ~/.agents/skills is
+    not in its skills list (ruling INS-4, checked live on 2.1.319)."""
     (tmp_path / ".claude").mkdir()
     ClaudeCodeRuntime().apply(tmp_path)
-    skill = tmp_path / ".agents" / "skills" / "opendaisugi-checklist"
-    assert skill.exists()
+    skill = tmp_path / ".claude" / "skills" / "opendaisugi-checklist"
     assert (skill / "SKILL.md").is_file()
+    assert not (tmp_path / ".agents").exists()
+
+
+def test_claude_install_ignores_an_agents_skills_dir(tmp_path):
+    """~/.agents/skills being there does not draw Claude's skill into it."""
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".agents" / "skills").mkdir(parents=True)
+    plan = ClaudeCodeRuntime().plan(tmp_path, {Layer.SKILL})
+    assert plan[0].target == tmp_path / ".claude" / "skills" / "opendaisugi-checklist"
+    ClaudeCodeRuntime().apply(tmp_path)
+    assert (tmp_path / ".claude" / "skills" / "opendaisugi-checklist" / "SKILL.md").is_file()
+    assert not (tmp_path / ".agents" / "skills" / "opendaisugi-checklist").exists()
+
+
+def test_claude_install_leaves_codexs_skill(tmp_path):
+    """With Codex there, a skill in ~/.agents/skills is Codex's."""
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".codex").mkdir()
+    theirs = tmp_path / ".agents" / "skills" / "opendaisugi-checklist"
+    theirs.mkdir(parents=True)
+    (theirs / "SKILL.md").write_text("codex's")
+    ClaudeCodeRuntime().apply(tmp_path, {Layer.SKILL})
+    assert (theirs / "SKILL.md").read_text() == "codex's"
+
+
+def test_claude_uninstall_leaves_codexs_skill(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".codex").mkdir()
+    CodexRuntime().apply(tmp_path, {Layer.SKILL})
+    ClaudeCodeRuntime().apply(tmp_path, {Layer.SKILL})
+    theirs = tmp_path / ".agents" / "skills" / "opendaisugi-checklist"
+    mine = tmp_path / ".claude" / "skills" / "opendaisugi-checklist"
+    assert theirs.exists() and mine.exists()
+    ClaudeCodeRuntime().reverse(tmp_path, {Layer.SKILL})
+    assert not mine.exists()
+    assert (theirs / "SKILL.md").is_file(), "the Claude uninstall removed Codex's skill"
+
+
+def test_claude_uninstall_removes_an_old_skill_when_there_is_no_codex(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    old = tmp_path / ".agents" / "skills" / "opendaisugi-checklist"
+    old.mkdir(parents=True)
+    mine = tmp_path / ".claude" / "skills" / "opendaisugi-checklist"
+    mine.mkdir(parents=True)
+    ClaudeCodeRuntime().reverse(tmp_path, {Layer.SKILL})
+    assert not old.exists() and not mine.exists()
 
 
 def test_claude_install_does_not_add_session_start(tmp_path):
     (tmp_path / ".claude").mkdir()
     ClaudeCodeRuntime().apply(tmp_path)
     settings = json.loads((tmp_path / ".claude" / "settings.json").read_text())
-    assert "SessionStart" not in settings.get("hooks", {})
-
-
-def test_claude_install_migrates_out_old_session_start(tmp_path):
-    claude = tmp_path / ".claude"
-    claude.mkdir()
-    (claude / "settings.json").write_text(
-        json.dumps(
-            {
-                "hooks": {
-                    "SessionStart": [
-                        {"hooks": [{"type": "command", "command": "daisugi install --print-skill"}]}
-                    ]
-                }
-            }
-        )
-    )
-    ClaudeCodeRuntime().apply(tmp_path)
-    settings = json.loads((claude / "settings.json").read_text())
-    ss = settings.get("hooks", {}).get("SessionStart", [])
-    cmds = [h["command"] for e in ss for h in e.get("hooks", [])]
-    assert "daisugi install --print-skill" not in cmds
+    commands = [h["command"] for e in settings["hooks"].get("SessionStart", []) for h in e["hooks"]]
+    assert commands and all(c.endswith(" pando hook") for c in commands)
 
 
 def test_claude_install_keeps_mcp_and_pretooluse(tmp_path):
@@ -283,7 +319,7 @@ def test_claude_install_keeps_mcp_and_pretooluse(tmp_path):
     settings = json.loads((tmp_path / ".claude" / "settings.json").read_text())
     pre = settings["hooks"]["PreToolUse"]  # hook stays in settings.json
     cmds = [h["command"] for e in pre for h in e.get("hooks", [])]
-    assert any("daisugi hook record" in c for c in cmds)
+    assert any(" --captures-root " in c for c in cmds)  # the warden hook captures
 
 
 # --- Task 9: shared instruction-file writer ----------------------------------
@@ -320,12 +356,12 @@ def test_codex_install_symlinks_skill(tmp_path):
     assert (skill / "SKILL.md").is_file()
 
 
-def test_codex_install_registers_mcp_in_toml(tmp_path):
+def test_codex_install_registers_mcp_in_toml(tmp_path, fake_daisugi_exe):
     (tmp_path / ".codex").mkdir()
     CodexRuntime().apply(tmp_path)
     toml_text = (tmp_path / ".codex" / "config.toml").read_text()
     assert "mcp_servers.opendaisugi" in toml_text
-    assert 'command = "daisugi"' in toml_text
+    assert f'command = "{fake_daisugi_exe}"' in toml_text
 
 
 def test_codex_install_is_idempotent(tmp_path):
@@ -387,11 +423,11 @@ def test_openclaw_symlinks_skill_into_workspace(tmp_path):
     assert (skill / "SKILL.md").is_file()
 
 
-def test_openclaw_registers_mcp_in_json(tmp_path):
+def test_openclaw_registers_mcp_in_json(tmp_path, fake_daisugi_exe):
     (tmp_path / ".openclaw" / "workspace").mkdir(parents=True)
     OpenClawRuntime().apply(tmp_path)
     cfg = json.loads((tmp_path / ".openclaw" / "openclaw.json").read_text())
-    assert cfg["mcp"]["servers"]["opendaisugi"]["command"] == "daisugi"
+    assert cfg["mcp"]["servers"]["opendaisugi"]["command"] == fake_daisugi_exe
 
 
 def test_openclaw_preserves_existing_keys(tmp_path):
@@ -446,10 +482,10 @@ from opendaisugi.install import uninstall
 def test_uninstall_removes_skill_and_mcp(tmp_path):
     (tmp_path / ".claude").mkdir()
     install(home=tmp_path, yes=True, runtimes=[ClaudeCodeRuntime()])
-    assert (tmp_path / ".agents" / "skills" / "opendaisugi-checklist").exists()
+    assert (tmp_path / ".claude" / "skills" / "opendaisugi-checklist").exists()
 
     uninstall(home=tmp_path, runtimes=[ClaudeCodeRuntime()])
-    assert not (tmp_path / ".agents" / "skills" / "opendaisugi-checklist").exists()
+    assert not (tmp_path / ".claude" / "skills" / "opendaisugi-checklist").exists()
     # MCP removed from ~/.claude.json (the file Claude actually reads)
     cj = json.loads((tmp_path / ".claude.json").read_text())
     assert "opendaisugi" not in cj.get("mcpServers", {})
@@ -476,9 +512,9 @@ def test_combined_install_all_harnesses(tmp_path):
     assert {"Claude Code", "Codex", "Hermes", "OpenClaw"} <= names
     res = install(home=tmp_path, yes=True, runtimes=rts)
     assert res.modified_files
-    # every harness got a skill. Claude + Codex both target the cross-vendor
-    # path so it's shared here — assert it directly (the old `or` short-circuited
-    # and never actually checked the second arm).
+    # Every harness got a skill, each where it reads one: Claude Code in its
+    # own skills dir, Codex in the cross-vendor one.
+    assert (tmp_path / ".claude" / "skills" / "opendaisugi-checklist" / "SKILL.md").is_file()
     assert (tmp_path / ".agents" / "skills" / "opendaisugi-checklist" / "SKILL.md").is_file()
     assert (
         tmp_path / ".hermes" / "skills" / "opendaisugi" / "opendaisugi-checklist" / "SKILL.md"
@@ -515,11 +551,11 @@ def test_select_runtimes_ambiguous_or_unknown_raises():
 # --- SGCM fix: Claude MCP lands in ~/.claude.json (settings.json is dead) ------
 
 
-def test_claude_mcp_goes_to_claude_json_not_settings(tmp_path):
+def test_claude_mcp_goes_to_claude_json_not_settings(tmp_path, fake_daisugi_exe):
     (tmp_path / ".claude").mkdir()
     ClaudeCodeRuntime().apply(tmp_path)
     cj = json.loads((tmp_path / ".claude.json").read_text())
-    assert cj["mcpServers"]["opendaisugi"]["command"] == "daisugi"
+    assert cj["mcpServers"]["opendaisugi"]["command"] == fake_daisugi_exe
     assert cj["mcpServers"]["opendaisugi"]["type"] == "stdio"
     settings = json.loads((tmp_path / ".claude" / "settings.json").read_text())
     assert "mcpServers" not in settings  # the dead file must stay clean
@@ -593,7 +629,7 @@ def test_uninstall_isolates_per_runtime_failures(tmp_path):
 
     res = uninstall(home=tmp_path, runtimes=[Boom(), ClaudeCodeRuntime()])
     # Claude still reversed despite Boom failing first in the loop
-    assert not (tmp_path / ".agents" / "skills" / "opendaisugi-checklist").exists()
+    assert not (tmp_path / ".claude" / "skills" / "opendaisugi-checklist").exists()
     assert "Boom" in res.summary  # failure surfaced, not swallowed silently
 
 
@@ -712,6 +748,8 @@ from opendaisugi.install import _backup
 def test_hermes_apply_no_bak_on_idempotent_rerun(tmp_path):
     (tmp_path / ".hermes").mkdir()
     HermesRuntime().apply(tmp_path)
+    for old in (tmp_path / ".hermes").glob("config.yaml.bak*"):
+        old.unlink()  # the first run writes config.yaml twice: the pando layer backs up the first write
     HermesRuntime().apply(tmp_path)  # idempotent
     assert list((tmp_path / ".hermes").glob("config.yaml.bak*")) == []
 
@@ -876,3 +914,30 @@ def test_patch_hermes_config_does_not_clobber_unparseable_file(tmp_path):
     assert result == []
     assert cp.read_text() == original
     assert any("not valid YAML" in str(x.message) for x in caught)
+
+
+# --- INS-4: a home where Claude Code never ran --------------------------------
+
+
+def test_claude_install_refuses_a_home_where_claude_code_never_ran(tmp_path):
+    """Claude Code makes ~/.claude on its first run. Install never makes it:
+    with none, the runtime fails before any write. Without this check the
+    skill step would make ~/.claude and the rest would install into it."""
+    with _pytest.raises(RuntimeError, match="Claude Code has not run yet") as err:
+        ClaudeCodeRuntime().apply(tmp_path)
+    assert f"({tmp_path / '.claude'} is missing)" in str(err.value)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_install_names_the_claude_code_that_never_ran_and_writes_nothing(tmp_path):
+    res = install(home=tmp_path, yes=True, runtimes=[ClaudeCodeRuntime()])
+    assert "Claude Code: Claude Code has not run yet" in res.summary
+    assert res.modified_files == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_check_holds_for_every_component_list(tmp_path):
+    for layer in Layer:
+        with _pytest.raises(RuntimeError, match="Claude Code has not run yet"):
+            ClaudeCodeRuntime().apply(tmp_path, {layer})
+    assert list(tmp_path.iterdir()) == []

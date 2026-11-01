@@ -1,0 +1,13 @@
+{"type":"user","timestamp":"2026-11-14T10:00:00.000Z","message":{"role":"user","content":"fix the reader page count"}}
+{"type":"assistant","timestamp":"2026-11-14T10:00:02.000Z","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls x"}}]}}
+{"type":"user","timestamp":"2026-11-14T10:00:04.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}
+{"type":"user","timestamp":"2026-11-14T10:01:00.000Z","message":{"role":"user","content":"meta words"},"isMeta":true}
+{"type":"user","timestamp":"2026-11-14T10:02:00.000Z","message":{"role":"user","content":"a sidechain prompt"},"isSidechain":true}
+{"type":"user","timestamp":"2026-11-14T10:03:00.000Z","message":{"role":"user","content":"<command-name>/clear</command-name>"}}
+{"type":"user","timestamp":"2026-11-14T10:04:00.000Z","message":{"role":"user","content":"<system-reminder>hook text</system-reminder>"}}
+{"type":"user","timestamp":"2026-11-14T10:05:00.000Z","message":{"role":"user","content":"<task-notification>a helper ended</task-notification>"}}
+{"type":"user","timestamp":"2026-11-14T10:06:00.000Z","message":{"role":"user","content":[{"type":"text","text":"   "}]}}
+{"type":"user","timestamp":"2026-11-14T10:10:00.000Z","message":{"role":"user","content":[{"type":"text","text":"<cross-session-message from=\"uds:/tmp/x.sock\" from-name=\"steward\">\nwrite the tend page\n</cross-session-message>\n\nThis came from another Claude session"}]}}
+{"type":"summary","summary":"not a row of the chat"}
+not an object
+{broken

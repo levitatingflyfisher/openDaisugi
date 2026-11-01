@@ -2,7 +2,8 @@
 // floor. One row for each machine: an online dot, its name, its system, and
 // under it the profiles that point at it with how fast each answers. It has
 // no button that changes anything: adding a box and the access rules stay
-// in Tailscale's own console. The pure rules come first; mountMachines
+// in Tailscale's own console. Under the machines it shows the allotment of
+// each GPU: who holds it, who waits, and when it is next free. The pure rules come first; mountMachines
 // draws them over the floor as a panel, which is a bottom sheet on a phone
 // (the .panel rules of app.css).
 
@@ -35,23 +36,12 @@ export function seenText(iso) {
   return 'last seen ' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
 }
 
-// poolText is how an entry of a worker pool reads: its pool and name, how
-// many of its slots run, and its state. A cooling entry says until when and
-// why, so a machine that does not answer shows here.
-export function poolText(e) {
-  const state = String(e.state || 'free');
-  let text = String(e.pool || '') + '/' + String(e.name || '') + ': ' + Number(e.running || 0) + ' of ' + Number(e.slots || 1) + ' slots, ' + state;
-  if (state === 'cooling' && e.until) text += ' until ' + String(e.until).slice(11, 16) + ' UTC';
-  if (e.reason) text += ' (' + String(e.reason) + ')';
-  return text;
-}
-
 // describe turns a floor.machines reply into what the panel draws:
 // {line, note, rows}. line is the one sentence a tailscale that is absent
 // or off gets, with rows empty. note says the profiles were not known.
 // A null reply is the server not answering.
 export function describe(reply) {
-  if (!reply || typeof reply !== 'object') return { line: UNKNOWN, note: '', rows: [], pools: [] };
+  if (!reply || typeof reply !== 'object') return { line: UNKNOWN, note: '', rows: [] };
   const line = reply.tailscale === 'ok' ? '' : String(reply.line || UNKNOWN);
   const rows = (Array.isArray(reply.machines) ? reply.machines : []).map((m) => {
     const profiles = (Array.isArray(m.profiles) ? m.profiles : []).map((p) => ({
@@ -64,8 +54,73 @@ export function describe(reply) {
       seen: m.online ? '' : seenText(m.last_seen), profiles, voice, speak,
     };
   });
-  const pools = (Array.isArray(reply.pools) ? reply.pools : []).map((e) => ({ text: poolText(e), down: e.state === 'cooling' }));
-  return { line, note: reply.profiles_line ? String(reply.profiles_line) : '', rows, pools };
+  return { line, note: reply.profiles_line ? String(reply.profiles_line) : '', rows };
+}
+
+// NO_LEASE is the line under a card that nobody holds and nobody waits for.
+export const NO_LEASE = 'No lease.';
+
+// WHY says why a next release is known, in the panel's words.
+const WHY = { yield: 'end of a grace', declared: 'declared', max_hold: 'max hold' };
+
+// durText is a time in seconds in the largest unit that fits: seconds
+// under a minute, minutes under an hour, then hours and minutes.
+export function durText(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds)) || 0);
+  if (s < 60) return s + ' s';
+  if (s < 3600) return Math.floor(s / 60) + ' min';
+  const m = Math.floor((s % 3600) / 60);
+  return Math.floor(s / 3600) + ' h' + (m ? ' ' + m + ' min' : '');
+}
+
+// who is the owner of a lease or a waiter and, when it gave one, its
+// label. The owner is what the server proved; the label is free text.
+function who(x) {
+  return [String(x.owner || ''), String(x.holder || '')].filter(Boolean).join(' · ');
+}
+
+function leaseLine(l) {
+  const yielding = l.state === 'yielding';
+  let time = durText(l.held_s);
+  if (yielding) time = 'held ' + time + ', ' + durText(l.grace_s) + ' of grace left';
+  else if (Number(l.estimate_s) > 0) time += ' of ' + durText(l.estimate_s) + ' declared';
+  if (!yielding && l.yield === 'hold') time += ', hold';
+  return { text: [yielding ? 'Yielding' : 'Held', String(l.band || ''), who(l), time].join(' · '), down: yielding };
+}
+
+function waiterLine(w) {
+  const time = durText(w.wait_s) + (w.floored ? ', has the floor' : '');
+  return { text: ['Waiting ' + Number(w.position || 0), String(w.band || ''), who(w), time].join(' · '), down: false };
+}
+
+// describeAllotment turns an allotment.status reply into what the panel
+// draws: {cards, notes}. Each card is {head, lines}: who holds it, who
+// waits in the order of service, what is loaded with no lease, and when
+// it is next free. A server with no ledger, a refusal and a reply of
+// another shape draw nothing: the block is extra, never an error.
+export function describeAllotment(reply) {
+  const none = { cards: [], notes: [] };
+  if (!reply || typeof reply !== 'object' || reply.refused || !Array.isArray(reply.cards)) return none;
+  const notes = (Array.isArray(reply.notes) ? reply.notes : []).map(String);
+  const cards = reply.cards.map((c) => {
+    const loaded = (Array.isArray(c.loaded) ? c.loaded : []).map((m) => String(m.model || '')).filter(Boolean);
+    const source = c.resident_source ? ' (' + String(c.resident_source) + ')' : '';
+    const head = [
+      [String(c.host || ''), 'gpu', String(c.gpu || '')].filter(Boolean).join(' '),
+      (Number(c.vram_total_mb || 0) / 1024).toFixed(1) + ' GB',
+      (loaded.length ? 'loaded ' + loaded.join(', ') : 'nothing loaded') + source,
+    ].join(' · ');
+    const leases = Array.isArray(c.leases) ? c.leases : [];
+    const queue = Array.isArray(c.queue) ? c.queue : [];
+    const lines = [...leases.map(leaseLine), ...queue.map(waiterLine)];
+    const stray = (Array.isArray(c.unleased) ? c.unleased : []).map((m) => String(m.model || '')).filter(Boolean);
+    if (stray.length) lines.push({ text: 'Loaded with no lease: ' + stray.join(', '), down: false });
+    if (leases.length === 0 && queue.length === 0) lines.unshift({ text: NO_LEASE, down: false });
+    else if (c.next_release_s === null || c.next_release_s === undefined) lines.push({ text: 'Next release: not known', down: false });
+    else lines.push({ text: 'Next release: in about ' + durText(c.next_release_s) + ' (' + (WHY[c.next_release_why] || 'not known why') + ')', down: false });
+    return { head, lines };
+  });
+  return { cards, notes };
 }
 
 function make(tag, className, text) {
@@ -101,11 +156,26 @@ export function paintMachines(list, view) {
     li.append(ul);
     list.append(li);
   }
-  if (view.pools && view.pools.length > 0) {
-    const li = make('li', 'machine pools');
-    li.append(make('div', 'machine-head', 'Worker pools'));
+}
+
+// paintAllotment draws the cards of describeAllotment(...) under the
+// machines. It adds to what paintMachines drew, so it is called after it.
+// Every value is set as text, never as markup: a holder's label is free
+// text an agent wrote.
+export function paintAllotment(list, view) {
+  for (const c of view.cards) {
+    const li = make('li', 'machine allotment');
+    li.append(make('div', 'machine-head', c.head));
     const ul = make('ul', 'machine-profiles');
-    for (const p of view.pools) ul.append(make('li', 'machine-profile ' + (p.down ? 'down' : 'up'), p.text));
+    for (const l of c.lines) ul.append(make('li', 'machine-profile ' + (l.down ? 'down' : 'up'), l.text));
+    li.append(ul);
+    list.append(li);
+  }
+  if (view.notes.length > 0) {
+    const li = make('li', 'machine allotment');
+    li.append(make('div', 'machine-head', 'GPU allotment'));
+    const ul = make('ul', 'machine-profiles');
+    for (const n of view.notes) ul.append(make('li', 'muted machine-none', n));
     li.append(ul);
     list.append(li);
   }
@@ -123,11 +193,15 @@ export function mountMachines(d) {
   const cancel = d.cancel || ((id) => clearTimeout(id));
   let shown = false;
   let timer = null;
-  let busy = false;
+  let inflight = null;
   const stop = () => { if (timer !== null) { cancel(timer); timer = null; } };
-  const read = async () => {
-    if (busy) return;
-    busy = true;
+  // One read runs at a time. A caller that asks while one is in flight
+  // gets that same read, so awaiting read() always means the panel is drawn.
+  const read = () => {
+    if (!inflight) inflight = readOnce().finally(() => { inflight = null; });
+    return inflight;
+  };
+  const readOnce = async () => {
     stop();
     let view;
     try {
@@ -136,14 +210,22 @@ export function mountMachines(d) {
       view = describe(null);
       d.line.title = (e && e.message) || '';
     }
-    busy = false;
+    // The ledger of the GPUs is read with the machines. A server that
+    // lacks the verb, or is not the arbiter, simply shows no block.
+    let allot = null;
+    try {
+      allot = await d.rpc('allotment.status', {});
+    } catch (e) {
+      allot = null;
+    }
     if (!shown) return;
     d.line.textContent = view.line;
     d.line.hidden = view.line === '';
     d.note.textContent = view.note;
     d.note.hidden = view.note === '';
     paintMachines(d.list, view);
-    if (view.rows.length === 0 && view.pools.length === 0 && view.line === '') {
+    paintAllotment(d.list, describeAllotment(allot));
+    if (view.rows.length === 0 && view.line === '') {
       d.line.textContent = 'This tailnet lists no machines.';
       d.line.hidden = false;
     }

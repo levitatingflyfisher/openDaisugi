@@ -323,7 +323,7 @@ def test_a_structured_call_sends_the_exact_request(fake):
         "accept": "application/json",
         "accept-encoding": "identity",
         "content-type": "application/json",
-        "user-agent": "opendaisugi",
+        "user-agent": llm_client.USER_AGENT,
         "anthropic-version": "2023-06-01",
         "x-api-key": "sk-test",
     }.items():

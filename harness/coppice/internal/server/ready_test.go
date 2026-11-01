@@ -33,7 +33,7 @@ func trustScreen(t *testing.T) string {
 const promptBox = `────────────────────\n❯ \n────────────────────\n`
 
 // readyServer is a server with the pane and agent verbs and the manifest
-// tick, which turns the prompt gate on.
+// tick, which turns the prompt warden on.
 func readyServer(t *testing.T) *Server {
 	t.Helper()
 	s, set := newDetectServer(t)
@@ -44,11 +44,11 @@ func readyServer(t *testing.T) *Server {
 
 // startFake starts a pty pane labelled "fake" that runs script under bash,
 // with harness as its harness. It answers the pane id.
-// gate is a file the test makes once the fake may go on to its next
+// warden is a file the test makes once the fake may go on to its next
 // screen. A fake that waits for it, in place of a fixed sleep, never
 // reaches that screen before the test sent what it means to send while
 // the pane is still loading, however slow the run.
-func gate(t *testing.T) (wait string, open func()) {
+func warden(t *testing.T) (wait string, open func()) {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "go")
 	return `until [ -e '` + p + `' ]; do sleep 0.05; done; `, func() {
@@ -161,7 +161,7 @@ func TestAPromptWaitsWhileThePaneStartsAndGoesWhenReady(t *testing.T) {
 // agent.prompt to a pty pane goes through the same queue, and says so.
 func TestAgentPromptIsQueuedToo(t *testing.T) {
 	s := readyServer(t)
-	wait, open := gate(t)
+	wait, open := warden(t)
 	id := startFake(t, s, "claude", `stty -echo; echo loading; `+wait+
 		`printf '`+promptBox+`'; read x; echo "GOT $x"; sleep 10`)
 	got := call(t, s, map[string]any{"id": "p", "cmd": "agent.prompt", "pane": id, "text": "hi there"})
@@ -176,17 +176,31 @@ func TestAgentPromptIsQueuedToo(t *testing.T) {
 	waitScreen(t, s, id, "GOT hi there")
 }
 
-// A prompt to a pane on its trust screen is refused, and nothing reaches
-// the pane: an Enter there would answer the question.
+// A prompt to a pane on its trust screen is held for a sender that is not
+// the person, and nothing reaches the pane: an Enter there would answer
+// the question. The person at the pane gets the refusal, which names the
+// fix.
 func TestAPromptToAPaneOnAQuestionIsRefused(t *testing.T) {
 	s := readyServer(t)
 	id := startFake(t, s, "claude", showTrust(t, `stty -echo; read x; echo "ANSWERED $x"; sleep 10`))
 	waitManifest(t, s, id, proto.StateBlocked)
-	want := fmt.Sprintf(TrustQuestionRefusal, "fake", id)
 	for _, cmd := range []string{"pane.send_text", "agent.prompt"} {
 		got := call(t, s, map[string]any{"id": "p", "cmd": cmd, "pane": id, "text": "hello"})
-		if got.OK || got.Error.Code != proto.ErrBadRequest || got.Error.Message != want {
-			t.Fatalf("%s reply = %+v, want the refusal %q", cmd, got, want)
+		heldReply(t, cmd, respMap(t, got))
+	}
+	send, next, stop := stream(t, s)
+	defer stop()
+	send(fmt.Sprintf(`{"id":"at","cmd":"pane.attach","pane":%q}`, id))
+	if r := heldReplyTo(t, next, "at"); r["ok"] != true {
+		t.Fatalf("attach: %v", r)
+	}
+	want := fmt.Sprintf(TrustQuestionRefusal, "fake", id)
+	for _, cmd := range []string{"pane.send_text", "agent.prompt"} {
+		send(fmt.Sprintf(`{"id":"q","cmd":%q,"pane":%q,"text":"hello"}`, cmd, id))
+		r := heldReplyTo(t, next, "q")
+		e, _ := r["error"].(map[string]any)
+		if r["ok"] != false || e["code"] != "bad_request" || e["message"] != want {
+			t.Fatalf("%s from the person = %v, want the refusal %q", cmd, r, want)
 		}
 	}
 	time.Sleep(300 * time.Millisecond)
@@ -195,22 +209,28 @@ func TestAPromptToAPaneOnAQuestionIsRefused(t *testing.T) {
 	}
 }
 
-// Raw text and keys are the owner's own keys. They pass a question on the
-// screen, never queued and never refused.
+// Raw text and keys from the person at the pane pass a question on the
+// screen, never queued and never refused. From anyone else they are held.
 func TestRawKeysPassThroughAQuestion(t *testing.T) {
 	s := readyServer(t)
 	id := startFake(t, s, "claude", showTrust(t, `stty -echo; read x; echo "ANSWERED $x"; sleep 10`))
 	waitManifest(t, s, id, proto.StateBlocked)
-	got := call(t, s, map[string]any{"id": "p", "cmd": "pane.send_text", "pane": id, "text": "ab", "enter": false})
-	if !got.OK {
-		t.Fatalf("raw send_text: %+v", got.Error)
+	got := call(t, s, map[string]any{"id": "o", "cmd": "pane.send_keys", "pane": id, "keys": []string{"enter"}})
+	heldReply(t, "an unattached Enter", respMap(t, got))
+	send, next, stop := stream(t, s)
+	defer stop()
+	send(fmt.Sprintf(`{"id":"at","cmd":"pane.attach","pane":%q}`, id))
+	if r := heldReplyTo(t, next, "at"); r["ok"] != true {
+		t.Fatalf("attach: %v", r)
 	}
-	if res, _ := got.Result.(map[string]any); res["queued"] != nil {
-		t.Fatalf("raw text was queued: %v", res)
+	send(fmt.Sprintf(`{"id":"t","cmd":"pane.send_text","pane":%q,"text":"ab","enter":false}`, id))
+	r := heldReplyTo(t, next, "t")
+	if res, _ := r["result"].(map[string]any); r["ok"] != true || res["queued"] != nil || res["held"] != nil {
+		t.Fatalf("raw send_text: %v", r)
 	}
-	got = call(t, s, map[string]any{"id": "k", "cmd": "pane.send_keys", "pane": id, "keys": []string{"c", "enter"}})
-	if !got.OK {
-		t.Fatalf("send_keys: %+v", got.Error)
+	send(fmt.Sprintf(`{"id":"k","cmd":"pane.send_keys","pane":%q,"keys":["c","enter"]}`, id))
+	if r := heldReplyTo(t, next, "k"); r["ok"] != true {
+		t.Fatalf("send_keys: %v", r)
 	}
 	waitScreen(t, s, id, "ANSWERED abc")
 }
@@ -277,7 +297,7 @@ func TestAnIdlePaneGetsThePromptAtOnceAfterTheSettle(t *testing.T) {
 // Several queued prompts go in the order they came.
 func TestQueuedPromptsGoInOrder(t *testing.T) {
 	s := readyServer(t)
-	wait, open := gate(t)
+	wait, open := warden(t)
 	id := startFake(t, s, "claude", `stty -echo; echo loading; `+wait+
 		`for i in 1 2 3; do clear; printf '`+promptBox+`'; read x; echo "GOT$i $x"; sleep 0.5; done; sleep 10`)
 	for _, w := range []string{"first", "second", "third"} {
@@ -300,7 +320,7 @@ func TestAQuestionWhilePromptsWaitHoldsThem(t *testing.T) {
 	if err := os.WriteFile(f, []byte(trustScreen(t)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	wait, open := gate(t)
+	wait, open := warden(t)
 	id := startFake(t, s, "claude", `stty -echo; echo loading; `+wait+`clear; cat `+f+`; `+
 		`if read -t 2 early; then echo "EARLY $early"; fi; clear; printf '`+promptBox+`'; read x; echo "GOT $x"; sleep 10`)
 	got := call(t, s, map[string]any{"id": "p", "cmd": "pane.send_text", "pane": id, "text": "held"})
@@ -416,7 +436,7 @@ func TestTheSecondEnterGoesAtMostOnce(t *testing.T) {
 // manifest, the queue holds. It never sends blind.
 func TestAQueueHoldsWhenItCannotReadTheScreen(t *testing.T) {
 	s := readyServer(t)
-	wait, open := gate(t)
+	wait, open := warden(t)
 	id := startFake(t, s, "claude", `stty -echo; echo loading; `+wait+
 		`printf '`+promptBox+`'; read x; echo "GOT $x"; sleep 10`)
 	got := call(t, s, map[string]any{"id": "p", "cmd": "pane.send_text", "pane": id, "text": "blind"})
@@ -535,30 +555,54 @@ func TestNoManifestMeansTodaysBehaviour(t *testing.T) {
 }
 
 // pane.run to a harness pane follows the prompt rules: refused on a
-// question with nothing typed, and queued while the pane starts.
+// question with nothing typed when the person sends it, held when anyone
+// else does, and queued while the pane starts.
 func TestPaneRunFollowsThePromptRules(t *testing.T) {
 	s := readyServer(t)
 	id := startFake(t, s, "claude", showTrust(t, `stty -echo; read x; echo "ANSWERED $x"; sleep 10`))
 	waitManifest(t, s, id, proto.StateBlocked)
 	want := fmt.Sprintf(TrustQuestionRefusal, "fake", id)
+	got := call(t, s, map[string]any{"id": "r", "cmd": "pane.run", "pane": id, "line": "make test"})
+	heldReply(t, "an unattached pane.run", respMap(t, got))
+	send, next, stop := stream(t, s)
+	defer stop()
+	send(fmt.Sprintf(`{"id":"at","cmd":"pane.attach","pane":%q}`, id))
+	if r := heldReplyTo(t, next, "at"); r["ok"] != true {
+		t.Fatalf("attach: %v", r)
+	}
 	for _, line := range []string{"make test", ""} {
-		got := call(t, s, map[string]any{"id": "r", "cmd": "pane.run", "pane": id, "line": line})
-		if got.OK || got.Error.Code != proto.ErrBadRequest || got.Error.Message != want {
-			t.Fatalf("pane.run %q on a question = %+v, want the refusal", line, got)
+		send(fmt.Sprintf(`{"id":"r","cmd":"pane.run","pane":%q,"line":%q}`, id, line))
+		r := heldReplyTo(t, next, "r")
+		e, _ := r["error"].(map[string]any)
+		if r["ok"] != false || e["code"] != "bad_request" || e["message"] != want {
+			t.Fatalf("pane.run %q on a question = %v, want the refusal", line, r)
 		}
 	}
-	time.Sleep(300 * time.Millisecond)
-	if text := screenOf(t, s, id); strings.Contains(text, "ANSWERED") {
+	// The fake reads one line and prints it as ANSWERED. A refused or held
+	// line that had reached the pane would be that line, so answering with
+	// the person's keys and reading the answer back shows it did not.
+	send(fmt.Sprintf(`{"id":"a","cmd":"pane.send_keys","pane":%q,"keys":["1","enter"]}`, id))
+	if r := heldReplyTo(t, next, "a"); r["ok"] != true {
+		t.Fatalf("send_keys: %v", r)
+	}
+	if text := waitScreen(t, s, id, "ANSWERED 1"); strings.Contains(text, "ANSWERED make test") {
 		t.Fatalf("a refused pane.run reached the pane:\n%s", text)
 	}
 
+	// The fake holds its input box back until the test writes go, then looks
+	// for a line that arrived early.
+	goFile := filepath.Join(t.TempDir(), "go")
 	id2 := startFake(t, s, "claude", `stty -echo; echo loading; `+
-		`if read -t 1.5 early; then echo "EARLY $early"; fi; `+
+		`while [ ! -e `+goFile+` ]; do sleep 0.05; done; `+
+		`if read -t 0.01 early; then echo "EARLY $early"; fi; `+
 		`printf '`+promptBox+`'; read x; echo "GOT $x"; sleep 10`)
-	got := call(t, s, map[string]any{"id": "r", "cmd": "pane.run", "pane": id2, "line": "make test"})
+	got = call(t, s, map[string]any{"id": "r", "cmd": "pane.run", "pane": id2, "line": "make test"})
 	res, _ := got.Result.(map[string]any)
 	if !got.OK || res["queued"] != float64(1) || res["note"] != "queued until fake is ready" {
 		t.Fatalf("pane.run while starting = %+v, want queued", got)
+	}
+	if err := os.WriteFile(goFile, nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	text := waitScreen(t, s, id2, "GOT make test")
 	if strings.Contains(text, "EARLY") {
@@ -696,8 +740,8 @@ func TestTrustRefusesAnotherScreen(t *testing.T) {
 	}
 }
 
-// A pane connection, such as the foreman, gets the same refusal for a
-// prompt to a pane on a question, and may not answer the trust screen.
+// A pane connection, such as the steward, has its prompt to a pane on a
+// question held, and may not answer the trust screen.
 func TestAPaneGetsTheQuestionRefusalAndCannotTrust(t *testing.T) {
 	s := readyServer(t)
 	id := startFake(t, s, "claude", showTrust(t, `stty -echo; read x; echo "ANSWERED $x"; sleep 10`))
@@ -705,14 +749,10 @@ func TestAPaneGetsTheQuestionRefusalAndCannotTrust(t *testing.T) {
 	send, next, stop := streamFacts(t, s, &peerFacts{checked: true, pane: true, paneID: "w1:p99"})
 	defer stop()
 	send(`{"id":"1","cmd":"agent.prompt","pane":"` + id + `","text":"hello"}`)
+	heldReply(t, "agent.prompt from a pane", next())
+	send(`{"id":"2","cmd":"pane.trust","pane":"` + id + `"}`)
 	r := next()
 	e, _ := r["error"].(map[string]any)
-	if r["ok"] != false || e["message"] != fmt.Sprintf(TrustQuestionRefusal, "fake", id) {
-		t.Fatalf("agent.prompt from a pane = %v, want the question refusal", r)
-	}
-	send(`{"id":"2","cmd":"pane.trust","pane":"` + id + `"}`)
-	r = next()
-	e, _ = r["error"].(map[string]any)
 	if r["ok"] != false || e["code"] != "unauthorized" || e["message"] != TrustRefusal {
 		t.Fatalf("pane.trust from a pane = %v, want %q", r, TrustRefusal)
 	}

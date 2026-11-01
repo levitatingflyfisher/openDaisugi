@@ -1,0 +1,26 @@
+# The meta-job: turn a step of a repeated job into a script.
+#
+# daisugi runs this job's `write-script` step when it tries to promote an llm
+# step of another job (`daisugi job improve`). It puts the request file in
+# place first, then replays the script the model wrote against the stored
+# runs and swaps it in only when every output matches. The replay and the
+# swap are daisugi's own code; each run's record lists them as steps too.
+#
+# This is a job like any other. Its runs are kept in runs/, and its own llm
+# step is checked by the same rule.
+
+name: meta-convert
+description: Write a script that does what an llm step of another job did in its stored runs.
+given:
+  - data/{date}/request.json
+steps:
+  - id: write-script
+    kind: llm
+    depends_on: []
+    prompt: prompts/write-script.md
+    schema: schemas/script.schema.json
+    inputs:
+      - data/{date}/request.json
+    outputs:
+      - data/{date}/script.json
+    why: Writing a program is judgment. The replay decides whether it is right.

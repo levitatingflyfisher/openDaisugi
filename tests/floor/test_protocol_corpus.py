@@ -38,6 +38,36 @@ from tests.floor.protocol_match import (
 
 CORPUS = REPO_ROOT / "harness" / "coppice" / "testdata" / "protocol"
 
+# What the corpus server's allotment policy source says: the default policy
+# and one card, as allotment.jsonl's header and the protocol README require.
+# The same text as corpusAllotmentConfig in
+# harness/coppice/internal/proto/conformance_test.go.
+CORPUS_ALLOTMENT_CONFIG = (
+    '{"mode":"on","policy":{},"cards":[{"host":"box","gpu":"0","endpoint":"",'
+    '"backend":"ollama","vram_total_mb":10000,"models":[]}]}'
+)
+
+
+def coppice_server_env(data_dir: Path) -> dict[str, str]:
+    """The server reads its allotment policy by running `daisugi allotment
+    config --json`. Left to PATH, that is whatever daisugi this machine has
+    installed: one with no allotment fails every case, and a current one
+    describes this machine's own card. So the server gets a stand-in, as the
+    Go replay's fakeDaisugi does, that prints the corpus policy and refuses
+    every other command the way a binary that lacks it does."""
+    config = data_dir / "allotment-config.json"
+    config.write_text(CORPUS_ALLOTMENT_CONFIG, encoding="utf-8")
+    fake = data_dir / "daisugi"
+    fake.write_text(
+        "#!/bin/sh\n"
+        f"if [ \"$*\" = 'allotment config --json' ]; then cat '{config}'; exit 0; fi\n"
+        'echo "$1 is not in this binary yet." >&2\n'
+        "exit 2\n",
+        encoding="utf-8",
+    )
+    fake.chmod(0o700)
+    return {"COPPICE_DAISUGI_BIN": str(fake)}
+
 
 @dataclass(frozen=True)
 class Case:

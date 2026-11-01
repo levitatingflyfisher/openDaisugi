@@ -134,6 +134,9 @@ func Rows(path, home string) (rows []Row, unknown []string, cfg Config, err erro
 			}
 			continue
 		}
+		if f.Name == "default_profile" && !present {
+			continue
+		}
 		val, source := defs[f.Name], "default"
 		if present {
 			d, derr := dumped(v, f.Type)

@@ -65,7 +65,7 @@ def configured_backend_name() -> str | None:
     return named or None
 
 
-def resolve_backend(backend: str | None = None) -> str:
+def resolve_backend(backend: str | None = None, *, model: str | None = None) -> str:
     """Return the active LLM backend name.
 
     Priority: the explicit ``backend=`` argument, then the
@@ -100,13 +100,15 @@ def resolve_backend(backend: str | None = None) -> str:
             resolved = configured_backend(DEFAULT_DATA_DIR / "config.yaml")
         except Exception:  # noqa: BLE001 - a broken config must not break backend choice
             resolved = None
-    resolved = resolved or _auto_backend()
+    resolved = resolved or _auto_backend(model=model)
     if resolved.strip() == RENAMED_BACKEND:
         raise LLMNotConfigured(RENAMED_BACKEND_TEXT)
     return resolved
 
 
-def _auto_backend(env: "Mapping[str, str] | None" = None, *, which=None) -> str:
+def _auto_backend(
+    env: "Mapping[str, str] | None" = None, *, which=None, model: str | None = None
+) -> str:
     """Pick a working backend when nothing names one.
 
     ``env`` defaults to the process env and ``which`` to ``shutil.which``,
@@ -115,6 +117,10 @@ def _auto_backend(env: "Mapping[str, str] | None" = None, *, which=None) -> str:
     """
     env = os.environ if env is None else env
     which = shutil.which if which is None else which
+    # A model on the HTTP wire (Ollama, OpenAI-compatible) can only be served
+    # over HTTP: `claude -p` would answer with a Claude model instead.
+    if model is not None and model.startswith(HTTP_WIRE_PREFIXES):
+        return "api"
     if env.get("ANTHROPIC_API_KEY") or env.get("ANTHROPIC_AUTH_TOKEN"):
         return "api"
     if which("claude"):
@@ -123,6 +129,9 @@ def _auto_backend(env: "Mapping[str, str] | None" = None, *, which=None) -> str:
 
 
 _ANTHROPIC_PREFIXES = ("anthropic/", "claude")
+
+# Model names served only over the HTTP wire (llm_client.resolve_wire).
+HTTP_WIRE_PREFIXES = ("ollama/", "ollama_chat/", "openai/")
 
 
 def preflight(
@@ -144,7 +153,7 @@ def preflight(
     """
     which = shutil.which if which is None else which
     env = os.environ if env is None else env
-    resolved = resolve_backend(backend)
+    resolved = resolve_backend(backend, model=model)
     if resolved == "api":
         anthropic = model is None or model.startswith(_ANTHROPIC_PREFIXES)
         has_key = bool(env.get("ANTHROPIC_API_KEY") or env.get("ANTHROPIC_AUTH_TOKEN"))

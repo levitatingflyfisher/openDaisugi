@@ -18,5 +18,33 @@ if [ "$1 $2 $3 $4" = "agent-profiles bundle --fd 3" ]; then
   cat "$FAKE_BUNDLE_FILE" >&3
   exit 0
 fi
+# The garden's badge asks how many review cards wait: none here. Without this
+# the web floor answers 502 and the browser logs a page error.
+if [ "$1 $2" = "rank queue" ]; then
+  echo '{"cards":[],"decayed":0}'
+  exit 0
+fi
+# The tree view asks for the branch tree: none here. Without this the web
+# floor answers 502 and the browser logs a page error.
+if [ "$1 $2" = "tree status" ]; then
+  echo '{"nodes":[],"asks":[]}'
+  exit 0
+fi
+# The Pando view reads one made-up store. Nothing here is a real chat.
+if [ "$1" = "pando" ]; then
+  case "$2" in
+    stores) echo '["home","work"]' ;;
+    status) echo '{"store":"work","messages":12,"pending":0,"not_in_view":2}' ;;
+    view) echo '[{"id":"0+8","text":"chose a plain file for the notes, and a test for each rule"},{"id":"8+2","text":"the site went up with the robot pictures"}]' ;;
+    branches) echo '[{"path":"lead-a","state":"open","messages":7,"newest":"made the review cards clearer"},{"path":"lead-b","state":"open","messages":3,"newest":"read the reading app notes"}]' ;;
+    routes) echo '[{"id":"dir:/w/alpha-worktrees/lead-a","branch":"lead-a"},{"id":"dir:/w/beta","branch":"lead-b"}]' ;;
+    log) printf '{"i":9,"kind":"user","date":"%s","text":"please look at the e2e parser"}\n' "$(date -u +%Y-%m-%d)" ;;
+    zoom)
+      if [ "$4" = "1" ]; then echo '{"text":"the words of message, as said:\nline two"}'
+      else printf '0+4|the first half of the work\n4+4|the second half of the work\n'; fi ;;
+    *) echo "fake daisugi: unknown pando verb $2" >&2; exit 2 ;;
+  esac
+  exit 0
+fi
 echo "fake daisugi: unknown command $*" >&2
 exit 2

@@ -49,3 +49,14 @@ def test_the_help_names_the_switch():
     text = SCRIPT.read_text(encoding="utf-8")
     head = text.split("set -euo pipefail", 1)[0]
     assert "DAISUGI_PORT=rust" in head
+
+
+# The owner's ruling (19 Nov): keep the Rust coppice and sprig, but install.sh
+# no longer builds them. Asking for one names how to build it by hand.
+def test_install_builds_no_rust_coppice_or_sprig(tmp_path):
+    for var, folder in (("COPPICE_PORT", "harness/coppice-rs"), ("SPRIG_PORT", "harness/sprig-rs")):
+        r = _run(tmp_path, **{var: "rust"})
+        assert r.returncode == 2, (var, r.stderr)
+        assert f"install.sh: {var}=rust is no longer built here" in r.stderr
+        assert f"cargo build --release in {folder}" in r.stderr
+        assert not (tmp_path / "bin").exists()

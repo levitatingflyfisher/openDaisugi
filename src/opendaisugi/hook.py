@@ -28,7 +28,7 @@ import json
 import os
 import re
 import time
-from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -51,9 +51,9 @@ def stdout_for_format(fmt: str, *, block: bool, reason: str = "") -> str:
     """Return the JSON stdout a given host runtime expects from a pre-tool hook.
 
     Passive capture always allows the call (block=False). The block branch is
-    used by the call-time gate (:mod:`opendaisugi.gate`) on hosts whose deny
-    contract is JSON-on-stdout; on the Claude Code path the gate denies via
-    exit code 2 instead (see ``gate.gate_and_contract``).
+    used by the call-time warden (:mod:`opendaisugi.warden`) on hosts whose deny
+    contract is JSON-on-stdout; on the Claude Code path the warden denies via
+    exit code 2 instead (see ``warden.warden_and_contract``).
 
     - claude (and default): ``{"continue": true}`` (PreToolUse contract)
     - hermes: ``{}`` no-op, or a block object carrying BOTH ``decision`` and
@@ -76,16 +76,16 @@ def stdout_for_format(fmt: str, *, block: bool, reason: str = "") -> str:
 
 # Formats whose host reads the process exit code as the allow or deny signal,
 # 2 for deny, and never parses stdout for a verdict. Claude Code's PreToolUse
-# hook, pi's gate extension and OpenCode's plugin all read this signal. pi
-# and OpenCode read it from the resident gate's {"exit_code": ...} socket
+# hook, pi's warden extension and OpenCode's plugin all read this signal. pi
+# and OpenCode read it from the resident warden's {"exit_code": ...} socket
 # reply. The set names every exit-code host at once so the two plugins
-# cannot land two different rewrites of gate._outcome.
+# cannot land two different rewrites of warden._outcome.
 EXIT_CODE_FORMATS = frozenset({"claude", "pi", "opencode"})
 
 # Formats whose host reads a JSON body on stdout as the verdict, exit code
-# always 0. The two sets together are every format the gate speaks. A
+# always 0. The two sets together are every format the warden speaks. A
 # format in neither set must not fall through stdout_for_format's default
-# body, which is an allow. gate._outcome denies it instead.
+# body, which is an allow. warden._outcome denies it instead.
 STDOUT_BLOCK_FORMATS = frozenset({"hermes", "openclaw"})
 
 
@@ -101,7 +101,7 @@ def record_and_contract(raw: bytes, *, root: Path, fmt: str) -> str:
         text = raw.decode("utf-8", "replace")
         payload = json.loads(text) if text.strip() else {}
         if payload:
-            record_call(payload, root=root)
+            record_call(payload, root=root, fmt=fmt)
     except Exception:
         pass
     return stdout_for_format(fmt, block=False)
@@ -169,7 +169,7 @@ def record_lifecycle_event(
 
     A payload that is not a JSON object, or that has no ``session_id``,
     reports and writes nothing (whole-branch review, minor 2) — it mirrors
-    gate.py's own guard (``_maybe_report_state``/``_log_tree``). Without
+    warden.py's own guard (``_maybe_report_state``/``_log_tree``). Without
     this, garbage stdin fell through to ``_safe_session_id(None) ==
     "no-session"`` and both delivered a report and created a real
     session-tree directory for a session that never existed.
@@ -195,7 +195,7 @@ def record_lifecycle_event(
         return stdout_for_format(fmt, block=False)
     try:
         from opendaisugi._state_report import build_event, report_state, report_transcript_path
-        from opendaisugi.gate import _HARNESS_BY_FMT
+        from opendaisugi.warden import _HARNESS_BY_FMT
 
         sid = _safe_session_id(payload.get("session_id"))
         harness = _HARNESS_BY_FMT.get(fmt, fmt)
@@ -257,6 +257,10 @@ def record_lifecycle_event(
 # _TOOL_TYPE_MAP but accepts variants Hermes/OpenClaw might emit too.
 _TOOL_TYPE_MAP: dict[str, str] = {
     "Bash": "shell",
+    # Claude Code's Monitor tool runs a shell command too.
+    "Monitor": "shell",
+    # NotebookEdit writes a file, named by notebook_path (the board's review).
+    "NotebookEdit": "file_write",
     "shell": "shell",
     "command": "shell",
     "Edit": "file_write",
@@ -288,6 +292,74 @@ _PI_TOOL_TYPE_MAP: dict[str, str] = {
     "edit": "file_write",
 }
 
+# Hermes shell-hook tool names, consulted only under fmt="hermes". Sources
+# (fetched 2026-10-30):
+#   https://hermes-agent.nousresearch.com/docs/user-guide/features/hooks
+#     stdin JSON: hook_event_name, tool_name, tool_input, session_id, cwd,
+#     profile, extra {task_id, tool_call_id}.
+#   https://hermes-agent.nousresearch.com/docs/user-guide/features/tools
+#   https://raw.githubusercontent.com/NousResearch/hermes-agent/main/tools/file_tools.py
+#     read_file(path, offset, limit), write_file(path, content),
+#     patch(path, old_string, new_string, replace_all), search_files(pattern,
+#     target, path, ...); terminal(command, background, pty).
+# Argument names of web_extract and web_search are NOT documented there. The
+# record takes url, then urls[0], then query. Only a real Hermes install can
+# confirm them (box check 1).
+_HERMES_TOOL_TYPE_MAP: dict[str, str] = {
+    "terminal": "shell",
+    "read_file": "file_read",
+    "search_files": "file_read",
+    "write_file": "file_write",
+    "patch": "file_write",
+    "web_search": "network",
+    "web_extract": "network",
+}
+
+# OpenClaw tool names, consulted only under fmt="openclaw". Sources (fetched
+# 2026-10-30):
+#   https://docs.openclaw.ai/plugins/hooks/tool-policy  (before_tool_call:
+#     toolName, params, toolCallId, runId; ctx.sessionId, ctx.runId)
+#   https://docs.openclaw.ai/tools  (exec, read, write, edit, apply_patch,
+#     web_fetch, web_search, ...)
+#   https://docs.openclaw.ai/tools/exec  (command, workdir, env, background,
+#     timeoutSeconds, pty, elevated)
+#   https://docs.openclaw.ai/tools/web-fetch  (url, extractMode, maxChars)
+# Argument names of read, write and edit are NOT on those pages. The record
+# takes path, then file_path, then filePath. Only a real OpenClaw install can
+# confirm them (box check 2).
+_OPENCLAW_TOOL_TYPE_MAP: dict[str, str] = {
+    "exec": "shell",
+    "read": "file_read",
+    "write": "file_write",
+    "edit": "file_write",
+    "apply_patch": "file_write",
+    "web_fetch": "network",
+    "web_search": "network",
+}
+
+
+def _carries_command(inp: object) -> bool:
+    """Whether a tool input holds a non-empty string command, under command
+    or cmd, the keys a shell record reads."""
+    if not isinstance(inp, dict):
+        return False
+    return any(isinstance(inp.get(k), str) and inp[k].strip() for k in ("command", "cmd"))
+
+
+def _known_tool(name: str, fmt: str) -> bool:
+    """Whether a tool name is one of the format's own, so its type is known
+    and not a guess. pi's unknown names are guessed to be mcp, which audit
+    lets through: a guessed tool that carries a command is judged as shell
+    instead (the board's review)."""
+    if name.startswith("mcp__") or name in _TOOL_TYPE_MAP:
+        return True
+    table = {
+        "pi": _PI_TOOL_TYPE_MAP,
+        "hermes": _HERMES_TOOL_TYPE_MAP,
+        "openclaw": _OPENCLAW_TOOL_TYPE_MAP,
+    }.get(fmt)
+    return table is not None and name in table
+
 
 def _classify_tool(name: str, *, fmt: str = "claude") -> str | None:
     """Return our step type for a host's tool name, or None for unknown.
@@ -297,7 +369,7 @@ def _classify_tool(name: str, *, fmt: str = "claude") -> str | None:
     a name this function does not recognize is treated as MCP-style instead
     of dropped. pi has no ``mcp__`` prefix convention, and a dropped record
     would become an unconditional deny that no envelope could override. As
-    an MCP-style call, the gate's deny-by-default ``mcp_allowlist`` can name
+    an MCP-style call, the warden's deny-by-default ``mcp_allowlist`` can name
     it, the same as any other MCP tool. Host MCP tools follow the
     ``mcp__<server>__<tool>`` convention under every other format and
     classify as ``mcp`` regardless of ``fmt``.
@@ -309,12 +381,29 @@ def _classify_tool(name: str, *, fmt: str = "claude") -> str | None:
         return mapped
     if fmt == "pi":
         return _PI_TOOL_TYPE_MAP.get(name, "mcp")
+    if fmt == "hermes":
+        return _HERMES_TOOL_TYPE_MAP.get(name)
+    if fmt == "openclaw":
+        return _OPENCLAW_TOOL_TYPE_MAP.get(name)
     return None
 
 
 # OpenCode's apply_patch tool. The plugin sends it under this MCP-style
-# name, but it writes files, so the gate never treats it as an MCP call.
+# name, but it writes files, so the warden never treats it as an MCP call.
 APPLY_PATCH_TOOL = "mcp__opencode__apply_patch"
+# Codex sends the same tool under its own bare name, with the patch text in
+# tool_input.command. It is a patch writer under the claude-shaped format
+# Codex's hook uses (OpenClaw has its own apply_patch handling).
+CODEX_APPLY_PATCH_TOOL = "apply_patch"
+
+
+def is_patch_call(tool_name: object, fmt: str = "claude") -> bool:
+    """True for a call the warden reads as a patch: OpenCode's name, or
+    Codex's bare name under the claude-shaped format."""
+    return tool_name == APPLY_PATCH_TOOL or (
+        tool_name == CODEX_APPLY_PATCH_TOOL and fmt == "claude"
+    )
+
 
 _PATCH_HEREDOC = re.compile(r"^(?:cat\s+)?<<['\"]?(\w+)['\"]?\s*\n([\s\S]*?)\n\1\s*$")
 _PATCH_HEADERS = ("*** Add File:", "*** Update File:", "*** Delete File:", "*** Move to:")
@@ -327,7 +416,7 @@ def parse_apply_patch(text: object) -> list[str] | None:
     This follows OpenCode's own parser: strip the text, unwrap one heredoc,
     find the first Begin Patch and End Patch lines, and read the header
     lines between them. It takes every header line in that range, even one
-    OpenCode would skip, so the gate checks at least every path OpenCode
+    OpenCode would skip, so the warden checks at least every path OpenCode
     touches. A patch with no Begin and End pair, or with no path, is None.
     """
     if not isinstance(text, str):
@@ -380,6 +469,8 @@ JOIN_KEYS = (
     "transcript_path",
     "hook_event_name",
     "permission_mode",
+    "turn_id",
+    "model",
 )
 
 
@@ -391,6 +482,27 @@ def join_keys(payload: dict[str, Any]) -> dict[str, Any]:
     ``parentUuid`` tree; ``agent_id`` names a sub-agent. Absent keys stay absent.
     """
     return {k: payload[k] for k in JOIN_KEYS if payload.get(k)}
+
+
+_INPUT_KEYS = ("tool_input", "args", "input")
+
+
+def _mcp_call_arguments(payload: dict[str, Any], inp: Any) -> Any:
+    """What an MCP call's arguments are, as the host sent them.
+
+    An object stays. A host value that is no object (a list, a string, a
+    number, null) stays as it is, so an argument rule can deny it; an empty
+    value (``[]``, ``""``, ``0``, null) is found past the ``or`` chain that
+    gave ``{}``. No key at all is a call with no arguments, ``{}``.
+    """
+    if not isinstance(inp, dict):
+        return inp
+    if inp:
+        return inp
+    for key in _INPUT_KEYS:
+        if key in payload and not isinstance(payload[key], dict):
+            return payload[key]
+    return inp
 
 
 def _payload_to_record(payload: dict[str, Any], *, fmt: str = "claude") -> dict[str, Any] | None:
@@ -410,10 +522,20 @@ def _payload_to_record(payload: dict[str, Any], *, fmt: str = "claude") -> dict[
     tool_name = payload.get("tool_name") or payload.get("tool") or payload.get("name")
     if not tool_name:
         return None
+    if is_patch_call(tool_name, fmt):
+        # A file writer, never a capture. The warden reads its paths.
+        return None
     step_type = _classify_tool(tool_name, fmt=fmt)
+    inp = payload.get("tool_input") or payload.get("args") or payload.get("input") or {}
+    # A patch writer carries its patch text under command; it is not a shell
+    # call, and the warden reads its files as a patch.
+    if tool_name != "apply_patch" and not _known_tool(tool_name, fmt) and _carries_command(inp):
+        # A tool this list does not know, that carries a shell command, is
+        # judged as a shell call, never dropped: a dropped call skips every
+        # standing rule (security O34).
+        step_type = "shell"
     if step_type is None:
         return None
-    inp = payload.get("tool_input") or payload.get("args") or payload.get("input") or {}
     record = {
         "captured_at": time.time(),
         "session_id": _safe_session_id(payload.get("session_id")),
@@ -428,11 +550,16 @@ def _payload_to_record(payload: dict[str, Any], *, fmt: str = "claude") -> dict[
             inp.get("file_path")
             or inp.get("path")
             or inp.get("filePath")
+            or inp.get("notebook_path")
             or inp.get("pattern")
             or ""
         )
+        if fmt == "openclaw" and tool_name == "apply_patch":
+            # The patch text names its files; the first one is the record's path.
+            named = parse_apply_patch(inp.get("patch") or inp.get("input") or "")
+            record["path"] = named[0] if named else ""
         # A relative path names a file under the call's working directory,
-        # so the gate checks that file. With no absolute cwd the path stays
+        # so the warden checks that file. With no absolute cwd the path stays
         # as written, and no workspace pattern matches it. A path that starts
         # with ~ or names a $variable also stays as written: the hard-deny
         # rules expand those, and a join would hide them from those rules.
@@ -454,10 +581,12 @@ def _payload_to_record(payload: dict[str, Any], *, fmt: str = "claude") -> dict[
             content = inp.get("content") or inp.get("new_string") or inp.get("newString") or ""
             record["content_len"] = len(content)
     elif step_type == "network":
-        record["url"] = inp.get("url") or inp.get("query") or ""
+        urls = inp.get("urls")
+        first_url = urls[0] if isinstance(urls, list) and urls else None
+        record["url"] = inp.get("url") or first_url or inp.get("query") or ""
     elif step_type == "mcp":
         if tool_name == APPLY_PATCH_TOOL:
-            # A file writer, never an MCP call. The gate reads its paths
+            # A file writer, never an MCP call. The warden reads its paths
             # with parse_apply_patch, and a capture never names it.
             return None
         parsed = _parse_mcp_tool_name(tool_name)
@@ -466,7 +595,7 @@ def _payload_to_record(payload: dict[str, Any], *, fmt: str = "claude") -> dict[
                 return None
             parsed = ("pi", tool_name)
         record["mcp_server"], record["mcp_tool"] = parsed
-        record["arguments"] = inp if isinstance(inp, dict) else {}
+        record["arguments"] = _mcp_call_arguments(payload, inp)
     record.update(join_keys(payload))
     return record
 
@@ -483,15 +612,28 @@ def _safe_session_id(raw: object) -> str:
     return safe or "no-session"
 
 
-def record_call(payload: dict[str, Any], *, root: Path = DEFAULT_CAPTURES_ROOT) -> Path | None:
+def record_call(
+    payload: dict[str, Any],
+    *,
+    root: Path = DEFAULT_CAPTURES_ROOT,
+    fmt: str = "claude",
+    origin: dict[str, Any] | None = None,
+) -> Path | None:
     """Append a normalized tool-call capture to ``<root>/<session_id>.jsonl``.
+
+    ``fmt`` is the host format the payload came in (claude, codex, pi, ...).
+    It decides which tool names classify.
 
     Returns the file path written, or ``None`` if the payload didn't
     contain a recognizable tool call (in which case nothing is written).
     """
-    record = _payload_to_record(payload)
+    record = _payload_to_record(payload, fmt=fmt)
     if record is None:
         return None
+    if origin is not None:
+        # A call from inside a live fence run (security condition 3): the
+        # resident warden says so, last in the record. No other record has it.
+        record["origin"] = origin
     # 0o700 dir / 0o600 files so other local users can't read captured
     # commands / paths / URLs that may contain secrets. mkdir's mode only
     # applies to newly-created dirs and is umask-masked, so chmod explicitly
@@ -510,6 +652,11 @@ def record_call(payload: dict[str, Any], *, root: Path = DEFAULT_CAPTURES_ROOT) 
             os.chmod(path, 0o600)
         except OSError:
             pass
+    # The session's context (workspace, lead, venture, memory dir, home),
+    # recorded once beside the capture, for tend's context parameters.
+    from opendaisugi.context_params import record_context_once
+
+    record_context_once(root, record["session_id"], payload)
     return path
 
 
@@ -550,6 +697,44 @@ def list_sessions(*, root: Path = DEFAULT_CAPTURES_ROOT) -> list[dict[str, Any]]
         )
     rows.sort(key=lambda r: r["last_at"] or 0, reverse=True)
     return rows
+
+
+def capture_roots(data_dir: Path) -> list[Path]:
+    """The directories the journal feed scans for captures, primary first.
+
+    ``<data>/captures`` holds what the capture hook writes. ``<data>/warden/
+    captures`` holds what the resident warden mirrors (pi, OpenCode, Codex).
+    A Claude Code session with the resident warden up lands in both; the
+    primary copy wins and the second is skipped by session id.
+    """
+    return [data_dir / "captures", data_dir / "warden" / "captures"]
+
+
+def list_sessions_in(roots: list[Path]) -> list[dict[str, Any]]:
+    """``list_sessions`` over several roots: one row per session id.
+
+    A session found in more than one root appears once. Its row comes from the
+    first root that holds it. Each row gains ``root``. Sorted newest-first.
+    """
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for root in roots:
+        for row in list_sessions(root=root):
+            if row["session_id"] in seen:
+                continue
+            seen.add(row["session_id"])
+            rows.append({**row, "root": str(root)})
+    rows.sort(key=lambda r: r["last_at"] or 0, reverse=True)
+    return rows
+
+
+def find_capture(session_id: str, roots: list[Path]) -> Path | None:
+    """The first ``<root>/<session_id>.jsonl`` that exists, in root order."""
+    for root in roots:
+        path = root / f"{session_id}.jsonl"
+        if path.exists():
+            return path
+    return None
 
 
 def _glob_for_path(path: str) -> str:
@@ -620,6 +805,43 @@ def _observed_effects(command: str, *, decompose: bool) -> tuple[list[str], list
     return heads, reads, writes
 
 
+def _has_metachar(command: str) -> bool:
+    from opendaisugi.verify import _SHELL_METACHAR_RE
+
+    return bool(_SHELL_METACHAR_RE.search(command))
+
+
+def _glob_for_access(path: str, tree: bool) -> str:
+    """The file-scope glob that admits one shell access. A tree needs a
+    ``/**`` glob (SG-2); a path takes its parent directory's glob."""
+    if not tree:
+        return _glob_for_path(path)
+    if path in ("", "."):
+        return "./**"
+    return f"{path.rstrip('/')}/**"
+
+
+def _observed_accesses(command: str) -> tuple[set[str], set[str]]:
+    """The file-scope globs for the operand accesses of ``command`` (SG-1):
+    what the verifier will check besides redirects. An access that cannot be
+    placed adds nothing, so the command stays rejected downstream."""
+    from opendaisugi.verify import _SANCTIONED_READ_SOURCES, _SANCTIONED_WRITE_SINKS
+    from opendaisugi.write_paths import shell_accesses
+
+    acc = shell_accesses(command, None)
+    reads = {
+        _glob_for_access(a.path, a.tree)
+        for a in acc.reads
+        if a.via == "operand" and a.path not in _SANCTIONED_READ_SOURCES
+    }
+    writes = {
+        _glob_for_access(a.path, a.tree)
+        for a in acc.writes
+        if a.via == "operand" and a.path not in _SANCTIONED_WRITE_SINKS
+    }
+    return reads, writes
+
+
 def infer_envelope(
     records: list[dict[str, Any]],
     *,
@@ -643,7 +865,7 @@ def infer_envelope(
     ``allow_shell_decomposition`` opts the synthesized envelope into ADR-0010
     and widens head collection to match: without both halves a captured
     ``cd /repo && pytest`` still fails, since the flag alone leaves ``pytest``
-    off the allowlist and the heads alone leave the metachar gate in force. The
+    off the allowlist and the heads alone leave the metachar warden in force. The
     field is set whenever it is asked for, even if nothing compound was
     captured — the distiller ANDs permissions across a cluster and re-verifies
     the plan template against the result, so a session-by-session flag would
@@ -665,6 +887,10 @@ def infer_envelope(
                     cmd, decompose=allow_shell_decomposition
                 )
                 shell_heads.update(obs_heads)
+                if allow_shell_decomposition or not _has_metachar(cmd):
+                    op_reads, op_writes = _observed_accesses(cmd)
+                    file_read_globs.update(op_reads)
+                    file_write_globs.update(op_writes)
                 # Redirect targets are file accesses the verifier will scope-check
                 # (ADR-0014); sanctioned pathless sinks (/dev/null, std streams)
                 # are never checked, so gloving them would only widen the scope.
@@ -688,7 +914,7 @@ def infer_envelope(
             server = r.get("mcp_server") or ""
             tool = r.get("mcp_tool") or ""
             # apply_patch writes files, so an envelope never admits it by
-            # name. The gate checks each path it names instead.
+            # name. The warden checks each path it names instead.
             if server and tool and (server, tool) != ("opencode", "apply_patch"):
                 mcp_tools.add(f"{server}/{tool}")
     return Envelope(
@@ -732,15 +958,21 @@ def _records_to_steps(records: list[dict[str, Any]]) -> list:
         elif r["step_type"] == "network":
             steps.append(NetworkStep(id=sid, url=r.get("url") or "", depends_on=deps))
         elif r["step_type"] == "mcp":
-            steps.append(
-                MCPStep(
-                    id=sid,
-                    server=r.get("mcp_server") or "",
-                    tool=r.get("mcp_tool") or "",
-                    arguments=r.get("arguments") or {},
-                    depends_on=deps,
-                )
+            raw = r.get("arguments")
+            step = MCPStep(
+                id=sid,
+                server=r.get("mcp_server") or "",
+                tool=r.get("mcp_tool") or "",
+                arguments=raw if isinstance(raw, dict) else {},
+                depends_on=deps,
             )
+            if "arguments" in r and not isinstance(raw, dict):
+                step.keep_raw_arguments(raw)
+            steps.append(step)
+        else:
+            # No step for a type no client knows: the next step depends on
+            # the last one made, never on an id no step has.
+            continue
         prev_id = sid
     return steps
 
@@ -757,7 +989,7 @@ def captures_to_trace(
     Reads the JSONL, synthesizes an envelope that admits everything that
     happened, builds an ActionPlan with sequential depends_on, runs
     verify() (which by construction passes against the synthesized
-    envelope — minus the metachar gate, which catches genuinely complex
+    envelope — minus the metachar warden, which catches genuinely complex
     captured commands; those steps drop out), and appends the trace via
     ``journal.log``. Returns the trace id.
 
@@ -766,8 +998,41 @@ def captures_to_trace(
     and every head checked, while redirection, substitution, wrappers and parse
     errors stay rejected.
     """
-    from opendaisugi.verify import verify
+    records = _read_capture(session_jsonl)
+    derived_task = task or placeholder_task(session_jsonl.stem)
+    return _log_capture_trace(records, derived_task, journal, allow_shell_decomposition)
 
+
+def capture_origin(records: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The trace origin of a captured session: fenced when any record's
+    origin is fenced (a mixed session is fenced), or cannot be read (fail
+    closed: any origin that does not say ``"fenced": false``). The workspace
+    is the first fenced record's, when it names one as text."""
+    from opendaisugi.journal import is_fenced_origin
+
+    for r in records:
+        if not isinstance(r, dict) or "origin" not in r:
+            continue
+        o = r["origin"]
+        if o is None or is_fenced_origin(o):
+            ws = o.get("workspace") if isinstance(o, dict) else None
+            if isinstance(o, dict) and o.get("fenced") is True and isinstance(ws, str):
+                return {"fenced": True, "workspace": ws}
+            return {"fenced": True}
+    return None
+
+
+def _log_with_origin(journal, records, t, e, p, r, *, context=None) -> str:
+    origin = capture_origin(records)
+    extra: dict[str, Any] = {}
+    if origin is not None:
+        extra["origin"] = origin
+    if context is not None:
+        extra["context"] = context
+    return journal.log(task=t, envelope=e, plan=p, result=r, **extra)
+
+
+def _read_capture(session_jsonl: Path) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     with session_jsonl.open(encoding="utf-8") as f:
         for line in f:
@@ -780,71 +1045,267 @@ def captures_to_trace(
                 continue
     if not records:
         raise ValueError(f"no records in {session_jsonl}")
-    derived_task = task or f"captured session {session_jsonl.stem}"
+    return records
+
+
+# The task of a session converted whole, when no prompt names its work.
+_PLACEHOLDER_RE = re.compile(r"captured session \S+")
+
+
+def placeholder_task(session_id: str) -> str:
+    return f"captured session {session_id}"
+
+
+def is_placeholder_task(task: str) -> bool:
+    """A trace's task is the placeholder of a session converted whole: it
+    names the session, not the work, so tend leaves it out."""
+    return _PLACEHOLDER_RE.fullmatch(task) is not None
+
+
+# A cut trace's task: a pointer to the prompt, never the prompt (security
+# round 3). No prompt text is stored anywhere openDaisugi keeps; only a
+# local tend resolves the pointer, in memory.
+_SESSION_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
+_POINTER_RE = re.compile(r"captured session ([A-Za-z0-9._-]{1,128}) prompt (\d{1,6})")
+
+
+def pointer_task(session_id: str, n: int) -> str:
+    return f"captured session {session_id} prompt {n}"
+
+
+def parse_pointer(task: str) -> tuple[str, int] | None:
+    m = _POINTER_RE.fullmatch(task)
+    if m is None or m.group(1) in (".", ".."):
+        return None
+    return m.group(1), int(m.group(2))
+
+
+# A transcript is read only from here, named for its own session, and up
+# to this size (security O42).
+TRANSCRIPT_MAX_BYTES = 256 * 1024 * 1024
+
+
+def _projects_root() -> Path | None:
+    # The home from the password database, never $HOME (security O42 and
+    # distill-pointers reviews): a process that sets HOME cannot plant
+    # transcripts.
+    from opendaisugi.userhome import user_home
+
+    home = user_home()
+    if home is None:
+        return None
+    try:
+        return (Path(home) / ".claude" / "projects").resolve()
+    except OSError:
+        return None
+
+
+def transcript_ok(path: str | Path, session_id: str) -> Path | None:
+    """The transcript at ``path`` when it may be read for ``session_id``:
+    after links are resolved it lies under ~/.claude/projects, its name is
+    ``<session_id>.jsonl``, it is a file, and it is no bigger than the cap.
+    Otherwise None."""
+    root = _projects_root()
+    if root is None or not _SESSION_ID_RE.fullmatch(session_id) or session_id in (".", ".."):
+        return None
+    try:
+        real = Path(path).resolve(strict=True)
+        st = real.stat()
+    except (OSError, RuntimeError):
+        return None
+    if not real.is_relative_to(root) or real.name != f"{session_id}.jsonl":
+        return None
+    if not real.is_file() or st.st_size > TRANSCRIPT_MAX_BYTES:
+        return None
+    return real
+
+
+def resolve_pointer(task: str) -> str | None:
+    """The prompt a pointer names, read from the session's transcript under
+    ~/.claude/projects; None when it does not resolve. Only a local tend
+    calls it, and keeps the text in memory."""
+    found = resolve_pointer_project(task)
+    return None if found is None else found[0]
+
+
+def resolve_pointer_project(task: str) -> tuple[str, str] | None:
+    """The prompt a pointer names, and its project: the name of the folder
+    under ~/.claude/projects the transcript was found in (the folder name,
+    not its path). None when the pointer does not resolve. tend clusters
+    each project's traces apart."""
+    parsed = parse_pointer(task)
+    root = _projects_root()
+    if parsed is None or root is None or not root.is_dir():
+        return None
+    sid, n = parsed
+    for candidate in sorted(root.glob(f"*/{sid}.jsonl")):
+        real = transcript_ok(candidate, sid)
+        if real is None:
+            continue
+        prompts = claude_prompts(real)
+        return (prompts[n][1], candidate.parent.name) if n < len(prompts) else None
+    return None
+
+
+# The user texts Claude Code adds itself; PandoR2 skips the same ones
+# (clients/go/pando/import.go claudeSkip). A task notification is a
+# helper's end, not a new prompt.
+_CLAUDE_SKIP = (
+    "<command-name>",
+    "<command-message>",
+    "<local-command-",
+    "<system-reminder>",
+    "Caveat: The messages below were generated by the user while running local commands.",
+    "<task-notification>",
+)
+_CROSS_SESSION_RE = re.compile(
+    r"<cross-session-message\b[^>]*>(.*?)</cross-session-message>", re.DOTALL
+)
+
+
+def _prompt_text(content: Any) -> str:
+    if isinstance(content, str):
+        text = content
+    elif isinstance(content, list):
+        text = "\n\n".join(
+            b["text"]
+            for b in content
+            if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)
+        )
+    else:
+        return ""
+    text = text.strip()
+    if text.startswith(_CLAUDE_SKIP):
+        return ""
+    # A brief from another session: its words, without the wrapper and the
+    # note Claude Code adds after it.
+    m = _CROSS_SESSION_RE.match(text)
+    if m:
+        text = m.group(1).strip()
+    return text
+
+
+def claude_prompts(transcript: Path) -> list[tuple[float, str]]:
+    """The prompts of a Claude Code transcript, in order: (Unix seconds,
+    text). A prompt is a user row that is not meta and not a sidechain, with
+    words of its own (not a tool result, and not text Claude Code adds).
+    A transcript that cannot be read has none."""
+    out: list[tuple[float, str]] = []
+    try:
+        lines = transcript.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(row, dict) or row.get("type") != "user":
+            continue
+        if row.get("isMeta") is True or row.get("isSidechain") is True:
+            continue
+        message = row.get("message")
+        stamp = row.get("timestamp")
+        if not isinstance(message, dict) or not isinstance(stamp, str):
+            continue
+        try:
+            at = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if at.tzinfo is None:
+            continue
+        text = _prompt_text(message.get("content"))
+        if text:
+            out.append((at.timestamp(), text))
+    return out
+
+
+def session_tasks(
+    records: list[dict[str, Any]], session_id: str
+) -> list[tuple[int, list[dict[str, Any]]]]:
+    """A captured session cut at the owner's prompts: (the prompt's place,
+    the calls made from that prompt until the next), in order. The
+    transcript is the first record's transcript_path, read only when
+    transcript_ok allows it for this session. A call before the first prompt
+    goes with the first. No transcript, or no prompt in it, is no cut: []."""
+    path = next(
+        (
+            r["transcript_path"]
+            for r in records
+            if isinstance(r.get("transcript_path"), str) and r["transcript_path"]
+        ),
+        None,
+    )
+    real = transcript_ok(path, session_id) if path is not None else None
+    if real is None:
+        return []
+    prompts = claude_prompts(real)
+    if not prompts:
+        return []
+    parts: list[list[dict[str, Any]]] = [[] for _ in prompts]
+    i = 0
+    for r in records:
+        at = r.get("captured_at")
+        if isinstance(at, (int, float)) and not isinstance(at, bool):
+            while i + 1 < len(prompts) and at >= prompts[i + 1][0]:
+                i += 1
+        parts[i].append(r)
+    return [(k, part) for k, part in enumerate(parts) if part]
+
+
+def captures_to_traces(
+    session_jsonl: Path,
+    journal,
+    *,
+    allow_shell_decomposition: bool = False,
+    only_cut: bool = False,
+) -> list[str]:
+    """Convert a captured session to journal traces, one per prompt (see
+    session_tasks). With no prompt to cut at, the session is one trace with
+    the placeholder task, or none when ``only_cut``. Returns the trace ids."""
+    from opendaisugi.context_params import read_context, run_date
+
+    records = _read_capture(session_jsonl)
+    sid = session_jsonl.stem
+    tasks = [(pointer_task(sid, n), recs) for n, recs in session_tasks(records, sid)]
+    if not tasks:
+        if only_cut:
+            return []
+        tasks = [(placeholder_task(sid), records)]
+    # Every part is built before the first is logged, so a part that
+    # raises leaves the session unconverted, with nothing written.
+    built = [_build_capture_trace(recs, task, allow_shell_decomposition) for task, recs in tasks]
+    # The session's recorded context, with each part's own date, goes in
+    # its trace's body; a session with none recorded gives traces with none.
+    # The whole session's origin marks each part: one fenced call is enough.
+    session_ctx = read_context(session_jsonl)
+    contexts: list[dict[str, str] | None] = []
+    for _, recs in tasks:
+        if session_ctx is None:
+            contexts.append(None)
+            continue
+        ctx = dict(session_ctx)
+        date = run_date(recs)
+        if date is not None:
+            ctx["date"] = date
+        contexts.append(ctx)
+    return [
+        _log_with_origin(journal, records, t, e, p, r, context=c)
+        for (t, e, p, r), c in zip(built, contexts, strict=True)
+    ]
+
+
+def _build_capture_trace(records, derived_task: str, allow_shell_decomposition: bool):
+    from opendaisugi.verify import verify
+
     env = infer_envelope(
         records, task=derived_task, allow_shell_decomposition=allow_shell_decomposition
     )
     steps = _records_to_steps(records)
     plan = ActionPlan(source="hook-capture", task=derived_task, steps=steps)
-    result = verify(plan, env)
-    return journal.log(
-        task=derived_task,
-        envelope=env,
-        plan=plan,
-        result=result,
-    )
+    return derived_task, env, plan, verify(plan, env)
 
 
-def _spawn_detached_auto_tend(data_dir: Path) -> None:
-    """Fire-and-forget `daisugi hook auto-tend` in a fully detached process."""
-    import subprocess
-
-    subprocess.Popen(
-        ["daisugi", "hook", "auto-tend", "--data-dir", str(data_dir)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        stdin=subprocess.DEVNULL,
-        start_new_session=True,
-    )
-
-
-def maybe_trigger_background_tend(
-    data_dir: Path,
-    *,
-    now: float,
-    spawn: Callable[[Path], None] | None = None,
-    min_interval_s: int = 1800,
-) -> bool:
-    """The "no cron" trigger: kick off distillation from the capture hook itself.
-
-    The capture hook already runs on every tool call, so it can start a
-    background tend without the user scheduling anything. Fires at most once per
-    ``min_interval_s`` and only when the user consented (``config.auto_tend``);
-    the spawn is fully detached, so it never blocks or disrupts the host runtime.
-    Returns True iff it spawned. Swallows every error and returns False rather
-    than ever letting a background concern break the hook's allow contract.
-    """
-    try:
-        # Cheap interval check FIRST — this runs on every tool call, so avoid the
-        # config YAML parse in the common (not-due) case. Config is loaded only
-        # once the interval has actually elapsed.
-        stamp = data_dir / ".hook-record-tend-trigger"
-        last = 0.0
-        if stamp.exists():
-            try:
-                last = float(stamp.read_text().strip())
-            except ValueError:
-                last = 0.0
-        if (now - last) < min_interval_s:
-            return False
-
-        from opendaisugi.config import auto_tend_enabled, load_config
-
-        if not auto_tend_enabled(load_config(data_dir / "config.yaml")):
-            return False
-        data_dir.mkdir(parents=True, exist_ok=True)
-        stamp.write_text(f"{now}")
-        (spawn or _spawn_detached_auto_tend)(data_dir)
-        return True
-    except Exception:
-        return False
+def _log_capture_trace(records, derived_task: str, journal, allow_shell_decomposition: bool) -> str:
+    t, e, p, r = _build_capture_trace(records, derived_task, allow_shell_decomposition)
+    return _log_with_origin(journal, records, t, e, p, r)

@@ -93,6 +93,12 @@ type Journal struct {
 func Open(dataDir string) (*Journal, error) {
 	traces := filepath.Join(dataDir, "journal", "traces")
 	dbPath := filepath.Join(dataDir, "journal", "index.db")
+	// The data folder, when made here, is 0700: the journal holds the
+	// commands as captured (security distill-pointers Low). The folders
+	// inside it keep the default mode.
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(traces, 0o777); err != nil {
 		return nil, err
 	}
@@ -346,6 +352,24 @@ type Record struct {
 	ID, CreatedAt, Task any
 	Envelope, Plan      *pyjson.Object
 	Result              *pyjson.Object
+	// Origin is raw.get("origin"): {"fenced": true, "pane": "<id>"} on a
+	// run the resident service made for a fenced pane, nil on every other
+	// trace (security condition 3).
+	Origin any
+	// Context is TraceRecord.context: the run's recorded context, its
+	// string values only; nil for a body with none (journal._context_of).
+	Context map[string]string
+}
+
+// IsFencedOrigin is journal.is_fenced_origin: whether a trace's origin
+// marks it as fenced work. Fail closed: any origin that does not say
+// "fenced": false counts as fenced.
+func IsFencedOrigin(origin any) bool {
+	if origin == nil {
+		return false
+	}
+	o, isObj := origin.(*pyjson.Object)
+	return !(isObj && o.Value("fenced") == false)
 }
 
 // LoadError is a load_trace that raises in Python: the text is str(exc).
@@ -438,6 +462,18 @@ func (j *Journal) LoadTrace(id string) (*Record, error) {
 		}
 		*part.dst = out
 	}
+	rec.Origin = o.Value("origin")
+	if c, ok := o.Value("context").(*pyjson.Object); ok {
+		ctx := map[string]string{}
+		for _, k := range c.Keys() {
+			if v, isStr := c.Value(k).(string); isStr {
+				ctx[k] = v
+			}
+		}
+		if len(ctx) > 0 {
+			rec.Context = ctx
+		}
+	}
 	return rec, nil
 }
 
@@ -515,6 +551,22 @@ func (j *Journal) IsConverted(session string) (bool, error) {
 	return err == nil, err
 }
 
+// ConvertedTask is converted_task: the task of the trace a captured
+// session was last converted to, and false when it was not converted (or
+// that trace is gone).
+func (j *Journal) ConvertedTask(session string) (string, bool, error) {
+	if !j.hasTable("hook_conversions") {
+		return "", false, nil
+	}
+	var task string
+	err := j.db.QueryRow("SELECT t.task FROM hook_conversions c JOIN traces t ON t.id = c.trace_id "+
+		"WHERE c.session_id = ? LIMIT 1", session).Scan(&task)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return task, err == nil, err
+}
+
 // MarkConverted is mark_session_converted.
 func (j *Journal) MarkConverted(session, traceID string, at float64) error {
 	_, err := j.db.Exec("INSERT OR REPLACE INTO hook_conversions (session_id, trace_id, converted_at) VALUES (?, ?, ?)",
@@ -526,8 +578,22 @@ func (j *Journal) MarkConverted(session, traceID string, at float64) error {
 // of the envelope, plan and result through yaml.safe_dump. A value the
 // dumper does not write is ErrUnreadable.
 func TraceBody(task string, env, plan, result *pyjson.Object, traceID, createdAt string) (string, error) {
+	return traceBody(task, env, plan, result, traceID, createdAt, nil, nil)
+}
+
+func traceBody(task string, env, plan, result *pyjson.Object, traceID, createdAt string,
+	origin, ctx *pyjson.Object) (string, error) {
 	payload := pyjson.NewObject().Set("id", traceID).Set("created_at", createdAt).Set("task", task).
 		Set("envelope", JSONMode(env)).Set("plan", JSONMode(plan)).Set("result", JSONMode(result))
+	if origin != nil {
+		// Only a marked trace carries the key: every other body is as before.
+		payload.Set("origin", origin)
+	}
+	if ctx != nil {
+		// Only a trace with a recorded context carries the key (context
+		// params): every other body is as before.
+		payload.Set("context", ctx)
+	}
 	text, why := pyyaml.SafeDump(payload)
 	if why != nil {
 		return "", fmt.Errorf("%w: %s", ErrUnreadable, why.Why)
@@ -539,7 +605,28 @@ func TraceBody(task string, env, plan, result *pyjson.Object, traceID, createdAt
 // A failed insert removes the body. env, plan and result are model_dump()
 // values; the YAML holds their JSON-mode dumps.
 func (j *Journal) Log(task string, env, plan, result *pyjson.Object, traceID, createdAt string) error {
-	text, err := TraceBody(task, env, plan, result, traceID, createdAt)
+	return j.LogTrace(task, env, plan, result, traceID, createdAt, nil, nil)
+}
+
+// LogOrigin is Journal.log(..., origin=origin): Log, with the trace's
+// origin written last in its body when it is not nil.
+func (j *Journal) LogOrigin(task string, env, plan, result *pyjson.Object, traceID, createdAt string, origin *pyjson.Object) error {
+	return j.LogTrace(task, env, plan, result, traceID, createdAt, origin, nil)
+}
+
+// LogContext is Journal.log(..., context=ctx): Log with the run's context
+// (workspace, lead, venture, lead_memory_dir, home, date) in the body. A nil
+// ctx writes no context key.
+func (j *Journal) LogContext(task string, env, plan, result *pyjson.Object, traceID, createdAt string,
+	ctx *pyjson.Object) error {
+	return j.LogTrace(task, env, plan, result, traceID, createdAt, nil, ctx)
+}
+
+// LogTrace is Journal.log(..., origin=origin, context=ctx): each written
+// only when given.
+func (j *Journal) LogTrace(task string, env, plan, result *pyjson.Object, traceID, createdAt string,
+	origin, ctx *pyjson.Object) error {
+	text, err := traceBody(task, env, plan, result, traceID, createdAt, origin, ctx)
 	if err != nil {
 		return err
 	}

@@ -414,6 +414,15 @@ type Field struct {
 	// OmitNone leaves the field out of the result when its value is None,
 	// as a pydantic field with exclude_if=lambda v: v is None dumps.
 	OmitNone bool
+	// OmitFalse leaves the field out of the result when its value is
+	// False, as a pydantic field with exclude_if=lambda v: not v dumps a
+	// bool.
+	OmitFalse bool
+}
+
+// omit is whether the field's exclude_if drops value v.
+func (f *Field) omit(v any) bool {
+	return (f.OmitNone && v == nil) || (f.OmitFalse && v == false)
 }
 
 // Model is a pydantic BaseModel with extra fields ignored.
@@ -464,7 +473,7 @@ func (m *Model) fields(o *pyjson.Object, loc []any, mode Mode) (any, []Err) {
 				errs = append(errs, Err{Loc: with(loc, f.Name), Type: "missing", Msg: "Field required", Input: o})
 				continue
 			}
-			if d := f.Default(); d != nil || !f.OmitNone {
+			if d := f.Default(); !f.omit(d) {
 				out.Set(f.Name, d)
 			}
 			continue
@@ -472,7 +481,7 @@ func (m *Model) fields(o *pyjson.Object, loc []any, mode Mode) (any, []Err) {
 		at[len(loc)] = names[fi]
 		y, e := f.Schema.validate(x, at, mode)
 		errs = append(errs, e...)
-		if y != nil || !f.OmitNone {
+		if !f.omit(y) {
 			out.Set(f.Name, y)
 		}
 	}

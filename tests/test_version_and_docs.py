@@ -22,3 +22,15 @@ def test_changelog_has_migration_warning():
     txt = pathlib.Path("CHANGELOG.md").read_text()
     assert "0.27.0" in txt
     assert "strict" in txt.lower() and ("breaking" in txt.lower() or "migration" in txt.lower())
+
+
+def test_the_roadmap_does_not_call_ranking_unbuilt():
+    text = pathlib.Path("docs/roadmap.md").read_text()
+    assert "Designed, not built" not in text
+    assert "Current State & Milestones" in text or "Ranking as a primitive" in text
+
+
+def test_the_roadmap_says_the_cards_view_and_the_tree_on_the_floor_are_built():
+    text = pathlib.Path("docs/roadmap.md").read_text()
+    assert "Built in part" not in text
+    assert "Verification Criteria" in text or "minted session" in text

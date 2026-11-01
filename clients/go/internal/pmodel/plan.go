@@ -311,6 +311,8 @@ var CompiledPathway = &Model{Name: "CompiledPathway", Fields: []Field{
 	{Name: "activation_count", Schema: Int{}, Default: constant(pyjson.Int{Text: "0"})},
 	{Name: "structure_signature", Schema: Nullable{Str{}}, Default: constant(nil)},
 	{Name: "parameters", Schema: List{PathwayParameter}, Default: emptyList},
+	// The fenced-origin mark, dumped only when true (security condition 3).
+	{Name: "fenced_only", Schema: Bool{}, Default: constant(false), OmitFalse: true},
 }}
 
 // ValidateObject validates o against m's fields, as model_validate does once the

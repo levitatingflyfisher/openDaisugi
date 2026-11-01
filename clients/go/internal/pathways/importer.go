@@ -333,5 +333,6 @@ func (p *Pathway) PyRow() (PutRow, error) {
 		Failures:       cols[2],
 		Signature:      sig,
 		Parameters:     pyjson.Dumps(params, true),
+		FencedOnly:     o.Value("fenced_only") == true,
 	}, nil
 }

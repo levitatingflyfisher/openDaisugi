@@ -80,6 +80,7 @@ func newConformanceServer(t *testing.T) *conformanceServer {
 	if len(sock) > 100 {
 		t.Fatalf("socket path %q is over 100 bytes. Set TMPDIR to a short directory.", sock)
 	}
+	fakeDaisugi(t)
 	s, err := server.New(server.Config{SocketPath: sock, DataDir: dir})
 	if err != nil {
 		t.Fatal(err)
@@ -93,6 +94,34 @@ func newConformanceServer(t *testing.T) *conformanceServer {
 	go func() { _ = s.Serve() }()
 	t.Cleanup(func() { _ = s.Close() })
 	return &conformanceServer{socket: sock}
+}
+
+// corpusAllotmentConfig is what the corpus server's policy source says:
+// the default policy and one card. allotment.jsonl states the same in its
+// header. The card has no endpoint, so the server reads no model server.
+const corpusAllotmentConfig = `{"mode":"on","policy":{},"cards":[{"host":"box","gpu":"0","endpoint":"","backend":"ollama","vram_total_mb":10000,"models":[]}]}`
+
+// fakeDaisugi points COPPICE_DAISUGI_BIN at a script, so the replay never
+// runs a real daisugi. It answers `allotment config --json` with
+// corpusAllotmentConfig and refuses every other command the way a binary
+// that lacks it does.
+func fakeDaisugi(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "allotment-config.json")
+	if err := os.WriteFile(out, []byte(corpusAllotmentConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nif [ \"$*\" = 'allotment config --json' ]; then cat '" + out + "'; exit 0; fi\n" +
+		"echo \"$1 is not in this binary yet.\" >&2\nexit 2\n"
+	bin := filepath.Join(dir, "daisugi")
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COPPICE_DAISUGI_BIN", bin)
 }
 
 // replayCorpus plays one file on one connection. Odd lines are requests, even

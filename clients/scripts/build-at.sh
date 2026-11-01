@@ -31,16 +31,16 @@
 # this script made: the root must hold the marker file .build-at-cache, which
 # the script writes when it creates the cache root. It takes no lock.
 #
-# Environment: BUILD_AT_CACHE (default /mnt/tera/.tt/bin), BUILD_AT_RS_TARGET
-# (default /mnt/tera/.tt/bin-rs-target), BUILD_AT_ENV (a file to source before
+# Environment: BUILD_AT_CACHE (default ${XDG_CACHE_HOME:-~/.cache}/opendaisugi/build-at/bin), BUILD_AT_RS_TARGET
+# (default ${XDG_CACHE_HOME:-~/.cache}/opendaisugi/build-at/rs-target), BUILD_AT_ENV (a file to source before
 # a build, default ~/opendaisugi-scratch/buildenv.sh), BUILD_AT_TOOLKEY (a
 # fixed toolkey, for tests) and BUILD_AT_BUILDER (a command called as
 # `BUILDER go|rust WORKTREE OUTPUT TARGET_DIR`, instead of the real build: for
 # tests).
 set -euo pipefail
 
-cache="${BUILD_AT_CACHE:-/mnt/tera/.tt/bin}"
-rs_target="${BUILD_AT_RS_TARGET:-/mnt/tera/.tt/bin-rs-target}"
+cache="${BUILD_AT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/opendaisugi/build-at/bin}"
+rs_target="${BUILD_AT_RS_TARGET:-${XDG_CACHE_HOME:-$HOME/.cache}/opendaisugi/build-at/rs-target}"
 marker=".build-at-cache"
 
 usage() {

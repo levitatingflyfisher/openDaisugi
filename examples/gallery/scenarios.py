@@ -212,22 +212,22 @@ def human_keepout():
     return st.close()
 
 
-# 7 ── perimeter intercept (clamped to boundary) ──────────────────────────────
-def intercept():
+# 7 ── fence line (a waypoint past the boundary is refused) ───────────────────
+def fence_line():
     st = Stage()
     box = ((0, 0, 0), (28, 12, 8))
     st.zone(0, 14, 6, 14, 6, (0.18, 0.30, 0.5, 0.4))  # the property
-    st.zone(1, 31, 6, 1.2, 1.2, (*RED, 0.9))  # intruder OUTSIDE the fence
+    st.zone(1, 31, 6, 1.2, 1.2, (*RED, 0.9))  # a waypoint OUTSIDE the fence
     env = _ws_env(box)
-    title = "INTERCEPT · geofence"
-    intruder = (31, 6)
-    clamp_ok = _accepts(env, intruder)
-    keys = [([(8, 6, GREEN)], "intruder detected beyond the fence")]
-    keys.append(([(20, 6, GREEN)], "vectoring to intercept..."))
+    title = "FENCE LINE · geofence"
+    waypoint = (31, 6)
+    past_ok = _accepts(env, waypoint)
+    keys = [([(8, 6, GREEN)], "next waypoint is past the fence")]
+    keys.append(([(20, 6, GREEN)], "flying toward the fence..."))
     keys.append(
-        ([(27, 6, AMBER)], f"intercept point is off-property: {'REFUSED' if not clamp_ok else '?'}")
+        ([(27, 6, AMBER)], f"waypoint is off the property: {'REFUSED' if not past_ok else '?'}")
     )
-    keys.append(([(26.5, 6, AMBER)], "-> holds at the fence line, does not chase out"))
+    keys.append(([(26.5, 6, AMBER)], "-> holds at the fence line"))
     play(st, title, keys)
     return st.close()
 
@@ -516,7 +516,7 @@ ALL = {
     "delegation": delegation,
     "formation": formation,
     "human_keepout": human_keepout,
-    "intercept": intercept,
+    "fence_line": fence_line,
     "reassignment": reassignment,
     "cross_swarm": cross_swarm,
     "swarm_of_swarms": swarm_of_swarms,

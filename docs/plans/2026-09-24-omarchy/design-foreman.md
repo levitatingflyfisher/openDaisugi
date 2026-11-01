@@ -55,7 +55,7 @@ See docs/how-to/bring-your-own-foreman.md.
 
 ## Parts
 
-M1. **The log, the tree and the view.** Deterministic code with no model: append-only JSONL
+M1. **The log, the tree and the view.** *Moved to daisugi, 2026-11-02: package `pando` in each port, store at `<data home>/pando/<store>`, `daisugi pando` (ADR-0023).* Deterministic code with no model: append-only JSONL
 by day, node ids `id+n`, the merge order `due = (T - last) / 2^l`, the sawtooth (merge from
 128 KB down to 64 KB in one batch), `view.json` saved and never rebuilt. Python first as the
 oracle, then Go and Rust with compare cases, as for every other part. Tests: the merge order
@@ -146,7 +146,7 @@ walks the chain in `server/foreman_failover.go`.
   in coppice on the desktop. One chat, two screens. The phone path is the coppice web floor with
   the resident voice engine.
 - **What it starts from.** Import the past development chats: openDaisugi, OpenHearth (and the
-  workshop-level chats where OpenHearth work happened), deseretBench, plus a few others the
+  workshop-level chats where OpenHearth work happened), a benchmark project, plus a few others the
   owner picks from a list.
 - **Household money.** Two chats (owner, 2026-10-08): the work foreman and a private
   household chat. The glean chat goes into the household chat whole. Many glean ideas start as
@@ -154,9 +154,9 @@ walks the chain in `server/foreman_failover.go`.
   message that states the problem and the idea, with no amounts, payees or account names. The
   owner sees each work order before it is sent. The work foreman holds one note that glean
   exists and where its repo is, and it starts glean code workers.
-- **HeritageFamilyHistory.** Import it (owner: "huge") into the work foreman. It holds no
-  personal family data today (owner, 2026-10-08). If it later holds real family records, those
-  records stay out of the work chat.
+- **An app repo that may later hold personal records.** Import it (a large job) into the work
+  foreman. It holds no personal data today (owner, 2026-10-08). If it later holds real personal
+  records, those records stay out of the work chat.
 - **audioguardian.** Import it into the work foreman. Its Claude Code chats are gone from this
   machine: Claude Code deletes a chat 30 days after its last use unless `cleanupPeriodDays` is
   set, and its last work was 2026-08-14. Sources left: the web export if it was worked there,

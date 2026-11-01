@@ -131,7 +131,7 @@ _k2_lay_out = garden_cases.lay_out
 def lay_out(tree: dict[str, Any], home: Path, t0: float) -> None:
     """k2_cases' lay_out, an "mtime" on an entry (seconds from the start),
     and an "sql" entry: statements run on a database once everything else
-    is laid out."""
+    is laid out, with {HOME} and the times filled in."""
     _k2_lay_out({k: v for k, v in tree.items() if "sql" not in v}, home, t0)
     import sqlite3
 
@@ -144,7 +144,7 @@ def lay_out(tree: dict[str, Any], home: Path, t0: float) -> None:
         if "sql" in spec:
             con = sqlite3.connect(home / rel)
             for stmt in spec["sql"]:
-                con.execute(stmt)
+                con.execute(garden_cases.fill_text(stmt, str(home), t0))
             con.commit()
             con.close()
 
@@ -733,6 +733,18 @@ def db_of(*pws) -> dict[str, Any]:
     return {".opendaisugi/pathways.db": {"db": {"rows": [row_spec(put_row(p)) for p in pws]}}}
 
 
+def local_db(*pws) -> dict[str, Any]:
+    """The local table beside pathways.db, as store_pathway writes it: each
+    pathway's full body with its task texts made the step-type text."""
+    from opendaisugi.pathway_local import _without_task_text
+
+    stmts = ["CREATE TABLE IF NOT EXISTS pathway_local (id TEXT PRIMARY KEY, body TEXT NOT NULL)"]
+    for p in pws:
+        body = _without_task_text(p).model_dump_json().replace("'", "''")
+        stmts.append(f"INSERT INTO pathway_local (id, body) VALUES ('{p.id}', '{body}')")
+    return {".opendaisugi/pathways_local.db": {"sql": stmts}}
+
+
 def file_plan(path: str = "/work/a.txt", i: int = 1):
     from opendaisugi.models import ActionPlan, FileReadStep, ShellStep
 
@@ -769,7 +781,59 @@ def store_pathways() -> dict[str, Any]:
         ],
     )
     frozen = pathway(1, "run the unit tests", lexical("run the unit tests"))
-    return {**db_of(frozen, typed), **LEX}
+    return {**db_of(frozen, typed), **local_db(frozen, typed), **LEX}
+
+
+def _frozen_only():
+    from pathway_cases import lexical, pathway
+
+    return pathway(1, "run the unit tests", lexical("run the unit tests"))
+
+
+def reader_pathway():
+    """A pathway that runs a shell step and reads two files: one inside the
+    workspace ({HOME}/w, the server's working folder) and one outside it."""
+    from pathway_cases import lexical, pathway
+
+    from opendaisugi.models import ActionPlan, FileReadStep, ShellStep
+
+    pl = ActionPlan(
+        id="plan_00000003",
+        source="script",
+        task="task 3",
+        steps=[
+            ShellStep(id="s1", command="echo live"),
+            FileReadStep(id="r1", path="{HOME}/w/notes.txt", depends_on=["s1"]),
+            FileReadStep(id="r2", path="{HOME}/other.txt", depends_on=["r1"]),
+        ],
+    )
+    return pathway(3, "read my notes", lexical("read my notes"), pl=pl)
+
+
+def stored_as_today(*pws) -> dict[str, Any]:
+    """A store as store_pathway writes it now: each pathway's public view in
+    pathways.db and its full body in pathways_local.db. Only the local body
+    gives envelope_for and run_plan a hit; a store laid out by db_of alone
+    has none, as a registry pull has none."""
+    from pathway_cases import put_row, row_spec
+
+    from opendaisugi.pathway_local import _public, _without_task_text
+
+    rows, sql = (
+        [],
+        ["CREATE TABLE IF NOT EXISTS pathway_local (id TEXT PRIMARY KEY, body TEXT NOT NULL)"],
+    )
+    for p in pws:
+        full = _without_task_text(p)
+        rows.append(
+            row_spec(put_row(_public(full, list(full.task_embedding), full.embedding_model)))
+        )
+        body = full.model_dump_json().replace("'", "''")
+        sql.append(f"INSERT INTO pathway_local (id, body) VALUES ('{full.id}', '{body}')")
+    return {
+        ".opendaisugi/pathways.db": {"db": {"rows": rows}},
+        ".opendaisugi/pathways_local.db": {"sql": sql},
+    }
 
 
 def perm(**p: Any) -> dict[str, Any]:
@@ -824,7 +888,7 @@ def answers(*entries: dict[str, Any]) -> dict[str, Any]:
             }
         )
         lines.append(text.replace('"{CREATED}"', "{NOWF:" + str(-e.get("age", 60)) + "}"))
-    return {".opendaisugi/gateway/answers.jsonl": {"text": "\n".join(lines) + "\n"}}
+    return {".opendaisugi/router/answers.jsonl": {"text": "\n".join(lines) + "\n"}}
 
 
 def build_tool_cases() -> list[dict[str, Any]]:
@@ -887,22 +951,13 @@ def build_tool_cases() -> list[dict[str, Any]]:
             before=store,
         )
     )
+    # A typed pathway is a hit by its stored body: recall binds nothing,
+    # and calls no model (run_plan by id binds, with a local model only).
     add(
         mcp(
-            "mcp recall typed bound",
+            "mcp recall typed",
             Session().call("recall", {"task": "read the log file", "envelope": ok}),
             before=store,
-            env=CC,
-            replies=[{"claude": json.dumps({"values": {"path": "/work/log.txt"}})}],
-        )
-    )
-    add(
-        mcp(
-            "mcp recall typed model fails",
-            Session().call("recall", {"task": "read the log file", "envelope": ok}),
-            before=store,
-            env=CC,
-            replies=[{"claude_is_error": "down"}],
         )
     )
     add(
@@ -923,8 +978,14 @@ def build_tool_cases() -> list[dict[str, Any]]:
             "mcp recall typed narrow",
             Session().call("recall", {"task": "read the log file", "envelope": narrow}),
             before=store,
-            env=CC,
-            replies=[{"claude": json.dumps({"values": {"path": "/work/log.txt"}})}],
+        )
+    )
+    # A row with no local body, as a registry pull leaves it, is no hit.
+    add(
+        mcp(
+            "mcp recall no local body",
+            Session().call("recall", {"task": "run the unit tests", "envelope": ok}),
+            before={**db_of(_frozen_only()), **LEX},
         )
     )
     add(
@@ -1522,6 +1583,88 @@ def build_tool_cases() -> list[dict[str, Any]]:
             env={"DAISUGI_APPROVE": "always"},
         )
     )
+    # run_plan by id: the local body runs; the answer holds none of it.
+    ok9 = env_dict(9)
+    add(
+        mcp(
+            "mcp run by id dry",
+            Session()
+            .call("run_plan", {"pathway_id": "pw_0001", "envelope": ok9})
+            .call("recent_runs"),
+            before=store,
+        )
+    )
+    add(
+        mcp(
+            "mcp run by id typed remote model",
+            Session().call(
+                "run_plan",
+                {"pathway_id": "pw_0002", "envelope": ok9, "task": "read the log file"},
+            ),
+            before=store,
+        )
+    )
+    for name, pid in (
+        ("mcp run by id unknown", "pw_9999"),
+        ("mcp run by id not a plain id", "pw 1/x"),
+    ):
+        add(
+            mcp(
+                name, Session().call("run_plan", {"pathway_id": pid, "envelope": ok9}), before=store
+            )
+        )
+    add(
+        mcp(
+            "mcp run by id no local body",
+            Session().call("run_plan", {"pathway_id": "pw_0001", "envelope": ok9}),
+            before={**db_of(_frozen_only()), **LEX},
+        )
+    )
+    add(
+        mcp(
+            "mcp run by id fails verify",
+            Session().call(
+                "run_plan",
+                {"pathway_id": "pw_0001", "envelope": env_dict(9, shell=False, shell_allowlist=[])},
+            ),
+            before=store,
+        )
+    )
+    one = plan_doc([sh("s1", "echo hi")])
+    for name, args in (
+        ("mcp run plan and id", {"plan": one, "pathway_id": "pw_0001", "envelope": ECHO}),
+        ("mcp run neither plan nor id", {"envelope": ECHO}),
+        ("mcp run task without id", {"plan": one, "task": "t", "envelope": ECHO}),
+        ("mcp run id not a string", {"pathway_id": ["pw_0001"], "envelope": ECHO}),
+    ):
+        add(mcp(name, Session().call("run_plan", args), before=store))
+    reader = reader_pathway()
+    add(
+        mcp(
+            "mcp run by id live output",
+            Session().call(
+                "run_plan",
+                {
+                    "pathway_id": "pw_0003",
+                    "envelope": env_doc(
+                        shell=True,
+                        shell_allowlist=["echo"],
+                        file_read=[f"{W}/**", "{HOME}/other.txt"],
+                    ),
+                    "dry_run": False,
+                },
+            ),
+            before={
+                **db_of(reader),
+                **local_db(reader),
+                **LEX,
+                "w/notes.txt": {"text": "a" * 4095 + "é" * 10},
+                "other.txt": {"text": "outside\n"},
+            },
+            env={"DAISUGI_APPROVE": "always"},
+            cwd="w",
+        )
+    )
     add(
         mcp(
             "mcp run dry every kind",
@@ -1748,6 +1891,22 @@ def build_tool_cases() -> list[dict[str, Any]]:
             env=API,
         )
     )
+    # The compiled-pathway hit: a store with the local body, as the
+    # distiller writes it today. The case above, with no local body, now
+    # asks the model.
+    from pathway_cases import lexical, pathway
+
+    add(
+        mcp(
+            "mcp envelope tier0 local body",
+            Session().call("envelope_for", {"task": "run the unit tests"}),
+            before={
+                **stored_as_today(pathway(1, "run the unit tests", lexical("run the unit tests"))),
+                **LEX,
+            },
+            env=API,
+        )
+    )
     return C
 
 
@@ -1771,6 +1930,10 @@ def setup(name: str, *flags: str, **kw: Any) -> dict[str, Any]:
     return c
 
 
+# The reply of a host that has no such path.
+NF = {"http_status": 404, "body": '{"error": "not found"}'}
+
+
 def remote_cases(add: Any) -> None:
     """`tiers setup --remote`: probe a model host on the fake server and
     record it. The fake answers each request in turn: a GET by its path,
@@ -1779,7 +1942,7 @@ def remote_cases(add: Any) -> None:
     def ok(body: Any) -> dict[str, Any]:
         return {"http_status": 200, "body": body if isinstance(body, str) else json.dumps(body)}
 
-    nf = {"http_status": 404, "body": '{"error": "not found"}'}
+    nf = NF
     tags = ok({"models": [{"name": "llama3.2:3b"}, {"name": "qwen:7b"}, {"x": 1}]})
     show = ok(
         {
@@ -1917,8 +2080,17 @@ def build_setup_cases() -> list[dict[str, Any]]:
     good = [{"chat": reply_env("t")}] * 3
     oai = {"OPENDAISUGI_LLM_BACKEND": "api", "OPENAI_API_KEY": "sk-test-k3-openai-0000"}
     ep = ("--endpoint", "http://127.0.0.1:{PORT}/v1", "--model", "local-m")
-    add(setup("setup endpoint passes", *ep, smi=smi("8192"), replies=good, env=oai))
-    add(setup("setup endpoint passes wire", *ep, "--wire", smi=smi("8192"), replies=good, env=oai))
+    add(setup("setup endpoint passes", *ep, smi=smi("8192"), replies=[NF, *good], env=oai))
+    add(
+        setup(
+            "setup endpoint passes wire",
+            *ep,
+            "--wire",
+            smi=smi("8192"),
+            replies=[NF, *good],
+            env=oai,
+        )
+    )
     add(
         setup(
             "setup endpoint passes wire json",
@@ -1927,7 +2099,7 @@ def build_setup_cases() -> list[dict[str, Any]]:
             "--json",
             smi=smi("8192"),
             env=oai,
-            replies=good,
+            replies=[NF, *good],
         )
     )
     add(
@@ -1938,6 +2110,7 @@ def build_setup_cases() -> list[dict[str, Any]]:
             smi=smi("8192"),
             env=oai,
             replies=[
+                NF,
                 {"chat": "not json"},
                 {"chat": "no"},
                 {"chat": reply_env("t")},
@@ -1958,6 +2131,7 @@ def build_setup_cases() -> list[dict[str, Any]]:
             smi=smi("8192"),
             env=oai,
             replies=[
+                NF,
                 {"chat": reply_env("t")},
                 {"chat": "no"},
                 {"chat": "no"},
@@ -1972,7 +2146,7 @@ def build_setup_cases() -> list[dict[str, Any]]:
             *ep,
             smi=smi("8192"),
             env=oai,
-            replies=[{"http_status": 500, "body": "{}"}] * 6,
+            replies=[NF, *[{"http_status": 500, "body": "{}"}] * 6],
         )
     )
     add(
@@ -1996,7 +2170,7 @@ def build_setup_cases() -> list[dict[str, Any]]:
             "{HOME}/d",
             smi=smi("8192"),
             env=oai,
-            replies=good,
+            replies=[NF, *good],
         )
     )
     # The served window, read after the probes: llama-server's meta.n_ctx.
@@ -2010,7 +2184,7 @@ def build_setup_cases() -> list[dict[str, Any]]:
             *ep,
             smi=smi("8192"),
             env=oai,
-            replies=[*good, {"http_body": llama}],
+            replies=[NF, *good, {"http_body": llama}],
         )
     )
     add(
@@ -2020,7 +2194,7 @@ def build_setup_cases() -> list[dict[str, Any]]:
             "--json",
             smi=smi("8192"),
             env=oai,
-            replies=[*good, {"http_body": llama}],
+            replies=[NF, *good, {"http_body": llama}],
         )
     )
     two = {
@@ -2038,7 +2212,7 @@ def build_setup_cases() -> list[dict[str, Any]]:
             "big",
             smi=smi("8192"),
             env=oai,
-            replies=[*good, {"http_body": two}],
+            replies=[NF, *good, {"http_body": two}],
         )
     )
     add(
@@ -2048,10 +2222,96 @@ def build_setup_cases() -> list[dict[str, Any]]:
             smi=smi("8192"),
             env=oai,
             replies=[
+                NF,
                 *good,
                 {"http_body": {"data": [{"id": "m", "meta": {"n_ctx_train": 262144}}]}},
                 {"http_body": {"default_generation_settings": {"n_ctx": 8192}}},
             ],
+        )
+    )
+    tags = {"http_body": {"models": [{"name": "gemma4:latest"}]}}
+    cut = {"chat": "", "finish": "length"}
+    gep = ("--endpoint", "http://127.0.0.1:{PORT}/v1", "--model", "gemma4")
+    for name, flags, replies in (
+        ("setup endpoint ollama", (), [tags, *good, NF]),
+        ("setup endpoint ollama json", ("--json",), [tags, *good, NF]),
+        ("setup endpoint ollama wire", ("--wire", "--data-dir", "{HOME}/d"), [tags, *good, NF]),
+        ("setup endpoint ollama truncated", (), [tags, cut, cut, cut, NF]),
+        ("setup endpoint ollama truncated json", ("--json",), [tags, cut, cut, cut, NF]),
+    ):
+        add(setup(name, *gep, *flags, smi=smi("8192"), env=oai, replies=replies))
+    add(
+        setup(
+            "setup endpoint openai truncated",
+            *ep,
+            smi=smi("8192"),
+            env=oai,
+            replies=[NF, cut, cut, cut],
+        )
+    )
+    add(
+        setup(
+            "setup endpoint truncated and declined",
+            *ep,
+            smi=smi("8192"),
+            env=oai,
+            replies=[NF, {"chat": "no"}, {"chat": "no"}, cut, cut],
+        )
+    )
+    add(
+        setup(
+            "setup endpoint kind ollama",
+            *ep,
+            "--kind",
+            "ollama",
+            smi=smi("8192"),
+            env=oai,
+            replies=[*good, NF],
+        )
+    )
+    add(
+        setup(
+            "setup endpoint kind openai",
+            *ep,
+            "--kind",
+            "openai",
+            smi=smi("8192"),
+            env=oai,
+            replies=[*good],
+        )
+    )
+    add(
+        setup("setup endpoint kind anthropic", *ep, "--kind", "anthropic", smi=smi("8192"), env=oai)
+    )
+    add(setup("setup endpoint kind bogus", *ep, "--kind", "grpc", smi=smi("8192"), env=oai))
+    add(
+        setup(
+            "setup endpoint tags not ollama shape",
+            *ep,
+            smi=smi("8192"),
+            env=oai,
+            replies=[{"http_body": {"data": []}}, *good],
+        )
+    )
+    add(
+        setup(
+            "setup endpoint tags not json",
+            *ep,
+            smi=smi("8192"),
+            env=oai,
+            replies=[{"http_body": "nope"}, *good],
+        )
+    )
+    add(
+        setup(
+            "setup endpoint root without v1",
+            "--endpoint",
+            "http://127.0.0.1:{PORT}",
+            "--model",
+            "gemma4",
+            smi=smi("8192"),
+            env=oai,
+            replies=[tags, *good, NF],
         )
     )
     # --matcher: potion is the one-step opt-in (DS-3); lexical is the default.
@@ -2064,7 +2324,7 @@ def build_setup_cases() -> list[dict[str, Any]]:
             "setup matcher over a config",
             "--matcher",
             "potion",
-            before={CONFIG: {"text": "matcher_model: all-MiniLM-L6-v2\ngate_mode: enforce\n"}},
+            before={CONFIG: {"text": "matcher_model: all-MiniLM-L6-v2\nwarden_mode: enforce\n"}},
         )
     )
     add(
@@ -2648,8 +2908,8 @@ def build_onboard_cases() -> list[dict[str, Any]]:
     return C
 
 
-def build_delegate_cases() -> list[dict[str, Any]]:
-    """The delegate tool (bulk read) with a fake worker. The
+def build_spawn_cases() -> list[dict[str, Any]]:
+    """The spawn tool (bulk read) with a fake worker. The
     local worker is the chat wire at the fake server (OPENAI_API_BASE); a
     remote worker is reached through the fake proxy. Each call writes one
     row of the delegation journal."""
@@ -2664,11 +2924,11 @@ def build_delegate_cases() -> list[dict[str, Any]]:
         "state": "active",
         "match": {"tool": "Read", "file_lines_over": 5},
     }
-    gate = ".opendaisugi/gate"
+    warden = ".opendaisugi/warden"
     tier1 = ".opendaisugi/local_tier1.json"
     local = {
         "work/big.py": {"text": text},
-        f"{gate}/grafts/big-read.json": {"text": json.dumps(rule)},
+        f"{warden}/grafts/big-read.json": {"text": json.dumps(rule)},
         tier1: {"text": json.dumps({"model": "openai/qwen"})},
     }
     oai = {"OPENAI_API_BASE": "http://127.0.0.1:{PORT}/v1"}
@@ -2683,7 +2943,7 @@ def build_delegate_cases() -> list[dict[str, Any]]:
         }
 
     def call(args: dict[str, Any]) -> Session:
-        return Session().call("delegate", args)
+        return Session().call("spawn", args)
 
     q = {"path": big, "question": "What does f2 return?"}
 
@@ -2697,7 +2957,7 @@ def build_delegate_cases() -> list[dict[str, Any]]:
     def d(name: str, s: Session, *, before=None, env=None, **kw: Any) -> None:
         add(
             mcp(
-                f"delegate {name}",
+                f"spawn {name}",
                 s,
                 before=local if before is None else before,
                 env=oai if env is None else env,
@@ -2738,7 +2998,7 @@ def build_delegate_cases() -> list[dict[str, Any]]:
     d("worker cut", call(q), replies=[{"chat": reply(quotes=["def f2():"]), "finish": "length"}])
     d(
         "two calls",
-        call(q).call("delegate", {"path": big, "question": "Which functions are there?"}),
+        call(q).call("spawn", {"path": big, "question": "Which functions are there?"}),
         replies=[{"chat": reply(quotes=["def f0():"])}, {"chat": reply("f0 to f3", ["def f3():"])}],
     )
     d(
@@ -2783,12 +3043,12 @@ def build_delegate_cases() -> list[dict[str, Any]]:
     d(
         "physical stakes",
         call(q),
-        before={**local, f"{gate}/envelopes/default.json": env_file(stakes="physical")},
+        before={**local, f"{warden}/envelopes/default.json": env_file(stakes="physical")},
     )
     d(
         "envelope unreadable",
         call(q),
-        before={**local, f"{gate}/envelopes/default.json": {"text": "{"}},
+        before={**local, f"{warden}/envelopes/default.json": {"text": "{"}},
     )
     remote_t1 = {"text": json.dumps({"model": "qwen", "base_url": "http://worker.invalid/v1"})}
     remote_rule = {"text": json.dumps({**rule, "worker": {"allow_remote": True}})}
@@ -2797,7 +3057,7 @@ def build_delegate_cases() -> list[dict[str, Any]]:
     d(
         "remote no envelope",
         call(q),
-        before={**local, tier1: remote_t1, f"{gate}/grafts/big-read.json": remote_rule},
+        before={**local, tier1: remote_t1, f"{warden}/grafts/big-read.json": remote_rule},
     )
     d(
         "remote any host",
@@ -2805,15 +3065,17 @@ def build_delegate_cases() -> list[dict[str, Any]]:
         before={
             **local,
             tier1: remote_t1,
-            f"{gate}/grafts/big-read.json": remote_rule,
-            f"{gate}/envelopes/default.json": env_file(network=True),
+            f"{warden}/grafts/big-read.json": remote_rule,
+            f"{warden}/envelopes/default.json": env_file(network=True),
         },
     )
     granted = {
         **local,
         tier1: remote_t1,
-        f"{gate}/grafts/big-read.json": remote_rule,
-        f"{gate}/envelopes/default.json": env_file(network=True, network_hosts=["worker.invalid"]),
+        f"{warden}/grafts/big-read.json": remote_rule,
+        f"{warden}/envelopes/default.json": env_file(
+            network=True, network_hosts=["worker.invalid"]
+        ),
     }
     d(
         "remote granted",
@@ -2939,7 +3201,7 @@ def build_delegate_cases() -> list[dict[str, Any]]:
     d(
         "code write physical stakes",
         call(w),
-        before={**local, f"{gate}/envelopes/default.json": env_file(stakes="physical")},
+        before={**local, f"{warden}/envelopes/default.json": env_file(stakes="physical")},
     )
     d(
         "code write messages wire",
@@ -2958,7 +3220,7 @@ def build_delegate_cases() -> list[dict[str, Any]]:
     )
     d(
         "code write then read",
-        call(w).call("delegate", q),
+        call(w).call("spawn", q),
         replies=[{"chat": draft(text=ok_diff)}, {"chat": reply(quotes=["def f2():"])}],
     )
     return C
@@ -2970,7 +3232,7 @@ def all_cases() -> list[dict[str, Any]]:
         + build_tool_cases()
         + build_setup_cases()
         + build_onboard_cases()
-        + build_delegate_cases()
+        + build_spawn_cases()
     )
     seen: set[str] = set()
     for c in cases:

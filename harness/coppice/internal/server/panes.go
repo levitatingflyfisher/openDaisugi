@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/opendaisugi/coppice/internal/adapters"
@@ -36,6 +37,15 @@ type LivePane struct {
 	// quiet_for from here until the grid has seen its first byte.
 	started time.Time
 
+	// scope is the systemd scope this pane runs in, or "" when it runs in
+	// the server's own cgroup.
+	scope string
+	// shed is set just before the floor ends this pane to free memory.
+	shed atomic.Bool
+	// sleep is set just before the floor ends this quiet pane to free its
+	// memory. See sleep.go.
+	sleep atomic.Bool
+
 	// ptyStart is the pty child's start time when it spawned, from
 	// /proc/<pid>/stat. A process with the same pid and another start
 	// time is not this pane's.
@@ -46,12 +56,24 @@ type LivePane struct {
 	// set once before putLive.
 	fenced bool
 	wsHash map[string]string
+	// confine is the fence and sandbox decision this start made, with
+	// the rule behind each: the start log and pane.list read it (O43).
+	confine confinement
 	// wsSeen is the watched files as the last hold check saw them: a
 	// change past it is held at once, while the pane still runs (R2-4).
 	// Guarded by the server's holdMu.
 	wsSeen map[string]string
 	// fenceTmp is this run's private temp dir, removed at its end.
 	fenceTmp string
+	// sock is a fenced pane's own socket and folder (panesock.go), or nil.
+	// startArgv, startEnv and startCwd are what the pane really started
+	// with: the wrap and the argv, the env after pinFencedEnv, and the
+	// cwd. None of it is in the saved layout. All are set once before
+	// putLive.
+	sock      *paneSock
+	startArgv []string
+	startEnv  map[string]string
+	startCwd  string
 	// endOnce runs the fenced pane's end once: at its own end, or at an
 	// operator close, whichever comes first.
 	endOnce sync.Once
@@ -61,6 +83,15 @@ type LivePane struct {
 	// once before putLive and never written again, so the tick goroutine
 	// reads it without a lock.
 	harness string
+
+	// input, when set, sees every write to the pane. A Hermes pane uses it
+	// to learn its first prompt. Set once before putLive.
+	input func([]byte)
+
+	// lastInput is the unix nanosecond of the last write to the pane, or
+	// zero. pressEnter reads it, and enterMu lets one Enter go at a time.
+	lastInput atomic.Int64
+	enterMu   sync.Mutex
 
 	// gone closes when the goroutine that reports this pane's end (watchExit
 	// for a pty pane, pumpAdapter for a headless one) has returned. Both
@@ -81,12 +112,12 @@ type LivePane struct {
 	procMu sync.Mutex
 	// procState is the last state the process fact applied.
 	procState string
-	// gateIdleSince is the server clock, in unix nanoseconds, of the first
-	// hook idle (gate or headless source) of a run; zero when none stands.
+	// wardenIdleSince is the server clock, in unix nanoseconds, of the first
+	// hook idle (warden or headless source) of a run; zero when none stands.
 	// A non-idle hook fact, or input that submits a line, clears it. The
 	// merged state forgets a hook idle when a process idle replaces it, so
 	// the pane keeps its own stamp (CP-R-56, CP-R-57).
-	gateIdleSince atomic.Int64
+	wardenIdleSince atomic.Int64
 	// stampMu orders the merge and the stamp of one pane's hook events.
 	stampMu sync.Mutex
 }
@@ -127,6 +158,10 @@ func (s *Server) removeLive(id string) {
 		lp.stopTick()
 		if lp.fenced {
 			s.fencedPaneEnded(id, lp)
+		}
+		// The record is going for good, so nothing of the pane may run on.
+		if lp.PTY == nil || lp.ptyGone() || lp.PTY.CloseAsked() {
+			s.endScope(lp.scope)
 		}
 	}
 }
@@ -204,6 +239,8 @@ func (s *Server) teardownLivePanes() {
 				if lp.Adapter != nil {
 					_ = lp.Adapter.Stop()
 				}
+				// No pane socket outlives the server.
+				lp.sock.close()
 				// The pane's own end goroutine may be in the middle of a
 				// write into the data dir. The teardown is not done
 				// before it returns.
@@ -305,12 +342,17 @@ func (s *Server) setRecord(id string, f func(*layout.Pane)) error {
 // way to report it. Every caller of closePane ignores that error on
 // purpose - there is nothing left to close.
 func (s *Server) closePane(id string, exit *int) error {
+	// A Hermes pane that nobody read yet binds to its session now, while the
+	// session is still the pane's own.
+	if rec, ok := s.tree.Pane(id); ok && isHermes(rec) {
+		s.hermesRef(rec)
+	}
 	if err := s.tree.ClosePane(id, exit, s.clock().Unix()); err != nil {
 		return err
 	}
 	s.forgetChildren(id)
 	s.forgetAsks(id)
-	s.tree.DropForeman(id)
+	s.tree.DropSteward(id)
 	if lp, ok := s.Live(id); ok && lp.fenced {
 		s.fencedPaneEnded(id, lp)
 	}
@@ -326,7 +368,7 @@ func (s *Server) closePane(id string, exit *int) error {
 // seven-day sweep all end here. It frees the grid if one is still around -
 // an ended pty or headless pane keeps its grid readable until this runs -
 // stops the process tick, forgets the pane's stored state, asks and
-// children, clears it as any task's foreman, and removes the tree record
+// children, clears it as any task's steward, and removes the tree record
 // outright, never leaving a pane_closed zombie behind.
 //
 // removeLive runs before RemovePane: it stops the pty's own tick goroutine,
@@ -341,7 +383,7 @@ func (s *Server) dropRecord(id string) {
 	}
 	s.removeLive(id)
 	_ = s.tree.RemovePane(id)
-	s.tree.DropForeman(id)
+	s.tree.DropSteward(id)
 	s.forgetChildren(id)
 	s.forgetAsks(id)
 	s.states.Forget(id)
@@ -398,11 +440,11 @@ func (s *Server) RegisterPaneCommands() {
 	_ = s.Handle("pane.create", s.handlePaneCreate)
 	_ = s.Handle("pane.split", s.handlePaneCreate)
 	_ = s.Handle("pane.list", s.handlePaneList)
-	_ = s.Handle("pane.send_text", s.handleSendText)
+	_ = s.Handle("pane.send_text", s.holdable(s.handleSendText))
 	_ = s.Handle("pane.trust", s.handleTrust)
 	_ = s.Handle("pane.ack_changed", s.handleAckChanged)
-	_ = s.Handle("pane.send_keys", s.handleSendKeys)
-	_ = s.Handle("pane.run", s.handleRun)
+	_ = s.Handle("pane.send_keys", s.holdable(s.handleSendKeys))
+	_ = s.Handle("pane.run", s.holdable(s.handleRun))
 	_ = s.Handle("pane.read", s.handleRead)
 	_ = s.Handle("pane.resize", s.handleResize)
 	_ = s.Handle("pane.close", s.handleClose)
@@ -507,6 +549,11 @@ func (s *Server) handlePaneCreate(c *Client, r *proto.Request) proto.Response {
 	// when it has one, else in the task's cwd unless the request names its
 	// own. A cwd that differs from the worktree is refused, never moved.
 	taskID, _ := r.Str("task")
+	// A pane in a task with an envelope starts panes only under its own
+	// task, so a child never holds more than its parent (W3K-12).
+	if refused := s.ownTaskOnly(c, taskID); refused {
+		return proto.ErrResp(r.ID, proto.ErrUnauthorized, OwnTaskRefusal)
+	}
 	if taskID != "" {
 		tk, ok := s.tree.Task(taskID)
 		if !ok {
@@ -648,6 +695,15 @@ func (s *Server) handlePaneCreate(c *Client, r *proto.Request) proto.Response {
 		rows = 40
 	}
 	env, _ := r.StrMap("env")
+	// A pane an agent starts is a worker, not the owner's chat (pandoAgentEnv),
+	// in the caller's Pando branch; only the steward starts a lead
+	// (agentPaneEnv).
+	if fro := roleOrOperator(c); fro.noAllow {
+		var perr error
+		if env, cwd, perr = s.agentPaneEnv(fro, r, env, cwd); perr != nil {
+			return proto.ErrResp(r.ID, proto.ErrUnauthorized, perr.Error())
+		}
+	}
 	label, _ := r.Str("label")
 	label = cleanLabel(label)
 
@@ -667,17 +723,28 @@ func (s *Server) handlePaneCreate(c *Client, r *proto.Request) proto.Response {
 		label = s.defaultLabel(harness, cwd)
 	}
 	// The final label is checked, whatever made it: a pane never ends up
-	// named foreman.
-	if ro.noAllow && isForemanLabel(label) {
+	// named steward.
+	if ro.noAllow && isStewardLabel(label) {
 		if needsLabel {
 			s.labelMu.Unlock()
 		}
-		return proto.ErrResp(r.ID, proto.ErrUnauthorized, ForemanLabelRefusal)
+		return proto.ErrResp(r.ID, proto.ErrUnauthorized, StewardLabelRefusal)
+	}
+	// A pane another pane's connection creates is agent-made. The floor
+	// answers a routine prompt in it, and never in a pane the operator made.
+	madeBy := ""
+	if c != nil && c.roleOf().pane {
+		madeBy = layout.MadeByAgent
 	}
 	rec, err := s.tree.CreatePane(wsID, tabID, layout.Pane{
 		Label: label, Cwd: cwd, Argv: argv, Env: env, Kind: kind,
 		Harness: harness, Cols: cols, Rows: rows, TaskID: taskID,
-		ExtraArgs: extraArgs, Fence: fenceWord,
+		ExtraArgs: extraArgs, Fence: fenceWord, StartedAt: s.clock().Unix(),
+		// Only the operator reaches here with "off" (a pane, a plugin
+		// or an unplaced peer is refused above), and only this mark makes
+		// a recorded "off" count (O43).
+		FenceByOperator: fenceWord == "off",
+		MadeBy:          madeBy,
 	})
 	if needsLabel {
 		s.labelMu.Unlock()
@@ -788,7 +855,8 @@ func (s *Server) handlePaneFork(c *Client, r *proto.Request) proto.Response {
 		Label: label, Cwd: info.Cwd, Env: maps.Clone(info.Env),
 		Argv: append([]string(nil), info.Argv...), Kind: info.Kind,
 		Harness: info.Harness, Cols: info.Cols, Rows: info.Rows,
-		HarnessSessionID: sid, ParentPane: id, ForkPending: true, Fence: s.childFence(c, info.Fence),
+		HarnessSessionID: sid, ParentPane: id, ForkPending: true, Fence: s.childFence(c, info),
+		StartedAt: s.clock().Unix(),
 	})
 	if err != nil {
 		code := proto.ErrNoSuchTab
@@ -833,8 +901,8 @@ func (s *Server) handlePaneRename(c *Client, r *proto.Request) proto.Response {
 			fmt.Sprintf("no pane %q. Run: coppice pane list", id))
 	}
 	if ro := roleOrOperator(c); ro.noAllow {
-		if isForemanLabel(label) {
-			return proto.ErrResp(r.ID, proto.ErrUnauthorized, ForemanLabelRefusal)
+		if isStewardLabel(label) {
+			return proto.ErrResp(r.ID, proto.ErrUnauthorized, StewardLabelRefusal)
 		}
 		if label != cur.Label && s.liveLabelTaken(label) {
 			return proto.ErrResp(r.ID, proto.ErrUnauthorized, LabelTakenRefusal)
@@ -897,12 +965,47 @@ func (s *Server) startPane(rec layout.Pane) error {
 		return err
 	}
 	tmp := s.fenceTmp(rec.ID)
-	wrap, err := s.fenceWrap(rec, tmp)
+	// One decision for this start: the wrap, the log line and the
+	// pane.list row read it (O43).
+	confine, err := s.confinementOf(rec)
 	if err != nil {
 		g.Close()
 		return err
 	}
-	lp := &LivePane{Info: rec, Grid: g, started: time.Now(), harness: rec.Harness}
+	wrap, err := s.fenceWrapFor(rec, tmp, confine)
+	if err != nil {
+		g.Close()
+		return err
+	}
+	log.Print(confine.logLine(rec.ID))
+	// A pane in a task with an envelope is pinned to it: the warden hook
+	// carries the task's session, so the pane never reads the default
+	// envelope. A pane that cannot be pinned does not start (W3K-12).
+	pin, err := s.paneSession(rec)
+	if err == nil && pin != "" && (wrap == nil || rec.Harness != "claude") {
+		err = fmt.Errorf("task %s has an envelope, and only a fenced claude pane can be pinned to one. "+
+			"Start a claude pane with the fence on, or take the envelope off the task.", rec.TaskID)
+	}
+	if err != nil {
+		g.Close()
+		return err
+	}
+	// A worker pane's claude gets a session id that is on the skip list
+	// before the process runs.
+	ptyArgv := rec.Argv
+	if a, sid := s.listedClaudeArgv(rec); sid != "" {
+		ptyArgv, rec.HarnessSessionID = a, sid
+		_ = s.updatePane(rec.ID, func(p *layout.Pane) { p.HarnessSessionID = sid })
+	}
+	lp := &LivePane{Info: rec, Grid: g, started: time.Now(), harness: rec.Harness, confine: confine}
+	// The scope is made at each start and never saved in the pane's argv,
+	// the same as the fence.
+	scopePrefix, scopeUnit := s.scopeWrap(rec)
+	lp.scope = scopeUnit
+	if isHermes(rec) {
+		id := rec.ID
+		lp.input = func(b []byte) { s.noteInput(id, b, time.Now()) }
+	}
 	if wrap != nil {
 		lp.fenceTmp = tmp
 		// The fence reads HOME and the data dirs from the env, and the
@@ -911,7 +1014,24 @@ func (s *Server) startPane(rec layout.Pane) error {
 		lp.fenced = true
 		lp.wsHash = workspaceWatched(rec.Cwd)
 		lp.wsSeen = lp.wsHash
+		// The pane's own socket: the fence writes its plan into the
+		// folder, and grants the socket file alone (panesock.go).
+		if ps := s.openPaneSock(rec); ps != nil {
+			lp.sock = ps
+			wrap = insertBeforeDashDash(wrap, "--plan-out", ps.planPath(), "--coppice-socket", ps.sockPath())
+			env["COPPICE_PANE_SOCKET"] = ps.sockPath()
+		}
 	}
+	// A start that fails from here on leaves no socket behind.
+	started := false
+	defer func() {
+		if !started {
+			lp.sock.close()
+		}
+	}()
+	// The pane learns its own label, set by the server alone.
+	env = withPaneLabel(env, rec.Label)
+	lp.startEnv, lp.startCwd = env, rec.Cwd
 	if lp.harness == "" {
 		lp.harness = "shell"
 	}
@@ -926,11 +1046,13 @@ func (s *Server) startPane(rec layout.Pane) error {
 				return fmt.Errorf("%s is not on PATH. Install it or give a full path.", rec.Argv[0])
 			}
 		}
+		argv := s.fencedClaudeArgv(rec, wrap, ptyArgv, true, pin)
+		lp.startArgv = append(append([]string(nil), joinWrap(scopePrefix, wrap)...), argv...)
 		p, err := pane.StartPTY(pane.SpawnOpts{
-			Cwd: rec.Cwd, Argv: s.fencedClaudeArgv(rec, wrap, rec.Argv, true), Env: env,
+			Cwd: rec.Cwd, Argv: argv, Env: env,
 			Cols: rec.Cols, Rows: rec.Rows,
 			Sock: s.cfg.SocketPath, PaneID: rec.ID, DataDir: s.cfg.DataDir,
-			Wrap: wrap,
+			Wrap: joinWrap(scopePrefix, wrap),
 		}, g)
 		if err != nil {
 			g.Close()
@@ -968,10 +1090,12 @@ func (s *Server) startPane(rec layout.Pane) error {
 			}
 			argv = append(append([]string(nil), rec.Argv...), extra...)
 		}
+		argv = s.fencedClaudeArgv(rec, wrap, argv, false, pin)
+		lp.startArgv = append(append([]string(nil), joinWrap(scopePrefix, wrap)...), argv...)
 		proc, err := a.Start(context.Background(), pane.StartOpts{
-			Cwd: rec.Cwd, Env: env, Argv: s.fencedClaudeArgv(rec, wrap, argv, false),
+			Cwd: rec.Cwd, Env: env, Argv: argv,
 			Resume: rec.HarnessSessionID, Sock: s.cfg.SocketPath, PaneID: rec.ID,
-			DataDir: s.cfg.DataDir, Wrap: wrap,
+			DataDir: s.cfg.DataDir, Wrap: joinWrap(scopePrefix, wrap),
 		}, g)
 		if err != nil {
 			g.Close()
@@ -992,6 +1116,7 @@ func (s *Server) startPane(rec layout.Pane) error {
 		g.Close()
 		return fmt.Errorf("%w %q", errUnknownPaneKind, rec.Kind)
 	}
+	started = true
 	s.putLive(rec.ID, lp)
 	if lp.PTY != nil {
 		// The first process fact lands before pane.create answers, so a
@@ -1030,7 +1155,7 @@ const processQuiet = pane.BurstGap
 
 // processSustain is how long a burst of output must go on, from its first
 // write (the grid marks it: the first write after a gap of processQuiet),
-// before a process working fact outranks a gate idle that stands (CP-R-56).
+// before a process working fact outranks a warden idle that stands (CP-R-56).
 const processSustain = time.Second
 
 // processTickEvery is how often runProcessTicks looks at a pty pane's grid.
@@ -1041,7 +1166,7 @@ const processTickEvery = time.Second
 // when that fact changed since the last one it sent. A fact that repeats
 // every second would override a manifest read of the same screen each time,
 // and the manifest is what tells a quiet prompt from a quiet wait. Merge
-// keeps a gate, headless or operator hold on top of this source, so a
+// keeps a warden, headless or operator hold on top of this source, so a
 // blocked pane stays blocked, and a done stays done.
 func (s *Server) processTick(paneID string, lp *LivePane) {
 	lp.procMu.Lock()
@@ -1059,19 +1184,19 @@ func (s *Server) processTick(paneID string, lp *LivePane) {
 		return
 	}
 	if st == proto.StateWorking {
-		// A short redraw of a quiet pane is no work while a gate idle
-		// stands (CP-R-56): the gate reports every turn, so output that
+		// A short redraw of a quiet pane is no work while a warden idle
+		// stands (CP-R-56): the warden reports every turn, so output that
 		// no turn announced and that stops soon is a clock or a status
 		// line. The fact waits until the burst has gone on for
 		// processSustain from its first write. The grid marks that
 		// write itself, so the answer does not depend on when the
 		// looks fell.
 		burst, _ := lp.Grid.BurstStart()
-		if lp.gateIdleSince.Load() != 0 && last.Sub(burst) < processSustain {
+		if lp.wardenIdleSince.Load() != 0 && last.Sub(burst) < processSustain {
 			return
 		}
 	}
-	if st == proto.StateIdle && lp.procState == "" && lp.gateIdleSince.Load() != 0 {
+	if st == proto.StateIdle && lp.procState == "" && lp.wardenIdleSince.Load() != 0 {
 		// The process source has published nothing yet, so this idle
 		// changes nothing anyone saw. A hook idle that stands says more,
 		// so it is not replaced: whether the hook or the first look came
@@ -1239,7 +1364,7 @@ func (s *Server) pumpAdapter(paneID, harness string, p pane.Proc, g *pane.Grid) 
 		if st == proto.StateBlocked {
 			e.Ask = ev.Ask
 			// A harness that answers its own asks marks them, so a client
-			// never offers an Allow the gate cannot take.
+			// never offers an Allow the warden cannot take.
 			if _, owns := p.(pane.Answerer); owns && ev.Ask != nil {
 				a := *ev.Ask
 				a.Holder = proto.HolderHarness
@@ -1364,7 +1489,44 @@ func (s *Server) watchExit(paneID string, p *pane.PTY) {
 		return
 	}
 	code, _ := p.ExitCode()
+	// Why it ended is written before the record closes, so whoever sees
+	// the closed record sees the word too. Signal 9 that the server did
+	// not send is a kill for memory as far as the floor can tell.
+	sig, signalled := p.Signal()
+	byMemory := signalled && sig == syscall.SIGKILL && !p.CloseAsked()
+	byShed, bySleep := false, false
+	if lp, ok := s.Live(paneID); ok && byMemory && lp.shed.Load() {
+		byMemory, byShed = false, true
+	}
+	if lp, ok := s.Live(paneID); ok && lp.sleep.Load() {
+		// The floor closed it: whatever signal ended it, it sleeps.
+		byMemory, byShed, bySleep = false, false, true
+	}
+	now := s.clock().Unix()
+	_ = s.tree.UpdatePane(paneID, func(r *layout.Pane) {
+		r.EndedBy = layout.EndedByExit
+		if byShed {
+			r.EndedBy = layout.EndedByShed
+		}
+		if bySleep {
+			r.EndedBy = layout.EndedBySleep
+		}
+		if byMemory {
+			r.EndedBy = layout.EndedByMemory
+			r.MemKills = strikes(r.MemKills, r.StartedAt, now)
+			r.Held = r.MemKills >= MemKillLimit
+		}
+	})
 	_ = s.closePane(paneID, &code)
+	if byMemory {
+		defer s.memoryEnded(paneID)
+	}
+	if byShed {
+		defer s.shedEnded(paneID)
+	}
+	if bySleep {
+		defer s.sleptEnded(paneID)
+	}
 	harness := "shell"
 	if rec, ok := s.tree.Pane(paneID); ok && rec.Harness != "" {
 		harness = rec.Harness
@@ -1401,12 +1563,15 @@ func nowSeconds() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 // pane.forget or pane.resume frees it. With scope, only the panes of that
 // task and its descendants are listed. path is the labels from the root to
 // the scope.
-func (s *Server) handlePaneList(_ *Client, r *proto.Request) proto.Response {
+func (s *Server) handlePaneList(c *Client, r *proto.Request) proto.Response {
 	keep, path, bad := s.scopeOf(r)
 	if bad != nil {
 		return *bad
 	}
 	wantEnded, _ := r.Bool("ended")
+	// last_ask is the end of an agent's own message, so it goes only where
+	// pane.messages would: not to a pane, a plugin or a named web token.
+	withAsk := c != nil && !c.tokenNamed() && !c.roleOf().noAllow
 	s.pruneFacts()
 	s.refreshProcess()
 	matched := make([]layout.Pane, 0)
@@ -1422,18 +1587,45 @@ func (s *Server) handlePaneList(_ *Client, r *proto.Request) proto.Response {
 	if wantEnded {
 		sortEndedNewestFirst(matched)
 	}
+	// The live list marks the pane the server tracks as the floor's
+	// steward, so a client learns the steward's label from the floor.
+	steward := ""
+	if !wantEnded {
+		s.talkMu.Lock()
+		steward = s.trackedSteward()
+		s.talkMu.Unlock()
+	}
 	out := make([]map[string]any, 0, len(matched))
 	for _, p := range matched {
-		out = append(out, s.paneListRow(p))
+		row := s.paneListRowFor(p, withAsk)
+		if steward != "" && p.ID == steward {
+			row["steward"] = true
+		}
+		out = append(out, row)
 	}
-	return proto.OKResp(r.ID, map[string]any{"panes": out, "path": path})
+	res := map[string]any{"panes": out, "path": path}
+	if !wantEnded {
+		if line := s.UnconfinedNotice(); line != "" {
+			res["unconfined"] = line
+		}
+		if line := s.SandboxNotice(); line != "" {
+			res["unsandboxed"] = line
+		}
+		// The panes asleep, by label: they are ended, but a send wakes
+		// them, so the live list names them.
+		res["asleep"] = s.asleepRows()
+	}
+	return proto.OKResp(r.ID, res)
 }
 
 // paneListRow builds one pane.list row. A live pty pane always has a stored
 // event, because startPane applies the first process fact before
 // pane.create answers, so the unknown default below is reached only by a
 // record with no live entry and no stored event.
-func (s *Server) paneListRow(p layout.Pane) map[string]any {
+func (s *Server) paneListRow(p layout.Pane) map[string]any { return s.paneListRowFor(p, false) }
+
+// paneListRowFor is paneListRow, with last_ask when withAsk.
+func (s *Server) paneListRowFor(p layout.Pane, withAsk bool) map[string]any {
 	row := map[string]any{
 		"id": p.ID, "label": p.Label, "cwd": p.Cwd, "cmd": p.Argv,
 		"kind": string(p.Kind), "harness": p.Harness,
@@ -1445,8 +1637,23 @@ func (s *Server) paneListRow(p layout.Pane) map[string]any {
 	// owner's, so a live pane reports the size it has.
 	if lp, ok := s.Live(p.ID); ok && !p.Closed {
 		row["cols"], row["rows"] = lp.Grid.Size()
+		// The systemd scope the pane runs in, when it has one of its own.
+		if lp.scope != "" {
+			row["scope"] = lp.scope
+		}
 	}
 	if p.Closed {
+		// Why it ended, how many kills for memory it has in a row, and
+		// whether it is held down after the third.
+		if p.EndedBy != "" {
+			row["ended_by"] = p.EndedBy
+		}
+		if p.MemKills > 0 {
+			row["mem_kills"] = p.MemKills
+		}
+		if p.Held {
+			row["held"] = true
+		}
 		row["ended_at"] = p.EndedAt
 		if p.ExitCode != nil {
 			row["exit_code"] = *p.ExitCode
@@ -1457,8 +1664,22 @@ func (s *Server) paneListRow(p layout.Pane) map[string]any {
 	if p.ParentPane != "" {
 		row["parent_pane"] = p.ParentPane
 	}
+	// The venture names the pane on the floor beside its label, and groups
+	// it, in place of its folder's name.
+	if name, dir := s.ventureOf(p.Cwd); name != "" {
+		row["venture"], row["venture_dir"] = name, dir
+	}
 	if s.paneFenced(p.ID) {
 		row["fenced"] = true
+	}
+	// How the pane runs and why: a live pane's own start decision, else
+	// what its next start would get. Anyone can check every pane from
+	// outside without reading coppice.toml (O43).
+	if lp, ok := s.Live(p.ID); ok {
+		lp.confine.row(row)
+	} else {
+		c, _ := s.confinementOf(p)
+		c.row(row)
 	}
 	if len(p.WorkspaceChanged) > 0 {
 		row["workspace_changed"] = p.WorkspaceChanged
@@ -1478,6 +1699,11 @@ func (s *Server) paneListRow(p layout.Pane) map[string]any {
 			last = lw
 		}
 		row["quiet_for"] = time.Since(last).Seconds()
+		if p.Harness != "" && !p.Closed {
+			if n := shellsRunning(lp); n > 0 {
+				row["shells"] = n
+			}
+		}
 	}
 	if eff, ok := s.effectiveState(p.ID); ok {
 		row["state"] = eff.State
@@ -1491,6 +1717,9 @@ func (s *Server) paneListRow(p layout.Pane) map[string]any {
 		row["session_id"] = eff.SessionID
 		if eff.Ask != nil {
 			row["ask"] = eff.Ask
+		}
+		if withAsk && !p.Closed {
+			s.addAskLine(row, p, eff.State)
 		}
 		if h := s.heldFor(p.ID); h != nil && eff.State == proto.StateBlocked {
 			row["held"] = h
@@ -1560,6 +1789,10 @@ func (s *Server) livePane(r *proto.Request) (*LivePane, *proto.Response) {
 }
 
 func (lp *LivePane) write(b []byte) error {
+	if lp.input != nil {
+		lp.input(b)
+	}
+	lp.lastInput.Store(time.Now().UnixNano())
 	switch {
 	case lp.PTY != nil:
 		_, err := lp.PTY.Write(b)
@@ -1586,17 +1819,25 @@ func (s *Server) handleSendText(c *Client, r *proto.Request) proto.Response {
 	if id, _ := r.Str("pane"); c.viewOnlyOn(id) {
 		return refuseViewOnly(r, id)
 	}
-	if id, _ := r.Str("pane"); isPromptRequest(r) && s.gated(id) {
+	if id, _ := r.Str("pane"); isPromptRequest(r) && s.checked(id) {
 		return s.promptReply(c, r, id, text)
 	}
 	enter, ok := r.Bool("enter")
 	if !ok {
 		enter = true
 	}
+	id, _ := r.Str("pane")
+	if enter && s.readsPastes(id, lp) {
+		s.markInput(id, true)
+		if err := lp.typeLine(text); err != nil {
+			return proto.ErrResp(r.ID, proto.ErrInternal, err.Error())
+		}
+		return proto.OKResp(r.ID, map[string]any{"sent": len(text) + 1})
+	}
 	if enter {
 		text += "\r"
 	}
-	if id, _ := r.Str("pane"); id != "" {
+	if id != "" {
 		s.markInput(id, endsLine(text))
 	}
 	if err := lp.write([]byte(text)); err != nil {
@@ -1631,11 +1872,29 @@ func (s *Server) handleSendKeys(c *Client, r *proto.Request) proto.Response {
 		return proto.ErrResp(r.ID, proto.ErrBadRequest,
 			fmt.Sprintf("key %q is not known. Known keys: %s", k, keyNames()))
 	}
-	if id, _ := r.Str("pane"); id != "" {
+	id, _ := r.Str("pane")
+	if id != "" {
 		s.markInput(id, endsLine(out.String()))
 	}
-	if err := lp.write([]byte(out.String())); err != nil {
-		return proto.ErrResp(r.ID, proto.ErrInternal, err.Error())
+	// Each Enter among the keys goes as a key press of its own to a pane
+	// that reads a burst as a paste; the keys around it go as they are.
+	spaced := strings.Contains(out.String(), "\r") && s.readsPastes(id, lp)
+	parts := []string{out.String()}
+	if spaced {
+		parts = strings.SplitAfter(out.String(), "\r")
+	}
+	for _, part := range parts {
+		var err error
+		before, isEnter := strings.CutSuffix(part, "\r")
+		switch {
+		case spaced && isEnter:
+			err = lp.typeLine(before)
+		case part != "":
+			err = lp.write([]byte(part))
+		}
+		if err != nil {
+			return proto.ErrResp(r.ID, proto.ErrInternal, err.Error())
+		}
 	}
 	return proto.OKResp(r.ID, map[string]any{"sent": len(keys)})
 }
@@ -1650,6 +1909,12 @@ func (s *Server) handleRun(c *Client, r *proto.Request) proto.Response {
 	if !ok {
 		return proto.ErrResp(r.ID, proto.ErrBadRequest, "pane.run needs line. Pass the line to type.")
 	}
+	// A pane asleep wakes for the line, which waits for it.
+	if id, _ := r.Str("pane"); id != "" && !c.viewOnlyOn(id) {
+		if resp, ok := s.sendAsleep(c, r, id, line); ok {
+			return resp
+		}
+	}
 	lp, bad := s.livePane(r)
 	if bad != nil {
 		return *bad
@@ -1660,13 +1925,20 @@ func (s *Server) handleRun(c *Client, r *proto.Request) proto.Response {
 	// On a harness pane under the ready-prompt rules, the line is a
 	// prompt: refused on a question, queued while the pane starts or
 	// works. See ready.go.
-	if id := paneOf(r); s.gated(id) {
+	if id := paneOf(r); s.checked(id) {
 		return s.promptReply(c, r, id, line)
 	}
-	if id, _ := r.Str("pane"); id != "" {
+	id, _ := r.Str("pane")
+	if id != "" {
 		s.markInput(id, true)
 	}
-	if err := lp.write([]byte(line + "\r")); err != nil {
+	var err error
+	if s.readsPastes(id, lp) {
+		err = lp.typeLine(line)
+	} else {
+		err = lp.write([]byte(line + "\r"))
+	}
+	if err != nil {
 		return proto.ErrResp(r.ID, proto.ErrInternal, err.Error())
 	}
 	return proto.OKResp(r.ID, map[string]any{"sent": len(line) + 1})

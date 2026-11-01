@@ -432,7 +432,7 @@ def test_subscribe_yields_state_events_and_frames(tmp_path, server_factory):
             "session_id": "s",
             "harness": "claude-code",
             "state": "blocked",
-            "source": "gate",
+            "source": "warden",
             "harness_session_id": None,
             "ask": {"id": "a1", "tool": "Bash", "summary": "rm -rf", "deadline": 9999.0},
             "detail": "",
@@ -591,7 +591,7 @@ def test_list_reassembles_a_reported_state_from_the_flat_row(tmp_path, server_fa
                             cmd=["claude"],
                             harness="claude-code",
                             state="blocked",
-                            source="gate",
+                            source="warden",
                             detail="needs an answer",
                             ts=1234.5,
                             session_id="s1",
@@ -608,7 +608,7 @@ def test_list_reassembles_a_reported_state_from_the_flat_row(tmp_path, server_fa
         }
     )
     info = CoppiceBackend(sock_path=tmp_path / "server.sock").list()[0]
-    assert info.state.state == "blocked" and info.state.source == "gate"
+    assert info.state.state == "blocked" and info.state.source == "warden"
     assert info.state.session_id == "s1" and info.state.ts == 1234.5
     assert info.state.detail == "needs an answer"
     assert info.state.ask is not None and info.state.ask.tool == "Bash"
@@ -1333,6 +1333,12 @@ def _fake_pane_list_row(
     session_id=None,
     ask=None,
     quiet_for=None,
+    fence="off",
+    fence_rule="a shell pane is the operator's own",
+    sandbox="off",
+    sandbox_rule="only a fenced pane is sandboxed",
+    venture=None,
+    venture_dir=None,
 ) -> dict:
     """The row shape a FakeServer pane.list handler hands back. The drift
     check below compares this same function's output against a recorded
@@ -1365,7 +1371,15 @@ def _fake_pane_list_row(
         "state": state,
         "source": source,
         "detail": detail,
+        # O43: every row says how the pane runs and the rule behind each.
+        "fence": fence,
+        "fence_rule": fence_rule,
+        "sandbox": sandbox,
+        "sandbox_rule": sandbox_rule,
     }
+    if venture is not None:
+        row["venture"] = venture
+        row["venture_dir"] = venture_dir
     if ts is not None:
         row["ts"] = ts
     if session_id is not None:
@@ -1387,6 +1401,8 @@ def _fake_live_pane_list_row(**overrides) -> dict:
         "ts": 1234.5,
         "session_id": "w1:p1",
         "quiet_for": 0.25,
+        "venture": "pane",
+        "venture_dir": "/workspace/pane",
     }
     defaults.update(overrides)
     return _fake_pane_list_row(**defaults)
@@ -1398,7 +1414,7 @@ def _fake_pane_list_row_with_state(**overrides) -> dict:
     too, the shape _fake_pane_list_row alone does not cover."""
     defaults = {
         "state": "blocked",
-        "source": "gate",
+        "source": "warden",
         "detail": "needs an answer",
         "ts": 1234.5,
         "session_id": "s1",
@@ -1410,6 +1426,8 @@ def _fake_pane_list_row_with_state(**overrides) -> dict:
             "tier": "permanent",
         },
         "quiet_for": 0.25,
+        "venture": "pane",
+        "venture_dir": "/workspace/pane",
     }
     defaults.update(overrides)
     return _fake_pane_list_row(**defaults)

@@ -3,13 +3,13 @@
 #
 # It starts one coppice server on a scratch socket and data directory,
 # with fake harnesses only (bash, fake-trust.sh standing in for claude on its
-# folder trust screen, and fake-foreman.sh standing in for a claude foreman),
+# folder trust screen, and fake-steward.sh standing in for a claude steward),
 # and then:
 #   1. tui: runs the coppice TUI inside a coppice pane, so the server's own
 #      virtual terminal is the screen the check reads (tui.sh);
 #   2. web: opens the web floor in headless chromium (web.mjs) and checks
-#      the roster, a live tile, a gate ask bar, the trust screen buttons,
-#      and the phone home with the chat with the foreman.
+#      the roster, a live tile, a warden ask bar, the trust screen buttons,
+#      and the phone home with the chat with the steward.
 # Screenshots and TUI screen dumps go to $E2E_DIR/shots.
 #
 #   harness/coppice/e2e/run.sh [web|tui|all]
@@ -36,7 +36,7 @@ E2E_DIR="${E2E_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/coppice-e2e}"
 port="${E2E_PORT:-18490}"
 speak_port="${E2E_SPEAK_PORT:-18491}"
 rm -rf "$E2E_DIR"
-mkdir -p "$E2E_DIR"/{bin,cfg/coppice,share,state,data,run,proj/alpha,proj/beta,shots}
+mkdir -p "$E2E_DIR"/{bin,cfg/coppice,share,state,data,run,proj/alpha,proj/beta,proj/lead-acme,proj/lead-zeta,proj/lead-long,shots}
 chmod 700 "$E2E_DIR/run"
 
 if [ -z "${COPPICE_BIN:-}" ]; then
@@ -62,7 +62,12 @@ export XDG_CONFIG_HOME="$E2E_DIR/cfg" XDG_DATA_HOME="$E2E_DIR/share"
 export XDG_STATE_HOME="$E2E_DIR/state" XDG_RUNTIME_DIR="$E2E_DIR/run"
 export COPPICE_NO_AUTOSTART=1
 unset COPPICE_SOCKET ANTHROPIC_API_KEY ANTHROPIC_BASE_URL OPENAI_API_KEY 2>/dev/null || true
-# The fake foreman writes its invented transcript under a scratch Claude
+# Run from inside a coppice pane, the CLI would say hello as that pane, and
+# the scratch server would mark the panes it makes as agent-made. A marked
+# claude pane gets --session-id after its program, which bash refuses, so
+# the trust pane ended at once.
+unset COPPICE_PANE COPPICE_SOCK COPPICE_DATA_DIR 2>/dev/null || true
+# The fake steward writes its invented transcript under a scratch Claude
 # config directory, never the operator's own.
 export CLAUDE_CONFIG_DIR="$E2E_DIR/claude"
 mkdir -p "$CLAUDE_CONFIG_DIR/projects"
@@ -102,17 +107,43 @@ args = ["--norc", "--noprofile"]
 
 [harness.claude]
 command = "bash"
-args = ["$here/fake-foreman.sh"]
+args = ["$here/fake-steward.sh"]
 
 [harness.codex]
 command = "bash"
 args = ["--norc", "--noprofile"]
 
-# The foreman answers aloud through a fake speech server: no model, no
+# The steward answers aloud through a fake speech server: no model, no
 # network beyond this loopback port.
 [voice]
 enabled = false
 speak_url = "http://127.0.0.1:$speak_port"
+
+# The floor names an agent by its venture. lead-acme has an entry, and
+# lead-zeta is named by its folder with lead- removed. Both are made up.
+[floor]
+status_page = "$E2E_DIR/status-now.md"
+
+[floor.ventures]
+"lead-acme" = "Acme"
+"lead-long" = "Long Venture Name Here"
+EOT
+# A made-up status page for the Status view, as a steward's roll writes it.
+cat > "$E2E_DIR/status-now.md" <<'EOT'
+# Status now
+
+Last roll: **12 November, 01:00**.
+
+## Needs you
+
+1. **Acme:** book the lawyer's hour.
+
+## The leads
+
+| Lead | Doing now | Finished since last roll | Waits on |
+|---|---|---|---|
+| e2e acme (Acme) | The asks | Acme 1.2 out | Nobody |
+| Nobody here (Gone) | Away | | Owner |
 EOT
 if grep -qE 'command = "(claude|codex|sprig|opencode|pi)"' "$XDG_CONFIG_HOME/coppice/coppice.toml"; then
   echo "run.sh: the harness table names a real agent; refusing to run" >&2
@@ -142,11 +173,11 @@ done
 cop server status > /dev/null
 
 # The floor both checks read: two bash panes and claude's trust screen,
-# with a gate ask held on "e2e ask" the way a gate hook reports one.
+# with a warden ask held on "e2e ask" the way a warden hook reports one.
 shell=$(cop pane create --json --label "e2e shell" --kind pty --cwd "$E2E_DIR/proj/alpha" -- bash --norc --noprofile | id_of)
 ask=$(cop pane create --json --label "e2e ask" --kind pty --cwd "$E2E_DIR/proj/beta" -- bash --norc --noprofile | id_of)
 # The trust pane is a claude pane that runs fake-trust.sh; the claude table
-# itself runs the fake foreman.
+# itself runs the fake steward.
 trust=$(cop pane create --json --label "e2e trust" --kind pty --harness claude --cwd "$E2E_DIR/proj/alpha" -- bash "$here/fake-trust.sh" "$screen" | id_of)
 [ -n "$shell" ] && [ -n "$ask" ] && [ -n "$trust" ] || { echo "run.sh: a pane was not made" >&2; exit 1; }
 deadline=$(( $(date +%s) + 3600 ))

@@ -305,7 +305,9 @@ test('home reads from the top: facts, the cards that need you, the agents fold, 
   assert.ok(at('roster') < at('chat'));
   assert.ok(at('chat') < at('tell'));
   assert.ok(at('tell') < at('recent'), 'the bar is not above Recent');
-  assert.match(html, /placeholder="Tell the foreman…"/);
+  // The bar says who it sends to before the page knows the steward pane.
+  assert.match(html, /<input id="tell-text"[^>]*placeholder="To the steward"/);
+  assert.match(html, /<button id="tell-send" type="submit">Send to the steward<\/button>/);
 });
 
 test('the chat bar is docked at the bottom of a phone, above the keyboard, and the chat is on a phone only', () => {
@@ -319,20 +321,22 @@ test('the fold line counts the agents and their projects', () => {
   assert.equal(foldLine([]), 'No agents yet');
   assert.equal(foldLine([{ id: 'a', cwd: '/x' }]), '1 agent · 1 project');
   assert.equal(foldLine([{ id: 'a', cwd: '/x' }, { id: 'b', cwd: '/y' }, { id: 'c', cwd: '/y' }, { id: 'd', cwd: '/y', closed: true }]), '3 agents · 2 projects');
-  // The foreman's scratch directory is no project.
-  assert.equal(foldLine([{ id: 'a', cwd: '/x' }, { id: 'f', cwd: '/state/foreman' }], 'f'), '2 agents · 1 project');
+  // The steward's scratch directory is no project.
+  assert.equal(foldLine([{ id: 'a', cwd: '/x' }, { id: 'f', cwd: '/state/steward' }], 'f'), '2 agents · 1 project');
+  // Two folders of one venture are one project, as the rail groups them.
+  assert.equal(foldLine([{ id: 'a', cwd: '/w/lead-acme', venture_dir: '/w/lead-acme' }, { id: 'b', cwd: '/w/lead-acme/src', venture_dir: '/w/lead-acme' }]), '2 agents · 1 project');
 });
 
 test('the chat chips are 44 px tall to tap, and the minimap does not draw on a phone', () => {
   assert.match(css, /button\.chip-agent \{[^}]*min-height: 44px;/);
   assert.match(css, /body\.phone #minimap-frame \{ display: none; \}/);
-  assert.match(html, /<label for="tell-text">Tell the foreman<\/label>/);
+  assert.match(html, /<label for="tell-text">Tell the steward<\/label>/);
   assert.doesNotMatch(html, /[Pp]lumbing/);
 });
 
 test('words typed in a sheet say which agent they went to, and opening a sheet clears an older line', async () => {
   const { ws, sent } = await boot(390, 844);
-  global.window.coppice.status('Sent to foreman.');
+  global.window.coppice.status('Sent to steward.');
   global.location.hash = '#/pane/a';
   route();
   await settle();
@@ -385,7 +389,7 @@ test('a phone subscribes to messages, reads the chat, and reads it again on a me
   assert.equal(sent.filter((m) => m.cmd === 'floor.chat').length, before + 1);
 });
 
-test('a chip in a foreman message opens that agent\'s sheet over home, and the sheet goes back', async () => {
+test('a chip in a steward message opens that agent\'s sheet over home, and the sheet goes back', async () => {
   await chatBoot([{ id: 'a1', at: 1, role: 'agent', text: 'Started a on the parser.', pane: 'f' }]);
   const chip = element('chat-list').querySelector('.chip-agent');
   assert.ok(chip, 'no chip in the reply');
@@ -411,7 +415,7 @@ test('a sentence sent from the bar shows in the chat at once, then as sent, and 
     assert.match(element('chat-list').textContent, /sending.*SECRET check the parser/);
     const talk = sent.filter((m) => m.cmd === 'floor.talk').pop();
     assert.equal(talk.text, 'SECRET check the parser');
-    ws.fire('message', { data: JSON.stringify({ id: talk.id, ok: true, result: { pane: 'f', label: 'foreman', queued: 1 } }) });
+    ws.fire('message', { data: JSON.stringify({ id: talk.id, ok: true, result: { pane: 'f', label: 'steward', queued: 1 } }) });
     await settle();
     await settle();
     assert.match(element('chat-list').textContent, /sent.*SECRET check the parser/);
@@ -426,4 +430,31 @@ test('a wide page reads no chat', async () => {
   await settle();
   await settle();
   assert.equal(sent.filter((m) => m.cmd === 'floor.chat').length, 0);
+});
+
+test('the phone home is one page that scrolls: no box on it scrolls on its own or holds the page still', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  // The old one-screen home held the page still and gave each area its own
+  // box: a card that grew could leave the rest out of reach.
+  assert.doesNotMatch(css, /body\.phone:has\(#screen-roster:not\(\[hidden\]\)\)[^{]*\{[^}]*overflow: hidden/, 'the home holds the page still');
+  assert.doesNotMatch(css, /body\.phone:has\(#screen-roster[^{]*\{[^}]*overflow-y: auto/, 'an area of the home scrolls on its own');
+  for (const sel of ['#rail', '#needs', '#envelopes', '#quiet', '#recent', '#view-list', '#agents', '#chat']) {
+    assert.match(css, new RegExp('body\\.phone ' + sel.replace('#', '#') + '[,\\s][^{]*\\{[^}]*max-height: none; overflow: visible'), sel + ' is a box of its own on the phone');
+  }
+  assert.match(app, /scroller: \(\) => null,/, 'the chat scrolls in a box of its own');
+  // A scroll to a line keeps it clear of the bar and the chat bar.
+  assert.match(css, /html:has\(body\.phone\) \{[^}]*scroll-padding-bottom/);
+  assert.match(css, /#envelopes:not\(\[hidden\]\) ~ #quiet \{ display: none; \}/, 'Nothing needs you shows beside a waiting card');
+  // Approve stays in sight above the chat bar while a long card scrolls.
+  assert.match(css, /body\.phone #envelopes \.card\.envelope \.envelope-actions \{[^}]*bottom: calc\(var\(--tell-h\)/);
+});
+
+test('on a phone the circles row has room for a finger, and the bar and its buttons are compact', () => {
+  const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8');
+  const h = css.match(/body\.phone #strip \{[^}]*height: (\d+)px/);
+  assert.ok(h && Number(h[1]) >= 72, 'the circles row is a sliver');
+  assert.match(css, /body\.phone #bar button \{[^}]*min-height: 40px/);
+  assert.match(css, /body\.phone #queue-head \{ display: none; \}/, 'the queue repeats the facts line');
 });

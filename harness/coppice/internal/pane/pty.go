@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -14,7 +15,7 @@ import (
 
 // SpawnOpts is everything a pty pane needs to start. Sock and PaneID become
 // COPPICE_SOCK and COPPICE_PANE in the child's environment: that pair is how
-// the gate hook in the child finds its way back to report state.
+// the warden hook in the child finds its way back to report state.
 type SpawnOpts struct {
 	Cwd    string
 	Argv   []string
@@ -56,7 +57,7 @@ func sessionMarker(k string) bool {
 // later values replace earlier ones rather than appending.
 //
 // COPPICE_DATA_DIR is the server's data directory, where it keeps the
-// phone's token, the local CA's key and the voice token. The gate hook in
+// phone's token, the local CA's key and the voice token. The warden hook in
 // the child guards that directory's secrets, so a server with its own
 // --data-dir is guarded as well as the default one. Only the server names
 // it: it is set after the pane's extras, and an empty dataDir removes an
@@ -65,8 +66,22 @@ func sessionMarker(k string) bool {
 // Spec-02 makes the injection unconditional: every spawned process gets
 // COPPICE_SOCK and COPPICE_PANE. When an argument is empty the inherited value
 // is REMOVED, never left in place. A server started from inside a coppice pane
-// inherits that pane's COPPICE_PANE, and passing it on would make the gate hook
+// inherits that pane's COPPICE_PANE, and passing it on would make the warden hook
 // in the child report state for somebody else's pane.
+func secretEnvVar(k string) bool {
+	if k == "OPENCODE_PURE" {
+		return true
+	}
+	for _, suffix := range []string{
+		"_API_KEY", "_TOKEN", "_SECRET", "_SECRET_KEY", "_PRIVATE_KEY", "_PASSWORD",
+	} {
+		if strings.HasSuffix(k, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 func BuildEnv(base []string, extra map[string]string, sock, paneID, dataDir string) []string {
 	merged := map[string]string{}
 	order := []string{}
@@ -77,7 +92,7 @@ func BuildEnv(base []string, extra map[string]string, sock, paneID, dataDir stri
 		merged[k] = v
 	}
 	for _, kv := range base {
-		if k, v, ok := strings.Cut(kv, "="); ok && !sessionMarker(k) {
+		if k, v, ok := strings.Cut(kv, "="); ok && !sessionMarker(k) && !secretEnvVar(k) {
 			set(k, v)
 		}
 	}
@@ -92,7 +107,9 @@ func BuildEnv(base []string, extra map[string]string, sock, paneID, dataDir stri
 	for _, k := range order {
 		// An empty value means "this must not reach the child", not "leave
 		// whatever we inherited".
-		if (k == "COPPICE_SOCK" || k == "COPPICE_PANE" || k == "COPPICE_DATA_DIR") && merged[k] == "" {
+		// COPPICE_PANE_LABEL is the server's too: it comes in extra, and
+		// empty when the label is not a plain name.
+		if (k == "COPPICE_SOCK" || k == "COPPICE_PANE" || k == "COPPICE_DATA_DIR" || k == "COPPICE_PANE_LABEL") && merged[k] == "" {
 			continue
 		}
 		out = append(out, k+"="+merged[k])
@@ -131,9 +148,16 @@ type PTY struct {
 	mu   sync.Mutex
 	code int
 	got  bool
+	// sig is the signal that ended the direct child, or 0 when it exited
+	// by itself. The memory guard reads it: a kill the server did not send
+	// is how a pane taken for memory looks from here.
+	sig syscall.Signal
 
 	closeOnce sync.Once
 	closeErr  error
+	// closeAsked is set before Close sends its first signal. A child that
+	// then dies of signal 9 was ended by Close, not by the machine.
+	closeAsked atomic.Bool
 
 	// fdMu keeps Resize and Close off the master at the same time.
 	// pty.Setsize reads the descriptor with f.Fd(), which, unlike Write,
@@ -148,7 +172,7 @@ func StartPTY(o SpawnOpts, g *Grid) (*PTY, error) {
 		return nil, fmt.Errorf("pane needs a command to run")
 	}
 	// Spec-02 makes the two coppice variables unconditional. An empty one here
-	// means the caller forgot, and a pane whose gate hook cannot find its way
+	// means the caller forgot, and a pane whose warden hook cannot find its way
 	// home is worse than a pane that refuses to start.
 	if o.Sock == "" || o.PaneID == "" {
 		return nil, fmt.Errorf("a pane needs both a socket path and a pane id in SpawnOpts")
@@ -201,16 +225,20 @@ func StartPTY(o SpawnOpts, g *Grid) (*PTY, error) {
 	// Done() cannot be blocked by the reader goroutine above.
 	go func() {
 		code := 0
+		var sig syscall.Signal
 		if werr := cmd.Wait(); werr != nil {
 			var ee *exec.ExitError
 			if ok := asExitError(werr, &ee); ok {
 				code = ee.ExitCode()
+				if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+					sig = ws.Signal()
+				}
 			} else {
 				code = -1
 			}
 		}
 		p.mu.Lock()
-		p.code, p.got = code, true
+		p.code, p.got, p.sig = code, true, sig
 		p.mu.Unlock()
 		close(p.done)
 	}()
@@ -266,6 +294,18 @@ func (p *PTY) ExitCode() (int, bool) {
 	return p.code, p.got
 }
 
+// Signal is the signal that ended the direct child, and whether one did.
+// It is false while the child runs and when the child exited by itself.
+func (p *PTY) Signal() (syscall.Signal, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.sig, p.got && p.sig != 0
+}
+
+// CloseAsked reports whether Close was called. A kill after that is the
+// server's own.
+func (p *PTY) CloseAsked() bool { return p.closeAsked.Load() }
+
 // Close tears down the pane's whole process tree, not just the one process it
 // started. A harness that backgrounds work leaves grandchildren holding the
 // pty slave (or nothing at all, if they detach further); killing only
@@ -276,6 +316,7 @@ func (p *PTY) ExitCode() (int, bool) {
 // then escalates to SIGKILL for whatever is still alive - a process that
 // ignores or traps SIGHUP included. Idempotent: a second call is a no-op.
 func (p *PTY) Close() error {
+	p.closeAsked.Store(true)
 	p.closeOnce.Do(func() {
 		if p.cmd.Process != nil {
 			pgid := p.cmd.Process.Pid // pgid == pid: StartWithSize sets Setsid.

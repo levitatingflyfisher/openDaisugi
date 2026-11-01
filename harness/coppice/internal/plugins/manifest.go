@@ -76,8 +76,9 @@ var allowVerbs = map[string]bool{"agent.allow": true, "agent.deny": true}
 
 // Listenable are the event kinds a policy may subscribe to. Frames are
 // left out: a screen is read through pane.read, which a manifest must ask
-// for by name.
-var Listenable = map[string]bool{"state": true, "layout": true, "note": true, "child": true}
+// for by name. A policy that listens to report gets one only for the panes
+// the operator lists for it in report_panes.
+var Listenable = map[string]bool{"state": true, "layout": true, "note": true, "child": true, "report": true}
 
 // parseManifest reads and checks raw as the manifest of the directory
 // named dirName. shipped says whether the directory is one the binary
@@ -116,7 +117,7 @@ func parseManifest(raw []byte, dirName string, shipped bool, files fs.FS) (Manif
 	}
 	for _, k := range m.Listens {
 		if !Listenable[k] {
-			return m, fmt.Sprintf("listens has %q. A policy may listen to state, layout, note or child.", k)
+			return m, fmt.Sprintf("listens has %q. A policy may listen to state, layout, note, child or report.", k)
 		}
 	}
 	switch m.Kind {

@@ -235,18 +235,18 @@ type profileRow struct {
 	KeySet  bool    `json:"key_set"`
 }
 
-// profileRows runs daisugi agent-profiles list --json in the foreman's
-// neutral compactor directory: in a group of its own that dies with the
+// profileRows runs daisugi agent-profiles list --json in the steward's
+// neutral directory (neutralDir): in a group of its own that dies with the
 // limit, its read capped at 1 MiB and ended with the command. A profile
 // with no base URL (the default, a Claude Code wire) is left out.
 func (s *Server) profileRows() ([]profileRow, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), machinesBundleTimeout)
 	defer cancel()
-	if err := os.MkdirAll(s.compactorDir(), 0o700); err != nil {
+	if err := os.MkdirAll(s.neutralDir(), 0o700); err != nil {
 		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, daisugiBin(), "agent-profiles", "list", "--json")
-	cmd.Dir = s.compactorDir()
+	cmd.Dir = s.neutralDir()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
@@ -291,11 +291,6 @@ func locate(rows []*machineRow, raw string) (*machineRow, *machineProbe) {
 func (s *Server) handleFloorMachines(_ *Client, r *proto.Request) proto.Response {
 	state, st := readTailnet()
 	res := map[string]any{"tailscale": state, "machines": []*machineRow{}}
-	// pools: the entries of the worker pools, with the state of each, so a
-	// machine that does not answer shows here as cooling (FM-R-94).
-	if pe := s.poolEntriesView(); len(pe) > 0 {
-		res["pools"] = pe
-	}
 	switch state {
 	case "absent":
 		res["line"] = MachinesAbsentLine

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -28,10 +29,10 @@ type Config struct {
 	NtfyTopic    string `json:"ntfy_topic"`
 	NtfyTokenEnv string `json:"ntfy_token_env"`
 	ExternalURL  string `json:"external_url"`
-	// GateRoot is the gate's ask directory. The caller resolves it, usually
-	// with GateRoot(dataDir), so a box with a non-default data directory
-	// still has every allow and deny land where the gate can see them.
-	GateRoot string `json:"gate_root"`
+	// WardenRoot is the warden's ask directory. The caller resolves it, usually
+	// with WardenRoot(dataDir), so a box with a non-default data directory
+	// still has every allow and deny land where the warden can see them.
+	WardenRoot string `json:"warden_root"`
 	// VoiceURL is where daisugi voice serve listens. Empty means the record
 	// button on the phone has nowhere to send a clip yet.
 	VoiceURL string `json:"voice_url"`
@@ -86,8 +87,8 @@ func Serve(ctx context.Context, c Config, opts Options) error {
 	if c.Listen == "" {
 		c.Listen = ":8443"
 	}
-	if c.GateRoot != "" {
-		opts.Gate = AskChannel{Root: c.GateRoot}
+	if c.WardenRoot != "" {
+		opts.Warden = AskChannel{Root: c.WardenRoot}
 	}
 	if c.VoiceURL != "" {
 		opts.VoiceURL = c.VoiceURL
@@ -240,7 +241,7 @@ func Serve(ctx context.Context, c Config, opts Options) error {
 		defer removeServing(opts.ServingFile)
 	}
 	opts.Log.Info("web: serving the phone",
-		"listen", c.Listen, "tls", string(source), "gate_root", opts.Gate.Root)
+		"listen", c.Listen, "tls", string(source), "warden_root", opts.Warden.Root)
 	// Every address is bound before any is served, so a port that is
 	// taken on one of them leaves nothing half up. Under --tls tailscale
 	// with no host, a tailnet address the box will not bind is skipped;
@@ -414,18 +415,45 @@ func AutoStart(ctx context.Context, configPath string, opts Options) (func(), er
 		opts.ServingFile = filepath.Join(filepath.Dir(configPath), "serving.json")
 	}
 	ctx, cancel := context.WithCancel(ctx)
+	log := opts.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	retry := opts.BusyRetry
+	if retry <= 0 {
+		retry = BusyRetryEvery
+	}
 	go func() {
-		// Serve starts the CA hand-off and the push watcher before it ever
-		// tries to listen for the phone itself. A failed listen must not
-		// leave either of those running, so cancel fires on every return
-		// from Serve, not only when the caller stops the phone server.
 		defer cancel()
-		if err := Serve(ctx, c, opts); err != nil && ctx.Err() == nil {
-			log := opts.Log
-			if log == nil {
-				log = slog.Default()
+		said := false
+		for {
+			// Serve starts the CA hand-off and the push watcher before it
+			// ever tries to listen for the phone itself. A failed listen
+			// must not leave either of those running, so each try has its
+			// own context, cancelled on every return from Serve.
+			try, stop := context.WithCancel(ctx)
+			err := Serve(try, c, opts)
+			stop()
+			if err == nil || ctx.Err() != nil {
+				return
 			}
-			log.Error("web: the phone server did not run", "err", err)
+			// Another process holds the port: an old phone server, say,
+			// still running after a restart. It is tried
+			// again until it is free, so the phone comes back by itself.
+			if !errors.Is(err, syscall.EADDRINUSE) {
+				log.Error("web: the phone server did not run", "err", err)
+				return
+			}
+			if !said {
+				said = true
+				log.Warn("web: the phone port is taken; trying again until it is free",
+					"listen", c.Listen, "every", retry.String(), "err", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(retry):
+			}
 		}
 	}()
 	return cancel, nil

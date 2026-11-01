@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="coppice-mode" content="static">
+  <title>coppice cockpit | Live Phone Steward &amp; Modular Command HUD</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="arcade-root" class="arcade-root">
+    <!-- Top Shell Header -->
+    <header class="shell-header" role="banner">
+      <div class="shell-brand">
+        <span class="brand-glyph" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+            <rect x="2" y="2" width="7" height="7" rx="1.5" fill="currentColor" opacity="0.95"/>
+            <rect x="11" y="2" width="7" height="7" rx="1.5" fill="currentColor" opacity="0.45"/>
+            <rect x="2" y="11" width="7" height="7" rx="1.5" fill="currentColor" opacity="0.45"/>
+            <rect x="11" y="11" width="7" height="7" rx="1.5" fill="currentColor" opacity="0.88"/>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <span class="brand-title">coppice</span>
+          <button type="button" class="mode-pill mode-snapshot" id="shell-transport-pill" title="Inspect Live Bus telemetry and mobile pairing">
+            <span class="mode-dot"></span>
+            <span id="shell-transport-label">Snapshot</span>
+          </button>
+        </div>
+      </div>
+
+      <nav class="shell-tabs-desktop" id="shell-tabs-desktop" aria-label="Primary Views and Modular Skins"></nav>
+
+      <div class="shell-controls">
+        <button type="button" class="ctrl-chip ctrl-alerts" id="shell-alerts-btn" title="Jump to pending Triage Gates (F1)">
+          <span class="pulse-dot"></span>
+          <span id="shell-alerts-count">0</span>
+          <span class="hide-sm">Gates</span>
+        </button>
+
+        <button type="button" class="ctrl-chip ctrl-qr" id="shell-qr-btn" title="Mobile Pairing QR &amp; Auth (p)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v3h-3M14 20h6"/></svg>
+          <span class="hide-sm">Pair</span>
+        </button>
+
+        <button type="button" class="ctrl-chip ctrl-cmd hide-xs" id="shell-palette-btn" title="Command Palette (:)">
+          <kbd>:</kbd>
+          <span class="hide-sm">Cmd</span>
+        </button>
+
+        <button type="button" class="ctrl-chip ctrl-theme" id="shell-theme-btn" title="Toggle Light / Dark Theme (t)" aria-label="Toggle Light or Dark Theme">
+          <span id="shell-theme-icon">Light</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- HUD Modular Skin Sub-Bar (shown when browsing the 5 Command HUD skins) -->
+    <nav class="hud-skin-bar" id="hud-skin-bar" aria-label="Modular Command HUD Skins" hidden></nav>
+
+    <!-- Active View / Skin Stage -->
+    <main id="plugin-stage" class="plugin-stage" role="main"></main>
+
+    <!-- Phone Concept D Bottom Navigation (< 840px): Steward Chat | Triage Deck | Command HUD -->
+    <nav class="shell-tabs-mobile" id="shell-tabs-mobile" aria-label="Phone Steward Navigation"></nav>
+
+    <!-- Ex-Command Palette Modal -->
+    <div id="cmd-palette-backdrop" class="palette-backdrop" hidden>
+      <div class="palette-dialog" role="dialog" aria-modal="true" aria-label="Command Palette">
+        <div class="palette-input-row">
+          <span class="palette-colon">:</span>
+          <input id="cmd-palette-input" type="text" autocomplete="off" spellcheck="false" placeholder="skin command | skin colony | skin session | check sites | approve | pair">
+          <button type="button" class="palette-close" id="cmd-palette-close" aria-label="Close">Esc</button>
+        </div>
+        <div id="cmd-palette-list" class="palette-list"></div>
+      </div>
+    </div>
+
+    <!-- Mobile Pairing QR & Live Bus Modal -->
+    <div id="transport-backdrop" class="palette-backdrop" hidden>
+      <div class="palette-dialog transport-dialog" role="dialog" aria-modal="true" aria-label="Live Agent Bus and Mobile Pairing">
+        <div class="transport-head">
+          <h3>coppice Phone Steward &amp; Live Bus</h3>
+          <button type="button" class="palette-close" id="transport-close">Esc</button>
+        </div>
+        <div id="transport-body" class="transport-body"></div>
+      </div>
+    </div>
+
+    <!-- Toast Stack -->
+    <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="./core/shell.js"></script>
+</body>
+</html>

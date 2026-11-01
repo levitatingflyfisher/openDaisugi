@@ -10,13 +10,14 @@ live and where its records go.
 
 ## Install
 
+The package is not on PyPI yet. Install it from git, naming the extras you need:
+
 ```bash
-uv add opendaisugi                   # core
-uv add opendaisugi[sign]             # + ed25519 contract signing
-uv add opendaisugi[search]           # + pathway semantic search
-uv add opendaisugi[lora]             # + LoRA training-data export
-uv add opendaisugi[robotics]         # + MuJoCo executor
-uv add opendaisugi[all]              # everything
+uv add 'opendaisugi @ git+https://github.com/levitatingflyfisher/openDaisugi'              # core
+uv add 'opendaisugi[sign] @ git+https://github.com/levitatingflyfisher/openDaisugi'        # + ed25519 contract signing
+uv add 'opendaisugi[search] @ git+https://github.com/levitatingflyfisher/openDaisugi'      # + pathway semantic search
+uv add 'opendaisugi[lora] @ git+https://github.com/levitatingflyfisher/openDaisugi'        # + LoRA training-data export
+uv add 'opendaisugi[robotics] @ git+https://github.com/levitatingflyfisher/openDaisugi'    # + MuJoCo executor
 ```
 
 Core has no native deps beyond `z3-solver` (pulled automatically) and
@@ -37,7 +38,7 @@ names it, the same rule picks it in Python, Go and Rust:
 3. else `~/.opendaisugi`.
 
 An existing `~/.opendaisugi` keeps working: setting XDG_DATA_HOME later
-does not move it, and nothing is migrated. The gate guards every place the
+does not move it, and nothing is migrated. The warden guards every place the
 rule can pick. Nothing outside that directory is written unless the caller
 explicitly constructs a `Journal`, `EnvelopeCache`, or `PathwayStore` with
 a different path. Model caches follow `$XDG_CACHE_HOME` (else `~/.cache`).

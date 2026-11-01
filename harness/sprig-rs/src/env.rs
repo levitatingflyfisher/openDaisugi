@@ -14,7 +14,11 @@ pub const KEY_NAMES: &[&str] = &[
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "OPENAI_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OPENROUTER_API_KEY",
     "SPRIG_API_KEY",
+    "OPENCODE_PURE",
 ];
 
 static SCRUB_EXTRA: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
@@ -26,8 +30,20 @@ pub fn set_scrub_env(names: &[Vec<u8>]) {
     *s = names.iter().filter(|n| !n.is_empty()).cloned().collect();
 }
 
+fn is_secret_env_name(name: &[u8]) -> bool {
+    const SUFFIXES: &[&[u8]] = &[
+        b"_API_KEY",
+        b"_TOKEN",
+        b"_SECRET",
+        b"_SECRET_KEY",
+        b"_PRIVATE_KEY",
+        b"_PASSWORD",
+    ];
+    SUFFIXES.iter().any(|s| name.ends_with(s))
+}
+
 pub(crate) fn scrubbed(name: &[u8]) -> bool {
-    if KEY_NAMES.iter().any(|k| k.as_bytes() == name) {
+    if is_secret_env_name(name) || KEY_NAMES.iter().any(|k| k.as_bytes() == name) {
         return true;
     }
     let s = SCRUB_EXTRA.lock().unwrap_or_else(|e| e.into_inner());

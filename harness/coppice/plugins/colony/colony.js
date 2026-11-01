@@ -93,6 +93,18 @@ export function isStrip(h) {
   return v > 0 && v <= STRIP_H;
 }
 
+// BIG_STRIP is the height from which a strip draws bigger dots: a phone
+// gives its strip that much, so a finger finds a dot.
+const BIG_STRIP = 72;
+
+// BIG_RADIUS is the dot radius on a strip at least BIG_STRIP tall.
+const BIG_RADIUS = 12;
+
+// stripRadius is the dot radius on a strip h pixels tall.
+export function stripRadius(h) {
+  return (Number(h) || 0) >= BIG_STRIP ? BIG_RADIUS : RADIUS;
+}
+
 // stripPlace puts each pane in one row across a w by h strip, in list
 // order, each in a slot of equal width with its dot at the slot's middle
 // and room under it for its label.
@@ -101,7 +113,9 @@ export function stripPlace(panes, w, h) {
   if (list.length === 0) return [];
   const slot = Math.max(1, w) / list.length;
   // The dot, a gap and one line of label, set in the middle of the height.
-  const y = Math.max(RADIUS + 2, Math.round((h - STRIP_ROW) / 2) + RADIUS);
+  const r = stripRadius(h);
+  const row = r === RADIUS ? STRIP_ROW : 2 * r + 4 + 13;
+  const y = Math.max(r + 2, Math.round((h - row) / 2) + r);
   return list.map((p, i) => ({ id: p.id, x: slot * (i + 0.5), y, slot }));
 }
 

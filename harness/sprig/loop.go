@@ -38,12 +38,12 @@ type Model interface {
 
 // Observer receives the agent's state transitions as they happen, so a fleet can
 // fuse status across many agents without scraping. States: "running", "tool:<name>",
-// "blocked" (a gate refusal), "done", "failed". Optional — nil means no reporting.
+// "blocked" (a warden refusal), "done", "failed". Optional — nil means no reporting.
 type Observer interface {
 	OnState(state string)
 }
 
-// Agent is the whole harness: a model, a gated executor, a turn budget. The loop
+// Agent is the whole harness: a model, a checked executor, a turn budget. The loop
 // is deliberately tiny — "an LLM, a loop, and enough tokens."
 type Agent struct {
 	Model    Model
@@ -77,7 +77,25 @@ type Agent struct {
 	// reply that calls one fails the run.
 	NoTools bool
 
-	clarified bool // whether the current unclear reply has already been nudged
+	// Help, when set, is the run's help tool. A valid call ends the run
+	// after the calls of that turn: Run returns the text, and Help holds
+	// the kind and the text.
+	Help *HelpTool
+
+	// ContextCeiling caps the single-turn context window size (fresh +
+	// cacheRead + cacheWrite). Zero disables the check. When set, the loop
+	// emits a warning at 80% and triggers handoff/refusal at 100% before
+	// issuing another model call.
+	ContextCeiling int
+	// OnContextEvent receives structured context warning and ceiling events.
+	OnContextEvent func(ContextEvent)
+	// OnContextHandoff runs when ContextCeiling is reached, e.g. to flush a
+	// handoff summary into Pando before rotation.
+	OnContextHandoff func(handoff string, tokens, ceiling int) error
+
+	clarified       bool // whether the current unclear reply has already been nudged
+	contextWarned   bool // whether the 80% context warning has already been emitted
+	contextCeilSent bool // whether the 100% context ceiling event has already been emitted
 }
 
 // TokensUsed is the four usage counts of every assistant turn so far,
@@ -126,7 +144,66 @@ func (a *Agent) report(state string) {
 	}
 }
 
-// Run drives the loop: ask the model, run any requested tools THROUGH THE GATE,
+func (a *Agent) maybeWarnContext() {
+	if a.ContextCeiling <= 0 || a.contextWarned {
+		return
+	}
+	ctx := a.ContextTokens()
+	if ctx < contextWarnThreshold(a.ContextCeiling) || ctx >= a.ContextCeiling {
+		return
+	}
+	a.contextWarned = true
+	pct := (ctx * 100) / a.ContextCeiling
+	if a.OnContextEvent != nil {
+		a.OnContextEvent(ContextEvent{
+			Event:   "context_warning",
+			Tokens:  ctx,
+			Ceiling: a.ContextCeiling,
+			Percent: pct,
+			Action:  "warn",
+		})
+	}
+	a.report("context:warn")
+}
+
+func (a *Agent) checkContextCeiling(allowFinish bool) error {
+	if a.ContextCeiling <= 0 {
+		return nil
+	}
+	ctx := a.ContextTokens()
+	if ctx < a.ContextCeiling {
+		a.maybeWarnContext()
+		return nil
+	}
+	handoff := BuildContextHandoff(a.History)
+	action := "refuse"
+	if !a.contextCeilSent {
+		a.contextCeilSent = true
+		if a.OnContextHandoff != nil {
+			if err := a.OnContextHandoff(handoff, ctx, a.ContextCeiling); err == nil {
+				action = "handoff"
+			}
+		}
+		if a.OnContextEvent != nil {
+			a.OnContextEvent(ContextEvent{
+				Event:   "context_ceiling",
+				Tokens:  ctx,
+				Ceiling: a.ContextCeiling,
+				Percent: (ctx * 100) / a.ContextCeiling,
+				Action:  action,
+				Summary: handoff,
+			})
+		}
+		a.report("context:ceiling")
+	}
+	if allowFinish {
+		return nil
+	}
+	a.report("failed")
+	return &ContextCeilingError{Tokens: ctx, Ceiling: a.ContextCeiling, Handoff: handoff}
+}
+
+// Run drives the loop: ask the model, run any requested tools THROUGH THE WARDEN,
 // feed results back, until the model finishes with plain text or the turn budget
 // runs out. A denied call comes back as a tool result the model can see and adapt
 // to — fail-closed, but not silent.
@@ -142,6 +219,9 @@ func (a *Agent) Run(task string) (string, error) {
 				a.report("failed")
 				return "", fmt.Errorf("used %d tokens of the %d allowed", used, a.MaxTokens)
 			}
+		}
+		if err := a.checkContextCeiling(false); err != nil {
+			return "", err
 		}
 		msg, err := a.Model.Next(a.History)
 		if err != nil {
@@ -179,9 +259,12 @@ func (a *Agent) Run(task string) (string, error) {
 				a.History = append(a.History, Message{Role: "user", Text: clarifyNudge})
 				continue
 			}
+			_ = a.checkContextCeiling(true)
 			a.report("done")
 			return msg.Text, nil // finished
 		}
+		// Emit an 80% warning promptly on the turn that crosses it.
+		a.maybeWarnContext()
 		if a.NoTools {
 			for _, c := range msg.Calls {
 				if !a.Exec.Has(c.Name) {
@@ -201,6 +284,10 @@ func (a *Agent) Run(task string) (string, error) {
 				a.report("blocked")
 			}
 			a.History = append(a.History, Message{Role: "tool", Text: resultText(res)})
+		}
+		if a.Help != nil && a.Help.Called {
+			a.report("done")
+			return a.Help.Text, nil
 		}
 	}
 	a.report("failed")
@@ -228,11 +315,11 @@ func needsClarification(text string) bool {
 }
 
 // resultText renders a tool Result for the model: the output on success, an
-// explicit REFUSED line (with the reason) when the gate said no, or the error.
+// explicit REFUSED line (with the reason) when the warden said no, or the error.
 func resultText(r Result) string {
 	switch {
 	case !r.Allowed:
-		return "REFUSED by the gate: " + r.Reason
+		return "REFUSED by the warden: " + r.Reason
 	case r.Err != nil:
 		return "error: " + r.Err.Error() + "\n" + r.Output
 	default:

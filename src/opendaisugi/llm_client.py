@@ -43,7 +43,7 @@ DEFAULT_MAX_TOKENS = 8192
 DEFAULT_TIMEOUT_S = 600.0
 TIMEOUT_ENV = "OPENDAISUGI_LLM_TIMEOUT"
 ANTHROPIC_VERSION = "2023-06-01"
-USER_AGENT = "opendaisugi"
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0"
 
 CUT_TEXT = "The output is incomplete due to a max_tokens length limit."
 NO_KEY_TEXT = "no ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is set"
@@ -109,12 +109,41 @@ def _ollama_url(base: str) -> str:
     return base + "/v1/chat/completions"
 
 
+def _gemini_url(base: str, model: str) -> str:
+    base = base.rstrip("/")
+    if base.endswith(":generateContent") or base.endswith(":streamGenerateContent"):
+        return base
+    if base.endswith(("/v1beta", "/v1")):
+        return f"{base}/models/{model}:generateContent"
+    return f"{base}/v1beta/models/{model}:generateContent"
+
+
 _COMMON_HEADERS = (
     ("accept", "application/json"),
     ("accept-encoding", "identity"),
     ("content-type", "application/json"),
     ("user-agent", USER_AGENT),
 )
+
+
+def qualify_model(wire: str, model: str) -> str:
+    """Prefix ``model`` for ``resolve_wire`` when an explicit profile ``wire``
+    is known and ``model`` does not already carry a prefix for that wire."""
+    if not model:
+        return ""
+    if wire == "openai":
+        if model.startswith(("openai/", "ollama/", "ollama_chat/")):
+            return model
+        return "openai/" + model
+    if wire == "anthropic":
+        if model.startswith(("anthropic/", "claude")):
+            return model
+        return "anthropic/" + model
+    if wire == "gemini":
+        if model.startswith("gemini/"):
+            return model
+        return "gemini/" + model
+    return model
 
 
 def resolve_wire(
@@ -156,6 +185,14 @@ def resolve_wire(
             if api_key:
                 headers.append(("authorization", "Bearer " + api_key))
             return Wire("chat", model.removeprefix(prefix), url, tuple(headers))
+    if model.startswith("gemini/"):
+        name = model.removeprefix("gemini/")
+        base = base_url or _first(env, "GEMINI_API_BASE", "GEMINI_BASE_URL")
+        url = _gemini_url(base or "https://generativelanguage.googleapis.com", name)
+        key = api_key or _first(env, "GEMINI_API_KEY", "GOOGLE_API_KEY")
+        if key:
+            headers.append(("x-goog-api-key", key))
+        return Wire("gemini", name, url, tuple(headers))
     raise _fail(
         f"no model wire for {model!r}: name it anthropic/<model>, openai/<model> or ollama/<model>"
     )
@@ -201,7 +238,30 @@ def request_body(
 ) -> bytes:
     """The exact bytes one call sends: compact JSON, every non-ASCII
     character escaped."""
-    if wire.kind == "messages":
+    if wire.kind == "gemini":
+        system_parts = [
+            {"text": _text(m.get("content"))} for m in messages if m.get("role") == "system"
+        ]
+        contents = []
+        for m in messages:
+            role = m.get("role", "user")
+            if role == "system":
+                continue
+            g_role = "model" if role == "assistant" else "user"
+            contents.append({"role": g_role, "parts": [{"text": _text(m.get("content"))}]})
+        body = {"contents": contents}
+        if system_parts:
+            body["systemInstruction"] = {"parts": system_parts}
+        gen_cfg: dict[str, Any] = {}
+        if max_tokens is not None:
+            gen_cfg["maxOutputTokens"] = max_tokens
+        if temperature is not None:
+            gen_cfg["temperature"] = temperature
+        if json_object:
+            gen_cfg["responseMimeType"] = "application/json"
+        if gen_cfg:
+            body["generationConfig"] = gen_cfg
+    elif wire.kind == "messages":
         system = [_text(m.get("content")) for m in messages if m.get("role") == "system"]
         rest = [
             {"role": m.get("role", "user"), "content": _text(m.get("content"))}
@@ -246,14 +306,22 @@ def request_body(
 
 @dataclass(frozen=True)
 class Reply:
-    """A model's answer: its text, whether it was cut at the token limit, and
-    the tokens the server reports (None when it reports none)."""
+    """A model's answer: its text, whether it was cut at the token limit, the
+    tokens the server reports (None when it reports none), and the stop
+    reason the server gave ("" when it gave none, or one that is not text):
+    finish_reason on the chat wire (Ollama too, on its OpenAI route) and
+    stop_reason on the messages wire."""
 
     text: str
     cut: bool = False
     tokens: int | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
+    stop: str = ""
+
+
+def _reason(v: Any) -> str:
+    return v if isinstance(v, str) else ""
 
 
 def _unreadable(text: str) -> ModelCallError:
@@ -276,6 +344,31 @@ def read_reply(wire: Wire, status: int, text: str) -> Reply:
     if not isinstance(obj, dict):
         raise _unreadable(text)
     usage = obj.get("usage") if isinstance(obj.get("usage"), dict) else {}
+    if wire.kind == "gemini":
+        candidates = obj.get("candidates")
+        if (
+            not isinstance(candidates, list)
+            or not candidates
+            or not isinstance(candidates[0], dict)
+        ):
+            raise _unreadable(text)
+        content_obj = candidates[0].get("content")
+        if not isinstance(content_obj, dict):
+            raise _unreadable(text)
+        parts_list = content_obj.get("parts")
+        if not isinstance(parts_list, list):
+            raise _unreadable(text)
+        parts = [
+            p["text"] for p in parts_list if isinstance(p, dict) and isinstance(p.get("text"), str)
+        ]
+        meta = obj.get("usageMetadata") if isinstance(obj.get("usageMetadata"), dict) else {}
+        i = _int(meta.get("promptTokenCount"))
+        o = _int(meta.get("candidatesTokenCount"))
+        t = _int(meta.get("totalTokenCount"))
+        if t is None and i is not None and o is not None:
+            t = i + o
+        stop = _reason(candidates[0].get("finishReason"))
+        return Reply("".join(parts), stop == "MAX_TOKENS", t, i, o, stop)
     if wire.kind == "messages":
         blocks = obj.get("content")
         if not isinstance(blocks, list):
@@ -287,7 +380,8 @@ def read_reply(wire: Wire, status: int, text: str) -> Reply:
         ]
         i, o = _int(usage.get("input_tokens")), _int(usage.get("output_tokens"))
         tokens = i + o if i is not None and o is not None else None
-        return Reply("".join(parts), obj.get("stop_reason") == "max_tokens", tokens, i, o)
+        stop = _reason(obj.get("stop_reason"))
+        return Reply("".join(parts), stop == "max_tokens", tokens, i, o, stop)
     choices = obj.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
         raise _unreadable(text)
@@ -305,6 +399,7 @@ def read_reply(wire: Wire, status: int, text: str) -> Reply:
         _int(usage.get("total_tokens")),
         _int(usage.get("prompt_tokens")),
         _int(usage.get("completion_tokens")),
+        _reason(choices[0].get("finish_reason")),
     )
 
 

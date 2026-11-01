@@ -35,6 +35,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/opendaisugi/coppice/internal/adapters"
@@ -91,7 +92,8 @@ func (a adapter) Start(ctx context.Context, o pane.StartOpts, _ *pane.Grid) (pan
 	name, args := pane.Wrapped(o.Wrap, bin, argv)
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = o.Cwd
-	// Rule 1: the only path by which the gate extension finds COPPICE_SOCK
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// Rule 1: the only path by which the warden extension finds COPPICE_SOCK
 	// and COPPICE_PANE.
 	cmd.Env = pane.BuildEnv(os.Environ(), o.Env, o.Sock, o.PaneID, o.DataDir)
 
@@ -100,20 +102,24 @@ func (a adapter) Start(ctx context.Context, o pane.StartOpts, _ *pane.Grid) (pan
 		cancel()
 		return nil, fmt.Errorf("pi adapter: stdin pipe: %w", err)
 	}
-	stdout, err := cmd.StdoutPipe()
+	outR, outW, err := os.Pipe()
 	if err != nil {
 		cancel()
 		return nil, fmt.Errorf("pi adapter: stdout pipe: %w", err)
 	}
+	cmd.Stdout = outW
 	cmd.Stderr = os.Stderr
 
 	if err := cmd.Start(); err != nil {
 		cancel()
+		outR.Close()
+		outW.Close()
 		return nil, fmt.Errorf("cannot start %s: %w", bin, err)
 	}
+	outW.Close()
 
 	p := &proc{
-		cmd: cmd, cancel: cancel, stdin: stdin,
+		cmd: cmd, cancel: cancel, stdin: stdin, outR: outR,
 		events:    make(chan pane.Event, eventsBufferSize),
 		stop:      make(chan struct{}),
 		relayDone: make(chan struct{}),
@@ -123,7 +129,7 @@ func (a adapter) Start(ctx context.Context, o pane.StartOpts, _ *pane.Grid) (pan
 		// follows a successful switch_session only confirms it.
 		p.sessionFile = o.Resume
 	}
-	go p.relay(stdout)
+	go p.relay(outR)
 
 	if o.Resume != "" {
 		_ = p.send(map[string]any{"type": "switch_session", "sessionPath": o.Resume})
@@ -139,6 +145,7 @@ type proc struct {
 	cmd    *exec.Cmd
 	cancel context.CancelFunc
 	stdin  io.WriteCloser
+	outR   *os.File
 
 	events    chan pane.Event // relay is the only sender and the only closer
 	stop      chan struct{}   // closed by Stop, once
@@ -149,11 +156,16 @@ type proc struct {
 	writeMu       sync.Mutex
 	pendingID     string
 	pendingMethod string
-	pendingUntil  time.Time // zero when the dialog carries no timeout
+	pendingUntil  time.Time
 	sessionID     string
 	sessionFile   string
 	streaming     bool
 }
+
+var (
+	_ pane.Prompter = (*proc)(nil)
+	_ pane.Answerer = (*proc)(nil)
+)
 
 // send writes one JSONL command. json.Marshal escapes any newline inside a
 // string, so one command is always exactly one line.
@@ -200,14 +212,33 @@ func (p *proc) WriteStdin(b []byte) error {
 // streaming window and agent_settled closes it; agent_end alone may still be
 // followed by a retry or a queued continuation.
 func (p *proc) Prompt(text string) error {
+	return p.PromptFrom(text, true)
+}
+
+// PromptFrom enforces pane.Prompter so unprivileged peer panes can never answer
+// a pending pi extension_ui_request dialog, and expired dialogs are cancelled
+// rather than answered by a stale prompt.
+func (p *proc) PromptFrom(text string, operator bool) error {
 	p.mu.Lock()
-	if !p.pendingUntil.IsZero() && time.Now().After(p.pendingUntil) {
+	var expiredID, expiredMethod string
+	if p.pendingID != "" && !p.pendingUntil.IsZero() && time.Now().After(p.pendingUntil) {
+		expiredID, expiredMethod = p.pendingID, p.pendingMethod
 		p.clearPendingLocked()
 	}
 	pendingID := p.pendingID
 	streaming := p.streaming
 	p.mu.Unlock()
+	if expiredID != "" {
+		resp := map[string]any{"type": "extension_ui_response", "id": expiredID, "cancelled": true}
+		if expiredMethod == "confirm" {
+			resp["confirmed"] = false
+		}
+		_ = p.send(resp)
+	}
 	if pendingID != "" {
+		if !operator {
+			return fmt.Errorf("pi waits on an operator dialog (%s); a peer pane cannot answer it", pendingID)
+		}
 		return p.answerPending(text)
 	}
 	req := map[string]any{"type": "prompt", "message": text}
@@ -215,6 +246,49 @@ func (p *proc) Prompt(text string) error {
 		req["streamingBehavior"] = "steer"
 	}
 	return p.send(req)
+}
+
+// OwnsAsk implements pane.Answerer for active pi dialogs.
+func (p *proc) OwnsAsk(id string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.pendingID == "" || p.pendingID != id {
+		return false
+	}
+	if !p.pendingUntil.IsZero() && time.Now().After(p.pendingUntil) {
+		return false
+	}
+	return true
+}
+
+// Answer implements pane.Answerer so operator agent.allow / agent.deny can
+// answer pi confirm dialogs directly.
+func (p *proc) Answer(id string, allow bool, _ string) error {
+	if err := p.stoppedErr(); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	if p.pendingID == "" || p.pendingID != id {
+		p.mu.Unlock()
+		return fmt.Errorf("pi has no open ask %s", id)
+	}
+	if !p.pendingUntil.IsZero() && time.Now().After(p.pendingUntil) {
+		p.clearPendingLocked()
+		p.mu.Unlock()
+		return fmt.Errorf("pi ask %s has expired", id)
+	}
+	method := p.pendingMethod
+	p.clearPendingLocked()
+	p.mu.Unlock()
+	resp := map[string]any{"type": "extension_ui_response", "id": id}
+	if method == "confirm" {
+		resp["confirmed"] = allow
+	} else if !allow {
+		resp["cancelled"] = true
+	} else {
+		return fmt.Errorf("ask %s requires a typed answer", id)
+	}
+	return p.send(resp)
 }
 
 func (p *proc) Steer(text string) error {
@@ -256,11 +330,22 @@ func (p *proc) Stop() error {
 		p.cancel()
 		_ = p.stdin.Close()
 		if p.cmd.Process != nil {
+			if pid := p.cmd.Process.Pid; pid > 1 {
+				_ = syscall.Kill(-pid, syscall.SIGKILL)
+			}
 			_ = p.cmd.Process.Kill()
 		}
 	})
-	<-p.relayDone
-	return nil
+	select {
+	case <-p.relayDone:
+		return nil
+	case <-time.After(time.Second):
+		if p.outR != nil {
+			_ = p.outR.Close()
+		}
+		<-p.relayDone
+		return nil
+	}
 }
 
 // clearPendingLocked forgets the open dialog. The caller holds p.mu.
@@ -382,9 +467,15 @@ readLoop:
 
 	p.cancel()
 	if p.cmd.Process != nil {
+		if pid := p.cmd.Process.Pid; pid > 1 {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+		}
 		_ = p.cmd.Process.Kill()
 	}
 	_ = p.cmd.Wait()
+	if p.outR != nil {
+		_ = p.outR.Close()
+	}
 
 	detail := "pi exited"
 	if !requested && p.cmd.ProcessState != nil {
@@ -425,16 +516,14 @@ func (p *proc) parse(raw map[string]any) []pane.Event {
 		}
 		id := strOf(raw["id"])
 		summary := firstNonEmpty(strOf(raw["title"]), strOf(raw["message"]))
-		// timeout is milliseconds. pi resolves the dialog itself when it
-		// passes, so the ask deadline and the local expiry both follow it.
-		var until time.Time
+		// timeout is milliseconds. Always align pendingUntil with the ask
+		// deadline so expired dialogs cannot be answered after the hold ends.
 		deadline := time.Now().Add(defaultAskDeadline)
 		if ms, ok := raw["timeout"].(float64); ok && ms > 0 {
-			until = time.Now().Add(time.Duration(ms) * time.Millisecond)
-			deadline = until
+			deadline = time.Now().Add(time.Duration(ms) * time.Millisecond)
 		}
 		p.mu.Lock()
-		p.pendingID, p.pendingMethod, p.pendingUntil = id, method, until
+		p.pendingID, p.pendingMethod, p.pendingUntil = id, method, deadline
 		p.mu.Unlock()
 		return []pane.Event{{
 			Kind: pane.EvState, State: pane.StateBlockedStr, Detail: summary,

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# scripts/install.sh [--link] [--replace-daisugi] [--voice]
-# Builds coppice (the floor), sprig (the loop) and the Go daisugi (the gate
-# and its install) from this checkout, and puts all three on PATH in
+# scripts/install.sh [--core-only|--no-coppice] [--link] [--replace-daisugi] [--voice] [--no-restart]
+# Builds coppice (the floor), sprig (the loop) and the Go daisugi (the warden
+# and its install) from this checkout, and puts them on PATH in
 # $XDG_BIN_HOME or ~/.local/bin. No sudo.
 #
+#   --core-only        skip building libghostty-vt and coppice; build and
+#   --no-coppice       install only daisugi (warden, pando, fence) and sprig
 #   --link             link the build instead of copying it, so a rebuild
 #                      is live at once
 #   --replace-daisugi  replace a daisugi on PATH that is a script (the
@@ -11,12 +13,17 @@
 #                      kept, and coppice and sprig are still installed
 #   --voice            also build the voice engines, moonshine-cli and
 #                      parakeet-cli (a long build; most people skip it)
+#   --no-restart       do not restart the user units that run a replaced
+#                      binary (daisugi-pando.service, coppice-server.service);
+#                      by default scripts/restart-units.sh restarts each one
+#                      that is active, and the coppice server only when no
+#                      agent runs in it
 #
 # Steps: scripts/preflight.sh --fetchable names every missing tool that
 # only your distribution can supply (git, a C compiler, pkg-config, go) and
 # stops before anything is built. This script fetches the rest itself, with
 # no sudo: zig 0.16.0 and cmake from harness/coppice/scripts/toolchain.sh
-# (pinned, checksummed, under ~/.local/share/opendaisugi), and a go 1.26
+# (pinned, checksummed, read-only under ~/.cache/opendaisugi/toolchain), and a go 1.26
 # toolchain through GOTOOLCHAIN=auto when your go is older. Then
 # clients/go/scripts/native.sh builds the pinned native prefix (Z3,
 # tree-sitter, libghostty-vt) once, or checks the one it built before.
@@ -29,16 +36,11 @@
 #
 # INSTALL_DRY=1 checks the tools, prints the plan and builds nothing.
 #
-# COPPICE_PORT=rust builds the Rust coppice (harness/coppice-rs, with
-# cargo) and installs it as coppice in place of the Go one. The two speak
-# one protocol and are checked against each other case by case
-# (clients/coppice_compare.py). Go stays the default (COPPICE_PORT=go or
-# unset).
-#
-# SPRIG_PORT=rust likewise builds the Rust sprig (harness/sprig-rs) and
-# installs it as sprig in place of the Go one; the two are checked against
-# each other case by case (clients/sprig_compare.py). Go stays the default
-# (SPRIG_PORT=go or unset).
+# coppice and sprig are built in Go. The Rust coppice (harness/coppice-rs)
+# and Rust sprig (harness/sprig-rs) are kept, and still checked against the
+# Go ones case by case (clients/coppice_compare.py, clients/sprig_compare.py),
+# but this script no longer builds them: COPPICE_PORT=rust or SPRIG_PORT=rust
+# stops with the cargo command to build one by hand.
 #
 # DAISUGI_PORT=rust builds the Rust daisugi (clients/rust, with cargo and
 # the pinned Z3 built by zig; the first build is slow, see FIRST_BUILD_HINT)
@@ -47,7 +49,7 @@
 # Go stays the default (DAISUGI_PORT=go or unset).
 #
 # After this, a floor of agents is two commands:
-#   daisugi install --gate      # audit by default; --enforce to enforce
+#   daisugi install             # records every call; add --enforce to deny
 #   coppice                     # or: coppice web
 set -euo pipefail
 
@@ -56,33 +58,35 @@ bin="${XDG_BIN_HOME:-$HOME/.local/bin}"
 link=0
 replace_daisugi=0
 voice=0
-# The whole first build, as a person sees it. This is the one place for the
-# figure in this script: docs/start-here.md must say the same. It is a
-# placeholder; measure it again on a clean box (the 37 min on record
-# included the voice builds).
-FIRST_BUILD_HINT="about 45 min on 4 cores"
+restart=1
+core_only=0
+# What a person is told about the first build. docs/start-here.md must say
+# the same. It names no time: a time is true of one machine only.
+FIRST_BUILD_HINT="the first build compiles Z3, once"
 ZIG_VERSION="0.16.0"
 GO_MIN_MINOR=26
 for a in "$@"; do
   case "$a" in
+    --core-only|--no-coppice) core_only=1 ;;
     --link) link=1 ;;
     --replace-daisugi) replace_daisugi=1 ;;
     --voice) voice=1 ;;
+    --no-restart) restart=0 ;;
     -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
     *) echo "install.sh: unknown option $a (see --help)" >&2; exit 2 ;;
   esac
 done
 
-port="${COPPICE_PORT:-go}"
-case "$port" in
-  go|rust) ;;
-  *) echo "install.sh: COPPICE_PORT must be go or rust, not $port" >&2; exit 2 ;;
-esac
-sprig_port="${SPRIG_PORT:-go}"
-case "$sprig_port" in
-  go|rust) ;;
-  *) echo "install.sh: SPRIG_PORT must be go or rust, not $sprig_port" >&2; exit 2 ;;
-esac
+for pair in "COPPICE_PORT:${COPPICE_PORT:-go}:harness/coppice-rs" "SPRIG_PORT:${SPRIG_PORT:-go}:harness/sprig-rs"; do
+  IFS=: read -r name value folder <<<"$pair"
+  case "$value" in
+    go) ;;
+    rust) echo "install.sh: $name=rust is no longer built here; the Rust code is kept: run cargo build --release in $folder" >&2; exit 2 ;;
+    *) echo "install.sh: $name must be go, not $value" >&2; exit 2 ;;
+  esac
+done
+port=go
+sprig_port=go
 daisugi_port="${DAISUGI_PORT:-go}"
 case "$daisugi_port" in
   go|rust) ;;
@@ -99,7 +103,7 @@ done
 
 # What this script fetches itself, so a stock box needs only the
 # distribution packages preflight names.
-data="${XDG_DATA_HOME:-$HOME/.local/share}/opendaisugi"
+tools="${XDG_CACHE_HOME:-$HOME/.cache}/opendaisugi/toolchain"
 want_tools=0
 if ! command -v zig >/dev/null 2>&1 || [ "$(zig version 2>/dev/null)" != "$ZIG_VERSION" ] ||
    ! command -v cmake >/dev/null 2>&1; then
@@ -113,11 +117,17 @@ fi
 log="${INSTALL_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/opendaisugi/install.log}"
 yesno() { if [ "$1" -eq 1 ]; then echo yes; else echo no; fi; }
 if [ "${INSTALL_DRY:-}" = 1 ]; then
-  echo "plan: fetch zig $ZIG_VERSION and cmake into $data: $(yesno "$want_tools")"
+  echo "plan: fetch zig $ZIG_VERSION and cmake into $tools: $(yesno "$want_tools")"
   echo "plan: go toolchain 1.$GO_MIN_MINOR through GOTOOLCHAIN=auto: $(yesno "$want_auto")"
+  echo "plan: core only (skip coppice and libghostty-vt): $(yesno "$core_only")"
   echo "plan: voice engines (moonshine, parakeet): $(yesno "$voice")"
-  echo "plan: ports: coppice=$port sprig=$sprig_port daisugi=$daisugi_port"
+  if [ "$core_only" -eq 1 ]; then
+    echo "plan: ports: coppice=skip sprig=$sprig_port daisugi=$daisugi_port"
+  else
+    echo "plan: ports: coppice=$port sprig=$sprig_port daisugi=$daisugi_port"
+  fi
   echo "plan: install into $bin, build log $log"
+  echo "plan: restart the user units that run a replaced binary: $(yesno "$restart")"
   exit 0
 fi
 
@@ -158,8 +168,15 @@ if [ -e "$bin/daisugi" ] && [ ! -L "$bin/daisugi" ] && [ "$replace_daisugi" -eq 
 fi
 
 native="$root/clients/go/scripts/native.sh"
-prefix="$("$native" --print-prefix)"
-stage "Building Z3, tree-sitter and libghostty-vt: the slowest step (the whole first build takes $FIRST_BUILD_HINT), skipped when built before" "$native" || exit 1
+native_flags=()
+if [ "$core_only" -eq 1 ]; then
+  native_flags=(--no-ghostty)
+  prefix="$("$native" --no-ghostty --print-prefix)"
+  stage "Building Z3 and tree-sitter (skipping libghostty-vt): the slowest step ($FIRST_BUILD_HINT), skipped when built before" "$native" --no-ghostty || exit 1
+else
+  prefix="$("$native" --print-prefix)"
+  stage "Building Z3, tree-sitter and libghostty-vt: the slowest step ($FIRST_BUILD_HINT), skipped when built before" "$native" || exit 1
+fi
 moonshine=""
 parakeet=""
 if [ "$voice" -eq 1 ]; then
@@ -188,7 +205,7 @@ fi
 # which Go hashes, so a changed native library forces a rebuild and relink.
 export PKG_CONFIG=pkg-config
 export PKG_CONFIG_PATH="$prefix/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-export CGO_CFLAGS="${CGO_CFLAGS:--O2 -g} -DOPENDAISUGI_NATIVE=$("$native" --print-key)"
+export CGO_CFLAGS="${CGO_CFLAGS:--O2 -g} -DOPENDAISUGI_NATIVE=$("$native" "${native_flags[@]}" --print-key)"
 # A source build reports the checkout it came from.
 version="$(git -C "$root" describe --tags --always --dirty 2>/dev/null || echo unknown)"
 build() { # dir out package version-var
@@ -196,24 +213,17 @@ build() { # dir out package version-var
     'cd "$1" && go build -trimpath -tags netgo -ldflags="-s -w -X $4=$5" -o "$2" "$3"' \
     _ "$root/$1" "$2" "$3" "$4" "$version" || exit 1
 }
-mkdir -p "$root/harness/coppice/build" "$root/harness/sprig/build" "$root/clients/go/build"
-coppice_src="$root/harness/coppice/build/coppice"
-if [ "$port" = rust ]; then
-  rust_coppice() { (cd "$root/harness/coppice-rs" &&
-    COPPICE_GHOSTTY_PREFIX="$prefix" COPPICE_VERSION="$version" cargo build --release --locked --bin coppice); }
-  stage "Building coppice (rust)" rust_coppice || exit 1
-  coppice_src="$root/harness/coppice-rs/target/release/coppice"
-else
+mkdir -p "$root/harness/sprig/build" "$root/clients/go/build"
+targets=()
+if [ "$core_only" -eq 0 ]; then
+  mkdir -p "$root/harness/coppice/build"
+  coppice_src="$root/harness/coppice/build/coppice"
   build harness/coppice build/coppice ./cmd/coppice github.com/opendaisugi/coppice/internal/cli.version
+  targets+=("coppice:$coppice_src")
 fi
 sprig_src="$root/harness/sprig/build/sprig"
-if [ "$sprig_port" = rust ]; then
-  rust_sprig() { (cd "$root/harness/sprig-rs" && SPRIG_VERSION="$version" cargo build --release --locked --bin sprig); }
-  stage "Building sprig (rust)" rust_sprig || exit 1
-  sprig_src="$root/harness/sprig-rs/target/release/sprig"
-else
-  build harness/sprig build/sprig ./cmd/sprig main.version
-fi
+build harness/sprig build/sprig ./cmd/sprig main.version
+targets+=("sprig:$sprig_src")
 daisugi_src="$root/clients/go/build/daisugi"
 if [ "$daisugi_port" = rust ]; then
   rust_daisugi() (
@@ -222,18 +232,19 @@ if [ "$daisugi_port" = rust ]; then
     . tools/z3-build-env.sh
     DAISUGI_VERSION="$version" cargo build --release --locked --bin daisugi
   )
-  stage "Building daisugi (rust, the first build takes $FIRST_BUILD_HINT)" rust_daisugi || exit 1
+  stage "Building daisugi (rust, $FIRST_BUILD_HINT)" rust_daisugi || exit 1
   daisugi_src="$root/clients/rust/target/release/daisugi"
 else
   build clients/go build/daisugi ./cmd/daisugi daisugi-verify/internal/cli.Version
 fi
+targets+=("daisugi:$daisugi_src")
 
 mkdir -p "$bin"
-for pair in "coppice:$coppice_src" "sprig:$sprig_src" \
-            "daisugi:$daisugi_src"; do
+installed=()
+for pair in "${targets[@]}"; do
   name="${pair%%:*}" src="${pair#*:}"
   if [ "$name" = daisugi ] && [ "$keep_daisugi" -eq 1 ]; then
-    echo "kept $bin/daisugi: it is a script, most likely the Python CLI, which also has install --gate."
+    echo "kept $bin/daisugi: it is a script, most likely the Python CLI, which has the same install command."
     echo "  The compiled daisugi is at $src. To put it there instead, run again with --replace-daisugi."
     continue
   fi
@@ -245,7 +256,14 @@ for pair in "coppice:$coppice_src" "sprig:$sprig_src" \
   fi
   mv -f "$bin/$name.new" "$bin/$name"
   echo "installed $bin/$name"
+  installed+=("$name")
 done
+# A service that runs a replaced binary still runs the old one until it
+# restarts (2026-11-06: the follow service logged a lead's lines to the
+# root on the old binary).
+if [ "$restart" -eq 1 ] && [ "${#installed[@]}" -gt 0 ]; then
+  "$root/scripts/restart-units.sh" "$bin" "${installed[@]}"
+fi
 
 if [ -n "$moonshine" ]; then
   ln -sfn "$moonshine" "$bin/moonshine-cli"
@@ -263,9 +281,19 @@ esac
 if [ "$voice" -eq 0 ] && { [ ! -e "$bin/moonshine-cli" ] || [ ! -e "$bin/parakeet-cli" ]; }; then
   echo "The voice engines were not built. To add them: scripts/install.sh --voice"
 fi
-cat <<'NEXT'
+if [ "$core_only" -eq 1 ]; then
+  cat <<'NEXT'
 
 Next:
-  daisugi install --gate    # watch every agent tool call (add --enforce to deny)
+  daisugi warden init --workspace DIR
+  daisugi install          # watch every agent tool call (add --enforce to deny)
+  sprig --help             # run the standalone agent harness
+NEXT
+else
+  cat <<'NEXT'
+
+Next:
+  daisugi install          # watch every agent tool call (add --enforce to deny)
   coppice                   # the floor in this terminal, or: coppice web
 NEXT
+fi

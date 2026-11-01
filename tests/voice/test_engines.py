@@ -5,9 +5,24 @@ from pathlib import Path
 import pytest
 
 from opendaisugi.config import Config
+from opendaisugi.hardware import VoiceHardware
 from opendaisugi.voice import engines, pins
 
 from .conftest import make_wav, requires_faster_whisper
+
+# The default engine depends on the box and on what is installed (VO-17):
+# with Moonshine or Parakeet installed, or enough RAM, it is not
+# faster-whisper. These tests are about faster-whisper as the default, so
+# they pin a small box with only faster-whisper installed (18 Nov: they
+# failed on a box with 41.7 GB and all three engines).
+SMALL_BOX = VoiceHardware(ram_gb=2.0, cpus=1, vram_gb=0.0)
+
+
+def _small_box(monkeypatch):
+    monkeypatch.setattr(engines, "detect_voice_hardware", lambda *a, **k: SMALL_BOX)
+    monkeypatch.setattr(engines, "installed_engines", lambda: ({"faster-whisper"}, True))
+
+
 from .fixtures import generate_fixtures, has_speech_synthesis
 
 
@@ -30,6 +45,7 @@ def _word_error_rate(ref: str, hyp: str) -> float:
 
 @requires_faster_whisper
 def test_pick_engine_defaults_to_faster_whisper_on_cpu(monkeypatch):
+    _small_box(monkeypatch)
     captured = {}
 
     class FakeWhisperModel:
@@ -48,6 +64,7 @@ def test_pick_engine_defaults_to_faster_whisper_on_cpu(monkeypatch):
 
 @requires_faster_whisper
 def test_pick_engine_forwards_a_non_default_compute_type(monkeypatch):
+    _small_box(monkeypatch)
     captured = {}
 
     class FakeWhisperModel:

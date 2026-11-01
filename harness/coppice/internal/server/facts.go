@@ -63,9 +63,13 @@ const (
 	kindClaude transcriptKind = iota
 	// kindSprig is a sprig session tree: one JSON object per line. An
 	// assistant entry carries a unique id, model and usage with fresh,
-	// cacheRead, cacheWrite and out. A verdict entry carries the gate's
+	// cacheRead, cacheWrite and out. A verdict entry carries the warden's
 	// decision on a tool call.
 	kindSprig
+	// kindHermes is a Hermes Agent session in its state.db. The path
+	// names the database and the session, as "db#session". The server
+	// reads it only for messages; no tailer reads it.
+	kindHermes
 )
 
 // tailCap is the most bytes one poll reads. A transcript that grew by more
@@ -77,8 +81,8 @@ const tailCap = 4 << 20
 // short memory is enough.
 const idKeep = 1024
 
-// gateFact is the last verdict known for a pane. At is unix seconds.
-type gateFact struct {
+// wardenFact is the last verdict known for a pane. At is unix seconds.
+type wardenFact struct {
 	Decision string  `json:"decision"`
 	Tool     string  `json:"tool"`
 	Clause   string  `json:"clause"`
@@ -111,20 +115,21 @@ type tailer struct {
 	// ok is true once one read succeeded, so a zero sum is a known zero.
 	ok bool
 
-	sum   Tokens
-	model string
-	byID  map[string]Tokens
-	ids   []string
+	sum         Tokens
+	lastContext int64
+	model       string
+	byID        map[string]Tokens
+	ids         []string
 
 	// Sprig only: the last verdict and the mode it was made in, and the
 	// last tool call, whose name the verdict that follows it takes.
-	verdict      *gateFact
+	verdict      *wardenFact
 	mode         string
 	lastCallID   string
 	lastCallName string
 	// verdicts holds each verdict read since the owner last took them, the
 	// newest tailCapVerdicts of them, for the journal.
-	verdicts []gateFact
+	verdicts []wardenFact
 }
 
 // tailCapVerdicts is the most verdicts one tailer holds between two takes.
@@ -136,21 +141,22 @@ func newTailer(path string, kind transcriptKind) *tailer {
 
 // tailSnap is what a tailer knew after its last poll.
 type tailSnap struct {
-	ok       bool
-	refused  bool
-	sum      Tokens
-	model    string
-	verdict  *gateFact
-	mode     string
-	off      int64
-	dev, ino uint64
-	skipping bool
+	ok          bool
+	refused     bool
+	sum         Tokens
+	lastContext int64
+	model       string
+	verdict     *wardenFact
+	mode        string
+	off         int64
+	dev, ino    uint64
+	skipping    bool
 }
 
 // snapshot copies the tailer's facts. The caller holds t.mu.
 func (t *tailer) snapshot() tailSnap {
 	sn := tailSnap{
-		ok: t.ok, refused: t.refused, sum: t.sum, model: t.model, mode: t.mode,
+		ok: t.ok, refused: t.refused, sum: t.sum, lastContext: t.lastContext, model: t.model, mode: t.mode,
 		off: t.off, dev: t.dev, ino: t.ino, skipping: t.skipping,
 	}
 	if t.verdict != nil {
@@ -164,7 +170,7 @@ func (t *tailer) snapshot() tailSnap {
 // replaced.
 func (t *tailer) reset() {
 	t.off, t.skipping = 0, false
-	t.sum, t.model = Tokens{}, ""
+	t.sum, t.lastContext, t.model = Tokens{}, 0, ""
 	t.byID, t.ids = map[string]Tokens{}, nil
 	t.verdict, t.mode, t.lastCallID, t.lastCallName = nil, "", "", ""
 	t.verdicts = nil
@@ -268,7 +274,7 @@ func (t *tailer) line(b []byte) {
 		case bytes.Contains(b, assistantMark):
 			t.sprigAssistant(b)
 		case bytes.Contains(b, toolCallMark), bytes.Contains(b, verdictMark):
-			t.sprigGate(b)
+			t.sprigWarden(b)
 		}
 	}
 }
@@ -330,7 +336,7 @@ func (t *tailer) sprigAssistant(b []byte) {
 	}
 }
 
-func (t *tailer) sprigGate(b []byte) {
+func (t *tailer) sprigWarden(b []byte) {
 	var e struct {
 		Type      string  `json:"type"`
 		TS        float64 `json:"ts"`
@@ -350,7 +356,7 @@ func (t *tailer) sprigGate(b []byte) {
 		if e.Decision != "allow" && e.Decision != "deny" {
 			return
 		}
-		v := &gateFact{Decision: e.Decision, Clause: truncate(e.Clause, 200), At: e.TS}
+		v := &wardenFact{Decision: e.Decision, Clause: truncate(e.Clause, 200), At: e.TS}
 		if e.ToolUseID != "" && e.ToolUseID == t.lastCallID {
 			v.Tool = truncate(t.lastCallName, 200)
 		}
@@ -373,6 +379,9 @@ func (t *tailer) sprigGate(b []byte) {
 // count adds one entry's usage. An entry whose id was already counted
 // replaces that count, so the lines of one split message count once.
 func (t *tailer) count(id string, u Tokens) {
+	if ctx := u.Fresh + u.CacheRead + u.CacheWrite; ctx > 0 {
+		t.lastContext = ctx
+	}
 	if id == "" {
 		t.sum.add(u)
 		return
@@ -402,13 +411,13 @@ const maxFilesPerPane = 8
 const retiredKeep = 64
 
 // paneFacts is what the floor knows about one pane beyond its state: the
-// last verdict and mode its gate hook reported, and the transcripts it is
+// last verdict and mode its warden hook reported, and the transcripts it is
 // allowed to read. Its lock is never held while a file is read, and never
 // taken while Server.factsMu is held, or the reverse.
 type paneFacts struct {
 	mu      sync.Mutex
 	mode    string
-	verdict *gateFact
+	verdict *wardenFact
 	// path is the transcript read now. files are the ones this pane reads,
 	// in order of use, the one used last at the end.
 	path  string
@@ -428,6 +437,11 @@ type paneFacts struct {
 	polling  bool
 	lastPoll time.Time
 	seen     time.Time
+	// Context ceiling tracking, keyed to the active transcript path so
+	// rotating to a new file after /clear resets the ceiling latch.
+	warnedPath   string
+	exceededPath string
+	handoffPath  string
 }
 
 // retiredAt is a file let go of: where reading stopped and its tokens.
@@ -894,7 +908,7 @@ func (s *Server) checkTranscript(c *Client, id, harness, path string) (real, ref
 	return real, ""
 }
 
-// canonHarness names one harness one way: the gate calls Claude Code
+// canonHarness names one harness one way: the warden calls Claude Code
 // claude-code, and coppice calls it claude.
 func canonHarness(h string) string {
 	if h == "claude-code" {
@@ -950,7 +964,7 @@ func (s *Server) noteReport(id string, x proto.ReportExtras, real string) {
 		pf.mode = x.Mode
 	}
 	if v := x.Verdict; v != nil {
-		pf.verdict = &gateFact{Decision: v.Decision, Tool: v.Tool, Clause: v.Clause, At: unixSeconds(now)}
+		pf.verdict = &wardenFact{Decision: v.Decision, Tool: v.Tool, Clause: v.Clause, At: unixSeconds(now)}
 		defer s.noteVerdict(id, v, x.Mode)
 	}
 	if real != "" {
@@ -965,11 +979,15 @@ func unixSeconds(t time.Time) float64 { return float64(t.UnixNano()) / 1e9 }
 
 // factsView is a copy of one pane's facts for a row.
 type factsView struct {
-	model   string
-	tokens  *Tokens
-	mode    string
-	verdict *gateFact
-	seen    time.Time
+	model          string
+	tokens         *Tokens
+	mode           string
+	verdict        *wardenFact
+	seen           time.Time
+	contextTokens  int64
+	contextCeiling int64
+	contextStatus  string
+	handoffPath    string
 }
 
 // runPoll reads t once, off the request path, then publishes what it
@@ -987,15 +1005,15 @@ func (s *Server) runPoll(id string, pf *paneFacts, t *tailer, done chan<- struct
 	fresh, mode := t.verdicts, t.mode
 	t.verdicts = nil
 	t.mu.Unlock()
-	// Verdicts a sprig tree holds go to the journal, as the gate's own do.
+	// Verdicts a sprig tree holds go to the journal, as the warden's own do.
 	// This runs before the pane's lock is taken, so the two never nest.
 	for _, v := range fresh {
 		s.noteTreeVerdict(id, v, mode)
 	}
 	pf.mu.Lock()
-	defer pf.mu.Unlock()
 	pf.polling = false
 	if pf.files[t.path] != t {
+		pf.mu.Unlock()
 		return
 	}
 	if sn.sum != t.snap.sum {
@@ -1004,6 +1022,12 @@ func (s *Server) runPoll(id string, pf *paneFacts, t *tailer, done chan<- struct
 	t.snap = sn
 	if sn.model != "" {
 		pf.model = sn.model
+	}
+	active := pf.path == t.path
+	kind := t.kind
+	pf.mu.Unlock()
+	if active && sn.lastContext > 0 {
+		s.checkContextCeiling(id, pf, t.path, kind, sn.lastContext)
 	}
 }
 
@@ -1052,6 +1076,15 @@ func (s *Server) viewFacts(p layout.Pane) factsView {
 	if sum, ok := pf.tokens(); ok {
 		v.tokens = &sum
 	}
+	if t := pf.files[pf.path]; t != nil && t.snap.lastContext > 0 {
+		ceiling := s.contextCeiling()
+		v.contextTokens = t.snap.lastContext
+		v.contextCeiling = ceiling
+		v.contextStatus = contextStatusOf(t.snap.lastContext, ceiling)
+		if pf.exceededPath == pf.path && pf.handoffPath != "" {
+			v.handoffPath = pf.handoffPath
+		}
+	}
 	if t := pf.files[pf.path]; t != nil && t.kind == kindSprig {
 		if v.mode == "" {
 			v.mode = t.snap.mode
@@ -1060,7 +1093,7 @@ func (s *Server) viewFacts(p layout.Pane) factsView {
 			c := *tv
 			// A tree's clock is the harness's own. A verdict dated after
 			// now counts as now, before it is compared, so it cannot hide
-			// a newer verdict from the gate.
+			// a newer verdict from the warden.
 			if nowS := unixSeconds(now); c.At > nowS {
 				c.At = nowS
 			}

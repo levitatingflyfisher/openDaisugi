@@ -8,14 +8,24 @@ import pytest
 from opendaisugi.envelope import generate_envelope
 from opendaisugi.models import ActionPlan, Envelope, Permission, ShellStep
 from opendaisugi.pathway import CompiledPathway
+from opendaisugi.pathway_local import local_store_for
 from opendaisugi.pathway_store import PathwayStore
+
+
+def _put(store, p):
+    """The row and its local body: envelope_for answers only with a local
+    body (a row alone, as a registry pull leaves it, is no match)."""
+    store.put(p)
+    local_store_for(store).put(p)
 
 
 def _make_pathway():
     env = Envelope(
         generated_by="distilled",
         task="T",
-        permissions=Permission(shell=True, shell_allowlist=["find"]),
+        permissions=Permission(
+            shell=True, shell_allowlist=["find"], file_read=["**"], file_write=["**"]
+        ),
     )
     plan = ActionPlan(source="t", task="T", steps=[ShellStep(id="s1", command="find /tmp")])
     return CompiledPathway(
@@ -37,7 +47,7 @@ async def test_generate_envelope_uses_pathway_when_match_above_threshold(
 ):
     store = PathwayStore(tmp_path / "p.db")
     p = _make_pathway()
-    store.put(p)
+    _put(store, p)
     monkeypatch.setattr(store, "_embed_query", lambda _: np.array([1.0, 0.0, 0.0]))
 
     env = await generate_envelope(
@@ -77,7 +87,7 @@ async def test_generate_envelope_increments_hit_count(
 ):
     store = PathwayStore(tmp_path / "p.db")
     p = _make_pathway()
-    store.put(p)
+    _put(store, p)
     monkeypatch.setattr(store, "_embed_query", lambda _: np.array([1.0, 0.0, 0.0]))
 
     await generate_envelope(task="find stale tmp files", pathway_store=store, model="test-model")

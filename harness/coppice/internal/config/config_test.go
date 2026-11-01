@@ -61,7 +61,7 @@ func TestSaveWritesTheCommentLineFirst(t *testing.T) {
 		t.Fatalf("body lacks the default: %q", b)
 	}
 	for _, line := range strings.Split(string(b), "\n") {
-		if strings.HasPrefix(line, "foreman") || strings.HasPrefix(line, "plugins") {
+		if strings.HasPrefix(line, "steward") || strings.HasPrefix(line, "plugins") {
 			t.Fatalf("an empty key was written: %q", line)
 		}
 	}
@@ -135,25 +135,25 @@ func TestSaveWritesNoKeysTableWhenNoneIsSet(t *testing.T) {
 	}
 }
 
-func TestGatewayURLDefaultsToDaisugisOwnAddress(t *testing.T) {
-	if got := (Config{}).GatewayURL(); got != "http://127.0.0.1:8787" {
-		t.Fatalf("GatewayURL() = %q", got)
+func TestRouterURLDefaultsToDaisugisOwnAddress(t *testing.T) {
+	if got := (Config{}).RouterURL(); got != "http://127.0.0.1:8787" {
+		t.Fatalf("RouterURL() = %q", got)
 	}
 	none := ""
-	if got := (Config{Gateway: &none}).GatewayURL(); got != "" {
-		t.Fatalf("gateway = \"\" gave %q, want no gateway", got)
+	if got := (Config{Router: &none}).RouterURL(); got != "" {
+		t.Fatalf("router = \"\" gave %q, want no router", got)
 	}
 	mine := "http://127.0.0.1:9999"
-	if got := (Config{Gateway: &mine}).GatewayURL(); got != mine {
-		t.Fatalf("GatewayURL() = %q, want %q", got, mine)
+	if got := (Config{Router: &mine}).RouterURL(); got != mine {
+		t.Fatalf("RouterURL() = %q, want %q", got, mine)
 	}
 }
 
-// FN-R-33: the fence is opt-in. With no fence key a harness starts with no
-// fence; "on" and "auto" still turn it on.
-func TestTheFenceIsOffUnlessTheConfigTurnsItOn(t *testing.T) {
-	if got := (Config{}).FenceMode(); got != "off" {
-		t.Errorf("no fence key: %q, want off", got)
+// ADR-0028: with no fence key the mode is "auto"; "on" and "off" are the
+// operator's own choice.
+func TestTheFenceIsAutoUnlessTheConfigSaysOtherwise(t *testing.T) {
+	if got := (Config{}).FenceMode(); got != "auto" {
+		t.Errorf("no fence key: %q, want auto", got)
 	}
 	for _, v := range []string{"on", "auto", "off"} {
 		v := v
@@ -204,5 +204,52 @@ func TestEveryOtherFenceShapeIsAConfigError(t *testing.T) {
 	os.WriteFile(Path(), []byte("[harness.x]\ncommand = \"x\"\nfence = 1\n"), 0o600)
 	if _, _, err := Load(); errors.Is(err, ErrBadFence) {
 		t.Errorf("table key: err %v", err)
+	}
+}
+
+// The pane sandbox (bubblewrap in front of the fence) is "auto" unless the
+// config says otherwise, and an unknown value is a config error.
+func TestTheSandboxIsAutoUnlessTheConfigSaysOtherwise(t *testing.T) {
+	if got := (Config{}).SandboxMode(); got != "auto" {
+		t.Errorf("no sandbox key: %q, want auto", got)
+	}
+	for _, v := range []string{"on", "auto", "off"} {
+		v := v
+		if got := (Config{Sandbox: &v}).SandboxMode(); got != v {
+			t.Errorf("sandbox = %q: %q", v, got)
+		}
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	os.MkdirAll(filepath.Dir(Path()), 0o700)
+	os.WriteFile(Path(), []byte("sandbox = \"yes\"\n"), 0o600)
+	if _, _, err := Load(); err == nil || err.Error() != `sandbox must be "on", "off" or "auto", not "yes".` {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestContextCeilingDefaultsAndValidation(t *testing.T) {
+	if got := (Config{}).ContextCeilingN(); got != 150_000 || DefaultContextCeiling != 150_000 {
+		t.Fatalf("unset ceiling = %d, want 150000", got)
+	}
+	zero := 0
+	if got := (Config{ContextCeiling: &zero}).ContextCeilingN(); got != 0 {
+		t.Fatalf("zero ceiling = %d, want 0", got)
+	}
+	custom := 90_000
+	if got := (Config{ContextCeiling: &custom}).ContextCeilingN(); got != 90_000 {
+		t.Fatalf("custom ceiling = %d, want 90000", got)
+	}
+
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	os.MkdirAll(filepath.Dir(Path()), 0o700)
+	os.WriteFile(Path(), []byte("context_ceiling = 120000\n"), 0o600)
+	got, ok, err := Load()
+	if err != nil || !ok || got.ContextCeilingN() != 120_000 {
+		t.Fatalf("load positive ceiling: got=%+v ok=%v err=%v", got, ok, err)
+	}
+
+	os.WriteFile(Path(), []byte("context_ceiling = -5\n"), 0o600)
+	if _, _, err := Load(); err == nil || !strings.Contains(err.Error(), "context_ceiling") {
+		t.Fatalf("negative ceiling should fail Load, got err=%v", err)
 	}
 }

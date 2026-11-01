@@ -1,0 +1,1447 @@
+/* ==========================================================================
+   core/bus.js | Shared Live Agent Bus + Cookie Auth + Steward SSE Transport
+   Auto-connects to coppice-cockpit (/api/state, /api/events, /api/login,
+   /api/steward, /api/steward/history) in live mode, or hydrates gracefully
+   from ../pulse/pulse.json in static preview mode.
+   ========================================================================== */
+
+export const BACKENDS = ['auto', 'agy', 'opencode', 'local'];
+
+export const BACKEND_LABELS = {
+  auto: 'Auto',
+  agy: 'Agy',
+  opencode: 'OpenCode',
+  local: 'Local',
+};
+
+export const WORK_JOBS = [
+  { id: 'ci_fix', label: 'CI-FIX' },
+  { id: 'build', label: 'BUILD' },
+  { id: 'visual_qa', label: 'QA' },
+  { id: 'docs', label: 'DOCS' },
+  { id: 'deploy', label: 'SHIP' },
+];
+
+export const BASES = [
+  {
+    id: 'core_runtime',
+    name: 'Core & Warden',
+    stationCode: 'CORE',
+    color: '#d97706',
+    pos: { x: 0.22, y: 0.26 },
+  },
+  {
+    id: 'pando_memory',
+    name: 'Pando & Models',
+    stationCode: 'FORGE',
+    color: '#10b981',
+    pos: { x: 0.76, y: 0.24 },
+  },
+  {
+    id: 'daisugi_ux',
+    name: 'Daisugi & UX',
+    stationCode: 'DAISUGI',
+    color: '#38bdf8',
+    pos: { x: 0.50, y: 0.50 },
+  },
+  {
+    id: 'harnesses',
+    name: 'Harnesses & Doors',
+    stationCode: 'DOORS',
+    color: '#a855f7',
+    pos: { x: 0.22, y: 0.76 },
+  },
+  {
+    id: 'docs_ci',
+    name: 'Docs & Release QA',
+    stationCode: 'OPS',
+    color: '#f43f5e',
+    pos: { x: 0.78, y: 0.74 },
+  },
+];
+
+const DEFAULT_PILLARS = [
+  {
+    id: 'websites_revenue',
+    name: 'Live Websites & Revenue',
+    shortName: 'Websites & Cash',
+    color: '#9b5117',
+    darkColor: '#e59e54',
+    northStar: 'All 7 domains green on HTTPS with zero-tracker storefronts ready for launch.',
+    progressPct: 88,
+    branch: 'master',
+    sha: 'a81d4c2',
+    dirtyFiles: 0,
+    bottleneck: false,
+    paused: false,
+    blockedCount: 0,
+    entities: [],
+    stages: { backlog: 1, active: 2, qa: 1, shipped: 5 },
+  },
+  {
+    id: 'local_fleet',
+    name: 'Local Fleet & Edge Models',
+    shortName: 'Local Fleet',
+    color: '#1f6b43',
+    darkColor: '#5bc489',
+    northStar: 'Unified local-first household app fleet and edge models.',
+    progressPct: 84,
+    branch: 'master',
+    sha: '8eefde8',
+    dirtyFiles: 1,
+    bottleneck: false,
+    paused: false,
+    blockedCount: 0,
+    entities: [],
+    stages: { backlog: 2, active: 3, qa: 1, shipped: 6 },
+  },
+  {
+    id: 'daisugi_ux',
+    name: 'openDaisugi & Phone Steward',
+    shortName: 'Daisugi & UX',
+    color: '#234972',
+    darkColor: '#38bdf8',
+    northStar: 'Live one-click Phone Steward and modular Command HUD over one Agent Bus.',
+    progressPct: 91,
+    branch: 'master',
+    sha: 'b67e88ea',
+    dirtyFiles: 0,
+    bottleneck: false,
+    paused: false,
+    blockedCount: 0,
+    entities: [],
+    stages: { backlog: 1, active: 3, qa: 1, shipped: 7 },
+  },
+  {
+    id: 'harnesses',
+    name: 'Harnesses, Adapters & Doors',
+    shortName: 'Harnesses',
+    color: '#6b3fa0',
+    darkColor: '#c084fc',
+    northStar: 'Clean process supervision across agy, opencode, sprig, and local inkling models.',
+    progressPct: 86,
+    branch: 'master',
+    sha: 'fbd8667',
+    dirtyFiles: 0,
+    bottleneck: true,
+    paused: false,
+    blockedCount: 1,
+    entities: [],
+    stages: { backlog: 1, active: 2, qa: 2, shipped: 6 },
+  },
+  {
+    id: 'docs_ci',
+    name: 'Docs, Hygiene & Release QA',
+    shortName: 'Docs & QA',
+    color: '#8f3b31',
+    darkColor: '#fb7185',
+    northStar: 'Reproducible builds, clean diffs, and pixel-checked mobile + desktop views.',
+    progressPct: 80,
+    branch: 'master',
+    sha: '8d5d82d',
+    dirtyFiles: 1,
+    bottleneck: true,
+    paused: false,
+    blockedCount: 1,
+    entities: [],
+    stages: { backlog: 2, active: 2, qa: 2, shipped: 4 },
+  },
+];
+
+function nowTime() {
+  const d = new Date();
+  return d.toTimeString().slice(0, 5);
+}
+
+function readAndStripURLToken() {
+  if (typeof window === 'undefined') return { urlToken: '', storedToken: '', cleanHash: '' };
+  try {
+    const u = new URL(window.location.href);
+    let urlToken = '';
+    let cleanHash = u.hash || '';
+    if (u.hash && u.hash.length > 1) {
+      const rawHash = u.hash.slice(1);
+      if (rawHash.includes('token=')) {
+        const hp = new URLSearchParams(rawHash);
+        urlToken = (hp.get('token') || '').trim();
+        hp.delete('token');
+        const nextHash = hp.toString();
+        cleanHash = nextHash ? '#' + nextHash : '';
+        u.hash = cleanHash;
+      }
+    }
+    if (!urlToken && u.searchParams.has('token')) {
+      urlToken = (u.searchParams.get('token') || '').trim();
+      u.searchParams.delete('token');
+    }
+    if (urlToken) {
+      window.history.replaceState(null, '', u.pathname + u.search + cleanHash);
+      try {
+        sessionStorage.setItem('coppice_cockpit_token', urlToken);
+      } catch (_) {}
+      return { urlToken, storedToken: urlToken, cleanHash };
+    }
+    const stored = sessionStorage.getItem('coppice_cockpit_token') || '';
+    return { urlToken: '', storedToken: stored, cleanHash };
+  } catch (_) {
+    return { urlToken: '', storedToken: '', cleanHash: '' };
+  }
+}
+
+function defaultPriorityRow(idx) {
+  const presets = [
+    { ci_fix: 1, build: 1, visual_qa: 2, docs: 4, deploy: 0 },
+    { ci_fix: 1, build: 2, visual_qa: 1, docs: 0, deploy: 3 },
+    { ci_fix: 0, build: 1, visual_qa: 1, docs: 2, deploy: 4 },
+    { ci_fix: 1, build: 1, visual_qa: 3, docs: 2, deploy: 0 },
+    { ci_fix: 2, build: 1, visual_qa: 1, docs: 3, deploy: 2 },
+    { ci_fix: 0, build: 2, visual_qa: 1, docs: 1, deploy: 3 },
+  ];
+  return { ...presets[idx % presets.length] };
+}
+
+function makeInitialState(initialToken) {
+  return {
+    theme: 'dark',
+    activeTargetId: 'steward',
+    selectedAgentIds: ['worker-a'],
+    selectedPillarId: 'daisugi_ux',
+    selectedRepo: '',
+    transportMode: 'snapshot', // 'live' | 'snapshot' | 'demo'
+    transportLabel: 'Snapshot',
+    liveConnected: false,
+    authRequired: false,
+    authenticated: false,
+    authToken: initialToken || '',
+    lastUpdated: nowTime(),
+    hostname: 'local-host',
+    adapters: ['agy', 'codex', 'opencode', 'pi', 'sprig'],
+    observers: [
+      {
+        name: 'hermes',
+        read_only: true,
+        available: false,
+        status: 'standby',
+        message_count: 0,
+        note: 'connect live coppice-cockpit for direct SQLite observation',
+      },
+    ],
+    host: {
+      cpu_cores: 8,
+      load_1: 0.42,
+      load_5: 0.38,
+      load_15: 0.35,
+      mem_total_mb: 32768,
+      mem_used_mb: 11240,
+      mem_avail_mb: 21528,
+      mem_used_pct: 34,
+      disk_total_gb: 950.0,
+      disk_free_gb: 420.5,
+      disk_used_pct: 56,
+      running_procs: 2,
+      total_procs: 318,
+      uptime_sec: 86400,
+    },
+    siteHealth: {
+      checked_at: 'today',
+      total: 7,
+      green: 7,
+      degraded: 0,
+      min_tls_days: 90,
+      domains: [],
+    },
+    pulseMeta: {
+      title: 'Workshop Pulse: Live Fleet',
+      generatedAt: 'static seed',
+      summary: {
+        entities: 6,
+        pillars: 5,
+        avg_progress: 85,
+        ready: 4,
+        owner_calls: 2,
+        owner_gates: 2,
+        repos_scanned: 5,
+        repos_touched_today: 3,
+        repos_dirty: 0,
+        live_previews: 4,
+        live_domains: 7,
+      },
+    },
+    pillars: DEFAULT_PILLARS.map((p) => ({ ...p, entities: [], stages: { ...p.stages } })),
+    recentCommits: [
+      {
+        repo: 'openDaisugi',
+        branch: 'master',
+        sha: 'b67e88ea',
+        subject: 'Live Phone Steward and modular Command HUD',
+        commit_date: '2026-11-24',
+        commit_ts: 1795470000,
+        dirty_files: 0,
+      },
+    ],
+    controls: {
+      pinned_tasks: [],
+      paused_lanes: [],
+      active_skin: 'steward',
+      steward_notes: [],
+    },
+    audit: [],
+    pairing: {
+      url: typeof window !== 'undefined' ? window.location.origin + '/' : 'http://127.0.0.1:8787/',
+      tailscale: false,
+      tailscale_http: false,
+      tailscale_cmd: 'coppice-cockpit --bind-tailscale-http --addr <tailscale-ip>:8091',
+      qr_endpoint: '',
+      token_required: false,
+    },
+    resources: {
+      quotaPct: 74,
+      localGpuPct: 34,
+      supplyUsed: 6,
+      supplyMax: 12,
+      activeBackend: 'auto',
+    },
+    stewardTurns: [],
+    stewardBusy: false,
+    steward: {
+      id: 'steward',
+      name: 'Floor Steward',
+      role: 'Live Workshop Coordinator',
+      thread: [
+        {
+          id: 'sm-welcome',
+          sender: 'steward',
+          author: 'Floor Steward',
+          backend: 'auto',
+          time: nowTime(),
+          paragraphs: [
+            'Phone Steward is online. Tap a quick prompt below or type directly to run a live bounded Steward turn with workshop pulse context and automatic Pando logging.',
+          ],
+        },
+      ],
+    },
+    agents: [
+      {
+        id: 'worker-a',
+        name: 'Steward',
+        role: 'Floor Coordinator',
+        station: 'DAISUGI',
+        base: 'daisugi_ux',
+        backend: 'agy',
+        status: 'working',
+        task: 'Streaming live SSE telemetry and Steward turns over coppice-cockpit',
+        progress: 91,
+        contextPct: 34,
+        elapsedSec: 215,
+        controlGroup: 1,
+        color: '#38bdf8',
+        priorities: defaultPriorityRow(0),
+        sparkline: [54, 62, 69, 76, 82, 86, 89, 91],
+        checklist: [
+          { text: 'Verify live Steward /api/steward SSE streaming', done: true },
+          { text: 'Check live domain health check-in', done: true },
+          { text: 'Clear pending owner triage gates', done: false },
+        ],
+        artifacts: [{ title: 'Live State JSON', subtitle: 'Current bus snapshot', href: './api/state' }],
+        logs: ['[live] Heartbeat nominal across 5 lanes', '[live] Steward runner armed (agy / opencode / local)'],
+        chat: [{ id: 'c-a-1', sender: 'agent', author: 'Steward', backend: 'agy', time: nowTime(), text: 'Standing by. Tap any gate card or send an order.' }],
+      },
+      {
+        id: 'worker-b',
+        name: 'Builder',
+        role: 'Local Fleet',
+        station: 'FLEET',
+        base: 'local_fleet',
+        backend: 'agy',
+        status: 'working',
+        task: 'Verifying local-first monorepo tests and backup round-trips',
+        progress: 86,
+        contextPct: 44,
+        elapsedSec: 480,
+        controlGroup: 2,
+        color: '#34d399',
+        priorities: defaultPriorityRow(1),
+        sparkline: [60, 68, 72, 76, 80, 83, 85, 86],
+        checklist: [
+          { text: 'Run fleet conformance checks', done: true },
+          { text: 'Verify encrypted backup round-trips', done: true },
+        ],
+        artifacts: [],
+        logs: ['[live] Fleet conformance passing', '[live] Backup UI verified on mobile viewport'],
+        chat: [{ id: 'c-b-1', sender: 'agent', author: 'Builder', backend: 'agy', time: nowTime(), text: 'Local fleet is green.' }],
+      },
+      {
+        id: 'worker-c',
+        name: 'Publisher',
+        role: 'Sites & Publishing',
+        station: 'SITES',
+        base: 'websites_revenue',
+        backend: 'opencode',
+        status: 'working',
+        task: 'Monitoring live HTTPS domains and storefront conversion polish',
+        progress: 89,
+        contextPct: 39,
+        elapsedSec: 340,
+        controlGroup: 3,
+        color: '#e59e54',
+        priorities: defaultPriorityRow(2),
+        sparkline: [70, 74, 78, 80, 84, 86, 88, 89],
+        checklist: [
+          { text: 'Verify hosted domains HTTP 200 and TLS > 85d', done: true },
+          { text: 'Check robots.txt and llms.txt endpoints', done: true },
+        ],
+        artifacts: [],
+        logs: ['[live] Live domains green', '[live] Zero external trackers confirmed'],
+        chat: [{ id: 'c-c-1', sender: 'agent', author: 'Publisher', backend: 'opencode', time: nowTime(), text: 'All sites green with 90d TLS margin.' }],
+      },
+      {
+        id: 'worker-d',
+        name: 'Warden',
+        role: 'Harnesses & Doors',
+        station: 'DOORS',
+        base: 'harnesses',
+        backend: 'opencode',
+        status: 'blocked',
+        task: 'Waiting on owner sign-off for Tailscale CGNAT bind rollout',
+        progress: 82,
+        contextPct: 68,
+        elapsedSec: 610,
+        controlGroup: 4,
+        color: '#c084fc',
+        priorities: defaultPriorityRow(3),
+        sparkline: [55, 62, 68, 74, 79, 81, 82, 82],
+        checklist: [
+          { text: 'Restrict --bind-tailscale-http strictly to 100.64.0.0/10', done: true },
+          { text: 'Owner approval to enable systemd user service', done: false },
+        ],
+        artifacts: [],
+        logs: ['[gate] Ready for owner decision on Tailscale bind', '[test] Race suite 100% green'],
+        chat: [{ id: 'c-d-1', sender: 'agent', author: 'Warden', backend: 'opencode', time: nowTime(), text: 'Gate open: enable coppice-cockpit.service on 100.64.0.10:8091?' }],
+      },
+      {
+        id: 'worker-e',
+        name: 'Inspector',
+        role: 'Visual QA & Hygiene',
+        station: 'OPS',
+        base: 'docs_ci',
+        backend: 'local',
+        status: 'blocked',
+        task: 'Pixel-checking 390px phone Triage Deck and 1440px Command HUD',
+        progress: 80,
+        contextPct: 52,
+        elapsedSec: 290,
+        controlGroup: 5,
+        color: '#fb7185',
+        priorities: defaultPriorityRow(4),
+        sparkline: [48, 55, 62, 68, 72, 75, 78, 80],
+        checklist: [
+          { text: 'Verify 0px horizontal overflow at 390x844', done: true },
+          { text: 'Sign off desktop 1440x900 Command HUD density', done: false },
+        ],
+        artifacts: [],
+        logs: ['[qa] 0 console errors across all 5 modular skins', '[gate] Awaiting morning owner review'],
+        chat: [{ id: 'c-e-1', sender: 'agent', author: 'Inspector', backend: 'local', time: nowTime(), text: 'Ready for your morning sign-off.' }],
+      },
+    ],
+    cards: [
+      {
+        id: 'card-tailscale-unit',
+        agentId: 'worker-d',
+        pillar: 'harnesses',
+        title: 'Enable coppice-cockpit on Tailscale :8091',
+        summary: 'Plain HTTP strictly fenced to 100.64.0.0/10 WireGuard interface with HttpOnly cookie auth.',
+        impact: 'One-Click Phone Steward',
+        reversibility: 'Reversible via systemctl',
+        diff: '+ --bind-tailscale-http --addr 100.64.0.10:8091\n+ HttpOnly SameSite=Strict cookie from #token=\n  Tests: go test -race PASS',
+        status: 'pending',
+        createdAt: nowTime(),
+      },
+      {
+        id: 'card-morning-sites',
+        agentId: 'worker-e',
+        pillar: 'docs_ci',
+        title: 'Confirm live domains morning green status',
+        summary: 'All hosted domains returned HTTP 200 with 90d TLS expiry and clean robots/llms headers.',
+        impact: 'Morning Roll Call',
+        reversibility: 'Read-only check',
+        diff: '  docs.example.org : 200 OK (TLS 90d)\n  all domains      : GREEN\n  robots / llms    : OK',
+        status: 'pending',
+        createdAt: nowTime(),
+      },
+    ],
+  };
+}
+
+function classifyEntityStage(entity) {
+  const pct = Number(entity.progress_pct || 0);
+  const st = String(entity.status || '').toLowerCase();
+  if (st.includes('blocked')) return 'qa';
+  if (pct >= 90) return 'shipped';
+  if (pct >= 75) return 'active';
+  return 'backlog';
+}
+
+function hasRealOwnerCall(entity) {
+  const c = String(entity.owner_call || '').trim();
+  if (!c) return false;
+  return !/^none\b/i.test(c);
+}
+
+function mapPulseToState(state, pulse, liveSnap = null) {
+  if (!pulse) return;
+
+  state.pulseMeta = {
+    title: pulse.title || 'Workshop Pulse',
+    generatedAt: pulse.generated_at || nowTime(),
+    summary: pulse.summary || state.pulseMeta.summary,
+  };
+
+  const pausedSet = new Set((state.controls && state.controls.paused_lanes) || []);
+  const entities = Array.isArray(pulse.entities) ? pulse.entities : [];
+  const repos = Array.isArray(pulse.repos) ? pulse.repos : [];
+  const rawPillars = Array.isArray(pulse.pillars) && pulse.pillars.length > 0 ? pulse.pillars : DEFAULT_PILLARS;
+
+  state.pillars = rawPillars.map((p, idx) => {
+    const pid = p.id;
+    const pEntities = entities.filter((e) => e.pillar === pid);
+    const avgPct =
+      pEntities.length > 0
+        ? Math.round(pEntities.reduce((acc, e) => acc + (Number(e.progress_pct) || 0), 0) / pEntities.length)
+        : 80 + idx * 2;
+    const stages = { backlog: 0, active: 0, qa: 0, shipped: 0 };
+    let blockedCount = 0;
+    for (const ent of pEntities) {
+      const stage = classifyEntityStage(ent);
+      stages[stage] += 1;
+      if (String(ent.status || '').includes('blocked')) {
+        blockedCount += 1;
+      }
+    }
+    const sampleRepo = repos[idx] || repos[0] || { branch: 'master', sha: 'HEAD', dirty_files: 0 };
+    const isPaused = pausedSet.has(pid);
+
+    return {
+      id: pid,
+      name: p.name || pid,
+      shortName: p.short_name || p.shortName || p.name || pid,
+      color: p.color || '#38bdf8',
+      darkColor: p.dark_color || p.darkColor || p.color || '#38bdf8',
+      northStar: p.north_star || p.northStar || '',
+      progressPct: avgPct,
+      branch: sampleRepo.branch || 'master',
+      sha: sampleRepo.sha || 'HEAD',
+      dirtyFiles: Number(sampleRepo.dirty_files || 0),
+      blockedCount,
+      bottleneck: isPaused || blockedCount > 0,
+      paused: isPaused,
+      entities: pEntities.map((e) => ({
+        slug: e.slug,
+        name: e.name,
+        role: e.role || e.category || 'lead',
+        progressPct: Number(e.progress_pct || 0),
+        status: e.status || 'ready',
+        statusLabel: e.status_label || e.status || 'ready',
+        latestShipped: e.latest_shipped || '',
+        ownerCall: e.owner_call || '',
+        domainOrRepo: e.domain_or_repo || '',
+        stage: classifyEntityStage(e),
+      })),
+      stages,
+    };
+  });
+
+  state.pillars.slice(0, BASES.length).forEach((p, idx) => {
+    BASES[idx].id = p.id;
+    BASES[idx].name = p.shortName;
+    BASES[idx].color = p.darkColor || p.color;
+  });
+
+  const existingById = new Map(state.agents.map((a) => [a.id, a]));
+  const picked = entities.slice(0, 6);
+  if (picked.length > 0) {
+    const backends = ['agy', 'opencode', 'agy', 'local', 'agy', 'opencode'];
+    state.agents = picked.map((ent, idx) => {
+      const id = ent.slug || `lead-${idx + 1}`;
+      const prev = existingById.get(id);
+      const baseObj = BASES.find((b) => b.id === ent.pillar) || BASES[idx % BASES.length];
+      const isBlocked = String(ent.status || '').toLowerCase().includes('blocked');
+      const isPaused = pausedSet.has(ent.pillar) || pausedSet.has(id);
+      const status = isPaused ? 'idle' : isBlocked ? 'blocked' : 'working';
+      const wins = Array.isArray(ent.today_wins) ? ent.today_wins : [];
+      const p0s = Array.isArray(ent.p0) ? ent.p0 : [];
+      const checklist = [
+        ...wins.slice(0, 2).map((w) => ({ text: w.slice(0, 84), done: true })),
+        ...p0s.slice(0, 1).map((t) => ({ text: t.slice(0, 84), done: false })),
+      ];
+      if (checklist.length === 0) {
+        checklist.push({ text: (ent.latest_shipped || ent.north_star || 'Active lane work').slice(0, 84), done: ent.progress_pct >= 85 });
+      }
+      const artifacts = Array.isArray(ent.preview_links)
+        ? ent.preview_links.slice(0, 3).map((l) => ({ title: l.label, subtitle: ent.domain_or_repo || ent.role || '', href: l.href }))
+        : prev?.artifacts || [];
+
+      return {
+        id,
+        name: (ent.name || id).split('(')[0].trim(),
+        role: ent.role || ent.category || 'Workshop Lead',
+        station: baseObj.stationCode,
+        base: baseObj.id,
+        backend: prev?.backend || backends[idx % backends.length],
+        status,
+        task: ent.owner_call || ent.latest_shipped || ent.north_star || 'Active workshop dispatch',
+        progress: Number(ent.progress_pct || 80),
+        contextPct: prev?.contextPct ?? (26 + ((idx * 11) % 44)),
+        elapsedSec: prev?.elapsedSec ?? (180 + idx * 145),
+        controlGroup: (idx % 5) + 1,
+        color: baseObj.color,
+        priorities: prev?.priorities || defaultPriorityRow(idx),
+        sparkline: prev?.sparkline || [52, 58, 64, 70, 74, 79, Math.max(20, Number(ent.progress_pct || 80) - 3), Number(ent.progress_pct || 80)],
+        checklist,
+        artifacts,
+        logs: prev?.logs || [
+          `[${pulse.generated_at || nowTime()}] ${ent.status_label || ent.status}`,
+          `[${pulse.generated_at || nowTime()}] ${(ent.latest_shipped || ent.north_star || '').slice(0, 96)}`,
+        ],
+        chat: prev?.chat || [
+          {
+            id: `c-${id}-init`,
+            sender: 'agent',
+            author: (ent.name || id).split('(')[0].trim(),
+            backend: backends[idx % backends.length],
+            time: nowTime(),
+            text: ent.latest_shipped || ent.north_star || 'Standing by on live workshop pulse.',
+          },
+        ],
+      };
+    });
+    if (!state.agents.some((a) => state.selectedAgentIds.includes(a.id))) {
+      state.selectedAgentIds = [state.agents[0].id];
+    }
+    state.resources.supplyUsed = state.agents.length;
+  }
+
+  const answered = new Map(state.cards.filter((c) => c.status !== 'pending').map((c) => [c.id, c]));
+  const realCards = [];
+  for (const ent of entities) {
+    if (!hasRealOwnerCall(ent)) continue;
+    const cid = `gate-${ent.slug}`;
+    if (answered.has(cid)) {
+      realCards.push(answered.get(cid));
+      continue;
+    }
+    const agId = state.agents.some((a) => a.id === ent.slug) ? ent.slug : state.agents[0].id;
+    realCards.push({
+      id: cid,
+      agentId: agId,
+      pillar: ent.pillar || 'daisugi_ux',
+      title: `${(ent.name || ent.slug).split('(')[0].trim()}: ${ent.owner_call}`,
+      summary: ent.latest_shipped || ent.north_star || 'Owner decision gate',
+      impact: ent.priority_tier || ent.status_label || 'Owner Call',
+      reversibility: 'Owner decision',
+      diff: `pillar: ${ent.pillar}\nstatus: ${ent.status_label || ent.status}\nrepo: ${ent.domain_or_repo || 'workshop'}\nlatest: ${(ent.latest_shipped || '').slice(0, 96)}`,
+      status: 'pending',
+      createdAt: (pulse.generated_at || nowTime()).slice(-5),
+    });
+    if (realCards.length >= 8) break;
+  }
+  if (realCards.length > 0) {
+    state.cards = realCards;
+  }
+
+  if ((!liveSnap || !liveSnap.recent_commits || liveSnap.recent_commits.length === 0) && repos.length > 0) {
+    state.recentCommits = [...repos]
+      .sort((a, b) => (b.commit_ts || 0) - (a.commit_ts || 0))
+      .slice(0, 12);
+  }
+}
+
+/* ==========================================================================
+   Pluggable Transports: LiveSSETransport | WorkshopSnapshotTransport
+   ========================================================================== */
+
+export class LiveSSETransport {
+  constructor(bus) {
+    this.bus = bus;
+    this.name = 'LIVE · SSE';
+    this.es = null;
+    this.timer = null;
+    this.connected = false;
+  }
+
+  async connect() {
+    this.disconnect();
+    // Exchange URL/session token for an HttpOnly cookie BEFORE opening EventSource
+    // so SSE immediately receives authenticated steward_turn frames on mobile Safari/Chrome.
+    if (this.bus.state.authToken) {
+      await this.login(this.bus.state.authToken, { silent: true });
+    }
+    await this._fetchState();
+    await this._fetchStewardHistory();
+    this._openSSE();
+
+    this.timer = setInterval(() => {
+      for (const ag of this.bus.state.agents) {
+        if (ag.status === 'working' || ag.status === 'blocked') {
+          ag.elapsedSec += 1;
+        }
+      }
+      this.bus.emit('tick');
+    }, 1500);
+  }
+
+  _openSSE() {
+    if (this.es) {
+      this.es.close();
+      this.es = null;
+    }
+    try {
+      this.es = new EventSource('./api/events');
+      this.es.addEventListener('snapshot', (ev) => {
+        try {
+          const snap = JSON.parse(ev.data);
+          this.connected = true;
+          this.bus._applyLiveSnapshot(snap);
+        } catch (_) {}
+      });
+      this.es.addEventListener('steward_turn', (ev) => {
+        try {
+          const stEv = JSON.parse(ev.data);
+          this.bus._applyStewardStreamEvent(stEv);
+        } catch (_) {}
+      });
+      this.es.onopen = () => {
+        this.connected = true;
+        this.bus.state.liveConnected = true;
+        this.bus.state.transportLabel = 'LIVE · SSE';
+        this.bus.emit('state');
+      };
+      this.es.onerror = () => {
+        this.connected = false;
+        this.bus.state.liveConnected = false;
+        this.bus.state.transportLabel = 'LIVE · RETRY';
+        this.bus.emit('state');
+      };
+    } catch (_) {
+      this.connected = false;
+    }
+  }
+
+  disconnect() {
+    if (this.es) {
+      this.es.close();
+      this.es = null;
+    }
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+    this.connected = false;
+  }
+
+  async login(token, opts = {}) {
+    const clean = String(token || '').trim();
+    if (!clean) return false;
+    try {
+      const res = await fetch('./api/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: clean }),
+      });
+      if (!res.ok) {
+        if (!opts.silent) this.bus.notifyToast('Invalid token', 'danger');
+        return false;
+      }
+      this.bus.state.authToken = '';
+      this.bus.state.authenticated = true;
+      try {
+        sessionStorage.removeItem('coppice_cockpit_token');
+      } catch (_) {}
+      if (!opts.silent) {
+        this.bus.notifyToast('Steward session unlocked (HttpOnly cookie)', 'ok');
+        this._openSSE();
+        await this._fetchStewardHistory();
+      }
+      this.bus.emit('state');
+      return true;
+    } catch (_) {
+      if (!opts.silent) this.bus.notifyToast('Login request failed', 'warn');
+      return false;
+    }
+  }
+
+  async _fetchState() {
+    try {
+      const res = await fetch('./api/state', { cache: 'no-store', credentials: 'same-origin' });
+      if (!res.ok) return;
+      const snap = await res.json();
+      this.connected = true;
+      this.bus._applyLiveSnapshot(snap);
+    } catch (_) {}
+  }
+
+  async _fetchStewardHistory() {
+    try {
+      const headers = {};
+      if (this.bus.state.authToken) {
+        headers.Authorization = `Bearer ${this.bus.state.authToken}`;
+      }
+      const res = await fetch('./api/steward/history', {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers,
+      });
+      if (res.status === 401) {
+        this.bus.state.authenticated = false;
+        this.bus.emit('state');
+        return;
+      }
+      if (!res.ok) return;
+      const data = await res.json();
+      this.bus.state.authenticated = true;
+      if (Array.isArray(data.turns)) {
+        this.bus.state.stewardTurns = data.turns;
+      }
+      this.bus.emit('state');
+    } catch (_) {}
+  }
+
+  _authHeaders() {
+    const headers = { 'Content-Type': 'application/json' };
+    if (this.bus.state.authToken) {
+      headers.Authorization = `Bearer ${this.bus.state.authToken}`;
+    }
+    return headers;
+  }
+
+  async sendSteward(payload) {
+    this.bus.state.stewardBusy = true;
+    this.bus.emit('state');
+    try {
+      const res = await fetch('./api/steward', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: this._authHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        this.bus.state.authenticated = false;
+        this.bus.state.stewardBusy = false;
+        this.bus.notifyToast('Unlock session token first to run Steward', 'warn');
+        this.bus.emit('state');
+        return null;
+      }
+      if (!res.ok && !data.turn) {
+        this.bus.state.stewardBusy = false;
+        this.bus.notifyToast(data.error || `Steward request failed (${res.status})`, 'danger');
+        this.bus.emit('state');
+        return null;
+      }
+      if (data.turn) {
+        this.bus._upsertStewardTurn(data.turn);
+        if (data.turn.status !== 'running') {
+          this.bus.state.stewardBusy = false;
+        }
+      }
+      this.bus.emit('state');
+      return data.turn || null;
+    } catch (_) {
+      this.bus.state.stewardBusy = false;
+      this.bus.notifyToast('Could not reach /api/steward', 'warn');
+      this.bus.emit('state');
+      return null;
+    }
+  }
+
+  async dispatch(intent, payload) {
+    const actionMap = {
+      pin_task: () => ({ action: 'pin_task', task: payload.task }),
+      pause_lane: () => ({ action: 'pause_lane', lane: payload.lane }),
+      resume_lane: () => ({ action: 'resume_lane', lane: payload.lane }),
+      note_steward: () => ({ action: 'note_steward', note: payload.note }),
+      switch_skin: () => ({ action: 'switch_skin', skin: payload.skin }),
+    };
+
+    if (actionMap[intent]) {
+      const body = actionMap[intent]();
+      try {
+        const res = await fetch('./api/action', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: this._authHeaders(),
+          body: JSON.stringify(body),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (intent !== 'switch_skin') {
+            this.bus.notifyToast(data.error || `Action failed (HTTP ${res.status})`, 'danger');
+          }
+          return;
+        }
+        if (data.controls) {
+          this.bus.state.controls = data.controls;
+          this.bus._syncPausedFlags();
+        }
+        this.bus.emit('state');
+      } catch (_) {
+        if (intent !== 'switch_skin') {
+          this.bus.notifyToast('Could not reach coppice-cockpit /api/action', 'warn');
+        }
+      }
+      return;
+    }
+
+    if (intent === 'sendMessage' && payload.targetId === 'steward') {
+      await this.sendSteward({
+        message: payload.text,
+        backend: payload.backend || this.bus.state.resources.activeBackend,
+        repo: payload.repo || this.bus.state.selectedRepo,
+        async: true,
+      });
+    }
+  }
+}
+
+export class WorkshopSnapshotTransport {
+  constructor(bus) {
+    this.bus = bus;
+    this.name = 'Snapshot';
+    this.timer = null;
+    this.tickCount = 0;
+  }
+
+  connect() {
+    this.disconnect();
+    this._hydratePulse();
+    this.timer = setInterval(() => this._tick(), 1500);
+  }
+
+  disconnect() {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  async login() {
+    this.bus.state.authenticated = true;
+    this.bus.emit('state');
+    return true;
+  }
+
+  async _hydratePulse() {
+    for (const url of ['../pulse/pulse.json']) {
+      try {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) continue;
+        const pulse = await res.json();
+        this.bus.state.transportMode = 'snapshot';
+        this.bus.state.transportLabel = `Snapshot ${String(pulse.generated_at || '').slice(-5)}`.trim();
+        this.bus.state.lastUpdated = pulse.generated_at || nowTime();
+        mapPulseToState(this.bus.state, pulse, null);
+        this.bus.emit('state');
+        return;
+      } catch (_) {}
+    }
+    this.bus.state.transportMode = 'demo';
+    this.bus.state.transportLabel = 'Demo Sim';
+    this.bus.emit('state');
+  }
+
+  _tick() {
+    this.tickCount += 1;
+    const st = this.bus.state;
+    for (const ag of st.agents) {
+      if (ag.status === 'working' || ag.status === 'blocked') {
+        ag.elapsedSec += 1;
+      }
+      if (this.tickCount % 3 === 0) {
+        const last = ag.sparkline[ag.sparkline.length - 1] || 60;
+        const drift = ag.status === 'working' ? Math.random() * 6 - 2 : -1;
+        ag.sparkline = [...ag.sparkline.slice(1), Math.max(12, Math.min(99, Math.round(last + drift)))];
+      }
+    }
+    this.bus.emit('tick');
+  }
+
+  async sendSteward(payload) {
+    const id = 'snap-' + Date.now();
+    const backend = payload.backend || 'auto';
+    const turn = {
+      id,
+      timestamp: new Date().toISOString(),
+      message: payload.message || payload.quick_action || 'Status check',
+      reply: '',
+      backend,
+      backend_used: 'snapshot-preview',
+      repo: payload.repo || '',
+      quick_action: payload.quick_action || '',
+      status: 'running',
+      pando_logged: false,
+    };
+    this.bus._upsertStewardTurn(turn);
+    this.bus.state.stewardBusy = true;
+    this.bus.emit('state');
+
+    setTimeout(() => {
+      const pending = this.bus.getPendingCards().length;
+      const sh = this.bus.state.siteHealth;
+      const reply =
+        payload.quick_action === 'check_sites'
+          ? `Snapshot Site Check: ${sh ? `${sh.green}/${sh.total} domains green` : '7/7 green'}. Connect to live coppice-cockpit on Tailscale :8091 for real-time checks.`
+          : `Snapshot preview reply for "${turn.message}". ${pending} owner gate(s) waiting in Triage Deck. Launch coppice-cockpit live to run real agy/opencode/local turns.`;
+      this.bus._upsertStewardTurn({
+        ...turn,
+        status: 'done',
+        reply,
+        duration_ms: 140,
+      });
+      this.bus.state.stewardBusy = false;
+      this.bus.emit('state');
+    }, 180);
+    return turn;
+  }
+
+  dispatch(intent, payload) {
+    if (intent === 'sendMessage') {
+      const { targetId, text, backend } = payload;
+      if (targetId === 'steward') {
+        this.sendSteward({ message: text, backend });
+        return;
+      }
+      setTimeout(() => {
+        const ag = this.bus.getAgent(targetId);
+        if (ag) {
+          ag.chat.push({
+            id: 'c-' + Date.now(),
+            sender: 'agent',
+            author: ag.name,
+            backend: backend || ag.backend,
+            time: nowTime(),
+            text: `Copy: "${text}". Active progress ${ag.progress}% (${ag.status.toUpperCase()}).`,
+          });
+          ag.logs.push(`[${nowTime()}] Order: ${text}`);
+        }
+        this.bus.emit('state');
+      }, 150);
+    }
+  }
+}
+
+/* ==========================================================================
+   Headless AgentBus
+   ========================================================================== */
+
+export class AgentBus {
+  constructor() {
+    const { storedToken } = readAndStripURLToken();
+    this.state = makeInitialState(storedToken);
+    this.listeners = new Set();
+    this.toastListeners = new Set();
+
+    this.liveTransport = new LiveSSETransport(this);
+    this.snapshotTransport = new WorkshopSnapshotTransport(this);
+
+    const modeMeta =
+      typeof document !== 'undefined'
+        ? document.querySelector('meta[name="coppice-mode"]')?.getAttribute('content')
+        : 'static';
+    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+    const startLive = modeMeta === 'live' || params.get('mode') === 'live';
+
+    if (startLive) {
+      this.state.transportMode = 'live';
+      this.state.transportLabel = 'LIVE · SSE';
+      this.transport = this.liveTransport;
+    } else {
+      this.state.transportMode = 'snapshot';
+      this.state.transportLabel = 'Snapshot';
+      this.state.authenticated = true;
+      this.transport = this.snapshotTransport;
+    }
+    this.transport.connect();
+  }
+
+  subscribe(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  onToast(fn) {
+    this.toastListeners.add(fn);
+    return () => this.toastListeners.delete(fn);
+  }
+
+  notifyToast(message, tone = 'info') {
+    for (const fn of this.toastListeners) fn({ message, tone, id: Date.now() + Math.random() });
+  }
+
+  emit(kind = 'state') {
+    for (const fn of this.listeners) fn(this.state, kind);
+  }
+
+  _applyLiveSnapshot(snap) {
+    const st = this.state;
+    st.transportMode = 'live';
+    st.transportLabel = 'LIVE · SSE';
+    st.liveConnected = true;
+    st.authRequired = Boolean(snap.auth_required);
+    if (!st.authRequired) {
+      st.authenticated = true;
+    }
+    st.hostname = snap.hostname || st.hostname;
+    st.lastUpdated = snap.timestamp ? new Date(snap.timestamp).toTimeString().slice(0, 8) : nowTime();
+    if (Array.isArray(snap.adapters)) st.adapters = snap.adapters;
+    if (Array.isArray(snap.observers)) st.observers = snap.observers;
+    if (snap.host) {
+      st.host = snap.host;
+      st.resources.localGpuPct = snap.host.mem_used_pct || st.resources.localGpuPct;
+    }
+    if (snap.site_health) {
+      st.siteHealth = snap.site_health;
+    }
+    if (Array.isArray(snap.recent_commits) && snap.recent_commits.length > 0) {
+      st.recentCommits = snap.recent_commits;
+    }
+    if (snap.controls) {
+      st.controls = snap.controls;
+    }
+    if (Array.isArray(snap.audit)) {
+      st.audit = snap.audit;
+    }
+    if (snap.pairing) {
+      st.pairing = snap.pairing;
+    }
+    if (snap.pulse) {
+      mapPulseToState(st, snap.pulse, snap);
+    }
+    this._syncPausedFlags();
+    this.emit('state');
+  }
+
+  _applyStewardStreamEvent(ev) {
+    if (!ev || !ev.turn) return;
+    this._upsertStewardTurn(ev.turn);
+    if (ev.phase === 'start' || ev.phase === 'delta') {
+      this.state.stewardBusy = true;
+    } else if (ev.phase === 'done' || ev.phase === 'error') {
+      this.state.stewardBusy = false;
+    }
+    this.emit('steward');
+  }
+
+  _upsertStewardTurn(turn) {
+    if (!turn || !turn.id) return;
+    const list = this.state.stewardTurns || [];
+    const idx = list.findIndex((t) => t.id === turn.id);
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...turn };
+    } else {
+      list.push(turn);
+      if (list.length > 50) list.shift();
+    }
+    this.state.stewardTurns = list;
+  }
+
+  _syncPausedFlags() {
+    const pausedSet = new Set((this.state.controls && this.state.controls.paused_lanes) || []);
+    for (const p of this.state.pillars) {
+      p.paused = pausedSet.has(p.id);
+      p.bottleneck = p.paused || (p.blockedCount || 0) > 0 || (p.entities || []).some((e) => String(e.status).includes('blocked'));
+    }
+    for (const ag of this.state.agents) {
+      if (pausedSet.has(ag.base) || pausedSet.has(ag.id)) {
+        ag.status = 'idle';
+      }
+    }
+  }
+
+  async loginWithToken(token) {
+    return this.transport.login(token);
+  }
+
+  setAuthToken(token) {
+    this.loginWithToken(token);
+  }
+
+  async sendStewardMessage(text, opts = {}) {
+    const clean = String(text || '').trim();
+    if (!clean) return null;
+    const backend = opts.backend || this.state.resources.activeBackend || 'auto';
+    const repo = opts.repo !== undefined ? opts.repo : this.state.selectedRepo;
+    return this.transport.sendSteward({
+      message: clean,
+      backend,
+      repo,
+      async: true,
+    });
+  }
+
+  async runQuickAction(quickAction, opts = {}) {
+    return this.transport.sendSteward({
+      quick_action: quickAction,
+      message: opts.message || '',
+      repo: opts.repo !== undefined ? opts.repo : this.state.selectedRepo,
+      target: opts.target || '',
+      backend: 'auto',
+      async: false,
+    });
+  }
+
+  setSelectedRepo(repo) {
+    this.state.selectedRepo = String(repo || '').trim();
+    this.emit('state');
+  }
+
+  getAgent(id) {
+    return this.state.agents.find((a) => a.id === id) || null;
+  }
+
+  getPillar(id) {
+    return this.state.pillars.find((p) => p.id === id) || this.state.pillars[0] || null;
+  }
+
+  selectPillar(id) {
+    if (this.state.pillars.some((p) => p.id === id)) {
+      this.state.selectedPillarId = id;
+      this.emit('state');
+    }
+  }
+
+  selectPillarByIndex(oneBasedIdx) {
+    const p = this.state.pillars[oneBasedIdx - 1];
+    if (p) {
+      this.state.selectedPillarId = p.id;
+      const ag = this.state.agents.find((a) => a.base === p.id);
+      if (ag) this.state.selectedAgentIds = [ag.id];
+      this.notifyToast(`Control Group [${oneBasedIdx}]: ${p.shortName}`, 'info');
+      this.emit('state');
+    }
+  }
+
+  jumpNextBlocked() {
+    const pending = this.getPendingCards();
+    if (pending.length > 0) {
+      const card = pending[0];
+      if (card.pillar) this.state.selectedPillarId = card.pillar;
+      if (card.agentId && this.getAgent(card.agentId)) {
+        this.state.selectedAgentIds = [card.agentId];
+      }
+      this.notifyToast(`F1 Blocked Gate: ${card.title.slice(0, 56)}`, 'warn');
+      this.emit('state');
+      return card;
+    }
+    const blockedAgent = this.state.agents.find((a) => a.status === 'blocked');
+    if (blockedAgent) {
+      this.state.selectedAgentIds = [blockedAgent.id];
+      this.state.selectedPillarId = blockedAgent.base;
+      this.notifyToast(`F1 Focused: ${blockedAgent.name}`, 'warn');
+      this.emit('state');
+      return blockedAgent;
+    }
+    this.notifyToast('All gates clear: zero blocked units', 'ok');
+    return null;
+  }
+
+  getPendingCards(agentId = null) {
+    return this.state.cards.filter((c) => c.status === 'pending' && (!agentId || c.agentId === agentId));
+  }
+
+  setTheme(mode) {
+    this.state.theme = mode === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', this.state.theme);
+    this.emit('theme');
+  }
+
+  toggleTheme() {
+    this.setTheme(this.state.theme === 'dark' ? 'light' : 'dark');
+  }
+
+  selectTarget(targetId) {
+    this.state.activeTargetId = targetId;
+    if (targetId !== 'steward') {
+      this.state.selectedAgentIds = [targetId];
+    }
+    this.emit('state');
+  }
+
+  selectAgents(ids) {
+    const valid = ids.filter((id) => this.getAgent(id));
+    if (valid.length > 0) {
+      this.state.selectedAgentIds = valid;
+      this.state.activeTargetId = valid[0];
+      this.emit('state');
+    }
+  }
+
+  setBackend(backend) {
+    const norm = String(backend || '').toLowerCase();
+    if (!BACKENDS.includes(norm)) return;
+    this.state.resources.activeBackend = norm;
+    this.notifyToast(`Steward backend: ${BACKEND_LABELS[norm] || norm}`, 'ok');
+    this.emit('state');
+  }
+
+  setPawnPriority(agentId, jobId, nextLevel) {
+    const ag = this.getAgent(agentId);
+    if (!ag) return;
+    if (!ag.priorities) ag.priorities = defaultPriorityRow(0);
+    ag.priorities[jobId] = nextLevel;
+    this.emit('state');
+  }
+
+  pinTask(task) {
+    const clean = String(task || '').trim();
+    if (!clean) return;
+    const pinned = this.state.controls.pinned_tasks || [];
+    const idx = pinned.indexOf(clean);
+    if (idx >= 0) {
+      pinned.splice(idx, 1);
+      this.notifyToast(`Unpinned: ${clean}`, 'info');
+    } else {
+      pinned.push(clean);
+      this.notifyToast(`Pinned: ${clean}`, 'ok');
+    }
+    this.state.controls.pinned_tasks = [...pinned];
+    this.transport.dispatch('pin_task', { task: clean });
+    this.emit('state');
+  }
+
+  pauseLane(lane) {
+    const clean = String(lane || '').trim();
+    if (!clean) return;
+    const set = new Set(this.state.controls.paused_lanes || []);
+    set.add(clean);
+    this.state.controls.paused_lanes = [...set];
+    this._syncPausedFlags();
+    this.notifyToast(`Paused lane: ${clean}`, 'warn');
+    this.transport.dispatch('pause_lane', { lane: clean });
+    this.emit('state');
+  }
+
+  resumeLane(lane) {
+    const clean = String(lane || '').trim();
+    if (!clean) return;
+    const set = new Set(this.state.controls.paused_lanes || []);
+    set.delete(clean);
+    this.state.controls.paused_lanes = [...set];
+    this._syncPausedFlags();
+    for (const ag of this.state.agents) {
+      if (ag.base === clean && ag.status === 'idle') ag.status = 'working';
+    }
+    this.notifyToast(`Resumed lane: ${clean}`, 'ok');
+    this.transport.dispatch('resume_lane', { lane: clean });
+    this.emit('state');
+  }
+
+  noteSteward(note) {
+    const clean = String(note || '').trim();
+    if (!clean) return;
+    this.transport.dispatch('note_steward', { note: clean });
+    this.notifyToast('Steward note recorded', 'ok');
+    this.emit('state');
+  }
+
+  switchSkinAction(skin) {
+    this.state.controls.active_skin = skin;
+    if (this.state.transportMode === 'live' && (!this.state.authRequired || this.state.authenticated)) {
+      this.transport.dispatch('switch_skin', { skin });
+    }
+  }
+
+  sendMessage(targetId, text, backend = null) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    if (targetId === 'steward') {
+      this.sendStewardMessage(clean, { backend: backend || this.state.resources.activeBackend });
+      return;
+    }
+    const ag = this.getAgent(targetId);
+    if (!ag) return;
+    ag.chat.push({
+      id: 'u-' + Date.now(),
+      sender: 'user',
+      author: 'You',
+      backend: backend || this.state.resources.activeBackend,
+      time: nowTime(),
+      text: clean,
+    });
+    this.emit('state');
+    this.transport.dispatch('sendMessage', { targetId, text: clean, backend: backend || this.state.resources.activeBackend });
+  }
+
+  answerCard(cardId, decision, note = '') {
+    const card = this.state.cards.find((c) => c.id === cardId);
+    if (!card) return;
+    card.status = decision;
+    card.decisionNote = note;
+    card.decidedAt = nowTime();
+
+    const ag = this.getAgent(card.agentId);
+    if (ag) {
+      const stillBlocked = this.getPendingCards(ag.id).length > 0;
+      if (!stillBlocked) {
+        ag.status = decision === 'denied' ? 'idle' : 'working';
+      }
+      ag.logs.push(`[${nowTime()}] Gate ${decision.toUpperCase()}: ${card.title}`);
+    }
+
+    this.notifyToast(`Gate ${decision}: ${card.title.slice(0, 48)}`, decision === 'approved' ? 'ok' : 'warn');
+    if (this.state.transportMode === 'live' && (!this.state.authRequired || this.state.authenticated)) {
+      const qa = decision === 'approved' ? 'approve_queue' : 'defer_queue';
+      this.runQuickAction(qa, { target: card.title });
+    }
+    this.emit('state');
+  }
+
+  commandAgent(agentId, cmd, payload = {}) {
+    const ag = this.getAgent(agentId);
+    if (!ag) return;
+    const t = nowTime();
+    switch (cmd) {
+      case 'pause':
+      case 'stop':
+        ag.status = 'idle';
+        ag.logs.push(`[${t}] Placed on hold`);
+        this.pauseLane(ag.base);
+        return;
+      case 'resume':
+        ag.status = 'working';
+        ag.logs.push(`[${t}] Resumed`);
+        this.resumeLane(ag.base);
+        return;
+      case 'assign': {
+        const order = String(payload.task || 'Run verification sweep').trim();
+        ag.task = order;
+        ag.status = 'working';
+        ag.logs.push(`[${t}] Assigned: ${order}`);
+        this.notifyToast(`Assigned ${ag.name}: ${order}`, 'ok');
+        break;
+      }
+      case 'toggleChecklist': {
+        const idx = payload.index;
+        if (ag.checklist[idx]) ag.checklist[idx].done = !ag.checklist[idx].done;
+        break;
+      }
+      default:
+        break;
+    }
+    this.emit('state');
+  }
+}
+
+export function formatElapsed(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}

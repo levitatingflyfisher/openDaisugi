@@ -30,11 +30,21 @@ from opendaisugi.pathway_store import PathwayStore
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture
+def local_model(monkeypatch):
+    """The fake test-model counts as local, so tend may show it the traces.
+    The locality gate itself is tested in test_model_locality and the
+    distill tests; these tests are about what tend does with the traces."""
+    monkeypatch.setattr("opendaisugi.distiller._model_is_local", lambda *a, **k: True)
+
+
 def _write_success_trace(journal: Journal, task: str) -> str:
     env = Envelope(
         generated_by="test",
         task=task,
-        permissions=Permission(shell=True, shell_allowlist=["find"]),
+        permissions=Permission(
+            shell=True, shell_allowlist=["find"], file_read=["**"], file_write=["**"]
+        ),
     )
     plan = ActionPlan(
         source="t",
@@ -127,7 +137,7 @@ def test_pathway_store_migrates_older_rows(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_tend_skips_corrupt_yaml_trace(tmp_path, monkeypatch):
+async def test_tend_skips_corrupt_yaml_trace(tmp_path, monkeypatch, local_model):
     journal = Journal(data_dir=tmp_path)
     store = PathwayStore(tmp_path / "pathways.db")
     trace_ids = [_write_success_trace(journal, f"task {i}") for i in range(4)]
@@ -159,7 +169,7 @@ async def test_tend_skips_corrupt_yaml_trace(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_tend_warns_when_below_min_traces(tmp_path, monkeypatch):
+async def test_tend_warns_when_below_min_traces(tmp_path, monkeypatch, local_model):
     journal = Journal(data_dir=tmp_path)
     store = PathwayStore(tmp_path / "pathways.db")
     _write_success_trace(journal, "only one")
@@ -212,7 +222,7 @@ def test_clustering_is_deterministic():
 
 
 @pytest.mark.asyncio
-async def test_tend_stores_cluster_centroid_not_re_embedding(tmp_path, monkeypatch):
+async def test_tend_stores_cluster_centroid_not_re_embedding(tmp_path, monkeypatch, local_model):
     """Distillation must not embed cluster members twice."""
     journal = Journal(data_dir=tmp_path)
     store = PathwayStore(tmp_path / "pathways.db")
@@ -244,7 +254,7 @@ async def test_tend_stores_cluster_centroid_not_re_embedding(tmp_path, monkeypat
 
 
 @pytest.mark.asyncio
-async def test_distilled_pathway_has_embedding_provenance(tmp_path, monkeypatch):
+async def test_distilled_pathway_has_embedding_provenance(tmp_path, monkeypatch, local_model):
     journal = Journal(data_dir=tmp_path)
     store = PathwayStore(tmp_path / "pathways.db")
     for i in range(3):
@@ -271,7 +281,7 @@ async def test_distilled_pathway_has_embedding_provenance(tmp_path, monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_pitfalls_capped_with_truncation_marker(tmp_path, monkeypatch):
+async def test_tend_with_pitfalls_calls_no_model_to_generalize(tmp_path, monkeypatch, local_model):
     from opendaisugi.models import Violation
     from opendaisugi.refinement import RefinementLog, RefinementRecord
 
@@ -306,27 +316,18 @@ async def test_pitfalls_capped_with_truncation_marker(tmp_path, monkeypatch):
     # sentence-transformers; mock it too so the test doesn't hit network.
     monkeypatch.setattr(distiller, "_embed_plan_structures", lambda sigs: np.ones((len(sigs), 4)))
 
-    captured: dict = {}
-    from opendaisugi.distiller import GeneralizedTemplate
-
-    async def _capturing_gen(**kwargs):
-        captured["pitfalls"] = kwargs["pitfalls"]
-        return GeneralizedTemplate(
-            task_description="find stale temp files",
-            plan_template=ActionPlan(
-                source="template",
-                task="T",
-                steps=[ShellStep(id="s1", command="find /tmp -name '*.tmp'")],
-            ),
-        )
-
+    # No model names the cluster (security round 3): with pitfalls recorded,
+    # tend still makes no generalization call, so no pitfall or captured
+    # command reaches a model that way.
     from opendaisugi import distiller as dist_mod
 
-    monkeypatch.setattr(dist_mod, "_generalize_template", _capturing_gen)
+    async def _no_call(**kwargs):
+        raise AssertionError("tend called a model to generalize a cluster")
 
-    await distiller.tend()
-    assert len(captured["pitfalls"]) == _MAX_PITFALLS + 1
-    assert "truncated" in captured["pitfalls"][-1]
+    monkeypatch.setattr(dist_mod, "_generalize_template", _no_call)
+
+    report = await distiller.tend()
+    assert report.created == 1
 
 
 # ---------------------------------------------------------------------------

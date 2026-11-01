@@ -22,7 +22,7 @@ def _ev(**over):
         "session_id": "s1",
         "harness": "claude-code",
         "state": "working",
-        "source": "gate",
+        "source": "warden",
         "detail": "",
     }
     base.update(over)
@@ -83,12 +83,12 @@ def test_herdr_cli_receives_the_exact_argv(tmp_path):
     )
     assert sink == "herdr"
     argv_line = log.read_text().strip()
-    # herdr_pane is last, after "--": a flag AFTER it in argv would be
-    # misread as positional too under standard "--" semantics, so the
-    # pane id is the one thing that can safely follow it.
+    # The pane id comes first, as herdr's own backend passes it, and no
+    # "--": herdr 0.9.1 refuses "--" ("unknown option: --", exit 2), so a
+    # report with it never landed. A pane id that starts with "-" is
+    # refused before the argv is built (_valid_herdr_pane_id).
     assert (
-        argv_line
-        == "pane report-agent --source daisugi --agent claude-code --state blocked -- w1:p1"
+        argv_line == "pane report-agent w1:p1 --source daisugi --agent claude-code --state blocked"
     )
 
 
@@ -165,7 +165,7 @@ def test_report_state_returns_none_for_a_non_object_payload(tmp_path, bad_json):
 def test_herdr_kill_reap_uses_a_short_timeout_not_the_full_budget(monkeypatch, tmp_path):
     """Whole-branch review, minor 3: after kill(), the reap wait() must be
     bounded to a short cap (0.05 s), not the old 1.0 s — this module also
-    runs inside the long-lived resident gate, not just the ~200ms hot
+    runs inside the long-lived resident warden, not just the ~200ms hot
     path, so a herdr stuck past its deadline must not cost the caller a
     full extra second on top of that.
 
@@ -208,7 +208,7 @@ def test_herdr_kill_reap_uses_a_short_timeout_not_the_full_budget(monkeypatch, t
     assert elapsed < 0.3
 
 
-# --- explicit sock/pane/herdr_pane: the resident-gate-forwarded path ------
+# --- explicit sock/pane/herdr_pane: the resident-warden-forwarded path ------
 
 
 def _fake_coppice(sock_path, replies=None):
@@ -262,7 +262,7 @@ def test_explicit_pane_sends_hello_before_pane_report_state(tmp_path):
 
 
 def test_hello_carries_peer_pid_as_peer_pids(tmp_path):
-    """peer_pid is the caller's real OS pid, read by gate_server.py with
+    """peer_pid is the caller's real OS pid, read by warden_server.py with
     SO_PEERCRED on the connection that reached it, and it rides on the
     hello as peer_pids so coppice's own kernel-pid placement (not this
     module's say-so) decides which pane, if any, that pid belongs to."""
@@ -508,15 +508,14 @@ def test_explicit_herdr_pane_receives_the_exact_argv(tmp_path):
     assert sink == "herdr"
     argv_line = log.read_text().strip()
     assert (
-        argv_line
-        == "pane report-agent --source daisugi --agent claude-code --state blocked -- w1:p1"
+        argv_line == "pane report-agent w1:p1 --source daisugi --agent claude-code --state blocked"
     )
 
 
 @pytest.mark.parametrize(
     "bad_herdr_pane",
     [
-        "-w1:p1",  # a leading dash: the exact shape "--" defends against
+        "-w1:p1",  # a leading dash: herdr would read it as a flag
         "--flag",
         "",
         "x" * 200,  # over the 128-byte cap

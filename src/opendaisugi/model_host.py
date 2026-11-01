@@ -8,8 +8,8 @@ Messages wire. It reports exactly what it found, and it reports when it
 found nothing. :func:`record` persists the result. This module never
 guesses a fact it did not check.
 
-The probe needs the ``[gateway]`` extra, which provides httpx. The token
-saving gateway needs the same extra. httpx is imported inside
+The probe needs the ``[router]`` extra, which provides httpx. The token
+saving router needs the same extra. httpx is imported inside
 :func:`probe`, so a bare ``pip install opendaisugi`` still imports this
 module. Only a call to ``probe()`` without the extra raises a teaching
 ``ImportError``.
@@ -296,7 +296,7 @@ def endpoint_context(
     """The window an OpenAI compatible ``/v1`` endpoint serves, else None.
 
     One best-effort read of ``/v1/models`` (then ``/props``) at the server root
-    of ``endpoint``. Any failure is None: the number is a report, not a gate.
+    of ``endpoint``. Any failure is None: the number is a report, not a warden.
     """
     try:
         import httpx
@@ -308,6 +308,36 @@ def endpoint_context(
     except Exception:  # noqa: BLE001 - a probe that fails reports nothing
         return None
     return result.context_window if result is not None else None
+
+
+def endpoint_kind(
+    endpoint: str, *, timeout_s: float = 3.0, client: "httpx.Client | None" = None
+) -> str:
+    """Ask a ``/v1`` endpoint once whether it is Ollama: ``ollama`` or ``openai``.
+
+    One ``GET {root}/api/tags``, with ``root`` cut as ``endpoint_context`` cuts
+    it. Only a 200 with a JSON object whose ``models`` is a list means
+    ``ollama``. Any other answer, or none, means ``openai``. It never raises.
+    """
+    base = endpoint.rstrip("/").removesuffix("/v1")
+    try:
+        import httpx
+
+        def ask(cl: "httpx.Client") -> str:
+            resp = _send(cl, _Reach(), "GET", f"{base}/api/tags", timeout=timeout_s)
+            if resp is None or resp.status_code != 200:
+                return "openai"
+            data = resp.json()
+            if isinstance(data, dict) and isinstance(data.get("models"), list):
+                return "ollama"
+            return "openai"
+
+        if client is not None:
+            return ask(client)
+        with httpx.Client() as cl:
+            return ask(cl)
+    except Exception:  # noqa: BLE001 - a question that fails answers openai
+        return "openai"
 
 
 def probe(
@@ -332,8 +362,8 @@ def probe(
         import httpx
     except ImportError as exc:
         raise ImportError(
-            "the model-host probe needs the [gateway] extra: uv add 'opendaisugi[gateway]' "
-            "or pip install 'opendaisugi[gateway]'"
+            "the model-host probe needs the [router] extra: uv add 'opendaisugi[router]' "
+            "or pip install 'opendaisugi[router]'"
         ) from exc
 
     if kind != "auto" and kind not in _PROBERS:
@@ -397,21 +427,42 @@ _KIND_TO_BACKEND = {
 }
 
 
-# Every value `daisugi gateway --upstream-kind` accepts. "anthropic" is the
-# real API and turns the count-tokens shim off. The other three are
-# self-hosted wires and turn it on.
-UPSTREAM_KINDS = ("anthropic", "ollama", "openai-compatible", "anthropic-compatible")
+# Every value `daisugi router serve --upstream-kind` accepts. The router sends
+# --upstream Anthropic Messages (/v1/messages) whatever the kind, and the
+# kind only says who answers count_tokens. "anthropic" is the real API and
+# turns the count-tokens shim off. The other two are self-hosted hosts that
+# serve /v1/messages and turn it on. There is no "openai-compatible": the
+# router does not translate to OpenAI chat completions, so an OpenAI-only
+# host goes on its OpenAI wire (--openai-upstream) instead.
+UPSTREAM_KINDS = ("anthropic", "ollama", "anthropic-compatible")
+
+# Said when an OpenAI host is put on the Anthropic wire.
+OPENAI_HOST_WHY = (
+    "the router sends --upstream Anthropic Messages (/v1/messages) and does not "
+    "translate them to OpenAI chat completions."
+)
+OPENAI_HOST_FIX = (
+    "if the host also serves /v1/messages, pass --upstream-kind anthropic-compatible; "
+    "for an OpenAI-only host, point an OpenAI-wire harness at the router and give the "
+    "host as --openai-upstream."
+)
 
 
-def upstream_kind_for_recorded_host(host_kind: str) -> str:
-    """Map a recorded ``llm_host_kind`` onto the gateway's ``upstream_kind`` vocabulary.
+def upstream_kind_for_recorded_host(host_kind: str) -> str | None:
+    """Map a recorded ``llm_host_kind`` onto the router's ``upstream_kind`` vocabulary.
 
     A recorded host is self-hosted whatever wire it speaks. The result is
     never ``"anthropic"``, the value that stands for the real API and turns
     the count-tokens shim off. An unknown kind maps to
-    ``"anthropic-compatible"`` so the shim stays on.
+    ``"anthropic-compatible"`` so the shim stays on. An ``openai`` host
+    maps to ``None``: the probe found the OpenAI wire, and the router's
+    Anthropic wire cannot serve it.
     """
-    return _KIND_TO_BACKEND.get(host_kind, "anthropic-compatible")
+    if host_kind == "openai":
+        return None
+    return {"ollama": "ollama", "anthropic": "anthropic-compatible"}.get(
+        host_kind, "anthropic-compatible"
+    )
 
 
 def record(
@@ -455,7 +506,7 @@ def harness_env(info: HostInfo) -> dict[str, str]:
 
     Claude Code is such a harness. The result is empty when the host does
     not speak that wire. An ``openai`` host needs an OpenAI wire harness
-    instead, or the gateway's OpenAI wire path.
+    instead, or the router's OpenAI wire path.
     """
     if info.kind == "ollama":
         # docs.ollama.com/api/anthropic-compatibility: base_url WITHOUT /v1,
@@ -486,18 +537,25 @@ def describe_host(info: HostInfo, config: Config) -> list[str]:
     warning = context_floor_warning(config.llm_context_window)
     if warning:
         lines.append(f"warning: {warning}")
+    if info.kind in ("ollama", "openai"):
+        # A recorded chat host counts as local (model_locality), so it is
+        # shown captured commands (security distill-pointers follow-up).
+        lines.append(
+            "note: openDaisugi counts this host as a local model, so a tend or a parameter "
+            "bind sends it the commands as captured. Record only a host you trust with them."
+        )
     env = harness_env(info)
     if env:
         lines.append("point your harness at it:")
         for k, v in env.items():
             lines.append(f"  {k}={v}")
         lines.append(
-            f"or run: daisugi gateway --upstream {info.base_url} and point the harness "
-            "at the gateway. The gateway answers count_tokens itself. Most self-hosted servers do not."
+            f"or run: daisugi router serve --upstream {info.base_url} and point the harness "
+            "at the router. The router answers count_tokens itself. Most self-hosted servers do not."
         )
     else:
         lines.append(
             "this host speaks the OpenAI wire only. Point an OpenAI wire harness at it "
-            "directly, or route it through `daisugi gateway --openai-upstream`."
+            "directly, or route it through `daisugi router serve --openai-upstream`."
         )
     return lines

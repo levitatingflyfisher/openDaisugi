@@ -52,7 +52,7 @@ def test_detect_stages_covers_the_pipeline(tmp_path):
     # The load-bearing stages of the pipeline must all appear.
     for k in (
         "harness",
-        "gate",
+        "warden",
         "verifier",
         "matcher",
         "router",
@@ -73,10 +73,18 @@ def test_every_stage_names_at_least_one_module(tmp_path):
 # config means (VO-13) and it is there --------------------------------------
 
 
-def test_voice_stage_marks_faster_whisper_active_when_selected_and_installed(tmp_path):
+def test_voice_stage_marks_faster_whisper_active_when_selected_and_installed(tmp_path, monkeypatch):
+    # Pin a small box: on one with enough RAM and cores the hardware picks
+    # Parakeet (VO-17), and this test is about faster-whisper (18 Nov).
+    from opendaisugi import hardware
+
+    small = hardware.VoiceHardware(ram_gb=2.0, cpus=1, vram_gb=0.0)
+    monkeypatch.setattr(hardware, "detect_voice_hardware", lambda *a, **k: small)
     # faster-whisper is installed in this dev/test env, and it is the config
     # default, so it is the running engine, not merely an installed option.
-    stage = next(s for s in detect_stages(tmp_path) if s.key == "voice_engine")
+    # and only faster-whisper installed: no moonshine-cli or parakeet-cli on PATH
+    stages = detect_stages(tmp_path, which=lambda name: None, parakeet_ok=False)
+    stage = next(s for s in stages if s.key == "voice_engine")
     fw = {m.name: m for m in stage.modules}["faster-whisper"]
     assert fw.state == ACTIVE
 
@@ -208,14 +216,14 @@ def test_an_unbuilt_verifier_client_is_possible_with_its_build_command(tmp_path,
     assert "cargo build" in by_name["rust"].note
 
 
-def test_a_client_that_answered_the_gate_under_this_data_dir_is_active(tmp_path, monkeypatch):
+def test_a_client_that_answered_the_warden_under_this_data_dir_is_active(tmp_path, monkeypatch):
     """The map reads the dispatch record from the data dir it describes, not
     from the operator's home."""
     from opendaisugi.bench import options
     from opendaisugi.verifier_dispatch import _record_dispatch
 
     monkeypatch.setattr(options, "client_is_built", lambda spec: True)
-    _record_dispatch(tmp_path / "gate", "go", True, "")
+    _record_dispatch(tmp_path / "warden", "go", True, "")
     verifier = next(s for s in detect_stages(tmp_path) if s.key == "verifier")
     by_name = {m.name: m for m in verifier.modules}
     assert by_name["go (mvdan)"].state == ACTIVE
@@ -250,14 +258,14 @@ def test_map_marks_live_cfg_planned(tmp_path):
             assert "[live]" in line  # the running code reads it now
         if line.startswith("┌─ verifier"):
             assert "[live]" in line  # dispatched per verify call
-        if line.startswith("┌─ gate"):
+        if line.startswith("┌─ warden"):
             assert "[cfg]" in line  # a real choice, needs reinstall
 
 
 def test_floor_stage_reports_herdr_and_coppice_honestly(tmp_path):
     # home=/which= isolate this from whatever the real developer box has
     # actually installed (whole-branch review, minor 4) — this repo's own
-    # workflow runs `daisugi install --gate --report herdr` for real, so a
+    # workflow runs `daisugi install --report herdr` for real, so a
     # bare detect_stages(tmp_path) would read the box's real
     # ~/.claude/settings.json instead of a clean fixture.
     stages = detect_stages(tmp_path, home=tmp_path / "home", which=lambda _: None)
@@ -539,12 +547,12 @@ def test_backend_stage_marks_the_api_backend_active(tmp_path, value):
     assert by_name["anthropic-api"].state == "active"
 
 
-# --- pi: the gate extension is a real, installable adapter row ---------------
+# --- pi: the warden extension is a real, installable adapter row ---------------
 
 
 def test_pi_harness_row_is_active_when_extension_installed(tmp_path, monkeypatch):
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
-    ext = tmp_path / ".pi" / "agent" / "extensions" / "daisugi-gate"
+    ext = tmp_path / ".pi" / "agent" / "extensions" / "daisugi-warden"
     ext.mkdir(parents=True)
     (ext / "index.ts").write_text("// installed")
     stages = detect_stages(tmp_path)
@@ -572,7 +580,7 @@ def test_pi_harness_row_is_possible_when_pi_not_detected(tmp_path, monkeypatch):
 
 def test_pi_rows_honor_the_home_parameter_over_path_home(tmp_path, monkeypatch):
     other = tmp_path / "other"
-    ext = other / ".pi" / "agent" / "extensions" / "daisugi-gate"
+    ext = other / ".pi" / "agent" / "extensions" / "daisugi-warden"
     ext.mkdir(parents=True)
     (ext / "index.ts").write_text("// installed")
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
@@ -581,19 +589,19 @@ def test_pi_rows_honor_the_home_parameter_over_path_home(tmp_path, monkeypatch):
     assert next(m for m in harness_stage.modules if m.name == "pi").state == ACTIVE
 
 
-def test_gate_stage_names_pis_in_process_enforcement_class(tmp_path, monkeypatch):
+def test_warden_stage_names_pis_in_process_enforcement_class(tmp_path, monkeypatch):
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
-    ext = tmp_path / ".pi" / "agent" / "extensions" / "daisugi-gate"
+    ext = tmp_path / ".pi" / "agent" / "extensions" / "daisugi-warden"
     ext.mkdir(parents=True)
     (ext / "index.ts").write_text("// installed")
     stages = detect_stages(tmp_path)
-    gate_stage = next(s for s in stages if s.key == "gate")
-    pi_gate = next(m for m in gate_stage.modules if "pi" in m.name)
-    assert pi_gate.state == ACTIVE
-    assert "exit-2" in pi_gate.note or "fail-open" in pi_gate.note
+    warden_stage = next(s for s in stages if s.key == "warden")
+    pi_warden = next(m for m in warden_stage.modules if "pi" in m.name)
+    assert pi_warden.state == ACTIVE
+    assert "exit-2" in pi_warden.note or "fail-open" in pi_warden.note
 
 
-# --- opencode: the gate plugin is an installable adapter row ------------------
+# --- opencode: the warden plugin is an installable adapter row ------------------
 
 
 def _oc_module(stages, stage_key: str, name: str):
@@ -616,15 +624,15 @@ def test_opencode_rows_follow_the_plugin_install_and_name_the_class(tmp_path, mo
     assert harness_row.state == ACTIVE
     assert "deny-only" in harness_row.note
     assert "fail-closed" in harness_row.note
-    gate_row = _oc_module(after, "gate", "opencode tool.execute.before, in-process")
-    assert gate_row.state == ACTIVE
-    assert "deny-only" in gate_row.note and "fail-closed" in gate_row.note
-    assert "ungated if the plugin fails to load" in gate_row.note
-    assert "Every ask is permanent" in gate_row.note
-    assert "apply_patch is checked path by path" in gate_row.note
-    assert "Outside coppice" in gate_row.note
-    assert "OPENCODE_CONFIG_DIR" in gate_row.note
-    assert ".opencode plugin and tool directories" in gate_row.note
+    warden_row = _oc_module(after, "warden", "opencode tool.execute.before, in-process")
+    assert warden_row.state == ACTIVE
+    assert "deny-only" in warden_row.note and "fail-closed" in warden_row.note
+    assert "ungated if the plugin fails to load" in warden_row.note
+    assert "Every ask is permanent" in warden_row.note
+    assert "apply_patch is checked path by path" in warden_row.note
+    assert "Outside coppice" in warden_row.note
+    assert "OPENCODE_CONFIG_DIR" in warden_row.note
+    assert ".opencode plugin and tool directories" in warden_row.note
 
 
 def test_opencode_row_is_available_when_opencode_is_on_path(tmp_path, monkeypatch):
@@ -673,3 +681,59 @@ def test_wiring_passes_parakeet_ok_through_to_detect_stages(tmp_path, monkeypatc
     render_wiring(tmp_path, parakeet_ok=False)
     wiring_json(tmp_path, parakeet_ok=False)
     assert seen == [False, False]
+
+
+def test_the_allotment_stage_comes_right_after_the_model_backend(tmp_path):
+    """Board ruling 2026-11-08: allotment (ADR-0031) is its own stage on the
+    module map, right after "model backend", with three rows."""
+    stages = detect_stages(tmp_path, home=tmp_path, env={})
+    keys = [s.key for s in stages]
+    assert keys[keys.index("backend") + 1] == "allotment"
+    stage = stages[keys.index("allotment")]
+    assert stage.title == "allotment (GPU lease ledger)"
+    assert [m.name for m in stage.modules] == [
+        "ledger (coppice server handlers)",
+        "peers (tailnet)",
+        "hooks (router, CompleteWith, pando tendCalls)",
+    ]
+    # With nothing configured and no coppice socket, every row is available.
+    assert [m.state for m in stage.modules] == [AVAILABLE, AVAILABLE, AVAILABLE]
+
+
+@pytest.mark.parametrize(
+    ("section", "socket", "want"),
+    [
+        (None, False, (AVAILABLE, AVAILABLE, AVAILABLE)),
+        (None, True, (ACTIVE, AVAILABLE, ACTIVE)),
+        ({"mode": "auto"}, True, (ACTIVE, AVAILABLE, ACTIVE)),
+        # mode on expects a ledger, so the hooks act even with no socket.
+        ({"mode": "on"}, False, (AVAILABLE, AVAILABLE, ACTIVE)),
+        # YAML reads a bare on or off as a boolean.
+        ({"mode": True}, False, (AVAILABLE, AVAILABLE, ACTIVE)),
+        ({"mode": False}, True, (AVAILABLE, AVAILABLE, AVAILABLE)),
+        ({"mode": "off", "arbiter": "https://box:8443"}, True, (AVAILABLE, ACTIVE, AVAILABLE)),
+        # An arbiter on another machine: the hooks have a ledger to ask.
+        ({"arbiter": "https://box:8443"}, False, (AVAILABLE, ACTIVE, ACTIVE)),
+        ({"peers": ["https://laptop:8443"]}, False, (AVAILABLE, ACTIVE, AVAILABLE)),
+        # Values of the wrong type set nothing.
+        ({"arbiter": "", "peers": []}, False, (AVAILABLE, AVAILABLE, AVAILABLE)),
+        ({"arbiter": 7, "peers": "https://x"}, False, (AVAILABLE, AVAILABLE, AVAILABLE)),
+        ("not a mapping", True, (ACTIVE, AVAILABLE, ACTIVE)),
+    ],
+)
+def test_the_allotment_rows_follow_the_config_and_the_coppice_socket(section, socket, want):
+    from opendaisugi.modules import _allotment_modules
+
+    rows = _allotment_modules(section, socket)
+    assert tuple(m.state for m in rows) == want
+    # All three are built: no row is ever a designed slot.
+    assert all(m.state != POSSIBLE for m in rows)
+    assert all(m.note for m in rows)
+
+
+def test_the_allotment_stage_reads_the_section_from_the_config_file(tmp_path):
+    (tmp_path / "config.yaml").write_text(
+        "allotment:\n  mode: on\n  peers: ['https://laptop:8443']\n"
+    )
+    stage = next(s for s in detect_stages(tmp_path, home=tmp_path, env={}) if s.key == "allotment")
+    assert [m.state for m in stage.modules] == [AVAILABLE, ACTIVE, ACTIVE]

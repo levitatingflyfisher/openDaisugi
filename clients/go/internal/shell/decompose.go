@@ -3,7 +3,7 @@
 //
 // Python's recursion limit is part of the oracle's behavior. Its walks
 // recurse once per tree level, so a deep enough command (about a thousand
-// && links) raises RecursionError, which the gate turns into a deny. This
+// && links) raises RecursionError, which the warden turns into a deny. This
 // port counts Python frames the same way and raises at the same depth:
 // every function below takes the frame depth its Python twin runs at.
 package shell
@@ -106,11 +106,12 @@ func Decompose(command string, depth int) (Decomposition, *pystr.Exception) {
 	return compute(command).resolve(depth)
 }
 
-// Cache keeps one call's decompositions: the gate decomposes the same
-// line in several rules, and parsing it once is enough.
+// Cache keeps one call's decompositions and line readings: the warden reads
+// the same line in several rules, and parsing it once is enough.
 type Cache struct {
 	mu sync.Mutex
 	m  map[string]answer
+	rl map[string]Line
 }
 
 // Decompose is the package Decompose, from the cache when it can be.
@@ -128,6 +129,23 @@ func (c *Cache) Decompose(command string, depth int) (Decomposition, *pystr.Exce
 		c.mu.Unlock()
 	}
 	return a.resolve(depth)
+}
+
+// ReadLine is the package ReadLine, from the cache when it can be.
+func (c *Cache) ReadLine(command string) Line {
+	c.mu.Lock()
+	l, ok := c.rl[command]
+	c.mu.Unlock()
+	if !ok {
+		l = ReadLine(command)
+		c.mu.Lock()
+		if c.rl == nil {
+			c.rl = map[string]Line{}
+		}
+		c.rl[command] = l
+		c.mu.Unlock()
+	}
+	return l
 }
 
 // DecomposeCommand is Decompose at a shallow depth, for callers that model

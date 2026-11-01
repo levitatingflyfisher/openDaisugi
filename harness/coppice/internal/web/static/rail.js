@@ -5,6 +5,7 @@
 // floor reads the same order for the arrows, the numbers and the fill.
 
 import { ORDER, stateChip } from './chips.js';
+import { phoneSize } from './windows.js';
 
 // rowFromEvent is a pane row after one state event. Every field the event
 // carries replaces the old one. The hold is the event's own: an event with
@@ -31,6 +32,63 @@ export const MENU_MAX = 12;
 export function baseName(path) {
   const parts = String(path || '').split('/').filter(Boolean);
   return parts.length ? parts[parts.length - 1] : '';
+}
+
+// LEAD_PREFIX starts the folder name of a lead's clone.
+const LEAD_PREFIX = 'lead-';
+
+// ventureOf is the venture a pane works for: the server's venture, or for
+// a row without one, its folder's name with a leading lead- removed. It is
+// '' for a pane with no directory.
+export function ventureOf(row) {
+  if (!row) return '';
+  if (typeof row.venture === 'string' && row.venture.trim()) return row.venture.trim();
+  const base = baseName(row.cwd);
+  return base.startsWith(LEAD_PREFIX) && base.length > LEAD_PREFIX.length ? base.slice(LEAD_PREFIX.length) : base;
+}
+
+// ventureDir is the folder that names a pane's venture: the server's
+// venture_dir, or the pane's own directory.
+function ventureDir(row) {
+  if (row && typeof row.venture_dir === 'string' && row.venture_dir) return row.venture_dir;
+  return String((row && row.cwd) || '');
+}
+
+// whoName is how the floor names a pane: its label and its venture, as
+// "planner (Acme)". A label that is the venture says it once.
+export function whoName(row) {
+  if (!row) return '';
+  const label = String(row.label || row.id || '');
+  const v = ventureOf(row);
+  if (!v || v.toLowerCase() === label.toLowerCase()) return label;
+  return label + ' (' + v + ')';
+}
+
+// toLine is what an input that sends to the pane says: "To planner (Acme)".
+export function toLine(row) {
+  const name = whoName(row);
+  return name ? 'To ' + name : '';
+}
+
+// toShort is toLine with the agent's label alone, for a field on a narrow
+// phone, where the venture would be cut off; the send button keeps it.
+export function toShort(row) {
+  return row && row.label ? 'To ' + row.label : toLine(row);
+}
+
+// narrow is true while the page is laid out for a phone: the body's phone
+// class when the page has one, else the phone rule on the window's size.
+export function narrow() {
+  const b = typeof document !== 'undefined' ? document.body : null;
+  if (b && b.classList && typeof b.classList.contains === 'function') return b.classList.contains('phone');
+  const w = typeof window !== 'undefined' ? window : null;
+  return !!(w && phoneSize(w.innerWidth, w.innerHeight));
+}
+
+// groupLabel is the line over a venture's agents: "lead Acme" for a lead's
+// folder, the venture's name for any other.
+export function groupLabel(dir, venture) {
+  return baseName(dir).startsWith(LEAD_PREFIX) ? 'lead ' + venture : venture;
 }
 
 // byState sorts rows blocked first, then working, and keeps the list order
@@ -121,11 +179,14 @@ export function railEntries(rows, tasks, folded) {
   };
   for (const t of tree.roots) walk(t, 0);
 
+  // The agents with no task group by venture: the folder that names it.
   const dirs = new Map();
+  const names = new Map();
   for (const row of loose) {
-    const cwd = String(row.cwd || '');
-    if (!dirs.has(cwd)) dirs.set(cwd, []);
-    dirs.get(cwd).push(row);
+    const dir = ventureDir(row);
+    if (!dirs.has(dir)) dirs.set(dir, []);
+    dirs.get(dir).push(row);
+    if (!names.has(dir)) names.set(dir, ventureOf(row));
   }
   // With no task and one project there is nothing to group.
   if (tree.list.length === 0 && dirs.size <= 1) {
@@ -133,7 +194,7 @@ export function railEntries(rows, tasks, folded) {
     return out;
   }
   const groups = [...dirs.entries()]
-    .map(([cwd, list]) => ({ cwd, label: baseName(cwd) || NO_DIR, list }))
+    .map(([cwd, list]) => ({ cwd, label: cwd ? groupLabel(cwd, names.get(cwd) || baseName(cwd)) : NO_DIR, list }))
     .sort((a, b) => (a.cwd === '') - (b.cwd === '') || a.label.localeCompare(b.label) || a.cwd.localeCompare(b.cwd));
   for (const g of groups) {
     const key = 'dir:' + g.cwd;
@@ -233,10 +294,10 @@ function ago(seconds) {
 }
 
 // recentLine is the muted line under an ended agent in Recent: its
-// project, its exit code when known, and when it ended.
+// venture, its exit code when known, and when it ended.
 export function recentLine(rec, nowSeconds) {
   const parts = [];
-  const dir = baseName(rec && rec.cwd);
+  const dir = ventureOf(rec);
   if (dir) parts.push(dir);
   if (rec && Number.isInteger(rec.exit_code)) parts.push(rec.exit_code < 0 ? 'killed' : 'exit ' + rec.exit_code);
   if (rec && typeof rec.ended_at === 'number') parts.push(ago(nowSeconds - rec.ended_at) + ' ago');

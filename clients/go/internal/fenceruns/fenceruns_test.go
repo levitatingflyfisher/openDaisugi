@@ -3,6 +3,7 @@ package fenceruns
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -55,7 +56,7 @@ func TestStripPathFlags(t *testing.T) {
 }
 
 func TestBoundWorkspaceFollowsTheParents(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "gate")
+	root := filepath.Join(t.TempDir(), "warden")
 	ws := t.TempDir()
 	pid := os.Getpid()
 	if BoundWorkspace(root, &pid) != "" {
@@ -63,7 +64,7 @@ func TestBoundWorkspaceFollowsTheParents(t *testing.T) {
 	}
 	// The parent of this test binary registers: the walk finds it.
 	pp := os.Getppid()
-	if err := Register(root, pp, ws); err != nil {
+	if err := Register(root, pp, ws, ""); err != nil {
 		t.Fatal(err)
 	}
 	real, _ := filepath.EvalSymlinks(ws)
@@ -77,6 +78,33 @@ func TestBoundWorkspaceFollowsTheParents(t *testing.T) {
 	}
 	if got := BoundWorkspace(root, &pid); got != "" {
 		t.Fatalf("a stale record bound %q", got)
+	}
+}
+
+// Review F5: a record from an earlier boot, or one with no boot id, binds
+// nothing.
+func TestBoundWorkspaceNeedsThisBootsID(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "warden")
+	ws := t.TempDir()
+	pid := os.Getpid()
+	pp := os.Getppid()
+	if err := Register(root, pp, ws, ""); err != nil {
+		t.Fatal(err)
+	}
+	f := filepath.Join(root, RunsDir, itoa(pp)+".json")
+	raw, err := os.ReadFile(f)
+	if err != nil || BootID() == "" || !strings.Contains(string(raw), `"boot":"`+BootID()+`"`) {
+		t.Fatalf("the record lacks the boot id: %s %v", raw, err)
+	}
+	start := ProcStart(pp)
+	for _, boot := range []string{`,"boot":"00000000-0000-0000-0000-000000000000"`, `,"boot":""`, ""} {
+		body := `{"pid":` + itoa(pp) + `,"start":"` + start + `"` + boot + `,"workspace":"/"}`
+		if err := os.WriteFile(f, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := BoundWorkspace(root, &pid); got != "" {
+			t.Fatalf("%s bound %q", boot, got)
+		}
 	}
 }
 
@@ -140,5 +168,38 @@ func TestResidentTranscriptOnlyUnderTheProjectsDir(t *testing.T) {
 	t0 := time.Now()
 	if _, ok := ResidentTranscript(fifo); ok || time.Since(t0) > 3*time.Second {
 		t.Error("a FIFO was read or waited on")
+	}
+}
+
+// A fence run records the herdr pane it started in; the resident warden
+// sends a fenced hook's herdr report only there.
+func TestBoundHerdrPaneFollowsTheParents(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "warden")
+	ws := t.TempDir()
+	pid := os.Getpid()
+	if BoundHerdrPane(root, &pid) != "" || BoundHerdrPane(root, nil) != "" {
+		t.Fatal("bound with no record")
+	}
+	if err := Register(root, os.Getppid(), ws, "w1:p1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := BoundHerdrPane(root, &pid); got != "w1:p1" {
+		t.Fatalf("got %q", got)
+	}
+	// A run that started in no herdr pane binds none.
+	if err := Register(root, os.Getppid(), ws, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := BoundHerdrPane(root, &pid); got != "" {
+		t.Fatalf("got %q", got)
+	}
+	// A stale record binds none.
+	f := filepath.Join(root, RunsDir, itoa(os.Getppid())+".json")
+	body := `{"pid":` + itoa(os.Getppid()) + `,"start":"1","boot":"` + BootID() + `","workspace":"/","herdr_pane":"w1:p1"}`
+	if err := os.WriteFile(f, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := BoundHerdrPane(root, &pid); got != "" {
+		t.Fatalf("stale bound %q", got)
 	}
 }

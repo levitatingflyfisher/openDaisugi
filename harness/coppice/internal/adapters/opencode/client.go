@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -82,16 +83,24 @@ func (c *client) call(ctx context.Context, what, method, path string, body any) 
 // seg escapes one path segment, so an id can never name another path.
 func seg(s string) string { return url.PathEscape(s) }
 
-// waitReady polls GET /global/health until it answers 200 or ctx ends.
+// waitReady polls GET /global/health until it answers 200 JSON or ctx ends.
+// OpenCode 2.x serves SPA HTML on v1 endpoints; detect HTML explicitly so the
+// adapter fails fast with a clear version-mismatch diagnostic instead of
+// hitting 405 on POST /session.
 func (c *client) waitReady(ctx context.Context) error {
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		resp, err := c.do(ctx, http.MethodGet, "/global/health", nil)
 		if err == nil {
-			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+			ct := strings.ToLower(resp.Header.Get("Content-Type"))
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
+				trimmed := bytes.TrimSpace(body)
+				if strings.Contains(ct, "text/html") || bytes.HasPrefix(bytes.ToLower(trimmed), []byte("<!doctype")) || bytes.HasPrefix(bytes.ToLower(trimmed), []byte("<html")) {
+					return fmt.Errorf("opencode: /global/health returned HTML instead of v1 JSON (installed opencode v2.x serve API is incompatible with v1 headless adapter; use sprig --route opencode or PTY mode)")
+				}
 				return nil
 			}
 		}

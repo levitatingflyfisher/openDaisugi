@@ -17,6 +17,7 @@ import (
 	"github.com/opendaisugi/coppice/internal/adapters"
 	_ "github.com/opendaisugi/coppice/internal/adapters/claude"
 	_ "github.com/opendaisugi/coppice/internal/adapters/codex"
+	_ "github.com/opendaisugi/coppice/internal/adapters/hermes"
 	_ "github.com/opendaisugi/coppice/internal/adapters/opencode"
 	_ "github.com/opendaisugi/coppice/internal/adapters/pi"
 	_ "github.com/opendaisugi/coppice/internal/adapters/sprig"

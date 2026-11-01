@@ -79,7 +79,7 @@ def test_endpoint_override_not_applied_to_other_models():
 async def test_facade_threads_configured_local_model(monkeypatch):
     """Daisugi.orchestrate must wire a configured Tier-1 local model into the
     ladder's local rung AND pass its endpoint to the executor."""
-    import opendaisugi
+    import opendaisugi.orchestrator
     from opendaisugi import Daisugi, Envelope, Permission
     from opendaisugi.tier1 import HTTPTier1Provider
 
@@ -109,7 +109,7 @@ async def test_facade_threads_configured_local_model(monkeypatch):
 
 
 async def test_facade_no_local_model_uses_safe_default(monkeypatch):
-    import opendaisugi
+    import opendaisugi.orchestrator
     from opendaisugi import Daisugi, Envelope, Permission
 
     captured = {}

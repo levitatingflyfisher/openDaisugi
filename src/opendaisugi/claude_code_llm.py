@@ -18,6 +18,7 @@ import os
 import shlex
 import subprocess
 import tempfile
+import uuid
 from collections.abc import Mapping
 from typing import Any, TypeVar
 
@@ -39,10 +40,56 @@ _NEUTRAL_CWD: str | None = None
 
 
 def _neutral_cwd() -> str:
+    """Return a deterministic, empty, user-owned 0700 neutral directory.
+
+    Reusing one neutral path instead of random /tmp/opendaisugi-claude-*
+    directories prevents cold cache-write thrash and project-folder sprawl.
+    """
     global _NEUTRAL_CWD
-    if _NEUTRAL_CWD is None:
-        _NEUTRAL_CWD = tempfile.mkdtemp(prefix="opendaisugi-claude-")
+    if _NEUTRAL_CWD is not None and os.path.isdir(_NEUTRAL_CWD):
+        return _NEUTRAL_CWD
+    stable = os.path.join(tempfile.gettempdir(), f"opendaisugi-claude-neutral-{os.getuid()}")
+    try:
+        os.makedirs(stable, mode=0o700, exist_ok=True)
+        st = os.lstat(stable)
+        if not os.path.islink(stable) and os.path.isdir(stable) and st.st_uid == os.getuid():
+            os.chmod(stable, 0o700)
+            _NEUTRAL_CWD = stable
+            return _NEUTRAL_CWD
+    except OSError:
+        pass
+    _NEUTRAL_CWD = tempfile.mkdtemp(prefix="opendaisugi-claude-")
     return _NEUTRAL_CWD
+
+
+_ONE_SHOT_ISOLATION_ARGS = (
+    "--tools",
+    "",
+    "--strict-mcp-config",
+    '--mcp-config={"mcpServers":{}}',
+)
+
+
+def _with_cold_prefix_strip(args: list[str], extra_args: tuple[str, ...]) -> list[str]:
+    """Insert cold-prefix isolation flags before extra_args unless caller set them."""
+    combined = list(args) + list(extra_args)
+
+    def _has(flag: str) -> bool:
+        return any(a == flag or a.startswith(flag + "=") for a in combined)
+
+    out = list(args)
+    if not _has("--no-session-persistence") and not _has("--session-id") and not _has("--resume"):
+        out.append("--no-session-persistence")
+    if (
+        not _has("--tools")
+        and not _has("--allowedTools")
+        and not _has("--mcp-config")
+        and not _has("--strict-mcp-config")
+        and not _has("--settings")
+    ):
+        out.extend(_ONE_SHOT_ISOLATION_ARGS)
+    out.extend(extra_args)
+    return out
 
 
 _CLAUDE_ARGS_ENV = "DAISUGI_CLAUDE_ARGS"
@@ -93,6 +140,46 @@ def _build_claude_args(binary: str, model: str | None, extra_args: tuple[str, ..
     return args
 
 
+_PANDO_SKIP_ENV = "DAISUGI_PANDO_SKIP"
+_PANDO_SKIPLIST_ENV = "DAISUGI_PANDO_SKIPLIST"
+
+
+def _skip_env(env: Mapping[str, str] | None) -> dict[str, str]:
+    """The child's environment with the Pando skip marker set.
+
+    A ``claude -p`` call of ours is not a chat of the owner's: with the marker
+    the user's Claude Code hooks give it no memory view and log nothing. None
+    starts from this process's environment, as exec does.
+    """
+    out = dict(os.environ if env is None else env)
+    out[_PANDO_SKIP_ENV] = "1"
+    return out
+
+
+def _skip_session_args(env: Mapping[str, str]) -> list[str]:
+    """``--session-id`` for one call when a spawner named the skip list.
+
+    The id is written to the list before the child starts, so the follow
+    service cannot take the first line of the transcript. Without the list
+    variable, or when the list cannot be written, no flag is passed (the
+    child's hooks list the session instead).
+    """
+    path = env.get(_PANDO_SKIPLIST_ENV, "")
+    if not path:
+        return []
+    sid = str(uuid.uuid4())
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600)
+        try:
+            os.write(fd, (sid + "\n").encode())
+        finally:
+            os.close(fd)
+    except OSError:
+        return []
+    return ["--session-id", sid]
+
+
 async def _terminate_and_reap(proc) -> None:
     """SIGTERM the subprocess and AWAIT its exit so it doesn't linger as a zombie.
 
@@ -132,11 +219,15 @@ async def call_claude_p_async(
     context (CLAUDE.md/.git) never leaks into the LLM call; pass an explicit
     ``cwd`` to override.
     """
-    args = _build_claude_args(binary, model, extra_args)
+    base_args = _build_claude_args(binary, model, ())
+    child_env = _skip_env(None)
+    skip_args = _skip_session_args(child_env)
+    args = _with_cold_prefix_strip(base_args, (*extra_args, *skip_args))
 
     try:
         proc = await asyncio.create_subprocess_exec(
             *args,
+            env=child_env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             stdin=asyncio.subprocess.PIPE,
@@ -180,7 +271,10 @@ def call_claude_p_sync(
     leaks into the LLM call; pass an explicit ``cwd`` to override. ``env``
     is the child's whole environment; None inherits this process's.
     """
-    args = _build_claude_args(binary, model, extra_args)
+    base_args = _build_claude_args(binary, model, ())
+    child_env = _skip_env(env)
+    skip_args = _skip_session_args(child_env)
+    args = _with_cold_prefix_strip(base_args, (*extra_args, *skip_args))
 
     try:
         result = subprocess.run(
@@ -191,7 +285,7 @@ def call_claude_p_sync(
             check=False,
             input=prompt,
             cwd=cwd if cwd is not None else _neutral_cwd(),
-            env=dict(env) if env is not None else None,
+            env=child_env,
         )
     except FileNotFoundError as exc:
         raise EnvelopeGenerationError(f"claude binary not found: {binary!r}") from exc

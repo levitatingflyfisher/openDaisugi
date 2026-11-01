@@ -3,7 +3,7 @@
 //! codes. The flags parse as Go's flag package parses them.
 
 use crate::agent::{Agent, Model};
-use crate::gate::{AllowAll, DaisugiGate, Executor, Gate, DEFAULT_GATE_CMD};
+use crate::warden::{AllowAll, DaisugiWarden, Executor, Warden, DEFAULT_WARDEN_CMD};
 use crate::gostr::{fields, trim_space};
 use crate::json::{encode, jmap, J};
 use crate::session::{head_path, history_from_entries, new_id, SessionObserver, SessionWriter};
@@ -23,10 +23,6 @@ pub const USAGE: &str = concat!(
     "flags:\n",
     "  -base-url string\n",
     "    \tthe server for the anthropic or openai wire (default: ANTHROPIC_BASE_URL, else https://api.anthropic.com; https://api.openai.com/v1 for openai)\n",
-    "  -gate\n",
-    "    \tverify each tool call against the envelope, fail-closed\n",
-    "  -gate-cmd string\n",
-    "    \tthe out-of-process envelope gate to call when --gate is set (default \"daisugi gate check --mode enforce\")\n",
     "  -json\n",
     "    \temit the result as JSON (for scripts and jq)\n",
     "  -key-fd int\n",
@@ -39,26 +35,38 @@ pub const USAGE: &str = concat!(
     "    \tthe MCP servers whose tools the model may call, as a file or inline JSON {\"mcpServers\": {name: {command, args, env}}}; stdio servers only\n",
     "  -model string\n",
     "    \tthe model to ask (default: haiku on claude -p; SPRIG_MODEL, else claude-haiku-4-5, on the API)\n",
+    "  -pando-store string\n",
+    "    \tthe Pando store this run logs into and reads: its view in every turn, recall, zoom and date as tools (default: $SPRIG_PANDO_STORE; none: the run logs nowhere)\n",
+    "  -profile string\n",
+    "    \tload wire, base URL, model, key_env and pando_store defaults from agent_profiles.<NAME> in config.yaml\n",
+    "  -readonly\n",
+    "    \tread the Pando store's view and tools without logging this run into the store\n",
     "  -resume string\n",
     "    \tresume this session id from --session-dir: reopen its file, rebuild history from its head, and append\n",
     "  -scrub-env string\n",
-    "    \ta comma list of more variables no tool, gate or backend process gets\n",
+    "    \ta comma list of more variables no tool, warden or backend process gets\n",
     "  -session string\n",
     "    \tsession id to write under --session-dir (default: a fresh one)\n",
     "  -session-dir string\n",
-    "    \twrite the session tree (JSONL) here \u{2014} the same shape daisugi's gate writes on path D. Empty = off.\n",
+    "    \twrite the session tree (JSONL) here \u{2014} the same shape daisugi's warden writes on path D. Empty = off.\n",
     "  -spawn-keys-fd int\n",
     "    \tread the resolved agent profiles, with keys, from this file descriptor; the spawn tool passes them on (default -1)\n",
+    "  -step-timeout int\n",
+    "    \tkill a bash call that runs past this many seconds; the call fails with a line that names it. 0 is no cap (default: $SPRIG_STEP_TIMEOUT_S, else 0)\n",
     "  -system-file string\n",
     "    \tuse the bytes of this file as the system prompt, in place of sprig's own\n",
     "  -tools string\n",
-    "    \tthe tools the model may call, a comma list of read, write, edit, bash and spawn, or none (default \"read,write,edit,bash\")\n",
+    "    \tthe tools the model may call, a comma list of read, write, edit, bash, spawn and help, or none (default \"read,write,edit,bash\")\n",
     "  -tree-cmd string\n",
     "    \tthe command the spawn tool runs to start a child (daisugi tree run); spawn is offered only with it\n",
     "  -version\n",
     "    \tprint the version and exit\n",
+    "  -warden\n",
+    "    \tcheck each tool call with the warden (daisugi warden check); --warden=false turns it off: nothing is checked or recorded (default true)\n",
+    "  -warden-cmd string\n",
+    "    \tthe warden command (default: daisugi warden check, in the installed mode) (default \"daisugi warden check\")\n",
     "  -wire string\n",
-    "    \tthe model wire: claude-code (claude -p), anthropic (the Messages API) or openai (chat completions); default anthropic when SPRIG_BACKEND=api, else claude-code\n",
+    "    \tthe model wire: claude-code (claude -p), anthropic (the Messages API), openai (chat completions) or agy (Antigravity CLI); default anthropic when SPRIG_BACKEND=api, agy when SPRIG_BACKEND=agy, else claude-code\n",
 );
 
 /// What the command line sets on the backend.
@@ -96,7 +104,69 @@ pub struct ModelOptions {
 }
 
 /// The wires --wire takes, in the order the help names them.
-pub const WIRES: &[&str] = &["claude-code", "anthropic", "openai"];
+pub const WIRES: &[&str] = &["claude-code", "anthropic", "openai", "agy"];
+
+/// Pando store env vars and notices matching Go's pando/harness.go.
+pub const PANDO_STORE_VAR: &str = "SPRIG_PANDO_STORE";
+pub const PANDO_SKIP_VAR: &str = "DAISUGI_PANDO_SKIP";
+pub const PANDO_NO_STORE_NOTICE: &str =
+    "pando: no store is set (--pando-store or SPRIG_PANDO_STORE); this run logs nowhere and sees no memory";
+pub const PANDO_WORKER_NOTICE: &str =
+    "pando: this process is a worker (DAISUGI_PANDO_SKIP); it logs nowhere and sees no memory";
+
+/// Resolves the effective Pando store name from CLI flag and environment.
+/// Explicit "none" (case-insensitive) disables Pando even when SPRIG_PANDO_STORE
+/// is set, never creating a literal pando/none directory.
+pub fn resolve_pando_store(flag_val: &[u8], env_val: Option<&str>) -> String {
+    let mut store = String::from_utf8_lossy(flag_val).trim().to_string();
+    if store.is_empty() {
+        if let Some(ev) = env_val {
+            store = ev.trim().to_string();
+        }
+    }
+    if store.eq_ignore_ascii_case("none") {
+        store.clear();
+    }
+    store
+}
+
+fn pando_skip_on(env_val: Option<&str>) -> bool {
+    let Some(v) = env_val else {
+        return false;
+    };
+    matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+}
+
+fn valid_pando_store_name(name: &str) -> bool {
+    let b = name.as_bytes();
+    if b.is_empty() || b.len() > 32 || !b[0].is_ascii_lowercase() {
+        return false;
+    }
+    b[1..]
+        .iter()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+}
+
+/// Validates and opens Pando store state for a sprig run.
+/// Returns Ok(notice) when Pando is disabled/skipped or valid, or Err(msg) on invalid store.
+pub fn check_pando_store(store: &str, skip_env: Option<&str>) -> Result<Option<&'static str>, String> {
+    if store.trim().is_empty() {
+        return Ok(Some(PANDO_NO_STORE_NOTICE));
+    }
+    if pando_skip_on(skip_env) {
+        return Ok(Some(PANDO_WORKER_NOTICE));
+    }
+    if store == "all" {
+        return Err("one store at a time: pando stores are separate on purpose.".to_string());
+    }
+    if !valid_pando_store_name(store) {
+        return Err(format!(
+            "bad store name {}: use a-z, 0-9 and -, 1 to 32 letters, starting with a letter",
+            crate::goerr::quote(store.as_bytes())
+        ));
+    }
+    Ok(None)
+}
 
 /// The --json usage: the token counts of every assistant turn added up,
 /// under the names the Messages API and claude -p give them. A count no
@@ -126,10 +196,10 @@ pub fn usage_sum(history: &[crate::agent::Message]) -> J {
 pub struct Flags {
     pub version: bool,
     pub json: bool,
-    pub gate: bool,
+    pub warden: bool,
     pub max_turns: i64,
     pub max_tokens: i64,
-    pub gate_cmd: Vec<u8>,
+    pub warden_cmd: Vec<u8>,
     pub session_dir: Vec<u8>,
     pub session: Vec<u8>,
     pub resume: Vec<u8>,
@@ -143,6 +213,10 @@ pub struct Flags {
     pub tree_cmd: Vec<u8>,
     pub spawn_keys_fd: i64,
     pub mcp_config: Vec<u8>,
+    pub pando_store: Vec<u8>,
+    pub readonly: bool,
+    pub profile: Vec<u8>,
+    pub step_timeout: i64,
     /// The arguments after the flags.
     pub args: Vec<Vec<u8>>,
 }
@@ -267,10 +341,10 @@ pub fn parse_flags(args: &[Vec<u8>]) -> Result<Flags, Vec<u8>> {
     let mut f = Flags {
         version: false,
         json: false,
-        gate: false,
+        warden: true,
         max_turns: 20,
         max_tokens: -1,
-        gate_cmd: DEFAULT_GATE_CMD.as_bytes().to_vec(),
+        warden_cmd: DEFAULT_WARDEN_CMD.as_bytes().to_vec(),
         session_dir: Vec::new(),
         session: Vec::new(),
         resume: Vec::new(),
@@ -284,6 +358,10 @@ pub fn parse_flags(args: &[Vec<u8>]) -> Result<Flags, Vec<u8>> {
         tree_cmd: Vec::new(),
         spawn_keys_fd: -1,
         mcp_config: Vec::new(),
+        pando_store: Vec::new(),
+        readonly: false,
+        profile: Vec::new(),
+        step_timeout: 0,
         args: Vec::new(),
     };
     let mut i = 0;
@@ -311,13 +389,13 @@ pub fn parse_flags(args: &[Vec<u8>]) -> Result<Flags, Vec<u8>> {
             name = &name[..eq + 1];
         }
         let dashed = [b"-".as_slice(), name].concat();
-        let is_bool = matches!(name, b"version" | b"json" | b"gate");
+        let is_bool = matches!(name, b"version" | b"json" | b"warden" | b"readonly");
         let is_known = is_bool
             || matches!(
                 name,
                 b"max-turns"
                     | b"max-tokens"
-                    | b"gate-cmd"
+                    | b"warden-cmd"
                     | b"session-dir"
                     | b"session"
                     | b"resume"
@@ -331,6 +409,9 @@ pub fn parse_flags(args: &[Vec<u8>]) -> Result<Flags, Vec<u8>> {
                     | b"tree-cmd"
                     | b"spawn-keys-fd"
                     | b"mcp-config"
+                    | b"pando-store"
+                    | b"profile"
+                    | b"step-timeout"
             );
         if !is_known {
             if name == b"help" || name == b"h" {
@@ -356,7 +437,8 @@ pub fn parse_flags(args: &[Vec<u8>]) -> Result<Flags, Vec<u8>> {
             match name {
                 b"version" => f.version = v,
                 b"json" => f.json = v,
-                _ => f.gate = v,
+                b"readonly" => f.readonly = v,
+                _ => f.warden = v,
             }
             continue;
         }
@@ -388,7 +470,10 @@ pub fn parse_flags(args: &[Vec<u8>]) -> Result<Flags, Vec<u8>> {
             b"tree-cmd" => f.tree_cmd = v,
             b"spawn-keys-fd" => f.spawn_keys_fd = int(&v)?,
             b"mcp-config" => f.mcp_config = v,
-            b"gate-cmd" => f.gate_cmd = v,
+            b"pando-store" => f.pando_store = v,
+            b"profile" => f.profile = v,
+            b"step-timeout" => f.step_timeout = int(&v)?,
+            b"warden-cmd" => f.warden_cmd = v,
             b"session-dir" => f.session_dir = v,
             b"session" => f.session = v,
             b"tools" => f.tools = v,
@@ -587,6 +672,27 @@ fn run_inner(
         );
         return 1;
     }
+    let env_store = std::env::var(PANDO_STORE_VAR).ok();
+    let pando_store = resolve_pando_store(&f.pando_store, env_store.as_deref());
+    let skip_env = std::env::var(PANDO_SKIP_VAR).ok();
+    match check_pando_store(&pando_store, skip_env.as_deref()) {
+        Ok(Some(notice)) => {
+            say(stderr, &[b"sprig: ", notice.as_bytes(), b"\n"]);
+        }
+        Ok(None) => {
+            if !pando_store.is_empty() && !pando_store.eq_ignore_ascii_case("none") {
+                say(
+                    stderr,
+                    &[b"sprig: --pando-store: sprig-rs does not support live Pando stores yet; pass --pando-store none or use Go sprig\n"],
+                );
+                return 2;
+            }
+        }
+        Err(e) => {
+            say(stderr, &[b"sprig: --pando-store: ", e.as_bytes(), b"\n"]);
+            return 2;
+        }
+    }
     let mut opts = ModelOptions {
         model: String::from_utf8_lossy(&f.model).into_owned(),
         tools: wall.clone(),
@@ -637,6 +743,11 @@ fn run_inner(
     } else {
         Box::new(crate::env::Redacting { inner: model, key: key.clone() })
     };
+    // The warden is on by default; --warden=false is the only opt-out, and it
+    // says so before the session line, as the Go loop does.
+    if !f.warden {
+        say(stderr, &[crate::warden::warden_off_notice("sprig").as_bytes()]);
+    }
     let mut writer: Option<Rc<SessionWriter>> = None;
     let mut seed = Vec::new();
     let mut sid = Vec::new();
@@ -679,11 +790,17 @@ fn run_inner(
         );
         writer = Some(Rc::new(w));
     }
-    let gate: Box<dyn Gate> = if f.gate {
-        Box::new(DaisugiGate {
-            command: fields(&f.gate_cmd),
+    let warden: Box<dyn Warden> = if f.warden {
+        Box::new(DaisugiWarden {
+            command: fields(&f.warden_cmd),
             timeout: Duration::from_secs(10),
-            session_id: sid,
+            // A resume that names a new session: the history and the file
+            // are the old session's, the warden's envelope is the new one's.
+            session_id: if !f.resume.is_empty() && !f.session.is_empty() {
+                f.session.clone()
+            } else {
+                sid
+            },
         })
     } else {
         Box::new(AllowAll)
@@ -695,10 +812,20 @@ fn run_inner(
             tool_map.insert(name, tool);
         }
     }
+    let help_call: crate::help::HelpCall = Rc::new(std::cell::RefCell::new(None));
+    let help_on = wall.iter().any(|t| t == "help");
+    if help_on {
+        tool_map.insert(
+            "help".into(),
+            Box::new(crate::help::HelpTool {
+                call: help_call.clone(),
+            }),
+        );
+    }
     let own_use = Rc::new(std::cell::Cell::new((0i64, 0i64)));
     let branch = Rc::new(std::cell::Cell::new(0i64));
     if spawn_on {
-        let parent = if f.resume.is_empty() {
+        let parent = if f.resume.is_empty() || !f.session.is_empty() {
             f.session.clone()
         } else {
             f.resume.clone()
@@ -715,7 +842,7 @@ fn run_inner(
             }),
         );
     }
-    let mut exec = Executor::new(tool_map, gate);
+    let mut exec = Executor::new(tool_map, warden);
     exec.session = obs.clone();
     let model_name = model.model_name();
     let mut agent = Agent::new(model, exec, f.max_turns);
@@ -724,6 +851,9 @@ fn run_inner(
     agent.max_tokens = f.max_tokens;
     agent.cap_tokens = f.max_tokens >= 0;
     agent.no_tools = no_tools;
+    if help_on {
+        agent.help = Some(help_call.clone());
+    }
     if spawn_on {
         let b = branch.clone();
         agent.extra_tokens = Some(Box::new(move || b.get()));
@@ -737,13 +867,19 @@ fn run_inner(
         }
     };
     if f.json {
-        let j = jmap(vec![
+        let mut pairs = vec![
             ("answer", J::Str(answer)),
             ("turns", J::Int(agent.history.len() as i64)),
             ("model_turns", J::Int(agent.model_turns())),
             ("model", J::s(&model_name)),
             ("usage", usage_sum(&agent.history)),
-        ]);
+        ];
+        if let Some((kind, text)) = help_call.borrow().as_ref() {
+            pairs.push(("status", J::s("help")));
+            pairs.push(("help_kind", J::s(kind)));
+            pairs.push(("help_text", J::Str(text.clone())));
+        }
+        let j = jmap(pairs);
         say(stdout, &[&encode(&j), b"\n"]);
     } else {
         say(stdout, &[&answer, b"\n"]);
@@ -757,6 +893,26 @@ mod tests {
 
     fn a(xs: &[&str]) -> Vec<Vec<u8>> {
         xs.iter().map(|s| s.as_bytes().to_vec()).collect()
+    }
+
+    #[test]
+    fn warden_on_by_default() {
+        let f = parse_flags(&a(&["task"])).unwrap();
+        assert!(f.warden);
+    }
+
+    #[test]
+    fn warden_off_flag_parses() {
+        let f = parse_flags(&a(&["--warden=false", "task"])).unwrap();
+        assert!(!f.warden);
+        let f = parse_flags(&a(&["--warden=true", "task"])).unwrap();
+        assert!(f.warden);
+    }
+
+    #[test]
+    fn default_warden_cmd_has_no_mode() {
+        assert_eq!(DEFAULT_WARDEN_CMD, "daisugi warden check");
+        assert!(!DEFAULT_WARDEN_CMD.contains("--mode"));
     }
 
     #[test]
@@ -789,15 +945,17 @@ mod tests {
         let f = parse_flags(&a(&[
             "-json",
             "--max-turns=3",
-            "--gate-cmd",
+            "--warden-cmd",
             "x y",
             "task",
-            "--gate",
+            "--warden",
         ]))
         .unwrap();
-        assert!(f.json && !f.gate);
-        assert_eq!((f.max_turns, f.gate_cmd.as_slice()), (3, b"x y".as_slice()));
-        assert_eq!(f.args, a(&["task", "--gate"]));
+        assert!(f.json && f.warden);
+        assert_eq!((f.max_turns, f.warden_cmd.as_slice()), (3, b"x y".as_slice()));
+        assert_eq!(f.args, a(&["task", "--warden"]));
+        let f = parse_flags(&a(&["--warden=false", "task"])).unwrap();
+        assert!(!f.warden);
         let f = parse_flags(&a(&["--", "--version"])).unwrap();
         assert_eq!(f.args, a(&["--version"]));
         let f = parse_flags(&a(&["-", "x"])).unwrap();
@@ -848,7 +1006,7 @@ mod tests {
         fn next(&mut self, _: &[crate::agent::Message]) -> Result<crate::agent::Message, Vec<u8>> {
             Ok(crate::agent::Message {
                 role: "assistant",
-                calls: vec![crate::gate::ToolCall {
+                calls: vec![crate::warden::ToolCall {
                     id: "1".into(),
                     name: "sk-SENTINEL/run".into(),
                     input: None,
@@ -903,28 +1061,60 @@ mod tests {
             go(&["--resume", "r", "t"], "").2,
             "sprig: --resume needs --session-dir too (which session store to resume from)\n"
         );
-        assert_eq!(go(&["say", "hi"], ""), (0, "hi <x>\n".into(), "".into()));
+        let notice = format!("sprig: {PANDO_NO_STORE_NOTICE}\n");
+        assert_eq!(go(&["say", "hi"], ""), (0, "hi <x>\n".into(), notice.clone()));
         assert_eq!(
             go(&["--json", "-"], "task"),
             (
                 0,
                 "{\"answer\":\"hi \\u003cx\\u003e\",\"model\":\"\",\"model_turns\":1,\"turns\":2,\"usage\":{}}\n"
                     .into(),
-                "".into()
+                notice.clone()
             )
+        );
+        assert_eq!(
+            go(&["--pando-store", "none", "stateless", "run"], ""),
+            (0, "hi <x>\n".into(), notice.clone())
+        );
+        assert_eq!(
+            go(&["--pando-store", "NONE", "stateless"], ""),
+            (0, "hi <x>\n".into(), notice)
+        );
+        assert_eq!(
+            resolve_pando_store(b"none", Some("work")),
+            "",
+            "--pando-store none must override SPRIG_PANDO_STORE"
+        );
+        assert_eq!(
+            resolve_pando_store(b"  NONE  ", Some("work")),
+            "",
+            "--pando-store NONE (case-insensitive) must override SPRIG_PANDO_STORE"
+        );
+        assert_eq!(
+            resolve_pando_store(b"", Some("none")),
+            "",
+            "SPRIG_PANDO_STORE=none must disable Pando"
+        );
+        assert_eq!(
+            go(&["--pando-store", "all", "x"], "").0,
+            2
+        );
+        assert_eq!(
+            go(&["--pando-store", "BAD_NAME", "x"], "").0,
+            2
         );
         assert_eq!(
             go(&["--tools", "", "x"], ""),
             (
                 2,
                 "".into(),
-                "sprig: --tools is empty; name one or more of read, write, edit, bash, spawn\n"
+                "sprig: --tools is empty; name one or more of read, write, edit, bash, spawn, help\n"
                     .into()
             )
         );
         assert_eq!(
             go(&["--tools=read,x", "x"], "").2,
-            "sprig: --tools: unknown tool \"x\"; the tools are read, write, edit, bash, spawn\n"
+            "sprig: --tools: unknown tool \"x\"; the tools are read, write, edit, bash, spawn, help\n"
         );
     }
 
@@ -955,7 +1145,7 @@ mod tests {
                 },
                 ..Default::default()
             };
-            call.calls.push(crate::gate::ToolCall {
+            call.calls.push(crate::warden::ToolCall {
                 name: "bash".into(),
                 ..Default::default()
             });
@@ -989,5 +1179,36 @@ mod tests {
                 ..Default::default()
             }
         );
+    }
+
+    #[test]
+    fn pando_store_none_opt_out_never_creates_literal_none_dir() {
+        let dir = std::env::temp_dir().join(format!(
+            "sprig-rs-pando-none-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let nm = |_: &ModelOptions| -> Result<Box<dyn Model>, Vec<u8>> {
+            Ok(Box::new(Scripted(
+                vec![crate::agent::Message {
+                    role: "assistant",
+                    text: b"ok".to_vec(),
+                    ..Default::default()
+                }],
+                "m-1".into(),
+            )))
+        };
+        let (mut o, mut e) = (Vec::new(), Vec::new());
+        let args = a(&["--pando-store", "none", "hi"]);
+        let code = run(&args, &mut b"".as_slice(), &mut o, &mut e, "v1", &nm);
+        assert_eq!(code, 0, "stderr={}", String::from_utf8_lossy(&e));
+        assert!(
+            String::from_utf8_lossy(&e).contains("no store is set (--pando-store or SPRIG_PANDO_STORE)"),
+            "stderr={}",
+            String::from_utf8_lossy(&e)
+        );
+        assert!(!dir.join("pando").join("none").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

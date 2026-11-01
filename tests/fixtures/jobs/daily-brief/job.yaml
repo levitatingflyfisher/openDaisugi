@@ -1,0 +1,146 @@
+# A daily news brief as a job: fetch, filter, choose per section, check,
+# format, post, and a question to the owner about new names.
+#
+# This is the job file only, in the format `daisugi job` reads. The scripts,
+# prompts, schemas and sources live with the job itself, outside this repo.
+
+name: daily-brief
+description: One news brief a night, from approved sources, checked against the sourcing rules.
+
+steps:
+  - id: fetch
+    kind: script
+    depends_on: []
+    run: scripts/fetch.py {date}
+    network: true
+    dry_run: skip
+    inputs:
+      - sources.yaml
+    outputs:
+      - data/{date}/raw.jsonl
+      - data/{date}/fetch-log.json
+    why: The same addresses every night. One plain request per source; a 403 is recorded and never forced.
+
+  - id: filter
+    kind: script
+    depends_on: [fetch]
+    run: scripts/filter.py {date}
+    inputs:
+      - sources.yaml
+      - data/{date}/raw.jsonl
+      - data/*/raw.jsonl
+      - data/*/chosen/
+    outputs:
+      - data/{date}/candidates.jsonl
+      - data/{date}/candidates/
+      - data/{date}/filter-log.json
+    why: Blocked domains are a list; the window, duplicates and rank are arithmetic.
+
+  - id: choose
+    kind: llm
+    depends_on: [filter]
+    foreach: data/{date}/candidates/*.jsonl
+    prompt: prompts/choose-section.md
+    schema: schemas/chosen.schema.json
+    inputs:
+      - sources.yaml
+    outputs:
+      - data/{date}/chosen/{stem}.json
+    why: Judgment, what matters and how to say it. One small call per section that has candidates.
+    note: The hn section is 'the 5 with the most points'. It is the first candidate to become a script.
+
+  - id: charts
+    kind: script
+    depends_on: [filter]
+    run: scripts/charts.py
+    inputs:
+      - data/*/candidates.jsonl
+      - data/*/chosen/
+    outputs:
+      - charts/counts.json
+      - charts/companies.svg
+      - charts/topics.svg
+    why: Plain counting over the stored data.
+
+  - id: trends
+    kind: llm
+    depends_on: [charts, choose]
+    days: [mon]
+    prompt: prompts/weekly-trends.md
+    schema: schemas/trends.schema.json
+    inputs:
+      - data/*/candidates.jsonl
+      - data/*/chosen/
+      - charts/counts.json
+    outputs:
+      - data/{date}/trends.json
+    why: Judgment over a week of stored items.
+
+  - id: check
+    kind: script
+    depends_on: [choose, trends]
+    run: scripts/check.py {date}
+    inputs:
+      - sources.yaml
+      - data/{date}/candidates.jsonl
+      - data/{date}/chosen/
+      - data/{date}/trends.json
+    outputs:
+      - data/{date}/check.json
+    why: The 'checks before the brief goes out' are mechanical.
+    note: On a fail, run `choose` again once for the failed sections. The runner does not do this yet.
+
+  - id: format
+    kind: script
+    depends_on: [check]
+    run: scripts/format.py {date}
+    inputs:
+      - sources.yaml
+      - data/{date}/chosen/
+      - data/{date}/trends.json
+      - data/{date}/check.json
+      - data/{date}/filter-log.json
+    outputs:
+      - data/{date}/brief.md
+      - data/{date}/brief.html
+    why: A template.
+    note: The two live copies need --publish-md and --publish-html, with places the job file does not name.
+
+  - id: post
+    kind: script
+    depends_on: [format]
+    run: scripts/post.py {date} --send
+    network: true
+    dry_run: skip
+    inputs:
+      - data/{date}/chosen/
+      - data/{date}/check.json
+    outputs:
+      - data/{date}/post.json
+    why: Fixed. The top 5 is a rule. Only this script reads the bot token.
+
+  - id: collect-new-names
+    kind: script
+    depends_on: [choose]
+    run: scripts/new_names.py {date}
+    inputs:
+      - data/{date}/chosen/
+      - data/{date}/fetch-log.json
+      - data/*/fetch-log.json
+    outputs:
+      - data/{date}/new-names.json
+    why: Gathers what is the owner's to decide.
+
+  - id: new-names
+    kind: human
+    depends_on: [collect-new-names]
+    question: >
+      The brief found names that are not on our lists. For each one: add it, or leave it out?
+      (1) a new company for the watch-list, with its tier; (2) a new source for the sources file;
+      (3) a source that stopped answering: keep asking it, or mark it unreachable?
+      Recommended: leave out unless you know the name.
+    inputs:
+      - data/{date}/new-names.json
+    outputs:
+      - data/{date}/owner-answer.json
+    why: A change to the watch-list or the sources file needs the owner's yes.

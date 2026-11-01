@@ -50,12 +50,12 @@ type Config struct {
 	// what edit it. project.list shows these first, then the directories
 	// panes have most recently started in.
 	Projects []string `toml:"projects,omitempty"`
-	// Gateway is the base URL of the daisugi token-saving gateway. The
+	// Router is the base URL of the daisugi token-saving router. The
 	// floor compares a pane's ANTHROPIC_BASE_URL and OPENAI_BASE_URL with
-	// it, and checks that it answers. With no gateway key the floor uses
-	// DefaultGateway. gateway = "" says there is no gateway, and the floor
-	// then shows no router at all. It is a pointer so the two stay apart.
-	Gateway *string `toml:"gateway,omitempty"`
+	// it, and checks that it answers. With no router key the floor uses
+	// DefaultRouter. router = "" says there is no router, and the floor
+	// then shows no route at all. It is a pointer so the two stay apart.
+	Router *string `toml:"router,omitempty"`
 	// LayoutSaveSettle is how long the server waits after the last layout
 	// change before it writes layout.json, as a duration such as "3s". A
 	// burst of changes gives one write. "0s" writes at once. With no key
@@ -65,29 +65,45 @@ type Config struct {
 	// after new state moves aside. 0 keeps all. With no key it is
 	// DefaultBrokenKeep.
 	BrokenKeep *int `toml:"broken_keep,omitempty"`
-	// Fence says whether a harness starts under `daisugi fence`: "off"
-	// (the default: the fence is opt-in, FN-R-33) never, "on" always,
-	// "auto" while the gate is on. A pane can override it.
+	// Fence says whether a harness starts under `daisugi fence`: "auto"
+	// (the default, also when unset: ADR-0028) while the warden is on and
+	// the kernel can fence, "on" always, "off" never. A pane can make it
+	// stricter; only the operator turns one pane's fence off.
 	Fence *string `toml:"fence,omitempty"`
+	// Sandbox says whether a fenced pane also runs in a bubblewrap
+	// sandbox (`daisugi fence --sandbox`): "auto" (the default) when a
+	// probe at server start says one can start, "on" always (a pane that
+	// cannot have one does not start), "off" never. The steward session is
+	// never sandboxed.
+	Sandbox *string `toml:"sandbox,omitempty"`
 	// Voice is the [voice] table. See Voice.
 	Voice Voice `toml:"voice,omitempty"`
-	// Foreman is the [foreman] table. See Foreman.
-	Foreman Foreman `toml:"foreman,omitempty"`
+	// Steward is the [steward] table. See Steward.
+	Steward Steward `toml:"steward,omitempty"`
+	// Memory is the [memory] table. See Memory.
+	Memory Memory `toml:"memory,omitempty"`
+	// Recover is the [recover] table. See Recover.
+	Recover Recover `toml:"recover,omitempty"`
+	// Floor is the [floor] table. See Floor.
+	Floor Floor `toml:"floor,omitempty"`
+	// ContextCeiling caps one pane's single-turn context window in tokens.
+	// Unset defaults to DefaultContextCeiling (150,000); 0 disables the check.
+	ContextCeiling *int `toml:"context_ceiling,omitempty"`
 }
 
-// DefaultGateway is where `daisugi gateway` listens when started with no
-// --host or --port, and the base URL `daisugi install --gateway` points
+// DefaultRouter is where `daisugi router serve` listens when started with no
+// --host or --port, and the base URL `daisugi install --router` points
 // a harness at.
-const DefaultGateway = "http://127.0.0.1:8787"
+const DefaultRouter = "http://127.0.0.1:8787"
 
-// GatewayURL is the gateway base URL the floor compares with: the gateway
-// key when the file has one, else DefaultGateway. It is empty when the
-// file says gateway = "".
-func (c Config) GatewayURL() string {
-	if c.Gateway == nil {
-		return DefaultGateway
+// RouterURL is the router base URL the floor compares with: the router
+// key when the file has one, else DefaultRouter. It is empty when the
+// file says router = "".
+func (c Config) RouterURL() string {
+	if c.Router == nil {
+		return DefaultRouter
 	}
-	return *c.Gateway
+	return *c.Router
 }
 
 // DefaultLayoutSaveSettle is the wait after the last layout change.
@@ -95,6 +111,30 @@ const DefaultLayoutSaveSettle = 3 * time.Second
 
 // DefaultBrokenKeep is how many broken copies of one name stay.
 const DefaultBrokenKeep = 5
+
+// DefaultContextCeiling is the default single-turn context window ceiling
+// in tokens across coppice panes and workers.
+const DefaultContextCeiling = 150_000
+
+// ContextCeilingN returns the configured context ceiling: DefaultContextCeiling
+// when unset, 0 when explicitly disabled, or the positive configured value.
+func (c Config) ContextCeilingN() int {
+	if c.ContextCeiling == nil {
+		return DefaultContextCeiling
+	}
+	if *c.ContextCeiling <= 0 {
+		return 0
+	}
+	return *c.ContextCeiling
+}
+
+// CheckContextCeiling rejects a negative context_ceiling in coppice.toml.
+func (c Config) CheckContextCeiling() error {
+	if c.ContextCeiling != nil && *c.ContextCeiling < 0 {
+		return fmt.Errorf("context_ceiling must be 0 (off) or positive, not %d.", *c.ContextCeiling)
+	}
+	return nil
+}
 
 // LayoutSettle is the layout save wait: layout_save_settle when it parses
 // as a duration, else DefaultLayoutSaveSettle. A negative value is zero.
@@ -110,7 +150,8 @@ func (c Config) LayoutSettle() time.Duration {
 }
 
 // FenceMode is the fence setting: "auto", "on" or "off". An unset value
-// is "off": the fence is opt-in (FN-R-33). Load refuses an unknown one.
+// is "auto": agent work runs under the fence while the warden is on, and a
+// plain shell pane stays bare (ADR-0028). Load refuses an unknown one.
 func (c Config) FenceMode() string {
 	if c.Fence != nil {
 		switch *c.Fence {
@@ -118,7 +159,32 @@ func (c Config) FenceMode() string {
 			return *c.Fence
 		}
 	}
-	return "off"
+	return "auto"
+}
+
+// SandboxMode is the sandbox setting: "auto", "on" or "off"; unset is
+// "auto". Load refuses an unknown one.
+func (c Config) SandboxMode() string {
+	if c.Sandbox != nil {
+		switch *c.Sandbox {
+		case "on", "off", "auto":
+			return *c.Sandbox
+		}
+	}
+	return "auto"
+}
+
+// CheckSandbox is a config error for a sandbox value that is not on, off
+// or auto: a typo never reads as a sandbox that is off.
+func (c Config) CheckSandbox() error {
+	if c.Sandbox == nil {
+		return nil
+	}
+	switch *c.Sandbox {
+	case "on", "off", "auto":
+		return nil
+	}
+	return fmt.Errorf(`sandbox must be "on", "off" or "auto", not %q.`, *c.Sandbox)
 }
 
 // BrokenKeepN is the broken copies to keep: broken_keep, else
@@ -135,7 +201,7 @@ func (c Config) BrokenKeepN() int {
 // a topic. The other policies ship off, since each one acts on panes, and
 // an operator turns one on by listing it.
 func DefaultPlugins() []string {
-	return []string{"tree", "minimap", "kanban", "colony", "shift-log", "herdr-grid", "inbox", "notify-ntfy"}
+	return []string{"tree", "cards", "minimap", "kanban", "colony", "shift-log", "herdr-grid", "inbox", "status", "pando", "notify-ntfy"}
 }
 
 // EnabledPlugins is the plugin ids that run: the plugins list when the
@@ -175,6 +241,9 @@ func Load() (Config, bool, error) {
 		}
 		return Config{}, false, err
 	}
+	if err := staleNames(string(b)); err != nil {
+		return Config{}, false, err
+	}
 	// The fence key is checked on the text first, so a bare word or a
 	// boolean gives the fence error, not a parse error (FN-R-37).
 	raw, hasFence := fenceRaw(string(b))
@@ -190,7 +259,51 @@ func Load() (Config, bool, error) {
 	if err := c.CheckFence(); err != nil {
 		return Config{}, false, err
 	}
+	if err := c.CheckSandbox(); err != nil {
+		return Config{}, false, err
+	}
+	if err := c.CheckMemory(); err != nil {
+		return Config{}, false, err
+	}
+	if err := c.CheckRecover(); err != nil {
+		return Config{}, false, err
+	}
+	if err := c.CheckSteward(); err != nil {
+		return Config{}, false, err
+	}
+	if err := c.CheckContextCeiling(); err != nil {
+		return Config{}, false, err
+	}
+	c.fallBackFromChat()
 	return c, true, nil
+}
+
+// gatewayLine is a top-level key from before the rename; foremanTable is
+// the table header from before it. The loader does not accept either: a
+// key it does not know would be dropped, and the floor would run with a
+// router or a steward the owner did not choose. The owner edits the file
+// once.
+var (
+	gatewayLine  = regexp.MustCompile(`^[ \t]*gateway[ \t]*=`)          // names-ok: the old key
+	foremanTable = regexp.MustCompile(`^[ \t]*\[[ \t]*foreman[ \t]*\]`) // names-ok: the old table
+)
+
+// staleNames names the first key or table that the rename moved.
+func staleNames(text string) error {
+	top := true
+	for _, ln := range strings.Split(text, "\n") {
+		ln = strings.TrimSuffix(ln, "\r")
+		if foremanTable.MatchString(ln) {
+			return errors.New("coppice.toml: [foreman] is now [steward]") // names-ok: the old table
+		}
+		if t := strings.TrimSpace(ln); strings.HasPrefix(t, "[") {
+			top = false
+		}
+		if top && gatewayLine.MatchString(ln) {
+			return errors.New("coppice.toml: gateway is now router") // names-ok: the old key
+		}
+	}
+	return nil
 }
 
 // fenceLine is a top-level `fence = ...` line.

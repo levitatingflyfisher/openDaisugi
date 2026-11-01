@@ -66,12 +66,16 @@ def _flag(argv, name):
 
 # --- the table -------------------------------------------------------------
 
+MAX_TOKENS_WHY = "max_tokens must be a whole number from 1 to 1000000"
+TIMEOUT_WHY = "timeout_s must be a whole number from 1 to 86400"
+THINKING_WHY = "thinking must be off, low, medium or high"
+
 
 def test_resolve_reads_valid_entries_and_says_why_others_are_not():
     p = agent_profiles.resolve({**TABLE, "default": {"wire": "openai"}, 5: {}}, ENV)
     assert sorted(p.valid) == ["cc", "local", "nokey", "oai", "plain"]
     assert p.invalid == {
-        "bad": "wire must be claude-code, anthropic or openai",
+        "bad": "wire must be claude-code, anthropic, openai or agy",
         "default": "default is built in",
     }
     assert p.valid["oai"].key == KEY and p.valid["nokey"].key is None
@@ -87,10 +91,81 @@ def test_resolve_reads_valid_entries_and_says_why_others_are_not():
         ({"wire": "openai", "key_env": "1X"}, "key_env must be a variable name"),
         ({"wire": "openai", "url": "x"}, "it has an unknown field url"),
         ("openai", "it is not a mapping"),
+        ({"wire": "openai", "max_tokens": 0}, MAX_TOKENS_WHY),
+        ({"wire": "openai", "max_tokens": -5}, MAX_TOKENS_WHY),
+        ({"wire": "openai", "max_tokens": "400"}, MAX_TOKENS_WHY),
+        ({"wire": "openai", "max_tokens": True}, MAX_TOKENS_WHY),
+        ({"wire": "openai", "max_tokens": 1.5}, MAX_TOKENS_WHY),
+        ({"wire": "openai", "max_tokens": 1_000_001}, MAX_TOKENS_WHY),
+        ({"wire": "claude-code", "max_tokens": 400}, "the claude-code wire takes no max_tokens"),
+        ({"wire": "openai", "timeout_s": 0}, TIMEOUT_WHY),
+        ({"wire": "openai", "timeout_s": -5}, TIMEOUT_WHY),
+        ({"wire": "openai", "timeout_s": "400"}, TIMEOUT_WHY),
+        ({"wire": "openai", "timeout_s": True}, TIMEOUT_WHY),
+        ({"wire": "openai", "timeout_s": 1.5}, TIMEOUT_WHY),
+        ({"wire": "openai", "timeout_s": 86_401}, TIMEOUT_WHY),
+        ({"wire": "claude-code", "timeout_s": 0}, TIMEOUT_WHY),
+        ({"wire": "openai", "thinking": "none"}, THINKING_WHY),
+        ({"wire": "openai", "thinking": True}, THINKING_WHY),
+        ({"wire": "openai", "thinking": 3}, THINKING_WHY),
+        ({"wire": "openai", "thinking": "High"}, THINKING_WHY),
+        ({"wire": "claude-code", "thinking": "off"}, "the claude-code wire takes no thinking"),
     ],
 )
 def test_invalid_entries(doc, why):
     assert agent_profiles.resolve({"p": doc}, {}).invalid == {"p": why}
+
+
+def test_thinking_is_optional_and_kept_out_of_the_bundle():
+    p = agent_profiles.resolve(
+        {
+            "a": {"wire": "openai", "thinking": "off"},
+            "b": {"wire": "anthropic", "thinking": "high"},
+            "c": {"wire": "openai", "thinking": None},
+            "d": {"wire": "openai"},
+        },
+        {},
+    )
+    assert p.invalid == {}
+    assert [p.valid[n].thinking for n in "abcd"] == ["off", "high", None, None]
+    assert b"thinking" not in p.bundle()
+    # YAML 1.1 reads a bare off as false: it means off
+    y = agent_profiles.resolve({"a": {"wire": "openai", "thinking": False}}, {})
+    assert y.invalid == {} and y.valid["a"].thinking == "off"
+    assert agent_profiles.resolve({"a": {"wire": "openai", "thinking": True}}, {}).invalid
+
+
+def test_max_tokens_is_optional_and_kept_out_of_the_bundle():
+    p = agent_profiles.resolve(
+        {
+            "a": {"wire": "openai", "max_tokens": 2048},
+            "b": {"wire": "anthropic", "max_tokens": None},
+            "c": {"wire": "openai"},
+            "top": {"wire": "openai", "max_tokens": 1_000_000},
+        },
+        {},
+    )
+    assert p.invalid == {}
+    assert [p.valid[n].max_tokens for n in ("a", "b", "c", "top")] == [2048, None, None, 1_000_000]
+    # only the pando summarizer reads it: a child agent's bundle does not carry it
+    assert all("max_tokens" not in e for e in json.loads(p.bundle()).values())
+
+
+def test_timeout_s_is_optional_on_every_wire_and_kept_out_of_the_bundle():
+    p = agent_profiles.resolve(
+        {
+            "a": {"wire": "openai", "timeout_s": 240},
+            "b": {"wire": "anthropic", "timeout_s": None},
+            "c": {"wire": "openai"},
+            "top": {"wire": "openai", "timeout_s": 86_400},
+            "cc": {"wire": "claude-code", "timeout_s": 300},
+        },
+        {},
+    )
+    assert p.invalid == {}
+    got = [p.valid[n].timeout_s for n in ("a", "b", "c", "top", "cc")]
+    assert got == [240, None, None, 86_400, 300]
+    assert all("timeout_s" not in e for e in json.loads(p.bundle()).values())
 
 
 def test_lookup_texts_name_no_origin():
@@ -100,7 +175,7 @@ def test_lookup_texts_name_no_origin():
     )
     assert p.lookup("nokey")[1] == "agent profile 'nokey' names NOT_SET_HERE, which is not set"
     assert p.lookup("bad")[1] == (
-        "agent profile 'bad' is not valid: wire must be claude-code, anthropic or openai"
+        "agent profile 'bad' is not valid: wire must be claude-code, anthropic, openai or agy"
     )
     assert p.lookup(None)[0] is agent_profiles.BUILTIN
 
@@ -285,3 +360,108 @@ def test_key_reaches_fd_3_and_nothing_else_leaks(tmp_path):
     assert out["fds"] == {"3": len(KEY), "4": len(bundle)}
     assert "OAI_KEY" not in out["env"]
     assert KEY not in json.dumps(out["argv"])
+
+
+# --- pando_store: a coworker's own conversation memory ----------------------
+
+PANDO_STORE_WHY = (
+    "pando_store must be a store name: a-z, 0-9 and -, 1 to 32 letters, starting with a letter"
+)
+PANDO_OWNER_WHY = "pando_store may not be work or home: those are the owner's stores"
+
+
+@pytest.mark.parametrize(
+    "value,why",
+    [
+        ("work", PANDO_OWNER_WHY),
+        ("home", PANDO_OWNER_WHY),
+        ("Ana", PANDO_STORE_WHY),
+        ("all", PANDO_STORE_WHY),
+        ("../x", PANDO_STORE_WHY),
+        ("", PANDO_STORE_WHY),
+        (3, PANDO_STORE_WHY),
+        ("a" * 33, PANDO_STORE_WHY),
+    ],
+)
+def test_pando_store_names_a_store_of_its_own(value, why):
+    doc = {"wire": "openai", "pando_store": value}
+    assert agent_profiles.resolve({"p": doc}, {}).invalid == {"p": why}
+
+
+def test_pando_store_rides_in_the_bundle_and_the_list():
+    p = agent_profiles.resolve(
+        {"ana": {"wire": "openai", "pando_store": "ana"}, "plain": {"wire": "openai"}}, {}
+    )
+    assert p.invalid == {} and p.valid["ana"].pando_store == "ana"
+    assert p.valid["plain"].pando_store is None
+    back = agent_profiles.from_bundle(p.bundle())
+    assert back.valid["ana"].pando_store == "ana" and back.valid["plain"].pando_store is None
+    # A profile without one keeps the bundle it had.
+    assert b"pando_store" not in agent_profiles.resolve({"plain": {"wire": "openai"}}, {}).bundle()
+    rows = {r["name"]: r for r in agent_profiles.list_rows(p)}
+    assert rows["ana"]["pando_store"] == "ana" and rows["plain"]["pando_store"] is None
+    # A bundle that names an owner's store, or no store, gets none.
+    bad = b'{"x":{"wire":"openai","pando_store":"work"},"y":{"wire":"openai","pando_store":"Y"}}'
+    got = agent_profiles.from_bundle(bad)
+    assert got.valid["x"].pando_store is None and got.valid["y"].pando_store is None
+
+
+# --- wire: agy, CLI wire parity, and default_profile ------------------------
+
+
+def test_agy_wire_is_a_clean_cli_peer(tmp_path, spy):
+    table = {
+        "ag": {"wire": "agy", "model": "gemini-2.5-flash", "timeout_s": 120, "pando_store": "ag"},
+        "ag_base": {"wire": "agy", "base_url": "http://127.0.0.1:9"},
+        "ag_key": {"wire": "agy", "key_env": "GEMINI_API_KEY"},
+        "ag_mt": {"wire": "agy", "max_tokens": 500},
+        "ag_th": {"wire": "agy", "thinking": "low"},
+    }
+    p = agent_profiles.resolve(table, {})
+    assert sorted(p.valid) == ["ag"]
+    assert p.invalid == {
+        "ag_base": "the agy wire takes no base_url",
+        "ag_key": "the agy wire takes no key_env",
+        "ag_mt": "the agy wire takes no max_tokens",
+        "ag_th": "the agy wire takes no thinking",
+    }
+    for env_var in (
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "OPENROUTER_API_KEY",
+        "SPRIG_AGY_TIMEOUT_S",
+    ):
+        assert env_var in agent_profiles.AMBIENT
+    # Running an agy profile uses sprig with --wire agy and NEVER passes --base-url.
+    environ = {
+        "HOME": "/h",
+        "GEMINI_API_KEY": "secret-g",
+        "GOOGLE_API_KEY": "secret-g2",
+        "OPENROUTER_API_KEY": "secret-or",
+        "SPRIG_AGY_TIMEOUT_S": "99",
+    }
+    ex = AgenticExecutor(envelope=_envelope(), runtime="claude", profiles=table, environ=environ)
+    res = _run(ex, _step(tmp_path, profile="ag"))
+    assert res.rc == 0, res.stdout
+    assert _flag(spy["argv"], "--wire") == "agy"
+    assert _flag(spy["argv"], "--model") == "gemini-2.5-flash"
+    assert "--base-url" not in spy["argv"]
+    for env_var in (
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "OPENROUTER_API_KEY",
+        "SPRIG_AGY_TIMEOUT_S",
+    ):
+        assert env_var not in spy["kw"]["env"]
+
+
+def test_default_profile_overrides_builtin_when_configured():
+    table = {"ag": {"wire": "agy", "model": "gemini-2.5-pro"}}
+    p = agent_profiles.resolve(table, {}, default_profile="ag")
+    prof, why = p.lookup(None)
+    assert why is None and prof is not None and prof.name == "ag" and prof.wire == "agy"
+    prof2, why2 = p.lookup("default")
+    assert why2 is None and prof2 is not None and prof2.name == "ag"
+    # Setting default_profile="default" does not recurse; returns Builtin.
+    p_def = agent_profiles.resolve(table, {}, default_profile="default")
+    assert p_def.lookup(None)[0] is agent_profiles.BUILTIN

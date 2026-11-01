@@ -16,8 +16,8 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use crate::garden::{format_f, intersect_permissions};
-use crate::gate::py::text::strip;
-use crate::gate::pyjson::{dumps, Object, Value};
+use crate::warden::py::text::strip;
+use crate::warden::pyjson::{dumps, Object, Value};
 use crate::llm::{Call, CallError, Client, Schema};
 use crate::pathways::find::{Embedder, Matcher, EMBEDDING_MODEL_VERSION};
 use crate::pathways::potion;
@@ -189,6 +189,14 @@ struct Cluster {
     centroid: Vec<f64>,
 }
 
+/// One group tend would distil: its traces, its task-only centroid, and
+/// the pathway it would update (None: a new one).
+struct Group {
+    traces: Vec<Distillable>,
+    centroid: Vec<f64>,
+    existing: Option<Pathway>,
+}
+
 /// `_cluster_with_centroids`.
 fn cluster_with_centroids(vecs: &[Vec<f64>], threshold: f64) -> Vec<Cluster> {
     let mut cs: Vec<Cluster> = vec![];
@@ -223,12 +231,45 @@ fn cluster_with_centroids(vecs: &[Vec<f64>], threshold: f64) -> Vec<Cluster> {
     cs
 }
 
-const GENERALIZE_SYSTEM: &str = "You are a planner distilling multiple successful runs into a reusable template.\n\
-Produce a generalized task description and a concrete plan template.\n\
-The plan template must be a valid ActionPlan with REAL (not placeholder) values \u{2014}\n\
-concrete paths, commands, URLs; use the cluster's most representative values.\n\
-At reuse, only the fields that varied across the cluster are re-bound (a typed,\n\
-re-verified data bind, ADR-0008); the rest run as-is. No <placeholder> tokens.";
+// The model writes only the task description. The template
+// is the cluster's representative plan; its parameters come from the
+// cluster diff, never from the model (ADR-0008).
+const GENERALIZE_SYSTEM: &str = "You name a task that several successful runs had in common.\n\
+Write one task_description, broad enough for similar tasks and true of every run. Plain words, one sentence.";
+
+/// `distiller._plan_brief`: one line per step, its type and its main
+/// field (a command, a path, a URL, or server/tool), cut at 200
+/// characters.
+pub(crate) fn plan_brief(plan: &Object) -> String {
+    let mut lines = Vec::new();
+    if let Value::List(steps) = plan.value("steps") {
+        for st in steps {
+            let Value::Obj(so) = st else { continue };
+            let kind = so.value("type").as_str().unwrap_or("").to_string();
+            let mut main = String::new();
+            for f in ["command", "path", "url"] {
+                if let Some(v) = so.value(f).as_str() {
+                    if !v.is_empty() {
+                        main = v.to_string();
+                        break;
+                    }
+                }
+            }
+            if main.is_empty() {
+                if let (Some(server), Some(tool)) = (so.value("server").as_str(), so.value("tool").as_str()) {
+                    main = format!("{server}/{tool}");
+                }
+            }
+            let main: String = main.chars().take(200).collect();
+            lines.push(if main.is_empty() { format!("- {kind}") } else { format!("- {kind}: {main}") });
+        }
+    }
+    if lines.is_empty() {
+        "(no steps)".to_string()
+    } else {
+        lines.join("\n")
+    }
+}
 
 const IMPROVE_SYSTEM: &str = "You are tightening an envelope that was too restrictive for some valid plans.\n\
 Widen ONLY the specific permissions that blocked the failing plans.\n\
@@ -309,6 +350,38 @@ impl Distiller<'_> {
         if n > 0 {
             rep.warnings.push(format!("re-embedded {n} pathways under the current embedder."));
         }
+        for g in self.choose_groups(traces, &mut rep)? {
+            match self.distill_cluster(&g.traces, g.centroid, &mut rep.warnings)? {
+                None => rep.skipped += 1,
+                Some(p) => {
+                    rep.pathways.push(p.id().to_string());
+                    self.sink.put(p)?;
+                    if g.existing.is_none() {
+                        rep.created += 1;
+                    } else {
+                        rep.updated += 1;
+                    }
+                }
+            }
+        }
+        Ok(rep)
+    }
+
+    /// `Distiller.count_candidates`, the dry pass: how many
+    /// groups `tend` would distil now. It embeds and groups the traces as
+    /// `tend` does. It takes `&self`, so it cannot reach the model client
+    /// (a call needs `&mut Client`) and cannot store a pathway.
+    pub fn count_candidates(&self, traces: &[Distillable]) -> Result<usize, PwErr> {
+        let mut rep = Report::default();
+        Ok(self.choose_groups(traces, &mut rep)?.len())
+    }
+
+    /// `Distiller._choose_groups`: the groups to distil, each its traces,
+    /// its task centroid and the pathway it would update. A run that ends
+    /// early (too few traces, no embedder) gives no groups and its warning
+    /// in `rep`; a cluster too small or already covered counts as skipped.
+    fn choose_groups(&self, traces: &[Distillable], rep: &mut Report) -> Result<Vec<Group>, PwErr> {
+        let mut groups = vec![];
         if (traces.len() as i128) < self.opt.min_traces {
             rep.skipped = traces.len();
             rep.warnings.push(format!(
@@ -317,7 +390,7 @@ impl Distiller<'_> {
                 self.opt.lookback_days,
                 self.opt.min_traces
             ));
-            return Ok(rep);
+            return Ok(groups);
         }
         let tasks: Vec<String> = traces.iter().map(|t| t.task.clone()).collect();
         let sigs: Vec<String> = traces.iter().map(|t| t.signature.clone().unwrap_or_default()).collect();
@@ -326,7 +399,7 @@ impl Distiller<'_> {
             Err(why) => {
                 rep.skipped = traces.len();
                 rep.warnings.push(format!("tend: {why} Built the verified journal but distilled 0 pathways."));
-                return Ok(rep);
+                return Ok(groups);
             }
         };
         let vecs = if self.opt.structure_weight > 0.0 {
@@ -355,20 +428,9 @@ impl Distiller<'_> {
                 }
             }
             let centroid = mean_rows(&task_vecs, &c.members);
-            match self.distill_cluster(&ct, centroid, &mut rep.warnings)? {
-                None => rep.skipped += 1,
-                Some(p) => {
-                    rep.pathways.push(p.id().to_string());
-                    self.sink.put(p)?;
-                    if existing.is_none() {
-                        rep.created += 1;
-                    } else {
-                        rep.updated += 1;
-                    }
-                }
-            }
+            groups.push(Group { traces: ct, centroid, existing });
         }
-        Ok(rep)
+        Ok(groups)
     }
 
     fn find_existing_covering(&self, ct: &[Distillable]) -> Result<Option<Pathway>, PwErr> {
@@ -520,12 +582,12 @@ impl Distiller<'_> {
             pitfalls.iter().map(|p| format!("- {p}")).collect::<Vec<_>>().join("\n")
         };
         let user = format!(
-            "Representative plan:\n{}\n\nEnvelope constraints:\n{}\n\nKnown pitfalls from past rejections:\n{block}\n\n\
-             Produce: a generalized task_description (broad enough for similar tasks) and a plan_template with concrete representative values.",
-            dump_json_indent(&Value::Obj(rep.plan.clone()), 2),
-            dump_json_indent(&Value::Obj(env.clone()), 2)
+            "Task as first given: {}\n\nSteps of a representative run:\n{}\n\nKnown pitfalls from past rejections:\n{block}\n\n\
+             Produce: a generalized task_description.",
+            rep.plan.value("task").as_str().unwrap_or(""),
+            plan_brief(&rep.plan)
         );
-        let gen = match self.ask(GENERALIZE_SYSTEM, &user, Schema { name: "GeneralizedTemplate", model: Id::GeneralizedTemplate })? {
+        let gen = match self.ask(GENERALIZE_SYSTEM, &user, Schema { name: "GeneralizedDescription", model: Id::GeneralizedDescription })? {
             Ok(g) => g,
             Err(m) => {
                 warnings.push(format!("cluster generalization failed: {m}"));
@@ -563,10 +625,7 @@ impl Distiller<'_> {
             }
         }
         let _ = score;
-        let template = match gen.value("plan_template") {
-            Value::Obj(o) => o.clone(),
-            _ => return Err(PwErr::Invalid("ValidationError: the reply has no plan_template".into()).into()),
-        };
+        let template = rep.plan.clone();
         if let Some(why) = self.verified(&template, &env)? {
             warnings.push(format!("distilled plan_template does not verify against its envelope ({why}); dropping cluster"));
             return Ok(None);
@@ -663,6 +722,32 @@ pub fn str_list(v: &Value) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The oracle's tests/test_distiller_prompt_size.py: one line per step,
+    // its type and main field, the same words in every port.
+    #[test]
+    fn plan_brief_is_type_and_main_field() {
+        use crate::warden::pyjson::{Object, Value};
+        let step = |kv: &[(&str, &str)]| {
+            let mut o = Object::new();
+            for (k, v) in kv {
+                o.set(k, *v);
+            }
+            Value::Obj(o)
+        };
+        let mut plan = Object::new();
+        plan.set(
+            "steps",
+            Value::List(vec![
+                step(&[("id", "s0"), ("type", "shell"), ("command", "ls")]),
+                step(&[("id", "s1"), ("type", "shell"), ("command", "pwd")]),
+                step(&[("id", "s2"), ("type", "mcp"), ("server", "x"), ("tool", "y")]),
+                step(&[("id", "s3"), ("type", "agentic")]),
+            ]),
+        );
+        assert_eq!(super::plan_brief(&plan), "- shell: ls\n- shell: pwd\n- mcp: x/y\n- agentic");
+        assert_eq!(super::plan_brief(&Object::new()), "(no steps)");
+    }
     use crate::pathways::pmodel::{validate_json, Id};
 
     fn obj(id: Id, text: &str) -> Object {

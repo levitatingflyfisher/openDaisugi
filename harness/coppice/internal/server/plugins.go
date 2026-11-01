@@ -6,11 +6,14 @@ import (
 	"github.com/opendaisugi/coppice/internal/proto"
 )
 
-// PluginSpec is what an enabled plugin holds: the verbs it may run and the
-// event kinds it may subscribe to.
+// PluginSpec is what an enabled plugin holds: the verbs it may run, the
+// event kinds it may subscribe to, and the labels of the panes whose
+// report events it gets. Reports comes from the operator's own table for
+// the plugin, never from the plugin's manifest.
 type PluginSpec struct {
 	Needs   []string
 	Listens []string
+	Reports []string
 }
 
 // pluginRefusal is the refusal for a verb a plugin did not ask for.
@@ -39,6 +42,7 @@ func (s *Server) SetPlugins(specs map[string]PluginSpec) {
 		s.plugSpecs[id] = PluginSpec{
 			Needs:   append([]string{}, sp.Needs...),
 			Listens: append([]string{}, sp.Listens...),
+			Reports: append([]string{}, sp.Reports...),
 		}
 	}
 }

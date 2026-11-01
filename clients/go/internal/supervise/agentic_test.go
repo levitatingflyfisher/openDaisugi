@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"daisugi-verify/internal/gateroot"
 	"daisugi-verify/internal/llm"
 	"daisugi-verify/internal/pyjson"
+	"daisugi-verify/internal/wardenroot"
 )
 
 func agenticEnvelope(t *testing.T, id string, read []string, shell bool) *pyjson.Object {
@@ -17,7 +17,7 @@ func agenticEnvelope(t *testing.T, id string, read []string, shell bool) *pyjson
 	for _, r := range read {
 		reads = append(reads, r)
 	}
-	env, err := gateroot.Validate(pyjson.NewObject().Set("id", id).Set("generated_by", "test").Set("task", "t").
+	env, err := wardenroot.Validate(pyjson.NewObject().Set("id", id).Set("generated_by", "test").Set("task", "t").
 		Set("permissions", pyjson.NewObject().Set("file_read", reads).Set("shell", shell)))
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,34 @@ func agenticStep(ws string, tools []string, child *pyjson.Object) *pyjson.Object
 	return s
 }
 
-func TestAgenticRunsUnderTheGate(t *testing.T) {
+// The options a caller may set (the steward's real call, cut card row 3):
+// a short system prompt, only the allowed tools, and no MCP server. A
+// caller that sets none gets the argv above, unchanged.
+func TestAgenticOptionsNarrowTheClaudeCall(t *testing.T) {
+	dir, ws, tmp := t.TempDir(), t.TempDir(), t.TempDir()
+	parent := agenticEnvelope(t, "env_parent", []string{ws + "/**"}, true)
+	a := &Agentic{Envelope: parent, Model: "haiku", Self: "/opt/daisugi", TempDir: tmp,
+		Claude:       fakeAgent(t, dir, `{"type": "result", "is_error": false, "result": "done"}`),
+		SystemPrompt: "You are the steward.", OnlyTools: true, NoMCP: true}
+	r, err := a.Run(agenticStep(ws, []string{"Read", "Bash", "Grep"}, nil), 30, 1000)
+	if err != nil || r.RC != 0 {
+		t.Fatalf("got %+v %v", r, err)
+	}
+	args, _ := os.ReadFile(filepath.Join(dir, "args"))
+	words := strings.Split(strings.TrimSuffix(string(args), "\n"), "\n")
+	want := []string{"--allowedTools", "Read Bash Grep", "--system-prompt", "You are the steward.", "--tools", "Read,Bash,Grep",
+		"--strict-mcp-config"}
+	if got := words[len(words)-len(want):]; strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("argv ends %q, want %q", got, want)
+	}
+	for _, w := range words {
+		if w == "--mcp-config" {
+			t.Fatalf("an MCP config was passed: %q", words)
+		}
+	}
+}
+
+func TestAgenticRunsUnderTheWarden(t *testing.T) {
 	dir, ws := t.TempDir(), t.TempDir()
 	tmp := t.TempDir()
 	parent := agenticEnvelope(t, "env_parent", []string{ws + "/**"}, true)
@@ -73,8 +100,8 @@ func TestAgenticRunsUnderTheGate(t *testing.T) {
 	if len(dirs) != 1 {
 		t.Fatalf("tree dirs %v", dirs)
 	}
-	root := filepath.Join(dirs[0], "gate")
-	if !strings.Contains(string(args), "/opt/daisugi gate check --mode enforce --root "+root) ||
+	root := filepath.Join(dirs[0], "warden")
+	if !strings.Contains(string(args), "/opt/daisugi warden check --mode enforce --root "+root) ||
 		!strings.Contains(string(args), "--session agentic-g") {
 		t.Fatalf("settings %s", args)
 	}

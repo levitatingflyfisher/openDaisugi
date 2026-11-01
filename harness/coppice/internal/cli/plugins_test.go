@@ -50,8 +50,31 @@ func TestPolicySpecsHoldOnlyPolicies(t *testing.T) {
 		{Manifest: plugins.Manifest{ID: "tree", Kind: plugins.KindView}},
 		{Manifest: plugins.Manifest{ID: "turns", Kind: plugins.KindPolicy, Needs: []string{"floor.note"}, Listens: []string{"state"}}},
 	}
-	got := policySpecs(ps)
+	got := policySpecs(ps, nil)
 	if len(got) != 1 || got["turns"].Needs[0] != "floor.note" || got["turns"].Listens[0] != "state" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// The panes whose reports a policy gets come from the operator's table
+// and never from the manifest's own config.
+func TestPolicySpecsTakeReportPanesFromTheOperatorsTableOnly(t *testing.T) {
+	ps := []plugins.Plugin{
+		{Manifest: plugins.Manifest{ID: "door", Kind: plugins.KindPolicy, Listens: []string{"report"},
+			Config: map[string]any{"report_panes": []any{"Yew"}}}},
+		{Manifest: plugins.Manifest{ID: "bare", Kind: plugins.KindPolicy, Listens: []string{"report"}}},
+	}
+	got := policySpecs(ps, map[string]map[string]any{
+		"door": {"report_panes": []any{"Sumac", "", 7, "Vine"}},
+		"bare": {"report_panes": "Sumac"},
+	})
+	if r := got["door"].Reports; len(r) != 2 || r[0] != "Sumac" || r[1] != "Vine" {
+		t.Fatalf("door reports %v", r)
+	}
+	if r := got["bare"].Reports; len(r) != 0 {
+		t.Fatalf("bare reports %v", r)
+	}
+	if r := policySpecs(ps, nil)["door"].Reports; len(r) != 0 {
+		t.Fatalf("the manifest set report panes: %v", r)
 	}
 }

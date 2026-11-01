@@ -118,11 +118,68 @@ func TestCLIWireFlag(t *testing.T) {
 	}
 	errb.Reset()
 	if code := cli.Run([]string{"--wire", "grpc", "x"}, strings.NewReader(""), &out, &errb); code != 2 ||
-		errb.String() != "sprig: --wire: unknown wire \"grpc\"; the wires are claude-code, anthropic, openai\n" {
+		errb.String() != "sprig: --wire: unknown wire \"grpc\"; the wires are claude-code, anthropic, openai, agy, opencode\n" {
 		t.Fatalf("exit %d %q", code, errb.String())
 	}
 	errb.Reset()
 	if code := cli.Run([]string{"--wire", "claude-code", "--base-url", "http://h", "x"}, strings.NewReader(""), &out, &errb); code != 2 {
 		t.Fatalf("exit %d %q", code, errb.String())
+	}
+	errb.Reset()
+	if code := cli.Run([]string{"--wire", "agy", "--base-url", "http://h", "x"}, strings.NewReader(""), &out, &errb); code != 2 {
+		t.Fatalf("exit %d %q", code, errb.String())
+	}
+	errb.Reset()
+	if code := cli.Run([]string{"--wire", "opencode", "--base-url", "http://h", "x"}, strings.NewReader(""), &out, &errb); code != 2 {
+		t.Fatalf("exit %d %q", code, errb.String())
+	}
+}
+
+func TestOpenAIAndAnthropicWireModelNormalization(t *testing.T) {
+	// Coworkers can use the exact same config model name across pando tend and
+	// sprig for OpenAI, Gemini OpenAI-compat, OpenRouter, Ollama, vLLM, and llama-server.
+	for _, tc := range []struct{ in, want string }{
+		{"gpt-4o", "gpt-4o"},
+		{"openai/gpt-4o", "gpt-4o"},
+		{"gemini-2.5-flash", "gemini-2.5-flash"},
+		{"openai/gemini-2.5-flash", "gemini-2.5-flash"},
+		{"google/gemini-2.5-flash", "google/gemini-2.5-flash"},
+		{"anthropic/claude-sonnet-4", "anthropic/claude-sonnet-4"},
+		{"meta-llama/llama-3.3-70b-instruct", "meta-llama/llama-3.3-70b-instruct"},
+		{"Qwen/Qwen3-Coder-30B-A3B-Instruct", "Qwen/Qwen3-Coder-30B-A3B-Instruct"},
+		{"openai/openai/gpt-4o", "openai/gpt-4o"},
+		{"ollama/gemma", "gemma"},
+		{"ollama_chat/qwen3:8b", "qwen3:8b"},
+		{"qwen3-coder", "qwen3-coder"},
+	} {
+		var body []byte
+		m, err := NewOpenAIModel("sk-x", true, "http://local/v1", tc.in)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.in, err)
+		}
+		m.httpDo = func(r *http.Request) (*http.Response, error) {
+			body, _ = io.ReadAll(r.Body)
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"ok"}}]}`))}, nil
+		}
+		if _, err := m.Next([]Message{{Role: "user", Text: "hi"}}); err != nil {
+			t.Fatalf("%s: %v", tc.in, err)
+		}
+		var req map[string]any
+		if err := json.Unmarshal(body, &req); err != nil {
+			t.Fatal(err)
+		}
+		if req["model"] != tc.want || m.ModelName() != tc.want {
+			t.Errorf("openai %q: body model=%v ModelName=%q want %q", tc.in, req["model"], m.ModelName(), tc.want)
+		}
+	}
+	// Anthropic wire symmetrically strips a single anthropic/ prefix.
+	for _, tc := range []struct{ in, want string }{
+		{"claude-sonnet-4-5", "claude-sonnet-4-5"},
+		{"anthropic/claude-sonnet-4-5", "claude-sonnet-4-5"},
+		{"llama3.3:70b", "llama3.3:70b"},
+	} {
+		if got := anthropicWireModel(tc.in); got != tc.want {
+			t.Errorf("anthropic %q: got %q want %q", tc.in, got, tc.want)
+		}
 	}
 }

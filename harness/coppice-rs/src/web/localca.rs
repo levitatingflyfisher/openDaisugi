@@ -146,8 +146,9 @@ impl CaDir {
         Ok((cert_der, key))
     }
 
-    /// Mints the root the phone installs once.
-    fn create_ca(&self, now: i64) -> Result<(Vec<u8>, EcdsaKeyPair), String> {
+    /// Mints the root the phone installs once, name-constrained (O32) to
+    /// the names, the local address ranges, and any public address given.
+    fn create_ca(&self, now: i64, names: &[String], ips: &[std::net::IpAddr]) -> Result<(Vec<u8>, EcdsaKeyPair), String> {
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng)
             .map_err(|_| "cannot make a P-256 key".to_string())?;
@@ -162,6 +163,7 @@ impl CaDir {
             key_usage(0x61),
             basic_constraints(true),
             ext(&[2, 5, 29, 14], false, der::tlv(der::OCTET_STRING, &skid)),
+            name_constraints(names, ips),
         ];
         let cert = issue(
             &key,
@@ -207,7 +209,7 @@ impl CaDir {
                         ca_crt.display()
                     ));
                 }
-                self.create_ca(now_s)?
+                self.create_ca(now_s, names, ips)?
             }
             _ => self.load_ca().map_err(|e| {
                 format!(
@@ -225,6 +227,7 @@ impl CaDir {
         if ca.spki_key != ca_key_pair.public_key().as_ref() {
             return Err("x509: provided PrivateKey doesn't match parent's PublicKey".into());
         }
+        check_covered(&self.path, &ca, names, ips)?;
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng)
             .map_err(|_| "cannot make a P-256 key".to_string())?;
@@ -314,6 +317,133 @@ impl CaDir {
             not_after: rfc3339_nano(not_after, now_ns),
         })
     }
+}
+
+/// The one name an address-only CA permits; reserved, never a real site.
+const NO_NAME: &str = "invalid";
+
+/// The private and local address ranges a phone CA may sign for whatever
+/// the box's address is today; no public site lives in them.
+const LOCAL_RANGES: &[&str] = &[
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "100.64.0.0/10",
+    "127.0.0.0/8",
+    "::1/128",
+    "fc00::/7",
+];
+
+/// An address as Go puts it in a certificate: four bytes for IPv4 and
+/// IPv4-mapped, else sixteen.
+fn ip_bytes(ip: &std::net::IpAddr) -> Vec<u8> {
+    match ip {
+        std::net::IpAddr::V4(v4) => v4.octets().to_vec(),
+        std::net::IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => v4.octets().to_vec(),
+            None => v6.octets().to_vec(),
+        },
+    }
+}
+
+fn mask(len: usize, prefix: u32) -> Vec<u8> {
+    (0..len)
+        .map(|i| {
+            let bits = prefix.saturating_sub(8 * i as u32).min(8);
+            if bits == 0 { 0 } else { 0xffu8 << (8 - bits) }
+        })
+        .collect()
+}
+
+/// The CA's address constraint, (address, mask): the local ranges, then
+/// each given address outside them on its own, in Go's order.
+fn permitted_ranges(ips: &[std::net::IpAddr]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut out: Vec<(Vec<u8>, Vec<u8>)> = LOCAL_RANGES
+        .iter()
+        .map(|r| {
+            let (a, p) = r.split_once('/').unwrap();
+            let ip: std::net::IpAddr = a.parse().unwrap();
+            let b = ip_bytes(&ip);
+            let m = mask(b.len(), p.parse().unwrap());
+            (b, m)
+        })
+        .collect();
+    for ip in ips {
+        let b = ip_bytes(ip);
+        if in_ranges(&b, &out) {
+            continue;
+        }
+        let m = vec![0xff; b.len()];
+        out.push((b, m));
+    }
+    out
+}
+
+fn in_ranges(ip: &[u8], ranges: &[(Vec<u8>, Vec<u8>)]) -> bool {
+    ranges
+        .iter()
+        .any(|(net, m)| net.len() == ip.len() && ip.iter().zip(m).zip(net).all(|((a, mm), n)| a & mm == n & mm))
+}
+
+/// Whether name is a permitted name or under one, as a name constraint
+/// matches.
+fn dns_covered(name: &str, permitted: &[String]) -> bool {
+    let name = name.trim_end_matches('.').to_ascii_lowercase();
+    permitted.iter().any(|p| {
+        let p = p.trim_end_matches('.').to_ascii_lowercase();
+        name == p || name.ends_with(&format!(".{p}"))
+    })
+}
+
+/// Go's NameConstraints extension, critical: the permitted names, then
+/// the permitted addresses, in Go's order.
+fn name_constraints(names: &[String], ips: &[std::net::IpAddr]) -> Vec<u8> {
+    let mut subtrees = Vec::new();
+    // In X.509 no DNS constraint means any name, so an address-only CA
+    // permits the reserved name "invalid" alone (RFC 2606).
+    let none = [NO_NAME.to_string()];
+    for n in if names.is_empty() { &none[..] } else { names } {
+        subtrees.push(der::seq(&[der::tlv(0x82, n.as_bytes())]));
+    }
+    for (net, m) in permitted_ranges(ips) {
+        let mut b = net;
+        b.extend(m);
+        subtrees.push(der::seq(&[der::tlv(0x87, &b)]));
+    }
+    ext(&[2, 5, 29, 30], true, der::seq(&[der::tlv(0xa0, &subtrees.concat())]))
+}
+
+/// Refuses a CA with no name constraints (O32) and a name or address it
+/// does not cover, so no leaf is issued that the phone would reject, or
+/// that would come from a root that can sign for any site.
+fn check_covered(dir: &Path, ca: &der::Cert, names: &[String], ips: &[std::net::IpAddr]) -> Result<(), String> {
+    let d = dir.display();
+    // Either constraint missing leaves the CA free to sign for any name or
+    // any address.
+    if ca.permitted_dns.is_empty() || ca.permitted_ips.is_empty() {
+        return Err(format!(
+            "the CA in {d} can sign for any site, and the owner ruled that a phone trusts only a \
+             name-constrained CA. Move {d} aside, run this again to make a constrained one, then install the \
+             new CA on every phone"
+        ));
+    }
+    let not_covered = |what: &str| {
+        format!(
+            "the CA in {d} does not cover {what}. Move {d} aside, run this again with every name and \
+             address the phone uses, then install the new CA on every phone"
+        )
+    };
+    for n in names {
+        if !dns_covered(n, &ca.permitted_dns) {
+            return Err(not_covered(n));
+        }
+    }
+    for ip in ips {
+        if !in_ranges(&ip_bytes(ip), &ca.permitted_ips) {
+            return Err(not_covered(&super::ip_string(ip)));
+        }
+    }
+    Ok(())
 }
 
 fn ext(arcs: &[u64], critical: bool, value: Vec<u8>) -> Vec<u8> {
@@ -460,10 +590,132 @@ mod tests {
         assert_eq!(m.ips, vec!["127.0.0.1"]);
         let (leaf, _) = ca.leaf_paths();
         assert!(load_leaf(&leaf).is_ok());
-        // A second init keeps the CA.
+        // A second init keeps the CA. Its names stay inside the CA's name
+        // constraints (O32): a name under a.test, a new private address.
         let before = std::fs::read(dir.join("ca.crt")).unwrap();
-        ca.init(&["b.test".into()], &[]).unwrap();
+        ca.init(&["b.a.test".into()], &["192.168.1.9".parse().unwrap()]).unwrap();
         assert_eq!(std::fs::read(dir.join("ca.crt")).unwrap(), before);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod constraint_tests {
+    use super::*;
+
+    fn dir(tag: &str) -> CaDir {
+        let p = std::env::temp_dir().join(format!("cprs-ca-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        CaDir::new(p.join("ca"))
+    }
+
+    fn ca_of(d: &CaDir) -> Vec<u8> {
+        let pem = std::fs::read(d.path.join("ca.crt")).unwrap();
+        der::pem_blocks(&pem).into_iter().next().unwrap().1
+    }
+
+    fn ip(s: &str) -> std::net::IpAddr {
+        s.parse().unwrap()
+    }
+
+    /// O32: every CA is name-constrained, to the names, the local ranges,
+    /// and a public address given on its own.
+    #[test]
+    fn the_ca_is_name_constrained() {
+        let d = dir("nc");
+        d.init(&["localhost".into(), "box.tail1234.ts.net".into()], &[ip("127.0.0.1"), ip("203.0.113.7")]).unwrap();
+        let der = ca_of(&d);
+        let ca = der::parse_cert(&der).unwrap();
+        assert_eq!(ca.permitted_dns, vec!["localhost".to_string(), "box.tail1234.ts.net".to_string()]);
+        assert_eq!(ca.permitted_ips.len(), LOCAL_RANGES.len() + 1);
+        assert_eq!(ca.permitted_ips.last().unwrap(), &(vec![203, 0, 113, 7], vec![255; 4]));
+        // The extension is critical: OID 2.5.29.30, then BOOLEAN TRUE.
+        let oid = der::oid(&[2, 5, 29, 30]);
+        let at = der.windows(oid.len()).position(|w| w == oid.as_slice()).unwrap();
+        assert_eq!(&der[at + oid.len()..at + oid.len() + 3], &[0x01, 0x01, 0xff]);
+        let _ = std::fs::remove_dir_all(d.path.parent().unwrap());
+    }
+
+    #[test]
+    fn init_refuses_a_name_or_a_public_address_the_ca_does_not_cover() {
+        let d = dir("cover");
+        d.init(&["localhost".into(), "box.tail1234.ts.net".into()], &[ip("127.0.0.1")]).unwrap();
+        let e = d.init(&["other.example".into()], &[]).unwrap_err();
+        assert!(e.contains("does not cover other.example"), "{e}");
+        d.init(&["api.box.tail1234.ts.net".into()], &[ip("192.168.4.20")]).unwrap();
+        let e = d.init(&["localhost".into()], &[ip("203.0.113.8")]).unwrap_err();
+        assert!(e.contains("does not cover 203.0.113.8"), "{e}");
+        let _ = std::fs::remove_dir_all(d.path.parent().unwrap());
+    }
+
+    /// An address-only CA permits only the reserved name "invalid".
+    #[test]
+    fn an_address_only_ca_permits_no_name() {
+        let d = dir("ipsonly");
+        d.init(&[], &[ip("192.168.1.5")]).unwrap();
+        let der = ca_of(&d);
+        assert_eq!(der::parse_cert(&der).unwrap().permitted_dns, vec!["invalid".to_string()]);
+        let _ = std::fs::remove_dir_all(d.path.parent().unwrap());
+    }
+
+    /// A CA with one of the two constraints only is refused.
+    #[test]
+    fn init_refuses_a_ca_missing_either_constraint() {
+        for (tag, sub) in [
+            ("dnsonly", der::seq(&[der::tlv(0x82, b"localhost")])),
+            ("iponly", der::seq(&[der::tlv(0x87, &[10, 0, 0, 0, 255, 0, 0, 0])])),
+        ] {
+            let d = dir(tag);
+            super::super::config::mkdir_private(&d.path).unwrap();
+            let rng = SystemRandom::new();
+            let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng).unwrap();
+            let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng).unwrap();
+            let subject = der::name("openDaisugi", "half CA");
+            let (now_s, _) = now();
+            let nc = ext(&[2, 5, 29, 30], true, der::seq(&[der::tlv(0xa0, &sub)]));
+            let cert = issue(
+                &key,
+                &subject,
+                &subject,
+                now_s - 3600,
+                now_s + 3600,
+                key.public_key().as_ref(),
+                vec![key_usage(0x61), basic_constraints(true), nc],
+            )
+            .unwrap();
+            std::fs::write(d.path.join("ca.crt"), der::pem("CERTIFICATE", &cert)).unwrap();
+            std::fs::write(d.path.join("ca.key"), der::pem("PRIVATE KEY", pkcs8.as_ref())).unwrap();
+            let e = d.init(&["localhost".into()], &[ip("10.1.2.3")]).unwrap_err();
+            assert!(e.contains("can sign for any site"), "{tag}: {e}");
+            let _ = std::fs::remove_dir_all(d.path.parent().unwrap());
+        }
+    }
+
+    /// A CA with no name constraints is refused, and no leaf is issued.
+    #[test]
+    fn init_refuses_a_ca_with_no_name_constraints() {
+        let d = dir("old");
+        super::super::config::mkdir_private(&d.path).unwrap();
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng).unwrap();
+        let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng).unwrap();
+        let subject = der::name("openDaisugi", "old CA");
+        let (now_s, _) = now();
+        let cert = issue(
+            &key,
+            &subject,
+            &subject,
+            now_s - 3600,
+            now_s + 3600,
+            key.public_key().as_ref(),
+            vec![key_usage(0x61), basic_constraints(true)],
+        )
+        .unwrap();
+        std::fs::write(d.path.join("ca.crt"), der::pem("CERTIFICATE", &cert)).unwrap();
+        std::fs::write(d.path.join("ca.key"), der::pem("PRIVATE KEY", pkcs8.as_ref())).unwrap();
+        let e = d.init(&["localhost".into()], &[]).unwrap_err();
+        assert!(e.contains("can sign for any site"), "{e}");
+        assert!(!d.path.join("leaf.crt").exists());
+        let _ = std::fs::remove_dir_all(d.path.parent().unwrap());
     }
 }

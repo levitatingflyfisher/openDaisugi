@@ -31,7 +31,7 @@ func sprigAgentic(t *testing.T, ws, tmp, bin string, shell bool) *Agentic {
 	return &Agentic{Envelope: parent, Model: "haiku", Self: "/opt/daisugi", TempDir: tmp, Runtime: "sprig", Sprig: bin}
 }
 
-func TestAgenticSprigRunsUnderThePinnedGate(t *testing.T) {
+func TestAgenticSprigRunsUnderThePinnedWarden(t *testing.T) {
 	dir, ws, tmp := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := fakeSprig(t, dir, `printf '%s' '{"answer": "done", "turns": 2}'`)
 	step := agenticStep(ws, []string{"Read", "Glob", "Bash"}, nil)
@@ -44,10 +44,10 @@ func TestAgenticSprigRunsUnderThePinnedGate(t *testing.T) {
 	if len(dirs) != 1 {
 		t.Fatalf("tree dirs %v", dirs)
 	}
-	root := filepath.Join(dirs[0], "gate")
+	root := filepath.Join(dirs[0], "warden")
 	args, _ := os.ReadFile(filepath.Join(dir, "args"))
-	want := []string{"--json", "--gate", "--gate-cmd",
-		"/opt/daisugi gate check --mode enforce --root " + root + " --session agentic-g --captures-root " + root + "/captures",
+	want := []string{"--json", "--warden", "--warden-cmd",
+		"/opt/daisugi warden check --mode enforce --root " + root + " --session agentic-g --captures-root " + root + "/captures",
 		"--tools", "read,bash", "--model", "haiku", "--session-dir", root + "/sessions", "--session", "agentic-g", "-"}
 	if got := strings.Split(strings.TrimSuffix(string(args), "\n"), "\n"); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("argv\n got %q\nwant %q", got, want)
@@ -166,7 +166,7 @@ func TestAgenticSprigOnlyUnbackedToolsDelegatesNothing(t *testing.T) {
 	}
 }
 
-func TestAgenticSprigSpaceInTheGateCommandFails(t *testing.T) {
+func TestAgenticSprigSpaceInTheWardenCommandFails(t *testing.T) {
 	dir, ws := t.TempDir(), t.TempDir()
 	tmp := filepath.Join(t.TempDir(), "t mp")
 	if err := os.Mkdir(tmp, 0o755); err != nil {
@@ -210,6 +210,44 @@ func TestAgenticSprigLeftoverPipeIsATimeout(t *testing.T) {
 		}
 		if d := time.Since(t0); d > time.Duration(1+sprigDrainS+3)*time.Second {
 			t.Fatalf("%s: took %v", body, d)
+		}
+	}
+}
+
+func TestAgenticSprigAgyProfileOmitsBaseURLAndScrubsAmbientKeys(t *testing.T) {
+	dir, ws, tmp := t.TempDir(), t.TempDir(), t.TempDir()
+	bin := fakeSprig(t, dir, `env > `+filepath.Join(dir, "env")+`; printf '%s' '{"answer": "ok", "turns": 1, "model_turns": 1}'`)
+	parent := agenticEnvelope(t, "env_parent", []string{ws + "/**"}, false)
+	raw := config.Value{Kind: config.Map, Keys: []string{"ag"}, Map: map[string]config.Value{
+		"ag": {Kind: config.Map, Keys: []string{"wire", "model"}, Map: map[string]config.Value{
+			"wire": {Kind: config.Str, Text: "agy"}, "model": {Kind: config.Str, Text: "gemini-2.5-flash"}}}}}
+	ps := agentprof.Resolve(&raw, func(string) (string, bool) { return "", false })
+	a := &Agentic{Envelope: parent, Model: "haiku", Self: "/opt/daisugi", TempDir: tmp, Runtime: "claude",
+		Sprig: bin, Profiles: ps, Environ: []string{
+			"PATH=/usr/bin:/bin",
+			"GEMINI_API_KEY=secret-g",
+			"GOOGLE_API_KEY=secret-g2",
+			"OPENROUTER_API_KEY=secret-or",
+			"SPRIG_AGY_TIMEOUT_S=99",
+		}}
+	step := agenticStep(ws, []string{"Read"}, nil)
+	step.Set("profile", "ag")
+	r, err := a.Run(step, 30, 1000)
+	if err != nil || r.RC != 0 || r.Stdout != "ok" {
+		t.Fatalf("got %+v %v", r, err)
+	}
+	args, _ := os.ReadFile(filepath.Join(dir, "args"))
+	got := string(args)
+	if !strings.Contains(got, "--wire\nagy\n") || !strings.Contains(got, "--model\ngemini-2.5-flash\n") {
+		t.Fatalf("argv missing agy wire/model:\n%s", got)
+	}
+	if strings.Contains(got, "--base-url") {
+		t.Fatalf("CLI wire agy must not pass --base-url:\n%s", got)
+	}
+	envBytes, _ := os.ReadFile(filepath.Join(dir, "env"))
+	for _, k := range []string{"GEMINI_API_KEY=", "GOOGLE_API_KEY=", "OPENROUTER_API_KEY=", "SPRIG_AGY_TIMEOUT_S="} {
+		if strings.Contains(string(envBytes), k) {
+			t.Fatalf("ambient var %s leaked into sprig env", k)
 		}
 	}
 }

@@ -4,7 +4,7 @@
 //! change there is no write. A settle of zero writes at once on every
 //! change, which the tests use.
 
-use std::sync::{Arc, Weak};
+use std::sync::Weak;
 use std::time::{Duration, Instant};
 
 use super::Server;
@@ -116,6 +116,7 @@ fn wait_and_save(me: Weak<Server>) {
 mod tests {
     use super::*;
     use crate::server::Config;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn counted(name: &str, settle: Duration) -> (Arc<Server>, Arc<AtomicUsize>) {
@@ -127,7 +128,7 @@ mod tests {
             data_dir: dir.clone(),
             start_dir: dir,
             voice: Default::default(),
-            foreman: Default::default(),
+            steward: Default::default(),
         });
         s.set_layout_settle(settle);
         let n = Arc::new(AtomicUsize::new(0));
@@ -159,7 +160,9 @@ mod tests {
     #[test]
     fn close_writes_a_pending_save_before_the_slow_steps() {
         let (s, n) = counted("top", Duration::from_secs(3600));
-        s.turns_wg.add();
+        // A worker still running holds close in close_workers, the slow step.
+        s.work_lock().ctx = Some(crate::steward::ctx::Ctx::background());
+        s.work_wg.add();
         s.mark_layout_dirty();
         let c = s.clone();
         let h = std::thread::spawn(move || c.close());
@@ -168,9 +171,9 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         let at_wait = n.load(Ordering::SeqCst);
-        s.turns_wg.done();
+        s.work_wg.done();
         h.join().unwrap();
-        assert_eq!(at_wait, 1, "no write while close waited on the turns");
+        assert_eq!(at_wait, 1, "no write while close waited on the workers");
     }
 
     #[test]

@@ -41,7 +41,7 @@ from opendaisugi.z3_checks import check_envelope_self_consistency
 
 _log = logging.getLogger("opendaisugi.envelope")
 
-ENVELOPE_PROMPT_VERSION = "2026-04-18"  # bump: predicate-algebra DSL exposed in prompt
+ENVELOPE_PROMPT_VERSION = "2026-11-01"  # bump: mcp_rules named in the calibration guidance
 
 # Pydantic-generated schema, embedded verbatim so the model sees the exact
 # structure it must produce. Built at import time — cheap.
@@ -104,6 +104,9 @@ Produce a single JSON object matching this schema exactly:
 - Default to network=False and shell=False unless the task clearly needs them.
 - Reference only paths the task actually mentions — never invent directories.
 - Shell allowlists should contain the smallest set of commands that suffice.
+- To allow an MCP tool only with certain arguments, add permissions.mcp_rules:
+  {{"tool": "server/tool", "args": [predicates over the arguments]}}. The op
+  path_in places a path argument inside file_read or file_write.
 
 # Few-Shot Examples
 
@@ -212,8 +215,44 @@ Do NOT produce envelopes that:
     checkable AND useful — empty permissions for a task that needs I/O is a bug);
 (c) reference paths or commands the task did not mention;
 (d) include aspirational invariants without enforcement hooks (e.g. "no bugs",
-    "code is correct") — invariants must be checkable at runtime.
+    "code is correct") — invariants must be checkable at runtime. An invariant
+    with no `expr` whose type is not a known word or a recognized type cannot
+    be checked: it is demoted to documentation (enforce=false) and named in a
+    warning.
 """
+
+
+def demote_unchecked(envelope: Envelope) -> tuple[Envelope, list[str]]:
+    """Turn each enforced item nothing can check into documentation (SG-10).
+
+    A model-written envelope must never carry protection that is not there.
+    Returns the envelope with ``enforce=False`` on each such item, and one
+    warning per item."""
+    from opendaisugi.models import unchecked_items
+
+    items = unchecked_items(envelope)
+    if not items:
+        return envelope, []
+    invariants = list(envelope.invariants)
+    postconditions = list(envelope.postconditions)
+    warnings: list[str] = []
+    for kind, index, type_name in items:
+        if kind == "invariant":
+            invariants[index] = invariants[index].model_copy(update={"enforce": False})
+        else:
+            postconditions[index] = postconditions[index].model_copy(update={"enforce": False})
+        warnings.append(f"{kind} '{type_name}' is documentation only: nothing can check it")
+    demoted = envelope.model_copy(
+        update={"invariants": invariants, "postconditions": postconditions}
+    )
+    return demoted, warnings
+
+
+def _demote_and_warn(envelope: Envelope) -> Envelope:
+    demoted, warnings = demote_unchecked(envelope)
+    for w in warnings:
+        _log.warning("generated envelope: %s", w)
+    return demoted
 
 
 def _validate_task_length(
@@ -324,8 +363,17 @@ async def generate_envelope(
     tier1: "Tier1Provider | None" = None,
     max_retries: int = 3,
     max_task_chars: int = 4000,
+    fenced_caller: bool = False,
+    caller=None,
 ) -> Envelope:
     """Generate a safety envelope for a task via an LLM structured call.
+
+    ``fenced_caller`` says the caller is known for certain to run under a
+    fence (the resident service's header caller). A fenced_only pathway is a
+    hit only then (security condition 3); for any other caller it is no match.
+    ``caller`` is that fenced caller (``resident.PaneCaller``): a pathway's
+    context parameters bind from its pane record and plan file; an unfenced
+    caller binds them from this process (``context_params.caller_context``).
 
     ``model`` may be a single model string or a list of models forming an
     escalation ladder. When a list is provided, each rung is tried in order;
@@ -408,9 +456,36 @@ async def generate_envelope(
         except Exception as exc:
             _log.warning("pathway_store.find failed: %s", exc)
             match = None
-        if match is not None:
+        # The real permissions come from the pathway's local body; its task
+        # is the step-type description, never a prompt (security round 3). A
+        # match with no local body (a registry pull) is no match: a fresh
+        # envelope is generated below.
+        from opendaisugi.context_params import caller_context
+        from opendaisugi.pathway_local import local_pathway
+
+        # Context parameters bind from the caller's own context, never from
+        # the request: a fenced caller's pane, else this process.
+        bind_ctx = (
+            (caller_context(caller=caller) if caller is not None else {})
+            if fenced_caller
+            else caller_context()
+        )
+        body = (
+            local_pathway(pathway_store, match.pathway.id, context=bind_ctx)
+            if match is not None
+            else None
+        )
+        if (
+            body is not None
+            and (body.fenced_only or match.pathway.fenced_only)
+            and not fenced_caller
+        ):
+            # Distilled from a fenced pane's work: no hit for an unfenced
+            # caller (security condition 3); a fresh envelope is generated below.
+            body = None
+        if body is not None:
             pathway_store.increment_hit(match.pathway.id)
-            return match.pathway.envelope.model_copy(
+            return body.envelope.model_copy(
                 update={
                     "generated_by": f"compiled-pathway:{match.pathway.id}",
                 }
@@ -418,7 +493,7 @@ async def generate_envelope(
 
     # v0.4.0: Tier-1 local-model slot. Runs between the pathway check and the
     # Tier-2 ladder. Returning None or raising means "decline, fall through."
-    # The returned envelope goes through the same Z3 self-consistency gate as
+    # The returned envelope goes through the same Z3 self-consistency warden as
     # Tier-2 output; inconsistent envelopes are treated as a decline.
     if tier1 is not None and stakes != "high":
         first_rung = model if isinstance(model, str) else (model[0] if model else "")
@@ -468,6 +543,7 @@ async def generate_envelope(
                     t1_violations[0].message,
                 )
             else:
+                tier1_env = _demote_and_warn(tier1_env)
                 tier1_env.generated_by = f"tier1:{tier1.name}"
                 if parent is not None:
                     tier1_env.parent_envelope = parent.id
@@ -563,6 +639,8 @@ async def generate_envelope(
                 f"Model {rung!r} produced self-inconsistent envelope: {violations[0].message}"
             )
             continue
+
+        env = _demote_and_warn(env)
 
         # Rung succeeded — run inheritance check (not rung-specific; always).
         if parent is not None:

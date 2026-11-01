@@ -2,36 +2,14 @@ package cli
 
 import (
 	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"syscall"
 
-	"daisugi-verify/internal/config"
-	"daisugi-verify/internal/gate"
-	"daisugi-verify/internal/gateroot"
-	"daisugi-verify/internal/install"
-	"daisugi-verify/internal/pyjson"
+	"daisugi-verify/internal/warden"
+	"daisugi-verify/internal/wardenroot"
 )
 
 // hookEvents are the --event values `hook record` takes.
 var hookEvents = map[string]bool{
 	"pre_tool_use": true, "stop": true, "notification": true, "subagent_start": true, "subagent_stop": true,
-}
-
-// spawnAutoTend is hook._spawn_detached_auto_tend: `daisugi hook
-// auto-tend --data-dir <dir>` started in a session of its own, its
-// streams on /dev/null, never waited on. Tests replace it.
-var spawnAutoTend = func(env map[string]string, dataDir string) {
-	bin, err := install.LookPath(env)("daisugi")
-	if err != nil {
-		return
-	}
-	cmd := exec.Command(bin, "hook", "auto-tend", "--data-dir", dataDir)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if cmd.Start() == nil {
-		_ = cmd.Process.Release()
-	}
 }
 
 // hookRecord is `daisugi hook record`: read a hook payload from stdin,
@@ -56,7 +34,7 @@ func (e *Env) hookRecord(args []string) error {
 	if p.help {
 		return e.cmdHelp(cmd, "", "Read a hook payload from stdin, record it, return the host's continue contract.", opts)
 	}
-	root := p.str("--captures-root", gateroot.Join(e.dataHome(), "captures"))
+	root := p.str("--captures-root", wardenroot.Join(e.dataHome(), "captures"))
 	format := p.str("--format", "claude")
 	event := p.str("--event", "pre_tool_use")
 	if !hookEvents[event] {
@@ -67,34 +45,7 @@ func (e *Env) hookRecord(args []string) error {
 	if err != nil {
 		raw = nil
 	}
-	e.out("%s\n", gate.HookRecord(raw, root, format, event, e.env))
-	if event == "pre_tool_use" {
-		e.maybeTriggerTend(gateroot.Parent(root), nowSeconds())
-	}
+	// The nightly timer tends; recording starts no process.
+	e.out("%s\n", warden.HookRecord(raw, root, format, event, e.env))
 	return nil
-}
-
-// maybeTriggerTend is hook.maybe_trigger_background_tend: at most once
-// per 1800 s, and only with the user's consent, start a detached
-// auto-tend. Any error ends it quietly with no spawn.
-func (e *Env) maybeTriggerTend(dataDir string, now float64) {
-	const minInterval = 1800
-	defer func() { _ = recover() }()
-	stamp := filepath.Join(dataDir, ".hook-record-tend-trigger")
-	last, err := readStamp(stamp)
-	if err != nil || now-last < minInterval {
-		return
-	}
-	// A config this binary cannot read counts as no consent.
-	cfg, err := config.Load(filepath.Join(dataDir, "config.yaml"))
-	if err != nil || cfg.AutoTend == nil || !*cfg.AutoTend {
-		return
-	}
-	if os.MkdirAll(dataDir, 0o777) != nil {
-		return
-	}
-	if os.WriteFile(stamp, []byte(pyjson.FloatRepr(now)), 0o666) != nil {
-		return
-	}
-	spawnAutoTend(e.env, dataDir)
 }

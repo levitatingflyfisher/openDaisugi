@@ -11,7 +11,7 @@ import (
 func growRoot(t *testing.T, tokens int64) (string, string) {
 	t.Helper()
 	d := t.TempDir()
-	g := filepath.Join(d, "gate")
+	g := filepath.Join(d, "warden")
 	root := envOf(t, `{"id": "env_root", "generated_by": "t", "task": "t", "permissions": {"shell": true, "shell_allowlist": ["git"]}}`)
 	var tk *big.Int
 	if tokens >= 0 {
@@ -111,10 +111,10 @@ func TestMintedSessionsAndSpawnExtras(t *testing.T) {
 	}
 }
 
-// GR r1 MAJOR-1: the tree reads an envelope as the gate does (GR-R-1,
-// GR-R-7). What the gate refuses to read, the tree cannot read either, so a
+// GR r1 MAJOR-1: the tree reads an envelope as the warden does (GR-R-1,
+// GR-R-7). What the warden refuses to read, the tree cannot read either, so a
 // planted link or a shared file never lends a parent its widened envelope.
-func TestLoadRegisteredRefusesWhatTheGateRefuses(t *testing.T) {
+func TestLoadRegisteredRefusesWhatTheWardenRefuses(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		plant func(t *testing.T, g, file string)
@@ -181,5 +181,28 @@ func TestEndRemovesTheEnvelopeThroughTheDirectoryFd(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(real, "a.json")); err != nil {
 		t.Fatalf("end removed a file through a link: %v", err)
+	}
+}
+
+// A lower report of the parent's own use keeps the recorded spend; a
+// higher one raises it.
+func TestAReportOfParentUseNeverLowersTheRecordedSpend(t *testing.T) {
+	d, g := growRoot(t, 1000)
+	if res := spawnKid(t, d, g, "top", "a", 100, SpawnOpts{ParentTokensUsed: big.NewInt(600)}); res.Status != "started" {
+		t.Fatalf("a: %+v", res)
+	}
+	res := spawnKid(t, d, g, "top", "b", 500, SpawnOpts{ParentTokensUsed: big.NewInt(0)})
+	if res.Status != "refused" || res.Reasons[0] != "tokens: the child asks for 500; the parent has 300 left" {
+		t.Fatalf("b: %+v", res)
+	}
+	if got := ReadTree(d).Nodes["top"].OwnTokensUsed; got == nil || got.Int64() != 600 {
+		t.Fatalf("recorded %v", got)
+	}
+	if res := spawnKid(t, d, g, "top", "c", 10, SpawnOpts{ParentTokensUsed: big.NewInt(700)}); res.Status != "started" {
+		t.Fatalf("c: %+v", res)
+	}
+	tr := ReadTree(d)
+	if tr.Nodes["top"].OwnTokensUsed.Int64() != 700 || tr.Left(tr.Nodes["top"], "tokens").Int64() != 190 {
+		t.Fatalf("own %v left %v", tr.Nodes["top"].OwnTokensUsed, tr.Left(tr.Nodes["top"], "tokens"))
 	}
 }

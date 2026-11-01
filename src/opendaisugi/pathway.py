@@ -65,6 +65,11 @@ class CompiledPathway(BaseModel):
     # non-empty list makes this a *typed skill* whose holes are bound then
     # re-verified at reuse (Phase B4). Defaults empty so pre-B3 rows load frozen.
     parameters: list[PathwayParameter] = Field(default_factory=list)
+    # Distilled from a cluster that holds work a fenced pane caused (a trace
+    # with a fenced origin, or one whose origin could not be read): such a
+    # pathway runs only under a fence (security condition 3). Sparse: dumped
+    # only when true, so every other pathway, store and bundle is as before.
+    fenced_only: bool = Field(default=False, exclude_if=lambda v: not v)
 
 
 class PathwayMatch(BaseModel):

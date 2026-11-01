@@ -1,6 +1,6 @@
-"""A file protocol between the gate process and a present operator.
+"""A file protocol between the warden process and a present operator.
 
-The gate never waits for a human who is not there: presence is a heartbeat
+The warden never waits for a human who is not there: presence is a heartbeat
 file with a live pid. An ask is a file; an answer is a file; a proposal
 ("remember this") is a file nobody applies automatically. Every path in this
 module fails toward deny: no operator, no answer, malformed answer, a
@@ -18,10 +18,10 @@ unbounded and a stale leftover can't resurface if a ``tool_use_id`` is
 reused. The nonce correlates an answer to one specific ask instance — it is
 not an authentication check; the real trust boundary is filesystem write
 access to this private (0700) directory tree, same as everywhere else in the
-gate's state.
+warden's state.
 
 GR-R-10: the channel is read and written through no link. ``operator.json``,
-``asks/`` and ``answers/`` are opened as the gate opens the rest of its state
+``asks/`` and ``answers/`` are opened as the warden opens the rest of its state
 (``_state_files``): the root and each directory with ``O_NOFOLLOW``, each
 file by its fd with the owner, link-count and mode checks, the mtime from
 the same fd. A file is written under a temp name and renamed inside its
@@ -76,7 +76,7 @@ def _read(
 ) -> tuple[dict[str, Any] | None, float | None, bool]:
     """(body, mtime, refused) for ``<root>/<dirs>/<name>``, read through the
     checked open. Missing is (None, None, False); a refusal is (None, None,
-    True) and leaves the gate's note."""
+    True) and leaves the warden's note."""
     fd, refusal = probe_state_file(root, dirs, name)
     if fd is None:
         return None, None, refusal is not None
@@ -90,9 +90,9 @@ def _write(root: Path, dirs: tuple[str, ...], name: str, body: dict[str, Any]) -
 
 
 def channel_ok(root: Path) -> bool:
-    """False when ``asks/`` or ``answers/`` exists and the gate refuses it
+    """False when ``asks/`` or ``answers/`` exists and the warden refuses it
     (a link, another user's, writable by others). Missing is fine: the
-    first ask makes them. The refusal leaves the gate's note."""
+    first ask makes them. The refusal leaves the warden's note."""
     for sub in (ASKS, ANSWERS):
         fds, why = probe_state_dirs(root, (sub,))
         for f in fds or []:
@@ -142,7 +142,7 @@ def _sweep_expired(root: Path, *, now: float) -> None:
     channel's only janitor — nothing else visits this directory on a
     schedule, and either kind of leftover would otherwise sit there
     forever: an ask that timed out without ever being consumed by its own
-    ``wait_answer`` call (e.g. the gate process died mid-wait), or an
+    ``wait_answer`` call (e.g. the warden process died mid-wait), or an
     answer that outlived its ask (``wait_answer`` retired the ask a moment
     before a late ``answer()`` write landed). An orphaned answer is worse
     than inert clutter — unlike an ask it carries no deadline of its own,
@@ -205,7 +205,7 @@ def _entry_exists(dir_fd: int, name: str) -> bool:
 
 def _drop(root: Path, sub: str, name: str) -> None:
     """Remove ``<root>/<sub>/<name>`` through the directory fd. A directory
-    the gate refuses is left alone: nothing is removed through a link."""
+    the warden refuses is left alone: nothing is removed through a link."""
     try:
         unlink_state_file(root, (sub,), name)
     except StateWriteRefused:
@@ -463,7 +463,7 @@ def propose(
     body: dict[str, Any],
     clock: Callable[[], float] = time.time,
 ) -> Path:
-    """Record a proposed envelope edit. Nothing applies it; `daisugi gate proposals` lists them."""
+    """Record a proposed envelope edit. Nothing applies it; `daisugi warden proposals` lists them."""
     from opendaisugi.session_tree import new_id
 
     pid = new_id()
@@ -480,3 +480,159 @@ def propose(
             **body,
         },
     )
+
+
+# --- a refused command, proposed to the owner -----------------
+#
+# A standing rule refuses a call in every mode, and the refusal says a pane
+# can propose. The proposal is a file: ``proposals/<id>.json`` holds the
+# exact command (or path), the tool, the cwd, the asking session and pane,
+# and the rule. The owner allows it with ``daisugi warden approve <id>``, or
+# from coppice (the agent allow verb with the id, or the phone), each of
+# which writes ``approvals/<id>.json``. The warden honors an approval once,
+# for the one call whose tool, cwd, session and text are the same, and
+# removes it as it reads it. The id is a hash of those four, so the same
+# call refused again keeps one proposal, and every port names it alike.
+
+APPROVALS = "approvals"
+COMMAND_KIND = "command"
+COMMAND_TTL_S = 86400.0
+_COMMAND_ID = re.compile(r"cmd-[0-9a-f]{16}")
+
+
+def command_place(cwd: str, line: str) -> str:
+    """The folder a line runs in, for its id. A line whose
+    first step is cd to an absolute path, then &&, runs there whatever
+    folder it starts from. Any other line, or a path with anything the
+    shell would expand, keeps cwd."""
+    rest = line.lstrip(" \t")
+    if not rest.startswith("cd") or len(rest) < 3 or rest[2] not in " \t":
+        return cwd
+    rest = rest[2:].lstrip(" \t")
+    if rest[:1] in ("'", '"'):
+        q = rest[0]
+        end = rest.find(q, 1)
+        if end < 0:
+            return cwd
+        path, rest = rest[1:end], rest[end + 1 :]
+        if q == '"' and any(c in path for c in "$`\\!"):
+            return cwd
+    else:
+        end = next((i for i, c in enumerate(rest) if c in " \t;&|<>()"), -1)
+        if end < 0:
+            return cwd
+        path, rest = rest[:end], rest[end:]
+        if any(c in path for c in "$`\\'\"*?[]{}~!"):
+            return cwd
+    if not path.startswith("/"):
+        return cwd
+    rest = rest.lstrip(" \t")
+    if not rest.startswith("&&") or rest.startswith("&&&"):
+        return cwd
+    return path
+
+
+def command_id(kind: object, cwd: object, session_id: object, detail: object) -> str | None:
+    """The proposal id of one call, or None when the call has no text to
+    approve (an MCP call) or a part is not text. kind is "shell" for every
+    command tool and the tool's name otherwise; the place is
+    command_place(cwd, detail). So an approval matches what the owner saw,
+    whatever tool or starting folder runs the line again."""
+    import hashlib
+
+    parts = [kind, cwd or "", session_id or "", detail]
+    if not detail or not all(isinstance(p, str) for p in parts):
+        return None
+    parts[1] = command_place(parts[1], parts[3])  # type: ignore[arg-type]
+    try:
+        raw = "\x00".join(parts).encode("utf-8")  # type: ignore[arg-type]
+    except UnicodeEncodeError:
+        return None
+    return "cmd-" + hashlib.sha256(raw).hexdigest()[:16]
+
+
+def propose_command(
+    root: Path,
+    pid: str,
+    *,
+    tool_name: str,
+    cwd: str,
+    session_id: str,
+    detail: str,
+    rule: str,
+    pane: str | None,
+    clock: Callable[[], float] = time.time,
+) -> None:
+    """Write the proposal for one refused call. A refused proposals/ dir
+    takes none."""
+    now = clock()
+    body = {
+        "id": pid,
+        "kind": COMMAND_KIND,
+        "scope": "once",
+        "toolName": tool_name,
+        "cwd": cwd,
+        "sessionId": session_id,
+        "pane": pane,
+        "detail": detail,
+        "rule": rule,
+        "createdAt": now,
+        "expiresAt": now + COMMAND_TTL_S,
+    }
+    try:
+        _write(root, (PROPOSALS,), f"{pid}.json", body)
+    except StateWriteRefused:
+        pass
+
+
+def take_approval(
+    root: Path,
+    pid: str,
+    *,
+    tool_name: str,
+    cwd: str,
+    session_id: str,
+    detail: str,
+    now: float | None = None,
+) -> bool:
+    """True when the owner approved this one call. The approval is removed
+    as it is read, valid or not, so it is honored at most once."""
+    body, _, _ = _read(root, (APPROVALS,), f"{pid}.json")
+    if body is None:
+        return False
+    _drop(root, APPROVALS, f"{pid}.json")
+    t = time.time() if now is None else now
+    expires = body.get("expiresAt")
+    return (
+        body.get("id") == pid
+        and body.get("kind") == COMMAND_KIND
+        # The id holds the kind and the place; the card's tool and folder
+        # are what the first call had.
+        and body.get("sessionId") == session_id
+        and body.get("detail") == detail
+        and isinstance(expires, (int, float))
+        and not isinstance(expires, bool)
+        and expires > t
+    )
+
+
+def approve_command(
+    root: Path, pid: str, *, by: str = "local", clock: Callable[[], float] = time.time
+) -> str | None:
+    """The owner's approval of one proposed call: None once it is written,
+    else the sentence that says why not."""
+    if not _COMMAND_ID.fullmatch(pid):
+        return f"{pid!r} is not a command proposal id (cmd- and 16 hex digits)"
+    body, _, refused = _read(root, (PROPOSALS,), f"{pid}.json")
+    if body is None:
+        if refused:
+            return "the warden refuses its proposals folder"
+        return f"no proposal {pid}. Run: daisugi warden proposals"
+    expires = body.get("expiresAt")
+    if body.get("kind") != COMMAND_KIND or body.get("id") != pid:
+        return f"{pid} is not a command proposal"
+    if not isinstance(expires, (int, float)) or isinstance(expires, bool) or expires <= clock():
+        return f"proposal {pid} has expired. Run the command again to propose it again."
+    _write(root, (APPROVALS,), f"{pid}.json", {**body, "approvedAt": clock(), "approvedBy": by})
+    _drop(root, PROPOSALS, f"{pid}.json")
+    return None

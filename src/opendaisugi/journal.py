@@ -47,6 +47,31 @@ class TraceRecord:
     envelope: Envelope
     plan: ActionPlan
     result: VerificationResult
+    # Who caused the trace, when it was not this box's own unfenced work:
+    # {"fenced": true, "pane": "<id>"} for a run the resident service made
+    # for a fenced pane (security condition 3). None on every other trace.
+    origin: dict | None = None
+    # The run's context (workspace, lead, venture, lead_memory_dir, home,
+    # date) for a converted capture whose session recorded one: paths and a
+    # label, kept in this local journal only (context_params). None on
+    # every other trace.
+    context: dict | None = None
+
+
+def is_fenced_origin(origin: object) -> bool:
+    """Whether a trace's origin marks it as fenced work. Fail closed: any
+    origin that does not say ``"fenced": false`` counts as fenced."""
+    if origin is None:
+        return False
+    return not (isinstance(origin, dict) and origin.get("fenced") is False)
+
+
+def _context_of(raw: object) -> dict | None:
+    """A trace body's context, its string values only; None for any other
+    shape (lifting then leaves the trace as it is)."""
+    if not isinstance(raw, dict):
+        return None
+    return {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, str)} or None
 
 
 class DistillableTrace(BaseModel):
@@ -255,6 +280,11 @@ class Journal:
         self._traces_dir = self._journal_dir / "traces"
         self._db_path = self._journal_dir / "index.db"
 
+        from opendaisugi.datahome import make_private_dirs
+
+        # The data folder, when made here, is 0700; the folders inside it
+        # keep the default mode.
+        make_private_dirs(self.data_dir)
         self._traces_dir.mkdir(parents=True, exist_ok=True)
         self._con = sqlite3.connect(
             self._db_path,
@@ -336,6 +366,16 @@ class Journal:
         ).fetchone()
         return row is not None
 
+    def converted_task(self, session_id: str) -> str | None:
+        """The task of the trace a captured session was last converted to,
+        or None when it was not converted (or that trace is gone)."""
+        row = self._con.execute(
+            "SELECT t.task FROM hook_conversions c JOIN traces t ON t.id = c.trace_id "
+            "WHERE c.session_id = ? LIMIT 1",
+            (session_id,),
+        ).fetchone()
+        return row[0] if row is not None else None
+
     def mark_session_converted(
         self,
         session_id: str,
@@ -374,8 +414,11 @@ class Journal:
         result: VerificationResult,
         trace_id: str | None = None,
         created_at: str | None = None,
+        origin: dict | None = None,
+        context: dict | None = None,
     ) -> str:
-        """Append a trace. Returns the trace id.
+        """Append a trace. Returns the trace id. ``context`` is written only
+        when given (see TraceRecord.context).
 
         ``trace_id`` and ``created_at`` are optional injection points for
         deterministic testing — callers normally omit them and let the
@@ -404,6 +447,13 @@ class Journal:
             "plan": plan.model_dump(mode="json"),
             "result": result.model_dump(mode="json"),
         }
+        if origin is not None:
+            # Only a marked trace carries the key: every other body is as before.
+            payload["origin"] = origin
+        if context is not None:
+            # Only a trace with a recorded context carries the key: every
+            # other body is as before.
+            payload["context"] = context
 
         yaml_path = self._traces_dir / f"{trace_id}.yaml"
 
@@ -501,7 +551,7 @@ class Journal:
         A **failed run** (``run_status='failed'``) is excluded even when its
         plan verified: the outcome wasn't successful, so we don't learn it.
         Refusals (imports with ``ok=0``) are excluded here; reuse re-verifies
-        against the caller's envelope regardless, so this gate is about learning
+        against the caller's envelope regardless, so this warden is about learning
         quality, not safety.
 
         Reads the SQLite index only — does not load YAML bodies.
@@ -592,6 +642,8 @@ class Journal:
             envelope=Envelope(**raw["envelope"]),
             plan=ActionPlan(**raw["plan"]),
             result=VerificationResult(**raw["result"]),
+            origin=raw.get("origin"),
+            context=_context_of(raw.get("context")),
         )
 
     def write_refinement(
@@ -688,8 +740,10 @@ class Journal:
         plan: ActionPlan,
         trace_id: str | None = None,
         created_at: str | None = None,
+        origin: dict | None = None,
     ) -> str:
-        """Append a RunSession trace. Returns the trace id."""
+        """Append a RunSession trace. Returns the trace id. ``origin`` is
+        written only when given (see TraceRecord.origin)."""
         from dataclasses import asdict
 
         if created_at is None:
@@ -723,6 +777,8 @@ class Journal:
             "result": session.verification.model_dump(mode="json"),
             "run": session_dict,
         }
+        if origin is not None:
+            payload["origin"] = origin
 
         failed_step_id = next(
             (s.step_id for s in session.steps if s.status == "failed"),
@@ -773,6 +829,79 @@ class Journal:
                 pass
             raise
 
+        return trace_id
+
+    def log_job(
+        self,
+        *,
+        job: str,
+        run: dict,
+        envelope: Envelope,
+        plan: ActionPlan,
+        result: VerificationResult,
+        origin: dict,
+        trace_id: str | None = None,
+        created_at: str | None = None,
+    ) -> str:
+        """Write the one trace of a job's run. Returns the trace id.
+
+        ``run`` is the run's record: its id, date and status, and one entry
+        per step with hashes, never text. The body carries ``job`` (the
+        job's name), ``job_run`` and ``origin``. A run that waited for an
+        answer and went on is written again under the same ``trace_id``, so
+        a run has one trace.
+
+        The index row's ``run_status`` is ``job``. The distiller takes rows
+        whose status is ``succeeded`` or empty, so it leaves a job's trace
+        alone: a job's runs belong together by the job's name, not by the
+        shape of their steps.
+        """
+        if created_at is None:
+            created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if trace_id is None:
+            trace_id = f"{created_at[:10]}-{uuid4().hex[:8]}"
+        if not _TRACE_ID_RE.match(trace_id):
+            raise ValueError(
+                f"Invalid trace_id {trace_id!r}: must contain only "
+                f"alphanumeric characters, hyphens, underscores, and dots"
+            )
+        payload = {
+            "id": trace_id,
+            "created_at": created_at,
+            "task": f"job {job}",
+            "envelope": envelope.model_dump(mode="json"),
+            "plan": plan.model_dump(mode="json"),
+            "result": result.model_dump(mode="json"),
+            "job": job,
+            "job_run": run,
+            "origin": origin,
+        }
+        steps = run.get("steps") or []
+        failed = next((s.get("step") for s in steps if s.get("status") == "failed"), None)
+        total_ms = sum(float(s.get("duration_ms") or 0.0) for s in steps)
+        ok = result.ok and run.get("status") in ("succeeded", "waiting")
+        # YAML before SQLite: see Journal.log() for the rationale.
+        (self._traces_dir / f"{trace_id}.yaml").write_text(yaml.safe_dump(payload, sort_keys=False))
+        self._con.execute(
+            "INSERT OR REPLACE INTO traces "
+            "(id, created_at, task, plan_id, envelope_id, ok, duration_ms, "
+            " violations_json, run_id, run_status, failed_step_id, total_duration_ms) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                trace_id,
+                created_at,
+                f"job {job}",
+                plan.id,
+                envelope.id,
+                1 if ok else 0,
+                result.duration_ms,
+                json.dumps([v.model_dump(mode="json") for v in result.violations]),
+                f"{job}/{run.get('id')}",
+                "job",
+                failed,
+                total_ms,
+            ),
+        )
         return trace_id
 
     def append_receipt(self, receipt: "Receipt") -> None:

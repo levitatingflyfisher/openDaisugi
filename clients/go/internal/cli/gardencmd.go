@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -259,8 +260,9 @@ func (e *Env) gardenerRun(args []string) error {
 	return nil
 }
 
-// readStamp is the last-run stamp as the oracle reads it: a float, or 0
-// when the file is absent or its text is not one.
+// readStamp is the last-run stamp as the oracle reads it: a finite float, or 0
+// when the file is absent, unreadable/non-UTF-8, non-finite, or unreasonably
+// future-skewed so a corrupt stamp never wedges scheduled auto-tend.
 func readStamp(path string) (float64, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -270,11 +272,11 @@ func readStamp(path string) (float64, error) {
 		return 0, err
 	}
 	if !utf8.Valid(raw) {
-		return 0, errors.New("UnicodeDecodeError: the stamp file is not UTF-8")
+		return 0, nil
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\r", "\n")
 	f, ok := pmodel.FloatFromString(pystr.Strip(text))
-	if !ok {
+	if !ok || math.IsNaN(f) || math.IsInf(f, 0) || f > nowSeconds()+86400 {
 		return 0, nil
 	}
 	return f, nil

@@ -51,11 +51,24 @@ func (s *Server) Restore() error {
 		return fmt.Errorf(
 			"cannot restore while %d panes are live. Restore must run before any pane starts.", live)
 	}
+	// No pane of this server is live yet, so every pane scope with its
+	// tag is left over from the server before it. End them before any
+	// session is started again.
+	if n := s.sweepScopes(); n > 0 {
+		s.Note(fmt.Sprintf("The server before this one left %d pane scopes running. They are ended.", n), "")
+	}
 	// No agent of an earlier run is live, so each starts enforcing (F11-R-4).
 	s.clearAllModeMarkers()
 	path := layoutPath(s.cfg.DataDir)
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return nil
+	}
+	// The last write of the layout is the nearest thing to the time the
+	// server before this one stopped.
+	if fi, err := os.Stat(path); err == nil {
+		s.recoverMu.Lock()
+		s.lastSeen = fi.ModTime()
+		s.recoverMu.Unlock()
 	}
 	tree, err := layout.Load(path)
 	if err != nil {
@@ -129,6 +142,10 @@ func (s *Server) Restore() error {
 				"%s had no recorded harness session, so its outcome is unknown.", rec.ID))
 		}
 	}
+	// The prompts that waited when the last server stopped, and the
+	// messages it held at a permission prompt.
+	s.loadParked()
+	s.loadHeld()
 	s.mu.Lock()
 	s.restore = rep
 	s.mu.Unlock()
@@ -163,7 +180,10 @@ func (s *Server) Restore() error {
 // Tree.ClosePane, for the same reason.
 func (s *Server) markRestored(rec layout.Pane, st, detail string) {
 	_ = s.tree.ClosePane(rec.ID, rec.ExitCode, s.clock().Unix())
-	s.tree.DropForeman(rec.ID)
+	// The record was live when the last server stopped: that, and not an
+	// exit of its own, is why it is ended. StartRecovery reads the word.
+	_ = s.tree.UpdatePane(rec.ID, func(p *layout.Pane) { p.EndedBy = layout.EndedByServer })
+	s.tree.DropSteward(rec.ID)
 	id := rec.ID
 	s.mu.Lock()
 	if s.restored == nil {

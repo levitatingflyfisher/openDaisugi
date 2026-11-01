@@ -52,12 +52,33 @@ def _ghostty_prefix() -> Path:
     prefix = os.environ.get("COPPICE_GHOSTTY_PREFIX")
     if prefix:
         return Path(prefix)
-    # The rule of internal/toolchain.GhosttyPrefix.
-    legacy = Path.home() / ".local" / "ghostty-vt"
-    if (legacy / "share" / "pkgconfig" / "libghostty-vt-static.pc").exists():
-        return legacy
-    data = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(data) / "opendaisugi" / "ghostty-vt"
+    # The rule of internal/toolchain.GhosttyPrefix: the native prefix when
+    # it holds the library, else the cache dir; never the data dir the
+    # warden guards.
+    native_sh = os.environ.get("COPPICE_NATIVE_SH") or str(
+        REPO_ROOT / "clients" / "go" / "scripts" / "native.sh"
+    )
+    try:
+        # native.sh prints its prefix only with the pinned zig on PATH.
+        pinned = subprocess.run(  # noqa: S603 - the checkout's own script
+            [str(COPPICE_DIR / "scripts" / "toolchain.sh"), "--print-path"],
+            capture_output=True, text=True, timeout=30, check=True,
+        ).stdout.strip()  # fmt: skip
+        env = {**os.environ, "PATH": f"{pinned}:{os.environ.get('PATH', '')}"}
+        out = subprocess.run(  # noqa: S603 - the checkout's own script
+            [native_sh, "--print-prefix"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+            env=env,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    if out and (Path(out) / "share" / "pkgconfig" / "libghostty-vt-static.pc").exists():
+        return Path(out)
+    cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(cache) / "opendaisugi" / "ghostty-vt"
 
 
 def toolchain_skip_reason() -> str | None:
@@ -109,7 +130,12 @@ def coppice_binary() -> BuildResult:
 
 
 def _run_cli(
-    binary: Path, socket_path: Path, data_dir: Path, *args: str, allow_autostart: bool = False
+    binary: Path,
+    socket_path: Path,
+    data_dir: Path,
+    *args: str,
+    allow_autostart: bool = False,
+    extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess:
     """One coppice CLI call against the sandbox's own socket and data dir.
 
@@ -123,13 +149,14 @@ def _run_cli(
     env = dict(os.environ)
     # A pane.list row's stack.router comes from these two, which every pane
     # inherits from the server. A shape test must not change with whatever
-    # the person running the tests exported, such as a gateway install.
+    # the person running the tests exported, such as a router install.
     for key in ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"):
         env.pop(key, None)
     if allow_autostart:
         env.pop("COPPICE_NO_AUTOSTART", None)
     else:
         env["COPPICE_NO_AUTOSTART"] = "1"
+    env.update(extra_env or {})
     return subprocess.run(
         [str(binary), "--socket", str(socket_path), "--data-dir", str(data_dir), *args],
         capture_output=True,
@@ -149,20 +176,32 @@ class CoppiceServer:
 
 
 @pytest.fixture(scope="module")
-def coppice_server(coppice_binary: BuildResult, tmp_path_factory):
+def coppice_server(coppice_binary: BuildResult, tmp_path_factory, request):
     """One real coppice-server per test module, on its own socket and data dir.
 
     Started and stopped through `_run_cli`'s own `allow_autostart=True`,
     which is scoped to exactly those two calls: it does not touch whatever
     COPPICE_NO_AUTOSTART the importing test module has set for its own
     tests, and does not set one of its own that could outlive this fixture.
+
+    A test module that needs more in the server's environment defines
+    `coppice_server_env(data_dir) -> dict`. Its answer is set for the start
+    alone, so it reaches the server and nothing else.
     """
     if coppice_binary.binary is None:
         pytest.skip(coppice_binary.reason)
     data_dir = tmp_path_factory.mktemp("coppice-sandbox")
     socket_path = data_dir / "server.sock"
+    hook = getattr(request.module, "coppice_server_env", None)
+    extra_env = hook(data_dir) if hook is not None else {}
     proc = _run_cli(
-        coppice_binary.binary, socket_path, data_dir, "server", "start", allow_autostart=True
+        coppice_binary.binary,
+        socket_path,
+        data_dir,
+        "server",
+        "start",
+        allow_autostart=True,
+        extra_env=extra_env,
     )
     if proc.returncode != 0:
         pytest.skip(f"the sandboxed coppice server would not start: {proc.stderr.strip()}")
@@ -248,10 +287,15 @@ def _raw_call(socket_path: Path, cmd: str, **fields) -> dict:
 def _normalize_row(row: dict) -> dict:
     """Replace this box's own path with a placeholder, so a committed
     fixture is the same on every machine and names nothing about the one
-    that recorded it. Only `cwd` ever carries a real path today."""
+    that recorded it. `cwd` and `venture_dir` carry a real path."""
     row = dict(row)
     if "cwd" in row:
         row["cwd"] = _PLACEHOLDER_CWD
+    # The venture is named from the pane's folder: its dir is the same
+    # kind of path, and its name the folder's.
+    if "venture_dir" in row:
+        row["venture_dir"] = _PLACEHOLDER_CWD
+        row["venture"] = "pane"
     return row
 
 
@@ -380,7 +424,7 @@ def record_reported_pane_list_fixture(server: CoppiceServer) -> dict:
                 "harness": "claude-code",
                 "pane": pane_id,
                 "state": "blocked",
-                "source": "gate",
+                "source": "warden",
                 "ask": {"id": "a1", "tool": "Bash", "summary": "rm -rf", "deadline": 9999999999.5},
                 "detail": "needs an answer",
             },

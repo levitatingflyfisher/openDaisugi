@@ -1,7 +1,7 @@
-// Package fenceruns is fence_runs.py: what the resident gate trusts about a
+// Package fenceruns is fence_runs.py: what the resident warden trusts about a
 // caller, and what it never takes from a request (FN-R-21).
 //
-// The resident gate runs outside the fence and makes every write. So it
+// The resident warden runs outside the fence and makes every write. So it
 // takes no path from a request: its root and captures root are fixed when
 // it starts. A resident call's session id must be plain. A checkpoint is
 // taken only inside the workspace of the fence run above the caller:
@@ -28,27 +28,27 @@ import (
 	"daisugi-verify/internal/statefile"
 )
 
-// RunsDir is the directory under the gate root that holds the records.
+// RunsDir is the directory under the warden root that holds the records.
 const RunsDir = "fence-runs"
 
 const maxDepth = 64
 
 // The refusals, word for word as fence_runs.py has them.
 const (
-	SessionRefusal = "the resident gate takes a session id only when it matches [A-Za-z0-9._-]{1,128}, " +
+	SessionRefusal = "the resident warden takes a session id only when it matches [A-Za-z0-9._-]{1,128}, " +
 		"so it denies this call"
-	PathRefusal = "the resident gate takes no path from a request: its root and captures root are " +
+	PathRefusal = "the resident warden takes no path from a request: its root and captures root are " +
 		"fixed when it starts. Drop --root and --captures-root from the request"
-	NoWorkspaceRefusal = "the resident gate takes a checkpoint only inside the workspace a fence run bound, " +
+	NoWorkspaceRefusal = "the resident warden takes a checkpoint only inside the workspace a fence run bound, " +
 		"and this caller runs under no fence run, so it denies this call"
 	OutsideRefusal = "the checkpoint cwd is not inside the workspace this caller's fence run bound, " +
-		"so the resident gate denies this call"
+		"so the resident warden denies this call"
 	// FencedCheckpointRefusal is FENCED_CHECKPOINT_REFUSAL (FN-R-36): the
 	// unfenced server never runs git for a fenced session.
 	FencedCheckpointRefusal = "checkpoints are off inside the fence"
 	GitDirRefusal           = "the workspace's git dir is not a plain directory inside the workspace this caller's " +
 		"fence run bound (a gitfile, a link, a common dir, or objects or refs that lead out), " +
-		"so the resident gate denies this call"
+		"so the resident warden denies this call"
 )
 
 // TranscriptCap is the largest transcript a resident checkpoint reads.
@@ -132,6 +132,17 @@ func ProcStart(pid int) string {
 	return ""
 }
 
+// BootID is the kernel's boot id, or "". A pid and a start time in clock
+// ticks can repeat after a reboot, so a record from an earlier boot never
+// matches.
+func BootID() string {
+	b, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
 func parent(pid int) int {
 	if f := statFields(pid); len(f) > 1 {
 		if n, err := strconv.Atoi(f[1]); err == nil {
@@ -144,14 +155,19 @@ func parent(pid int) int {
 type record struct {
 	Pid       *int    `json:"pid"`
 	Start     *string `json:"start"`
+	Boot      *string `json:"boot"`
 	Workspace *string `json:"workspace"`
+	// HerdrPane is any value: one that is not a string binds no pane and
+	// leaves the rest of the record as it is, as in Python.
+	HerdrPane any `json:"herdr_pane"`
 }
 
-// BoundWorkspace is bound_workspace: the workspace of the fence run the
-// caller pid runs under, or "".
-func BoundWorkspace(root string, peer *int) string {
+// boundRecord is _bound_record: the record of the fence run the caller
+// pid runs under, or nil. A record binds only when its pid, start time
+// and boot id match a live process above the caller.
+func boundRecord(root string, peer *int) *record {
 	if peer == nil {
-		return ""
+		return nil
 	}
 	pid := *peer
 	for i := 0; i < maxDepth && pid > 1; i++ {
@@ -160,24 +176,67 @@ func BoundWorkspace(root string, peer *int) string {
 			var rec record
 			if json.Unmarshal(raw, &rec) == nil && rec.Pid != nil && *rec.Pid == pid &&
 				rec.Start != nil && *rec.Start == ProcStart(pid) &&
+				rec.Boot != nil && *rec.Boot != "" && *rec.Boot == BootID() &&
 				rec.Workspace != nil && filepath.IsAbs(*rec.Workspace) {
-				return *rec.Workspace
+				return &rec
 			}
 		}
 		pid = parent(pid)
 	}
+	return nil
+}
+
+// BoundWorkspace is bound_workspace: the workspace of the fence run the
+// caller pid runs under, or "".
+func BoundWorkspace(root string, peer *int) string {
+	if rec := boundRecord(root, peer); rec != nil {
+		return *rec.Workspace
+	}
 	return ""
 }
 
+// BoundHerdrPane is bound_herdr_pane: the herdr pane the caller's fence
+// run started in, or "". The fence reads it from its own environment,
+// outside the fence, so no fenced process can choose it.
+func BoundHerdrPane(root string, peer *int) string {
+	if rec := boundRecord(root, peer); rec != nil {
+		if p, ok := rec.HerdrPane.(string); ok {
+			return p
+		}
+	}
+	return ""
+}
+
+// CallerHerdrPane is caller_herdr_pane: the herdr pane the resident
+// warden's own facts for this caller go to. A caller under a fence run
+// gets the pane its run recorded, or nil: the pane its request claims is
+// ignored, so a fenced agent cannot send facts to another pane. A caller
+// under no fence run keeps its claim.
+func CallerHerdrPane(root string, peer *int, claimed *string) *string {
+	rec := boundRecord(root, peer)
+	if rec == nil {
+		return claimed
+	}
+	if p, ok := rec.HerdrPane.(string); ok && p != "" {
+		return &p
+	}
+	return nil
+}
+
 // Register writes the fence run record for pid: the fence calls it outside
-// the fence, before the ruleset. Records of pids that are gone are swept.
-func Register(root string, pid int, workspace string) error {
+// the fence, before the ruleset. herdrPane is the herdr pane the fence
+// started in, or "". Records of pids that are gone are swept.
+func Register(root string, pid int, workspace, herdrPane string) error {
 	ws, err := filepath.EvalSymlinks(workspace)
 	if err != nil {
 		ws = filepath.Clean(workspace)
 	}
 	sweep(root)
-	b, _ := json.Marshal(map[string]any{"pid": pid, "start": ProcStart(pid), "workspace": ws})
+	rec := map[string]any{"pid": pid, "start": ProcStart(pid), "boot": BootID(), "workspace": ws}
+	if herdrPane != "" {
+		rec["herdr_pane"] = herdrPane
+	}
+	b, _ := json.Marshal(rec)
 	_, err = statefile.WriteFile(root, []string{RunsDir}, strconv.Itoa(pid)+".json", string(b), true)
 	return err
 }

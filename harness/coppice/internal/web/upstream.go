@@ -141,6 +141,13 @@ func Call(ctx context.Context, d Dialer, req map[string]any) (map[string]any, er
 		return nil, err
 	}
 	defer s.Close()
+	return callOn(ctx, s, req)
+}
+
+// callOn runs one request on a connection that is already open and
+// returns the reply that echoes its id. A caller that must say who it is
+// first sends its hello on the same connection.
+func callOn(ctx context.Context, s *Session, req map[string]any) (map[string]any, error) {
 	id := "api-" + strconv.FormatUint(callSeq.Add(1), 10)
 	out := make(map[string]any, len(req)+1)
 	for k, v := range req {

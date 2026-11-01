@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # clients/go/scripts/native.sh
 # Builds the C and C++ libraries openDaisugi's Go binaries link statically:
-# Z3, the tree-sitter runtime and the tree-sitter-bash grammar for the gate,
+# Z3, the tree-sitter runtime and the tree-sitter-bash grammar for the warden,
 # and libghostty-vt for coppice. No sudo, no /tmp.
 #
 #   clients/go/scripts/native.sh                 # build (once) and link this checkout
@@ -53,7 +53,7 @@
 # stamp is this script's and every file matches the manifest; otherwise the
 # script stops and says how to rebuild. The script then points
 # clients/go/.native at the prefix (a git-ignored symlink), which is where
-# the gate's cgo flags look; coppice finds libghostty-vt through
+# the warden's cgo flags look; coppice finds libghostty-vt through
 # share/pkgconfig (scripts/install.sh sets PKG_CONFIG_PATH).
 set -euo pipefail
 
@@ -171,21 +171,25 @@ moonshine=0
 parakeet=0
 mujoco=0
 onnxruntime=0
-case "${1:-}" in
-  --print-prefix) print_prefix=1 ;;
-  --print-key) print_key=1 ;;
-  --print-jobs) print_jobs=1 ;;
-  --moonshine) moonshine=1 ;;
-  --print-moonshine) moonshine=2 ;;
-  --parakeet) parakeet=1 ;;
-  --print-parakeet) parakeet=2 ;;
-  --mujoco) mujoco=1 ;;
-  --print-mujoco) mujoco=2 ;;
-  --onnxruntime) onnxruntime=1 ;;
-  --print-onnxruntime) onnxruntime=2 ;;
-  "") ;;
-  *) echo "usage: native.sh [--print-prefix | --print-key | --print-jobs | --moonshine | --print-moonshine | --parakeet | --print-parakeet | --mujoco | --print-mujoco | --onnxruntime | --print-onnxruntime]" >&2; exit 2 ;;
-esac
+no_ghostty=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --no-ghostty) no_ghostty=1 ;;
+    --print-prefix) print_prefix=1 ;;
+    --print-key) print_key=1 ;;
+    --print-jobs) print_jobs=1 ;;
+    --moonshine) moonshine=1 ;;
+    --print-moonshine) moonshine=2 ;;
+    --parakeet) parakeet=1 ;;
+    --print-parakeet) parakeet=2 ;;
+    --mujoco) mujoco=1 ;;
+    --print-mujoco) mujoco=2 ;;
+    --onnxruntime) onnxruntime=1 ;;
+    --print-onnxruntime) onnxruntime=2 ;;
+    *) echo "usage: native.sh [--no-ghostty] [--print-prefix | --print-key | --print-jobs | --moonshine | --print-moonshine | --parakeet | --print-parakeet | --mujoco | --print-mujoco | --onnxruntime | --print-onnxruntime]" >&2; exit 2 ;;
+  esac
+  shift
+done
 
 if [ "$print_jobs" -eq 1 ]; then
   echo "$jobs"
@@ -524,10 +528,14 @@ flags $PARAKEET_FLAGS_REV"
   exit 0
 fi
 
+ghostty_stamp="ghostty $GHOSTTY_COMMIT"
+if [ "$no_ghostty" -eq 1 ]; then
+  ghostty_stamp="ghostty none"
+fi
 stamp="z3 $Z3_SHA256
 tree-sitter $TS_SHA256
 tree-sitter-bash $TSB_SHA256
-ghostty $GHOSTTY_COMMIT
+$ghostty_stamp
 zig $ZIG_VERSION
 cc $("$cc" --version | head -n1)
 arch $(uname -m)
@@ -614,7 +622,7 @@ cmake --install "$work/z3-build" --prefix "$prefix"
 if [ -f "$prefix/lib64/libz3.a" ]; then
   cp "$prefix/lib64/libz3.a" "$prefix/lib/libz3.a"
 fi
-# zig c++ writes debug info even in Release; the gate does not need it.
+# zig c++ writes debug info even in Release; the warden does not need it.
 strip -g "$prefix/lib/libz3.a"
 # The cmake and pkg-config files name the prefix, and nothing links them.
 rm -rf "$prefix/lib64" "$prefix/lib/cmake" "$prefix/lib/pkgconfig"
@@ -652,23 +660,25 @@ cp "$core/include/tree_sitter/api.h" "$prefix/include/tree_sitter/api.h"
 
 # 4. libghostty-vt for coppice: ReleaseFast (a Debug build carries its
 #    sanitizer's source paths), baseline CPU, static. The .pc file finds
-#    the prefix from its own place, so it names no path.
-if [ ! -d "$work/ghostty/.git" ]; then
-  git clone --quiet --filter=blob:none --no-checkout "$GHOSTTY_REPO" "$work/ghostty"
-fi
-# A clone that already holds the commit (a package build fetches it ahead)
-# needs no network.
-git -C "$work/ghostty" cat-file -e "$GHOSTTY_COMMIT^{commit}" 2>/dev/null ||
-  git -C "$work/ghostty" fetch --quiet --depth 1 origin "$GHOSTTY_COMMIT"
-git -C "$work/ghostty" checkout --quiet --detach "$GHOSTTY_COMMIT"
-[ "$(git -C "$work/ghostty" rev-parse HEAD)" = "$GHOSTTY_COMMIT" ] || { echo "native.sh: ghostty is not at $GHOSTTY_COMMIT" >&2; exit 1; }
-rm -rf "$work/ghostty-out"
-(cd "$work/ghostty" && zig build -j"$jobs" -Demit-lib-vt -Doptimize=ReleaseFast -Dcpu=baseline --prefix "$work/ghostty-out")
-# Its debug info still names the build and zig cache paths; the Go link
-# with -s -w drops it, and check-paths.sh checks that it did.
-cp "$work/ghostty-out/lib/libghostty-vt.a" "$prefix/lib/libghostty-vt.a"
-cp -R "$work/ghostty-out/include/ghostty" "$prefix/include/ghostty"
-cat > "$prefix/share/pkgconfig/libghostty-vt-static.pc" <<'PC'
+#    the prefix from its own place, so it names no path. Skipped with
+#    --no-ghostty (core-only installs that build daisugi + sprig only).
+if [ "$no_ghostty" -eq 0 ]; then
+  if [ ! -d "$work/ghostty/.git" ]; then
+    git clone --quiet --filter=blob:none --no-checkout "$GHOSTTY_REPO" "$work/ghostty"
+  fi
+  # A clone that already holds the commit (a package build fetches it ahead)
+  # needs no network.
+  git -C "$work/ghostty" cat-file -e "$GHOSTTY_COMMIT^{commit}" 2>/dev/null ||
+    git -C "$work/ghostty" fetch --quiet --depth 1 origin "$GHOSTTY_COMMIT"
+  git -C "$work/ghostty" checkout --quiet --detach "$GHOSTTY_COMMIT"
+  [ "$(git -C "$work/ghostty" rev-parse HEAD)" = "$GHOSTTY_COMMIT" ] || { echo "native.sh: ghostty is not at $GHOSTTY_COMMIT" >&2; exit 1; }
+  rm -rf "$work/ghostty-out"
+  (cd "$work/ghostty" && zig build -j"$jobs" -Demit-lib-vt -Doptimize=ReleaseFast -Dcpu=baseline --prefix "$work/ghostty-out")
+  # Its debug info still names the build and zig cache paths; the Go link
+  # with -s -w drops it, and check-paths.sh checks that it did.
+  cp "$work/ghostty-out/lib/libghostty-vt.a" "$prefix/lib/libghostty-vt.a"
+  cp -R "$work/ghostty-out/include/ghostty" "$prefix/include/ghostty"
+  cat > "$prefix/share/pkgconfig/libghostty-vt-static.pc" <<'PC'
 prefix=${pcfiledir}/../..
 includedir=${prefix}/include
 libdir=${prefix}/lib
@@ -680,6 +690,7 @@ Version: 0.1.0-dev
 Cflags: -I${includedir}
 Libs: ${libdir}/libghostty-vt.a
 PC
+fi
 
 # 5. Record what was built, then point this checkout at the prefix. The
 #    build trees are removed; the fetched archives stay for a rebuild.

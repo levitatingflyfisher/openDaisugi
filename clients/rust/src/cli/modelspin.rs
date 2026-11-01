@@ -10,8 +10,8 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use super::{exit, parse_args, Env, Opt, Res};
-use crate::gate::py::text::{repr, upper};
-use crate::gate::pyjson::{dumps_indent, loads_strict, Object, Value};
+use crate::warden::py::text::{repr, upper};
+use crate::warden::pyjson::{dumps_indent, loads_strict, Object, Value};
 use crate::llm::http;
 use crate::netproxy;
 
@@ -31,7 +31,7 @@ fn hub_repo_invalid(repo: &str) -> Option<String> {
             "Repo id must be in the form 'repo_name' or 'namespace/repo_name': '{repo}'. Use `repo_type` argument if needed."
         ));
     }
-    let word = |c: char| c == '_' || crate::gate::py::text::is_alnum(c);
+    let word = |c: char| c == '_' || crate::warden::py::text::is_alnum(c);
     let part = |s: &str, max: usize| {
         let cs: Vec<char> = s.chars().collect();
         !cs.is_empty()
@@ -298,7 +298,7 @@ impl HubClient {
     /// One request. A connection that fails is httpcore's ConnectError,
     /// the first exception of Python's traceback.
     fn request(&self, method: &str, url: &str, extra: &[(&str, &str)]) -> Result<HubResp, HubErr> {
-        let mut headers = vec![("accept", "*/*".to_string()), ("user-agent", "opendaisugi".to_string())];
+        let mut headers = vec![("accept", "*/*".to_string()), ("user-agent", "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0".to_string())];
         if extra.iter().all(|(k, _)| !k.eq_ignore_ascii_case("accept-encoding")) {
             headers.push(("accept-encoding", "identity".to_string()));
         }
@@ -326,7 +326,7 @@ impl HubClient {
     fn download(&self, url: &str, out: &mut dyn std::io::Write) -> Result<(u16, Vec<(String, String)>, u64), HubErr> {
         let mut headers = vec![
             ("accept", "*/*".to_string()),
-            ("user-agent", "opendaisugi".to_string()),
+            ("user-agent", "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0".to_string()),
             ("accept-encoding", "identity".to_string()),
         ];
         if !self.token.is_empty() {

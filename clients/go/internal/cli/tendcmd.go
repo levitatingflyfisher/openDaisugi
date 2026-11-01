@@ -1,19 +1,24 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"daisugi-verify/allotment"
 	"daisugi-verify/internal/config"
 	"daisugi-verify/internal/distill"
 	"daisugi-verify/internal/embed/potion"
 	"daisugi-verify/internal/llm"
 	"daisugi-verify/internal/pathways"
+	"daisugi-verify/internal/pyjson"
 	"daisugi-verify/internal/pystr"
 	"daisugi-verify/internal/tracejournal"
+	"daisugi-verify/pando"
 )
 
 func (e *Env) lookup(k string) (string, bool) {
@@ -26,8 +31,16 @@ func (e *Env) potionEnv() potion.Env {
 }
 
 func (e *Env) llmClient() *llm.Client {
-	return llm.New(llm.Env{Getenv: e.lookup, Environ: e.Environ, Home: e.home, Stdout: e.Stdout, Stderr: e.Stderr,
+	c := llm.New(llm.Env{Getenv: e.lookup, Environ: e.Environ, Home: e.home, Stdout: e.Stdout, Stderr: e.Stderr,
 		LookPath: func(name string) (string, error) { return lookPath(name, e.env["PATH"]) }})
+	if cfg, err := e.allotmentConfig(); err == nil && cfg.Mode != allotment.ModeOff {
+		// The holder names this process: two commands at once are two
+		// claims, though they are one owner.
+		l := allotment.NewLeaser(e.allotmentClient(cfg, "daisugi"), allotment.Lead, fmt.Sprintf("daisugi-%d", os.Getpid()))
+		e.leasers = append(e.leasers, l)
+		c.Leaser = l
+	}
+	return c
 }
 
 // lookPath is shutil.which over a PATH value.
@@ -70,6 +83,9 @@ func (e *Env) tend(args []string) error {
 		{names: []string{"--min-traces"}, value: true, metavar: "INTEGER", help: "Minimum cluster size to distill."},
 		{names: []string{"--lookback-days"}, value: true, metavar: "INTEGER", help: "How far back to scan the journal."},
 		{names: []string{"--dry-run"}, help: "Run the pipeline but do not store pathways."},
+		{names: []string{"--explain-clusters"}, help: "Dry run: print each cluster's size, projects and cosine ranges; write nothing."},
+		{names: []string{"--compare-matchers"}, help: "With --explain-clusters: cluster again with each local meaning-based matcher; no download."},
+		{names: []string{"--json"}, help: "With --explain-clusters: machine-readable JSON output."},
 	}
 	p, err := parseArgs(args, opts, 0)
 	if err != nil {
@@ -88,6 +104,9 @@ func (e *Env) tend(args []string) error {
 	}
 	model := p.str("--model", "anthropic/claude-sonnet-4-20250514")
 	dataDir := p.str("--data-dir", e.dataHome())
+	if p.flag("--explain-clusters") || p.flag("--compare-matchers") {
+		return e.explainClusters(dataDir, model, minTraces, lookback, p.flag("--json"), p.flag("--compare-matchers"))
+	}
 	dry := p.flag("--dry-run")
 	rep, err := e.runTend(dataDir, model, minTraces, lookback, dry, nil)
 	if err != nil {
@@ -101,6 +120,262 @@ func (e *Env) tend(args []string) error {
 		e.out("  warning: %s\n", w)
 	}
 	return nil
+}
+
+// explainClusters is cli._explain_clusters, `tend --explain-clusters`:
+// the clusters tend would form, as numbers and project folder names only.
+// It runs tend's read-only checks, calls no model and writes nothing.
+// --compare-matchers (which implies it) clusters the same traces again
+// with today's matcher and each meaning-based one that runs here with no
+// download.
+func (e *Env) explainClusters(dataDir, model string, minTraces, lookback int64, asJSON, compare bool) error {
+	st, err := e.tendCheck(dataDir, model, minTraces, lookback, true, 0, nowSeconds())
+	var raised *raisedError
+	if errors.As(err, &raised) {
+		e.errf("%s\n", raised.msg)
+		e.raised = true
+		return exit(1)
+	}
+	if err != nil {
+		return err
+	}
+	d := &distill.Distiller{M: st.m, Opt: distill.Options{Model: model, MinTraces: minTraces, LookbackDays: lookback,
+		ValidationSplit: 0.6, StructureWeight: 0.5, LocalModel: e.modelIsLocal(model, dataDir), Home: pando.GateHome()}}
+	if st.m != nil {
+		d.Opt.Threshold = st.m.Threshold
+	}
+	// The trace bodies, read only, for the permissions each cluster keeps.
+	if _, err := os.Stat(filepath.Join(dataDir, "journal", "index.db")); err == nil {
+		j, err := tracejournal.OpenReadOnly(dataDir)
+		if err != nil {
+			return e.failPy("tend", err)
+		}
+		defer j.Close()
+		d.J = j
+		if err := d.Prepare(st.traces); err != nil {
+			return e.tendErr(err)
+		}
+	}
+	ex, err := d.ExplainClusters(st.traces)
+	if err != nil {
+		return e.failPy("tend", err)
+	}
+	var cmps []distill.Comparison
+	if compare && ex.Totals != nil {
+		today := "lexical"
+		if cfg, err := config.Load(filepath.Join(e.dataHome(), "config.yaml")); err == nil {
+			today = cfg.MatcherModel
+		}
+		keys := []string{today}
+		for _, k := range []string{"potion", "int8"} {
+			if k != today {
+				keys = append(keys, k)
+			}
+		}
+		cands := make([]distill.MatcherCandidate, len(keys))
+		for i, k := range keys {
+			cands[i] = e.localMatcher(k)
+		}
+		if cmps, err = d.CompareMatchers(st.traces, cands); err != nil {
+			return e.failPy("tend", err)
+		}
+	}
+	if asJSON {
+		e.out("%s\n", pyjson.DumpsIndent(explainJSON(ex, cmps, compare && ex.Totals != nil), 2, true))
+		return nil
+	}
+	for i, c := range ex.Clusters {
+		names := make([]string, len(c.Projects))
+		for k, p := range c.Projects {
+			names[k] = p
+			if p == "" {
+				names[k] = "(no project)"
+			}
+		}
+		line := fmt.Sprintf("cluster %d: projects=%s size=%d task min=%.3f median=%.3f max=%.3f",
+			i+1, strings.Join(names, ","), c.Size, c.Task.Min, c.Task.Median, c.Task.Max)
+		if c.Shape == nil {
+			line += " shape -"
+		} else {
+			line += fmt.Sprintf(" shape min=%.3f median=%.3f max=%.3f", c.Shape.Min, c.Shape.Median, c.Shape.Max)
+		}
+		kept, lifted := "-", "-"
+		if c.Permissions.Kept != nil {
+			kept = fmt.Sprint(*c.Permissions.Kept)
+		}
+		if c.Permissions.WithLifting != nil {
+			lifted = fmt.Sprint(*c.Permissions.WithLifting)
+		}
+		line += " permissions kept=" + kept + " lifted=" + lifted
+		e.out("%s\n", line)
+	}
+	if t := ex.Totals; t != nil {
+		e.out("total: %d cluster(s), %d trace(s), %d project(s), %d at or above min_traces=%d\n",
+			t.Clusters, t.Traces, t.Projects, t.Distillable, t.MinTraces)
+	}
+	num := func(x *float64) string {
+		if x == nil {
+			return "-"
+		}
+		return fmt.Sprintf("%.3f", *x)
+	}
+	for _, m := range cmps {
+		name := m.Matcher
+		if m.Today {
+			name += " (today)"
+		}
+		if !m.Available {
+			e.out("matcher %s: not available: %s\n", name, m.Reason)
+			continue
+		}
+		sizes := make([]string, len(m.Sizes))
+		for i, n := range m.Sizes {
+			sizes[i] = fmt.Sprint(n)
+		}
+		joined := strings.Join(sizes, ",")
+		if joined == "" {
+			joined = "-"
+		}
+		e.out("matcher %s: threshold=%.2f clusters=%d sizes=%s task median=%s shape median=%s %d at or above min_traces=%d\n",
+			name, *m.Threshold, *m.Clusters, joined, num(m.TaskMedian), num(m.ShapeMedian), *m.Distillable, minTraces)
+	}
+	for _, w := range ex.Warnings {
+		e.out("  warning: %s\n", w)
+	}
+	return nil
+}
+
+// The reasons a matcher is not available to the compare: _search's fixed
+// words, and one of this binary's own.
+const (
+	notCached   = "its model is not in the local cache"
+	notLoaded   = "its model could not be loaded"
+	otherPotion = "only the pinned potion model or a local directory is checked"
+	notBuilt    = "it is not a built embedder"
+	notCarried  = "this binary does not carry it"
+)
+
+// localMatcher is _search.local_embedder for this binary: the matcher key
+// names when it runs here with no download (potion from a local directory
+// or its cache only, never fetched), else why not.
+func (e *Env) localMatcher(key string) distill.MatcherCandidate {
+	c := distill.MatcherCandidate{Key: key}
+	if t, ok := matcherThresholds[key]; ok {
+		c.Threshold = &t
+	}
+	var emb pathways.Embedder
+	switch key {
+	case "lexical":
+		m, _ := pathways.SelectMatcher(key, e.potionEnv())
+		emb, _ = m.Embedder()
+	case "potion":
+		pe := e.potionEnv()
+		pe.NoFetch, pe.Notice = true, nil
+		id := potion.ResolveModel(pe.Lookup)
+		st, err := os.Stat(id)
+		isDir := err == nil && st.IsDir()
+		if !isDir && id != potion.DefaultModel {
+			c.Reason = otherPotion
+			return c
+		}
+		pm, err := potion.Open(id, pe)
+		if err != nil {
+			c.Reason = notCached
+			if isDir {
+				c.Reason = notLoaded
+			}
+			return c
+		}
+		emb = pm
+	case "int8", "all-MiniLM-L6-v2":
+		c.Reason = notCarried
+		return c
+	default:
+		c.Reason = notBuilt
+		return c
+	}
+	c.Encode = func(texts []string) ([][]float64, error) {
+		out := make([][]float64, len(texts))
+		for i, t := range texts {
+			out[i] = emb.Encode(t)
+		}
+		return out, nil
+	}
+	return c
+}
+
+// explainJSON is ClusterExplanation.model_dump(mode="json"); matchers is
+// null unless the compare ran.
+func explainJSON(ex distill.Explanation, cmps []distill.Comparison, compared bool) *pyjson.Object {
+	intOrNil := func(x *int) any {
+		if x == nil {
+			return nil
+		}
+		return *x
+	}
+	floatOrNil := func(x *float64) any {
+		if x == nil {
+			return nil
+		}
+		return *x
+	}
+	rng := func(r distill.CosineRange) *pyjson.Object {
+		return pyjson.NewObject().Set("min", r.Min).Set("median", r.Median).Set("max", r.Max)
+	}
+	clusters := make([]any, 0, len(ex.Clusters))
+	for _, c := range ex.Clusters {
+		names := make([]any, len(c.Projects))
+		for k, p := range c.Projects {
+			if p == "" {
+				names[k] = nil
+			} else {
+				names[k] = p
+			}
+		}
+		o := pyjson.NewObject().Set("projects", names)
+		o.Set("size", c.Size).Set("task", rng(c.Task))
+		if c.Shape == nil {
+			o.Set("shape", nil)
+		} else {
+			o.Set("shape", rng(*c.Shape))
+		}
+		o.Set("permissions", pyjson.NewObject().Set("kept", intOrNil(c.Permissions.Kept)).
+			Set("with_lifting", intOrNil(c.Permissions.WithLifting)))
+		clusters = append(clusters, o)
+	}
+	var totals any
+	if t := ex.Totals; t != nil {
+		totals = pyjson.NewObject().Set("clusters", t.Clusters).Set("traces", t.Traces).Set("projects", t.Projects).
+			Set("distillable", t.Distillable).Set("min_traces", int(t.MinTraces))
+	}
+	warnings := make([]any, len(ex.Warnings))
+	for i, w := range ex.Warnings {
+		warnings[i] = w
+	}
+	var matchers any
+	if compared {
+		ms := make([]any, len(cmps))
+		for i, m := range cmps {
+			var reason, sizes any
+			if m.Reason != "" {
+				reason = m.Reason
+			}
+			if m.Available {
+				xs := make([]any, len(m.Sizes))
+				for k, n := range m.Sizes {
+					xs[k] = n
+				}
+				sizes = xs
+			}
+			ms[i] = pyjson.NewObject().Set("matcher", m.Matcher).Set("today", m.Today).Set("available", m.Available).
+				Set("reason", reason).Set("threshold", floatOrNil(m.Threshold)).Set("clusters", intOrNil(m.Clusters)).
+				Set("sizes", sizes).Set("task_median", floatOrNil(m.TaskMedian)).
+				Set("shape_median", floatOrNil(m.ShapeMedian)).Set("distillable", intOrNil(m.Distillable))
+		}
+		matchers = ms
+	}
+	return pyjson.NewObject().Set("clusters", clusters).Set("totals", totals).Set("warnings", warnings).
+		Set("matchers", matchers)
 }
 
 // raisedError is an error Daisugi() raises before tend runs: the CLI
@@ -142,7 +417,14 @@ func identityOf(m *pathways.Matcher, key string) string {
 // re-embed, or enough traces to cluster.
 func (e *Env) tendCheck(dataDir, model string, minTraces, lookback int64, dry bool, extra int, started float64) (*tendState, error) {
 	const cmd = "tend"
-	cfg, cerr := config.Load(filepath.Join(e.dataHome(), "config.yaml"))
+	cfgPath := filepath.Join(e.dataHome(), "config.yaml")
+	if dataDir != "" {
+		cand := filepath.Join(dataDir, "config.yaml")
+		if _, err := os.Stat(cand); err == nil {
+			cfgPath = cand
+		}
+	}
+	cfg, cerr := config.Load(cfgPath)
 	if cerr != nil {
 		return nil, e.refuse(cmd, fmt.Errorf("the config file is not one this binary reads: %w", cerr))
 	}
@@ -236,7 +518,8 @@ func (e *Env) runTend(dataDir, model string, minTraces, lookback int64, dry bool
 	defer j.Close()
 	d := &distill.Distiller{J: j, M: st.m, LLM: st.client,
 		Opt: distill.Options{Model: model, MinTraces: minTraces, LookbackDays: lookback, ValidationSplit: 0.6,
-			StructureWeight: 0.5, Now: nowSeconds, Z3TimeoutMs: 500, Identity: st.identity}}
+			StructureWeight: 0.5, Now: nowSeconds, Z3TimeoutMs: 500, Identity: st.identity,
+			LocalModel: e.modelIsLocal(model, dataDir), Home: pando.GateHome()}}
 	if st.m != nil {
 		d.Opt.Threshold = st.m.Threshold
 	}
@@ -286,7 +569,7 @@ func (e *Env) afterWrites(cmd string, err error) error {
 func (e *Env) distillRepeats(args []string) error {
 	const cmd = "distill-repeats"
 	opts := []opt{
-		{names: []string{"--data-dir"}, value: true, metavar: "PATH", help: "Daisugi data directory (reads <data-dir>/gateway/turns.jsonl)."},
+		{names: []string{"--data-dir"}, value: true, metavar: "PATH", help: "Daisugi data directory (reads <data-dir>/router/turns.jsonl)."},
 		{names: []string{"--top"}, value: true, metavar: "INTEGER", help: "Maximum number of rows to print."},
 	}
 	p, err := parseArgs(args, opts, 0)
@@ -294,14 +577,14 @@ func (e *Env) distillRepeats(args []string) error {
 		return e.usage(cmd, err)
 	}
 	if p.help {
-		return e.cmdHelp(cmd, "", "Rank repeated gateway asks into a reuse worklist.", opts)
+		return e.cmdHelp(cmd, "", "Rank repeated router asks into a reuse worklist.", opts)
 	}
 	top, err := clickInt(p, "--top", 20)
 	if err != nil {
 		return e.usage(cmd, err)
 	}
 	dataDir := p.str("--data-dir", e.dataHome())
-	path := filepath.Join(dataDir, "gateway", "turns.jsonl")
+	path := filepath.Join(dataDir, "router", "turns.jsonl")
 	// Skipped lines are logged on the opendaisugi logger, which prints
 	// nothing by default.
 	turns, _, err := distill.LoadTurns(path)
@@ -309,7 +592,7 @@ func (e *Env) distillRepeats(args []string) error {
 		return e.tendErrAs(cmd, err)
 	}
 	if len(turns) == 0 {
-		e.out("no turns recorded yet — run `daisugi gateway` to start journaling.\n")
+		e.out("no turns recorded yet — run `daisugi router serve` to start journaling.\n")
 		return nil
 	}
 	signed := false
@@ -383,4 +666,20 @@ func (e *Env) tendErrAs(cmd string, err error) error {
 		return e.refuse(cmd, err)
 	}
 	return e.failPy(cmd, err)
+}
+
+// closeLeasers ends the claims of every leaser this command made: a lease
+// that lingers after its last call is for the next call of this process,
+// and the process is ending. Main calls it last.
+func (e *Env) closeLeasers() {
+	ls := e.leasers
+	e.leasers = nil
+	if len(ls) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, l := range ls {
+		l.Close(ctx)
+	}
 }

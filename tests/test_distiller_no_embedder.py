@@ -24,11 +24,23 @@ from opendaisugi.models import (
 from opendaisugi.pathway_store import PathwayStore
 
 
+@pytest.fixture(autouse=True)
+def _a_local_model(monkeypatch):
+    """These tests are about distilling, not about which model may see a
+    task: the tend's model counts as local (tests/test_model_locality.py
+    and test_pathway_model_view.py test that rule)."""
+    import opendaisugi.distiller as _dist
+
+    monkeypatch.setattr(_dist, "_model_is_local", lambda model, data_dir=None: True)
+
+
 def _write_success_trace(journal, task: str):
     env = Envelope(
         generated_by="test",
         task=task,
-        permissions=Permission(shell=True, shell_allowlist=["find"]),
+        permissions=Permission(
+            shell=True, shell_allowlist=["find"], file_read=["**"], file_write=["**"]
+        ),
     )
     plan = ActionPlan(
         source="t",

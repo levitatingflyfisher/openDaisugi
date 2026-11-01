@@ -23,6 +23,8 @@ type Run struct {
 	// FailedStepID is the first step whose status is "failed".
 	FailedStepID    *string
 	TotalDurationMs float64
+	// Origin is log_run's origin: written last in the body when not nil.
+	Origin *pyjson.Object
 }
 
 // RunBody is the YAML body log_run writes.
@@ -30,6 +32,9 @@ func RunBody(r Run, traceID, createdAt string) (string, error) {
 	payload := pyjson.NewObject().Set("id", traceID).Set("created_at", createdAt).Set("task", r.Task).
 		Set("envelope", JSONMode(r.Env)).Set("plan", JSONMode(r.Plan)).Set("result", r.Verification).
 		Set("run", r.Session)
+	if r.Origin != nil {
+		payload.Set("origin", r.Origin)
+	}
 	text, why := pyyaml.SafeDump(payload)
 	if why != nil {
 		return "", fmt.Errorf("%w: %s", ErrUnreadable, why.Why)

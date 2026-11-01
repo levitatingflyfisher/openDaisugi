@@ -971,6 +971,26 @@ pub fn quote_char(c: u8) -> String {
     }
 }
 
+/// Go 1.27's encoding/json quoteChar: decodes a UTF-8 rune when valid, else quotes the byte.
+pub fn quote_byte_or_rune(slice: &[u8]) -> String {
+    if slice.is_empty() {
+        return String::new();
+    }
+    let (r, n) = crate::gostr::decode_rune(slice);
+    if n == 1 && r == '\u{fffd}' && slice[0] >= 0x80 {
+        return quote_char(slice[0]);
+    }
+    match r {
+        '\'' => "'\\''".to_string(),
+        '"' => "'\"'".to_string(),
+        _ => {
+            let mut s = String::new();
+            push_escaped(&mut s, r);
+            format!("'{s}'")
+        }
+    }
+}
+
 /// The reason text of an io::Error, as Go writes the errno it carries.
 pub fn io_reason(e: &std::io::Error) -> String {
     match e.raw_os_error() {

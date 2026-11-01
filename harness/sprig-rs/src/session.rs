@@ -1,6 +1,6 @@
 //! The session tree: one append-only JSONL file per session, an id and a
 //! parentId on every entry, the head as the last write wins. The rows are
-//! the shape daisugi's gate writes on its own path.
+//! the shape daisugi's warden writes on its own path.
 
 use crate::json::{encode, jmap, jmap_any, Any, Map, J};
 use std::cell::RefCell;
@@ -343,7 +343,7 @@ pub fn head_path(path: &[u8]) -> Result<Vec<Entry>, Vec<u8>> {
 /// The model-facing history a resume rebuilds from the head path.
 pub fn history_from_entries(entries: &[Entry]) -> Vec<crate::agent::Message> {
     use crate::agent::Message;
-    use crate::gate::ToolCall;
+    use crate::warden::ToolCall;
     let str_at = |m: &Map, k: &str| match m.get(k) {
         Some(Any::Str(x)) => x.clone(),
         _ => String::new(),
@@ -478,7 +478,7 @@ mod tests {
         );
         assert!(l[3].contains("\"agentId\":null,\"agentType\":null,\"detail\":\"f\""));
         assert!(l[3].contains("\"input\":{\"path\":\"f\"},\"name\":\"read\""));
-        assert!(l[4].contains("\"answeredBy\":null,\"clause\":\"no\\ufffd\",\"counterexample\":{},\"decision\":\"deny\",\"envelopeId\":null"));
+        assert!(l[4].contains("\"answeredBy\":null,\"clause\":\"no\u{fffd}\",\"counterexample\":{},\"decision\":\"deny\",\"envelopeId\":null"));
         assert!(l[4].contains("\"latencyMs\":1.5,\"mode\":\"enforce\""));
         assert!(l[5].contains(&format!("\"summary\":\"{}\"", "x".repeat(400))));
         let back = SessionWriter::open(&dir, b"s1").unwrap();

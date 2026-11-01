@@ -45,7 +45,7 @@ Sizes in the 0.5B to 9B band that look cleanest for your rule: Gemma 4 E2B/E4B, 
 - Gemma 4: the HF API shows license apache-2.0, not gated [23]. The report says Apache 2.0 [24]. Press coverage dates the release to 2026-04-02 and calls it a break from the custom license [42]. I could not fetch Google's own blog post (404). Treat the date as secondary.
 - Gemma 4 sizes in the report: E2B, E4B, 12B, 26B-A4B, 31B. [24]
 - Gemini: Google DeepMind's page describes Gemini as its proprietary system and Gemma as its open line [43]. A search summary says Gemini has no downloadable weights and is reached by API only [44]. I found no primary Google statement saying "no open weights" in those words. Could not verify with a primary quote. Gemma cards say Gemma is "built from the same research and technology" as Gemini. That is shared research, not a Gemini-derived weight set. Gemma 3's report says its models are trained with distillation, and I did not find the teacher named. [19][20]
-- So "Gemini" in the owner's words most likely means Gemma. Gemma is Google, USA.
+- So "Gemini" in the brief most likely means Gemma. Gemma is Google, USA.
 
 ### 3. Meta Llama 3.2 1B/3B
 - License key terms [26]: a license from Meta is needed if the licensee's products exceed 700 million monthly active users. Distributors must show "Built with Llama" and a notice line. Derived AI models must start their name with "Llama". The Acceptable Use Policy applies. Meta can end the license on breach, and then you delete the materials.

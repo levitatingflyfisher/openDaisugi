@@ -17,7 +17,7 @@ const DefaultOpenAIBase = "https://api.openai.com/v1"
 
 // OpenAIModel drives a model over the OpenAI chat-completions wire, with
 // native function calling. Many servers speak it: OpenAI, Ollama,
-// llama.cpp, vLLM, and gateways in front of other providers. The gate is
+// llama.cpp, vLLM, and routers in front of other providers. The warden is
 // unchanged: every returned call still goes through the executor.
 type OpenAIModel struct {
 	APIKey    string // empty sends no Authorization header
@@ -34,12 +34,39 @@ type OpenAIModel struct {
 	SystemSet bool
 	// Extra are more tools (from MCP servers) the request offers after the
 	// wall's. With NoTools they are the only tools.
-	Extra  []MCPToolDef
+	Extra []MCPToolDef
+	// StrictPrefixAssert fails closed with ErrPrefixCacheDrift before sending
+	// an HTTP request if the static (model, system, tools) prefix SHA-256
+	// mutates between turns.
+	StrictPrefixAssert bool
+	// OnPrefixDrift, when non-nil, is called whenever a turn's static prefix
+	// SHA-256 differs from turn 1.
+	OnPrefixDrift func(turn uint64, baseline, current string)
+
+	prefix prefixGuard
 	httpDo func(*http.Request) (*http.Response, error) // overridable for tests
 }
 
+// PrefixTelemetry returns a snapshot of KV prefix-cache stability counters
+// recorded across turns of this OpenAIModel instance.
+func (m *OpenAIModel) PrefixTelemetry() PrefixCacheTelemetry { return m.prefix.snapshot() }
+
+// openaiWireModel strips a single openDaisugi HTTP wire prefix (openai/,
+// ollama/, ollama_chat/) from model so one profile model name works across
+// both `daisugi pando tend` and `sprig --wire openai`. Provider namespaces such
+// as google/... or meta-llama/... are preserved untouched; an explicit double
+// prefix (openai/openai/...) strips only the outer wire prefix.
+func openaiWireModel(model string) string {
+	for _, prefix := range []string{"openai/", "ollama/", "ollama_chat/"} {
+		if strings.HasPrefix(model, prefix) {
+			return strings.TrimPrefix(model, prefix)
+		}
+	}
+	return model
+}
+
 // ModelName is the model this backend asks for.
-func (m *OpenAIModel) ModelName() string { return m.Model }
+func (m *OpenAIModel) ModelName() string { return openaiWireModel(m.Model) }
 
 // HeldKey is the key this backend sends, for redaction.
 func (m *OpenAIModel) HeldKey() string { return m.APIKey }
@@ -49,7 +76,8 @@ func (m *OpenAIModel) HeldKey() string { return m.APIKey }
 // read. base is --base-url ("" for the default). A key is required only
 // for the default base; a local server gets no Authorization header.
 func NewOpenAIModel(key string, keySet bool, base, model string) (*OpenAIModel, error) {
-	if !keySet {
+	isDefaultBase := base == "" || strings.TrimRight(base, "/") == DefaultOpenAIBase
+	if !keySet && isDefaultBase {
 		key = os.Getenv("OPENAI_API_KEY")
 	}
 	if base == "" {
@@ -135,21 +163,13 @@ func openaiMessages(history []Message, system string) []map[string]any {
 	return msgs
 }
 
-func (m *OpenAIModel) requestBody(history []Message) []byte {
+func (m *OpenAIModel) prefixParts() (wireModel, system string, tools []map[string]any) {
 	wall := m.Tools
 	if len(wall) == 0 {
 		wall = AllToolNames
 	}
-	maxTokens := m.MaxTokens
-	if maxTokens == 0 {
-		maxTokens = 4096
-	}
-	req := map[string]any{
-		"model":      m.Model,
-		"max_tokens": maxTokens,
-		"messages":   openaiMessages(history, systemFor(wall, m.NoTools, m.System, m.SystemSet)),
-	}
-	var tools []map[string]any
+	wireModel = openaiWireModel(m.Model)
+	system = systemFor(wall, m.NoTools, m.System, m.SystemSet)
 	if !m.NoTools {
 		tools = openaiToolsFor(wall)
 	}
@@ -161,6 +181,20 @@ func (m *OpenAIModel) requestBody(history []Message) []byte {
 			},
 		})
 	}
+	return wireModel, system, tools
+}
+
+func (m *OpenAIModel) requestBody(history []Message) []byte {
+	wireModel, system, tools := m.prefixParts()
+	maxTokens := m.MaxTokens
+	if maxTokens == 0 {
+		maxTokens = 4096
+	}
+	req := map[string]any{
+		"model":      wireModel,
+		"max_tokens": maxTokens,
+		"messages":   openaiMessages(history, system),
+	}
 	if len(tools) > 0 {
 		req["tools"] = tools
 	}
@@ -169,6 +203,11 @@ func (m *OpenAIModel) requestBody(history []Message) []byte {
 }
 
 func (m *OpenAIModel) Next(history []Message) (Message, error) {
+	wireModel, system, tools := m.prefixParts()
+	prefixHash := ComputePrefixHash(wireModel, system, tools)
+	if err := m.prefix.observe(prefixHash, m.StrictPrefixAssert, m.OnPrefixDrift); err != nil {
+		return Message{}, err
+	}
 	req, err := http.NewRequest(http.MethodPost, m.BaseURL+"/chat/completions", bytes.NewReader(m.requestBody(history)))
 	if err != nil {
 		return Message{}, err
@@ -224,7 +263,7 @@ func jsonInt(v any) (int, bool) {
 }
 
 // openaiUsage maps the wire's usage onto sprig's four counts, as the
-// gateway does: prompt_tokens holds the cached tokens, so fresh input is
+// router does: prompt_tokens holds the cached tokens, so fresh input is
 // the difference; cache writes are not reported, so they are zero.
 func openaiUsage(u any) Usage {
 	var out Usage

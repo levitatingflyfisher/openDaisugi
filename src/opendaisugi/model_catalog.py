@@ -209,7 +209,12 @@ def filter_rows(
 
 
 def fetch(url: str) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "opendaisugi"})
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0"
+        },
+    )
     try:
         with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as resp:
             return resp.read()

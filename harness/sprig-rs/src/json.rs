@@ -53,8 +53,16 @@ pub type Map = BTreeMap<String, Any>;
 /// Go's scanner over the whole input: Ok, or the SyntaxError text.
 pub fn check_valid(data: &[u8]) -> Result<(), String> {
     let mut sc = Scanner::default();
-    for &c in data {
-        sc.step(c)?;
+    for (idx, &c) in data.iter().enumerate() {
+        if let Err(ctx) = sc.step(c) {
+            if ctx.starts_with("invalid character ") {
+                return Err(ctx);
+            }
+            return Err(format!(
+                "invalid character {} {ctx}",
+                crate::goerr::quote_byte_or_rune(&data[idx..])
+            ));
+        }
     }
     sc.eof()
 }
@@ -84,8 +92,9 @@ impl<T> GoSlice<T> {
 #[derive(Default)]
 pub struct Dec {
     pub err: Option<String>,
-    strukt: Option<String>,
+    root_strukt: Option<String>,
     fields: Vec<String>,
+    in_slice_elem: bool,
 }
 
 impl Dec {
@@ -94,8 +103,12 @@ impl Dec {
         if self.err.is_some() {
             return;
         }
-        self.err = Some(match &self.strukt {
-            Some(st) => format!(
+        self.err = Some(match &self.root_strukt {
+            Some(st) if !self.fields.is_empty() && self.in_slice_elem => format!(
+                "json: cannot unmarshal {value} into {st}.{} of type {ty}",
+                self.fields.join(".")
+            ),
+            Some(st) if !self.fields.is_empty() => format!(
                 "json: cannot unmarshal {value} into Go struct field {st}.{} of type {ty}",
                 self.fields.join(".")
             ),
@@ -103,7 +116,7 @@ impl Dec {
                 "json: cannot unmarshal {value} into Go struct field .{} of type {ty}",
                 self.fields.join(".")
             ),
-            None => format!("json: cannot unmarshal {value} into Go value of type {ty}"),
+            _ => format!("json: cannot unmarshal {value} into Go value of type {ty}"),
         });
     }
 
@@ -126,11 +139,19 @@ impl Dec {
                     let Some(i) = field_index(k, names) else {
                         continue;
                     };
-                    let saved = self.strukt.replace(strukt.to_string());
+                    let set_root = self.root_strukt.is_none() && self.fields.is_empty();
+                    if set_root {
+                        self.root_strukt = Some(strukt.to_string());
+                    }
+                    let saved_slice = self.in_slice_elem;
+                    self.in_slice_elem = false;
                     self.fields.push(names[i].to_string());
                     each(self, i, v);
                     self.fields.pop();
-                    self.strukt = saved;
+                    self.in_slice_elem = saved_slice;
+                    if set_root {
+                        self.root_strukt = None;
+                    }
                 }
             }
             other => self.type_err(kind(other), ty),
@@ -171,7 +192,9 @@ impl Dec {
             V::Obj(kv) => {
                 let m = out.get_or_insert_with(Map::new);
                 for (k, v) in kv {
+                    self.fields.push(k.clone());
                     let a = self.any(v);
+                    self.fields.pop();
                     m.insert(k.clone(), a);
                 }
             }
@@ -192,11 +215,23 @@ impl Dec {
                 }
             },
             V::Str(x) => Any::Str(x.clone()),
-            V::Arr(xs) => Any::Arr(xs.iter().map(|x| self.any(x)).collect()),
+            V::Arr(xs) => Any::Arr(
+                xs.iter()
+                    .enumerate()
+                    .map(|(i, x)| {
+                        self.fields.push(i.to_string());
+                        let a = self.any(x);
+                        self.fields.pop();
+                        a
+                    })
+                    .collect(),
+            ),
             V::Obj(kv) => {
                 let mut m = Map::new();
                 for (k, v) in kv {
+                    self.fields.push(k.clone());
                     let a = self.any(v);
+                    self.fields.pop();
                     m.insert(k.clone(), a);
                 }
                 Any::Map(m)
@@ -228,7 +263,12 @@ impl Dec {
                     if i >= out.len {
                         out.len = i + 1;
                     }
+                    let saved_slice = self.in_slice_elem;
+                    self.in_slice_elem = true;
+                    self.fields.push(i.to_string());
                     elem(self, x, &mut out.buf[i]);
+                    self.fields.pop();
+                    self.in_slice_elem = saved_slice;
                     i += 1;
                 }
                 if i < out.len {
@@ -347,7 +387,7 @@ pub fn push_str(out: &mut Vec<u8>, s: &[u8]) {
         }
         let (r, n) = crate::gostr::decode_rune(&s[i..]);
         if n == 1 && r == '\u{fffd}' {
-            out.extend_from_slice(b"\\ufffd");
+            out.extend_from_slice("\u{fffd}".as_bytes());
         } else if r == '\u{2028}' {
             out.extend_from_slice(b"\\u2028");
         } else if r == '\u{2029}' {
@@ -420,8 +460,8 @@ fn is_space(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | b'\r' | b'\n')
 }
 
-fn bad(c: u8, ctx: &str) -> String {
-    format!("invalid character {} {ctx}", crate::goerr::quote_char(c))
+fn bad(_c: u8, ctx: &str) -> String {
+    ctx.to_string()
 }
 
 impl Scanner {
@@ -447,7 +487,12 @@ impl Scanner {
         if self.end_top {
             return Ok(());
         }
-        self.step(b' ')?;
+        if let Err(ctx) = self.step(b' ') {
+            if ctx.starts_with("invalid character ") {
+                return Err(ctx);
+            }
+            return Err(format!("invalid character ' ' {ctx}"));
+        }
         if self.end_top {
             return Ok(());
         }
@@ -1033,7 +1078,7 @@ mod tests {
         );
         assert_eq!(
             syn(b"\xc3\xa9"),
-            "invalid character 'Ã' looking for beginning of value"
+            "invalid character 'é' looking for beginning of value"
         );
         assert!(check_valid(b" {\"a\":[1,-0.5e+3,true,false,null,\"\\u00e9\"]} ").is_ok());
         let deep = "[".repeat(10001);
@@ -1115,12 +1160,12 @@ mod tests {
         let (_, r) = flow(b"{\"steps\":[{\"id\":5}]}");
         assert_eq!(
             r.unwrap_err(),
-            "json: cannot unmarshal number into Go struct field Step.steps.id of type string"
+            "json: cannot unmarshal number into Go struct field .steps.0.id of type string"
         );
         let (_, r) = flow(b"{\"steps\":[{\"needs\":[1]}]}");
         assert_eq!(
             r.unwrap_err(),
-            "json: cannot unmarshal number into Go struct field Step.steps.needs of type string"
+            "json: cannot unmarshal number into .steps.0.needs.0 of type string"
         );
         let (_, r) = flow(b"{\"steps\":{}}");
         assert_eq!(
@@ -1163,7 +1208,7 @@ mod tests {
         let a = d.any(&parse(b"{\"a\":[1,{\"b\":1e400}],\"a\":2.50}").unwrap());
         assert_eq!(
             d.err.as_deref(),
-            Some("json: cannot unmarshal number 1e400 into Go value of type float64")
+            Some("json: cannot unmarshal number 1e400 into Go struct field .a.1.b of type float64")
         );
         let mut m = Map::new();
         m.insert("a".into(), Any::Num(2.5));
@@ -1199,7 +1244,7 @@ mod tests {
         ]);
         assert_eq!(
             String::from_utf8(encode(&j)).unwrap(),
-            "{\"a\":{\"a\":[1,\"\\u003c\"]},\"b\":\"x\\ufffdy\\u0001\\b\\f\\n\\\"\\\\\"}"
+            "{\"a\":{\"a\":[1,\"\\u003c\"]},\"b\":\"x\u{fffd}y\\u0001\\b\\f\\n\\\"\\\\\"}"
         );
         assert_eq!(encode(&jmap_any(&None)), b"null");
         assert_eq!(

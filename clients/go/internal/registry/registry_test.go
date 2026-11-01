@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,7 +47,16 @@ func git(t *testing.T, env []string, args ...string) {
 	}
 }
 
+// pathway is a pathway as Publish takes it: its public copy.
 func pathway(t *testing.T, id string) *pathways.Pathway {
+	p, err := pathways.PublicCopy(localPathway(t, id), func(string) ([]float64, error) { return []float64{0.5, 0}, nil }, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func localPathway(t *testing.T, id string) *pathways.Pathway {
 	v, err := pyjson.Loads(`{"id": "` + id + `", "task_description": "deploy", "task_embedding": [0.5, 0.0],
 		"envelope": {"id": "env_00000001", "generated_by": "t", "task": "t", "permissions": {}},
 		"plan_template": {"id": "plan_00000001", "source": "script", "task": "t",
@@ -222,5 +232,36 @@ func TestGitDoesNotClimbIntoAParentRepo(t *testing.T) {
 	}
 	if gitOut(t, env, "-C", outer, "rev-parse", "HEAD") != head {
 		t.Fatal("the outer repository moved")
+	}
+}
+
+// Publish refuses a pathway that is not its public copy, and writes
+// nothing (board ruling, 14 Nov 2026).
+func TestPublishRefusesAPathwayThatIsNotPublic(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	root := t.TempDir()
+	env := gitEnv(t, root)
+	remote := filepath.Join(root, "remote.git")
+	git(t, env, "init", "-q", "--bare", remote)
+	a := filepath.Join(root, "a")
+	git(t, env, "clone", "-q", remote, a)
+	priv, pub, err := signing.GenerateKeypair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(a, Options{Priv: &priv, Pub: &pub, RequireSigned: true, Environ: env})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	_, err = s.Publish(localPathway(t, "pw_1"), 1600000000.5, false)
+	var np *pathways.NotPublicError
+	if !errors.As(err, &np) {
+		t.Fatalf("publish: %v", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(a, PathwaysSubdir)); len(entries) != 0 {
+		t.Fatalf("wrote %v", entries)
 	}
 }

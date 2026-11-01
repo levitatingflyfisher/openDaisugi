@@ -1,6 +1,6 @@
 """The effect class of one tool call, and the tier of an ask about it.
 
-The gate asks the operator about a call the envelope denied. The tier says
+The warden asks the operator about a call the envelope denied. The tier says
 how careful that answer must be:
 
 - ``silent``: the envelope allowed the call. Nobody is asked.
@@ -1145,7 +1145,7 @@ def _command_class(
         paths = [a]
         if head == "git" and ":" in a and "://" not in a:
             rev_path = a.split(":", 1)[1]
-            # A climb in REV:path leaves the tree the gate reads it from.
+            # A climb in REV:path leaves the tree the warden reads it from.
             if ".." in rev_path.replace("\\", "/").split("/"):
                 return "unknown"
             paths.append(rev_path)
@@ -1354,7 +1354,7 @@ def _shell_class(command: str, root: Workspace | None, cwd: str | None = None) -
     for tokens, text in zip(token_lists, dec.commands, strict=True):
         if _unsafe_words(text):
             classes.append("unknown")
-        # After a cd or popd the gate cannot follow, a relative word could
+        # After a cd or popd the warden cannot follow, a relative word could
         # name anything.
         if lost and any(_is_relative_word(a) for a in tokens[1:]):
             classes.append("unknown")
@@ -1367,7 +1367,7 @@ def _shell_class(command: str, root: Workspace | None, cwd: str | None = None) -
         cwd = _next_cwd(tokens, cwd)
         if cwd not in cwds and len(cwds) >= _MAX_CWDS:
             # Past this many directories the line counts as moved to a
-            # place the gate cannot follow, so the check stays well inside
+            # place the warden cannot follow, so the check stays well inside
             # a hook timeout and relative words stay unknown.
             cwd = None
             lost = True
@@ -1400,11 +1400,138 @@ def _is_relative_word(word: str) -> bool:
     return not os.path.isabs(os.path.expanduser(word))
 
 
+@dataclass(frozen=True)
+class CdLookup:
+    """How a line's cd finds its folder (O29). ``cdpath`` is every CDPATH
+    entry the warden can read, from the hook's environment and from the
+    line's own literal assignments. ``unknown`` is a CDPATH the warden
+    cannot read (a variable, a read). ``shadowed`` is a line that defines a
+    function or alias named cd, so a cd may go anywhere."""
+
+    cdpath: tuple[str, ...] = ()
+    unknown: bool = False
+    shadowed: bool = False
+
+
+_CD_SHADOW = re.compile(
+    r"(?:^|[\s;&|(){}])(?:function\s+cd\b|cd\s*\(\s*\)|alias\s+(?:[^;&|\n]*\s)?cd=)"
+)
+_CDPATH_SET = re.compile(r"\bCDPATH=(\"[^\"]*\"|'[^']*'|[^\s;&|)]*)")
+
+
+def _cdpath_entries(value: str) -> tuple[tuple[str, ...], bool]:
+    """The entries of one CDPATH value as bash reads it, and whether the
+    value cannot be read. A single-quoted value is literal; elsewhere ~
+    after = or : and $HOME are the home, and any other expansion is
+    unknown."""
+    if len(value) >= 2 and value[0] == value[-1] == "'":
+        return tuple(value[1:-1].split(":")), False
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        value = value[1:-1]
+    home = os.path.expanduser("~")
+    value = value.replace("${HOME}", home).replace("$HOME", home)
+    if "$" in value or "`" in value:
+        return (), True
+    return tuple(
+        home + e[1:] if e == "~" or e.startswith("~/") else e for e in value.split(":")
+    ), False
+
+
+def cd_lookup(command: str) -> CdLookup:
+    """The CdLookup of one shell line."""
+    entries: list[str] = []
+    unknown = False
+    env = os.environ.get("CDPATH")
+    if env:
+        entries += env.split(":")
+    sets = list(_CDPATH_SET.finditer(command))
+    for m in sets:
+        found, cannot = _cdpath_entries(m.group(1))
+        entries += found
+        unknown = unknown or cannot
+    if "CDPATH" in command and len(sets) != command.count("CDPATH"):
+        # Named but not assigned a literal: a read, an export of a variable.
+        unknown = True
+    shadowed = _CD_SHADOW.search(command) is not None
+    return CdLookup(tuple(dict.fromkeys(entries)), unknown, shadowed)
+
+
+def _cd_targets(
+    tokens: list[str], c: str | None, look: CdLookup, plain_here: bool = False
+) -> list[str | None]:
+    """Every cwd one cd may reach from cwd c: the plain path, each CDPATH
+    entry's folder of that name the warden can read, and an unknown cwd,
+    when bash looks the name up in CDPATH (a name that is not absolute and
+    does not start with . or ..). CDPATH can come from places the warden
+    never sees, such as mise's config (O33), so such a cd is never placed
+    for certain."""
+    if look.shadowed:
+        return [None]
+    out = [_next_cwd(tokens, c)]
+    if plain_here:
+        # Asked as if each plain name were written ./name (floor_config's
+        # fix hint): the folder under the cwd, never a CDPATH entry.
+        return out
+    if tokens[0] not in ("cd", "pushd") or len(tokens) != 2 or tokens[1].startswith("-"):
+        return out
+    target = os.path.expanduser(tokens[1])
+    first = target.split("/")[0]
+    if os.path.isabs(target) or first in (".", ".."):
+        return out
+    for e in look.cdpath:
+        base = e or "."
+        if not os.path.isabs(base):
+            if not c:
+                out.append(None)
+                continue
+            base = os.path.join(c, base)
+        out.append(_next_cwd(["cd", os.path.join(base, target)], c))
+    out.append(None)
+    return out
+
+
+def next_cwds(
+    tokens: list[str],
+    cwds: list[str | None],
+    keep: bool = True,
+    look: CdLookup | None = None,
+    plain_here: bool = False,
+) -> list[str | None]:
+    """Every cwd the shell may be in after one command, from every cwd it
+    may be in before it (O28). A cd can fail, into a folder that does not
+    exist or may not be entered, and the shell then stays where it was; the
+    next command runs there after ; or ||. So each cwd stays, and each cd is
+    followed from each of them, into each folder it may reach (O29: CDPATH,
+    a redefined cd). In a line of commands joined only by && (``keep``
+    False) a failed cd ends the line, so the cwds it left go. None is a cwd
+    the warden cannot place. Past _MAX_CWDS a new cwd is counted as None, so
+    the list stays short."""
+    if not tokens or tokens[0] not in _CWD_HEADS:
+        return list(cwds)
+    look = look or CdLookup()
+    out = list(cwds) if keep else []
+    # A cd to an absolute path, or home, lands in one place from any cwd.
+    one = len(tokens) == 1 or os.path.isabs(os.path.expanduser(tokens[1]))
+    for c in cwds[:1] if one else cwds:
+        for n in _cd_targets(tokens, c, look, plain_here):
+            if n in out:
+                continue
+            if len(out) >= _MAX_CWDS:
+                n = None
+                if n in out:
+                    continue
+            out.append(n)
+    return out
+
+
 def _next_cwd(tokens: list[str], cwd: str | None) -> str | None:
-    """The cwd after one command. bash's cd works on the logical path, so a
-    cd is followed only to a literal path with no .. whose resolved form is
-    its logical form, with no symlink on the way. Any other cd, pushd or
-    popd leaves the cwd unknown."""
+    """The cwd after one command. bash's cd works on the logical path: a ..
+    drops the part before it, as normpath does. A cd is followed only to a
+    literal path whose resolved form is its logical form, with no symlink on
+    the way. A .. is followed only where the logical .. and the physical one
+    agree: realpath of the path as typed, which resolves each link before
+    the .. after it, is its normpath. Any other cd, pushd or popd leaves the
+    cwd unknown."""
     if not tokens or tokens[0] not in _CWD_HEADS:
         return cwd
     args = tokens[1:]
@@ -1416,8 +1543,6 @@ def _next_cwd(tokens: list[str], cwd: str | None) -> str | None:
         target = args[0]
     else:
         return None
-    if ".." in target.replace("\\", "/").split("/"):
-        return None
     expanded = os.path.expanduser(target)
     if not os.path.isabs(expanded):
         if not cwd:
@@ -1425,6 +1550,8 @@ def _next_cwd(tokens: list[str], cwd: str | None) -> str | None:
         expanded = os.path.join(cwd, expanded)
     logical = os.path.normpath(expanded)
     if os.path.realpath(logical) != logical:
+        return None
+    if ".." in expanded.replace("\\", "/").split("/") and os.path.realpath(expanded) != logical:
         return None
     return logical
 
@@ -1467,7 +1594,7 @@ def effect_class(
     """
     try:
         return _effect_class(record, cwd, call_cwd)
-    except Exception:  # noqa: BLE001 - a path the gate cannot resolve is unknown
+    except Exception:  # noqa: BLE001 - a path the warden cannot resolve is unknown
         return "unknown"
 
 

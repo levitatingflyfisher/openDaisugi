@@ -153,7 +153,7 @@ def test_config_ignores_retired_runtime_supervision_fields(tmp_path):
 
 def test_module_selection_knobs_have_current_behaviour_defaults():
     cfg = default_config()
-    assert cfg.gate_mode == "audit"
+    assert cfg.warden_mode == "audit"
     assert cfg.verifier_client == "python"
     assert cfg.matcher_model == "lexical"
     assert cfg.llm_backend is None, "None means auto-detect, so a saved default pins nothing"
@@ -164,11 +164,11 @@ def test_module_selection_knobs_have_current_behaviour_defaults():
 def test_module_selection_knobs_round_trip_through_yaml(tmp_path):
     path = tmp_path / "config.yaml"
     save_config(
-        Config(gate_mode="enforce", verifier_client="go", pathway_store_backend="git"),
+        Config(warden_mode="enforce", verifier_client="go", pathway_store_backend="git"),
         path,
     )
     cfg = load_config(path)
-    assert cfg.gate_mode == "enforce"
+    assert cfg.warden_mode == "enforce"
     assert cfg.verifier_client == "go"
     assert cfg.pathway_store_backend == "git"
     # unspecified knobs keep defaults
@@ -199,3 +199,19 @@ def test_voice_config_roundtrips_through_yaml(tmp_path):
     loaded = load_config(path)
     assert loaded.voice_cleanup is True
     assert loaded.voice_cleanup_model == "ollama/llama3.2:3b"
+
+
+def test_save_config_makes_the_data_folder_private(tmp_path: Path) -> None:
+    """The data folder holds the commands as captured: a folder save_config
+    makes is 0700. One already there keeps its mode."""
+    from opendaisugi.config import Config, save_config
+
+    new = tmp_path / "data" / "sub"
+    save_config(Config(), new / "config.yaml")
+    assert (tmp_path / "data").stat().st_mode & 0o777 == 0o700
+    assert new.stat().st_mode & 0o777 == 0o700
+    kept = tmp_path / "kept"
+    kept.mkdir()
+    kept.chmod(0o755)
+    save_config(Config(), kept / "config.yaml")
+    assert kept.stat().st_mode & 0o777 == 0o755

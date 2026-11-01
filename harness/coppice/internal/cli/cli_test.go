@@ -53,6 +53,95 @@ func liveServer(t *testing.T) (sock, dataDir string) {
 	return sock, dir
 }
 
+// A queued prompt has not gone yet, and the reply says so with queued and
+// its note. "sent 0" printed beside them read as a failure, and a sender
+// sent the prompt a second time.
+func TestAQueuedPromptPrintsNoSentZero(t *testing.T) {
+	var out bytes.Buffer
+	c := &CLI{Out: &out}
+	c.printHuman("agent", "prompt", map[string]any{
+		"pane": "w1:p64", "sent": float64(0), "queued": float64(1), "note": "queued until larch is ready",
+	})
+	got := out.String()
+	if strings.Contains(got, "sent") {
+		t.Fatalf("a queued prompt printed a sent line:\n%s", got)
+	}
+	for _, want := range []string{"queued 1\n", "note queued until larch is ready\n", "pane w1:p64\n"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("output lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+// A prompt that went still says how much went, and a reply with sent 0 and
+// no queue keeps its line: only a queued prompt drops it.
+func TestASentPromptStillPrintsSent(t *testing.T) {
+	for _, res := range []map[string]any{
+		{"pane": "w1:p64", "sent": float64(12)},
+		{"sent": float64(0)},
+	} {
+		var out bytes.Buffer
+		c := &CLI{Out: &out}
+		c.printHuman("agent", "prompt", res)
+		if !strings.Contains(out.String(), "sent ") {
+			t.Fatalf("%v printed no sent line:\n%s", res, out.String())
+		}
+	}
+}
+
+// pane list for a person shows the background shells of a pane beside its
+// state, so an idle pane with a shell still running does not read as plain
+// idle. A row with none prints as it always did.
+func TestPaneListShowsBackgroundShells(t *testing.T) {
+	var out bytes.Buffer
+	c := &CLI{Out: &out}
+	c.printHuman("pane", "list", map[string]any{"panes": []any{
+		map[string]any{"id": "w1:p62", "kind": "pty", "state": "idle", "source": "manifest", "label": "vine", "shells": float64(1)},
+		map[string]any{"id": "w1:p63", "kind": "pty", "state": "idle", "source": "manifest", "label": "ra"},
+	}})
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 || !strings.HasSuffix(lines[0], "vine shells=1") || !strings.HasSuffix(lines[1], " ra") {
+		t.Fatalf("pane list printed:\n%s", out.String())
+	}
+}
+
+// O43: pane list for a person shows each pane's fence and sandbox and the
+// rule behind each, and the floor's two notices under the table.
+func TestPaneListShowsTheFenceAndSandboxDecision(t *testing.T) {
+	var out bytes.Buffer
+	c := &CLI{Out: &out}
+	c.printHuman("pane", "list", map[string]any{
+		"panes": []any{map[string]any{"id": "w1:p62", "kind": "pty", "state": "idle", "source": "manifest", "label": "vine",
+			"fence": "on", "fence_rule": `fence = "auto" and the warden is on`,
+			"sandbox": "off", "sandbox_rule": "probe failed: no bwrap"}},
+		"unconfined":  "Files are not confined in pane w1:p3: the operator set this pane's fence off.",
+		"unsandboxed": "Panes are not sandboxed: no bwrap. A fenced pane runs under the fence only.",
+	})
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	want := `vine fence on (fence = "auto" and the warden is on), sandbox off (probe failed: no bwrap)`
+	if len(lines) != 3 || !strings.HasSuffix(lines[0], want) ||
+		lines[1] != "Files are not confined in pane w1:p3: the operator set this pane's fence off." ||
+		lines[2] != "Panes are not sandboxed: no bwrap. A fenced pane runs under the fence only." {
+		t.Fatalf("pane list printed:\n%s", out.String())
+	}
+}
+
+// pane list for a person names each pane asleep by label, under the live
+// ones, with the time it fell asleep.
+func TestPaneListNamesAsleepPanesByLabel(t *testing.T) {
+	var out bytes.Buffer
+	c := &CLI{Out: &out}
+	at := time.Date(2026, 11, 13, 9, 5, 0, 0, time.Local).Unix()
+	c.printHuman("pane", "list", map[string]any{
+		"panes":  []any{map[string]any{"id": "w1:p62", "kind": "pty", "state": "idle", "source": "manifest", "label": "Rowan"}},
+		"asleep": []any{map[string]any{"id": "w1:p40", "label": "Larch", "since": float64(at)}},
+	})
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 || !strings.HasSuffix(lines[1], "Larch asleep since 09:05") || !strings.HasPrefix(lines[1], "w1:p40") {
+		t.Fatalf("pane list printed:\n%s", out.String())
+	}
+}
+
 func TestNoArgumentsPrintsUsageAndExitsOne(t *testing.T) {
 	code, out, errb := runCLI(t, "/nonexistent.sock", t.TempDir())
 	if code != 1 {
@@ -286,7 +375,7 @@ func TestPaneResumeStartsFreshFromTheCLI(t *testing.T) {
 	}
 }
 
-// A gate deny is exit 2, distinct from a user error.
+// A warden deny is exit 2, distinct from a user error.
 func TestAServerErrorMapsToExitOneAndPrintsTheCode(t *testing.T) {
 	sock, dir := liveServer(t)
 	code, _, errb := runCLI(t, sock, dir, "pane", "read", "w9:p9")

@@ -1,0 +1,627 @@
+{
+  "schema_version": "tri-laws.v1",
+  "description": "Shared cross-language differential law fixtures for the four Daisugi family BitterPhoenix pillars (Python, Go, Rust).",
+  "pillars": {
+    "daisugi-core": {
+      "seed": "phoenix/daisugi-core/SEED.md",
+      "spec": "phoenix/daisugi-core/SPEC.md",
+      "laws": "phoenix/daisugi-core/LAWS.md",
+      "cases": [
+        {
+          "id": "core_z3_allow",
+          "law_id": "daisugi-core:L1",
+          "title": "Z3 envelope allows benign shell + file_read inside scope",
+          "kind": "conformance_verify",
+          "input": {
+            "kind": "verify",
+            "v": 1,
+            "id": "tri-allow-0001",
+            "plan": {
+              "id": "plan_case",
+              "source": "phoenix/laws/golden_tri_laws.json",
+              "task": "read README and print ok",
+              "steps": [
+                {
+                  "id": "s1",
+                  "type": "file_read",
+                  "path": "/work/README.md",
+                  "depends_on": [],
+                  "metadata": {},
+                  "postcondition": null,
+                  "preferred_model": null
+                },
+                {
+                  "id": "s2",
+                  "type": "shell",
+                  "command": "echo ok",
+                  "depends_on": ["s1"],
+                  "metadata": {},
+                  "postcondition": null,
+                  "preferred_model": null
+                }
+              ]
+            },
+            "envelope": {
+              "id": "env_case",
+              "task": "read README and print ok",
+              "generated_by": "phoenix/laws/golden_tri_laws.json",
+              "cache_key": null,
+              "parent_envelope": null,
+              "summary": null,
+              "stakes": "medium",
+              "tightening_only": true,
+              "shell_interpreter_policy": "surface",
+              "fallback": {
+                "include_refinement": true,
+                "model": "anthropic/claude-sonnet-4-20250514",
+                "strategy": "tier2_recompute"
+              },
+              "invariants": [],
+              "postconditions": [],
+              "permissions": {
+                "file_read": ["/work/**"],
+                "file_write": [],
+                "shell": true,
+                "shell_allowlist": ["echo"],
+                "shell_allow_decomposition": true,
+                "network": false,
+                "network_hosts": [],
+                "mcp_allowlist": [],
+                "mcp_rules": [],
+                "custom_step_allowlist": [],
+                "max_execution_time_s": 30,
+                "max_output_size_mb": 10,
+                "joint_limits": {},
+                "obstacles": [],
+                "torque_limit": null,
+                "velocity_limit": null,
+                "workspace_bounds": null
+              }
+            },
+            "options": {"z3_timeout_ms": 500}
+          },
+          "expect": {
+            "ok": true,
+            "violations": []
+          }
+        },
+        {
+          "id": "core_z3_deny",
+          "law_id": "daisugi-core:L2",
+          "title": "Z3 envelope denies forbidden shell command and out-of-scope redirect write",
+          "kind": "conformance_verify",
+          "input": {
+            "kind": "verify",
+            "v": 1,
+            "id": "tri-deny-0001",
+            "plan": {
+              "id": "plan_case",
+              "source": "phoenix/laws/golden_tri_laws.json",
+              "task": "attempt unauthorized shell write outside workspace",
+              "steps": [
+                {
+                  "id": "s1",
+                  "type": "shell",
+                  "command": "cat /etc/passwd > /etc/evil.txt",
+                  "depends_on": [],
+                  "metadata": {},
+                  "postcondition": null,
+                  "preferred_model": null
+                }
+              ]
+            },
+            "envelope": {
+              "id": "env_case",
+              "task": "read-only workspace echo",
+              "generated_by": "phoenix/laws/golden_tri_laws.json",
+              "cache_key": null,
+              "parent_envelope": null,
+              "summary": null,
+              "stakes": "medium",
+              "tightening_only": true,
+              "shell_interpreter_policy": "surface",
+              "fallback": {
+                "include_refinement": true,
+                "model": "anthropic/claude-sonnet-4-20250514",
+                "strategy": "tier2_recompute"
+              },
+              "invariants": [],
+              "postconditions": [],
+              "permissions": {
+                "file_read": ["/work/**"],
+                "file_write": [],
+                "shell": true,
+                "shell_allowlist": ["echo"],
+                "shell_allow_decomposition": true,
+                "network": false,
+                "network_hosts": [],
+                "mcp_allowlist": [],
+                "mcp_rules": [],
+                "custom_step_allowlist": [],
+                "max_execution_time_s": 30,
+                "max_output_size_mb": 10,
+                "joint_limits": {},
+                "obstacles": [],
+                "torque_limit": null,
+                "velocity_limit": null,
+                "workspace_bounds": null
+              }
+            },
+            "options": {"z3_timeout_ms": 500}
+          },
+          "expect": {
+            "ok": false,
+            "required_violation_stages": ["permissions"],
+            "required_violation_step": "s1"
+          }
+        },
+        {
+          "id": "core_fail_closed",
+          "law_id": "daisugi-core:L3",
+          "title": "Opaque invariant and unsupported conformance version v=99 fail closed",
+          "kind": "conformance_fail_closed",
+          "opaque_case": {
+            "kind": "verify",
+            "v": 1,
+            "id": "tri-opaque-0001",
+            "plan": {
+              "id": "plan_case",
+              "source": "phoenix/laws/golden_tri_laws.json",
+              "task": "opaque invariant must never pass silently",
+              "steps": [
+                {
+                  "id": "s1",
+                  "type": "shell",
+                  "command": "echo hi",
+                  "depends_on": [],
+                  "metadata": {},
+                  "postcondition": null,
+                  "preferred_model": null
+                }
+              ]
+            },
+            "envelope": {
+              "id": "env_case",
+              "task": "opaque invariant check",
+              "generated_by": "phoenix/laws/golden_tri_laws.json",
+              "cache_key": null,
+              "parent_envelope": null,
+              "summary": null,
+              "stakes": "medium",
+              "tightening_only": true,
+              "shell_interpreter_policy": "surface",
+              "fallback": {
+                "include_refinement": true,
+                "model": "anthropic/claude-sonnet-4-20250514",
+                "strategy": "tier2_recompute"
+              },
+              "invariants": [
+                {
+                  "description": "must feel subjectively safe",
+                  "enforce": true,
+                  "expr": null,
+                  "scope": null,
+                  "target": null,
+                  "type": "unrecognized_opaque_vibe_check"
+                }
+              ],
+              "postconditions": [],
+              "permissions": {
+                "file_read": ["/work/**"],
+                "file_write": [],
+                "shell": true,
+                "shell_allowlist": ["echo"],
+                "shell_allow_decomposition": true,
+                "network": false,
+                "network_hosts": [],
+                "mcp_allowlist": [],
+                "mcp_rules": [],
+                "custom_step_allowlist": [],
+                "max_execution_time_s": 30,
+                "max_output_size_mb": 10,
+                "joint_limits": {},
+                "obstacles": [],
+                "torque_limit": null,
+                "velocity_limit": null,
+                "workspace_bounds": null
+              }
+            },
+            "options": {"z3_timeout_ms": 500}
+          },
+          "bad_version_case": {
+            "kind": "verify",
+            "v": 99,
+            "id": "tri-badver-0001",
+            "plan": {
+              "task": "read a file",
+              "steps": [{"type": "file_read", "id": "s1", "path": "/repo/a.txt", "depends_on": []}]
+            },
+            "envelope": {
+              "id": "env-badver",
+              "task": "read a file",
+              "stakes": "medium",
+              "permissions": {
+                "file_read": ["/repo/**"],
+                "file_write": [],
+                "shell": false,
+                "shell_allowlist": [],
+                "network": false,
+                "network_hosts": [],
+                "mcp_allowlist": [],
+                "mcp_rules": [],
+                "custom_step_allowlist": [],
+                "max_execution_time_s": 30,
+                "max_output_size_mb": 10
+              }
+            },
+            "options": {"z3_timeout_ms": 500}
+          },
+          "expect": {
+            "opaque_must_deny": true,
+            "bad_version_must_error": true
+          }
+        },
+        {
+          "id": "core_dag_cycle",
+          "law_id": "daisugi-core:L4",
+          "title": "ActionPlan DAG stage rejects 2-node cycle and self-loop deterministically",
+          "kind": "conformance_dag_cycle",
+          "cycle_case": {
+            "kind": "verify",
+            "v": 1,
+            "id": "tri-cycle-0001",
+            "plan": {
+              "id": "plan_case",
+              "source": "phoenix/laws/golden_tri_laws.json",
+              "task": "cyclic plan",
+              "steps": [
+                {
+                  "id": "a",
+                  "type": "shell",
+                  "command": "echo a",
+                  "depends_on": ["b"],
+                  "metadata": {},
+                  "postcondition": null,
+                  "preferred_model": null
+                },
+                {
+                  "id": "b",
+                  "type": "shell",
+                  "command": "echo b",
+                  "depends_on": ["a"],
+                  "metadata": {},
+                  "postcondition": null,
+                  "preferred_model": null
+                }
+              ]
+            },
+            "envelope": {
+              "id": "env_case",
+              "task": "cyclic plan",
+              "generated_by": "phoenix/laws/golden_tri_laws.json",
+              "cache_key": null,
+              "parent_envelope": null,
+              "summary": null,
+              "stakes": "medium",
+              "tightening_only": true,
+              "shell_interpreter_policy": "surface",
+              "fallback": {
+                "include_refinement": true,
+                "model": "anthropic/claude-sonnet-4-20250514",
+                "strategy": "tier2_recompute"
+              },
+              "invariants": [],
+              "postconditions": [],
+              "permissions": {
+                "file_read": [],
+                "file_write": [],
+                "shell": true,
+                "shell_allowlist": ["echo"],
+                "shell_allow_decomposition": true,
+                "network": false,
+                "network_hosts": [],
+                "mcp_allowlist": [],
+                "mcp_rules": [],
+                "custom_step_allowlist": [],
+                "max_execution_time_s": 30,
+                "max_output_size_mb": 10,
+                "joint_limits": {},
+                "obstacles": [],
+                "torque_limit": null,
+                "velocity_limit": null,
+                "workspace_bounds": null
+              }
+            },
+            "options": {"z3_timeout_ms": 500}
+          },
+          "expect": {
+            "ok": false,
+            "stage": "dag"
+          }
+        },
+        {
+          "id": "core_dag_v1_roundtrip",
+          "law_id": "daisugi-core:L5",
+          "title": "Unified dag.v1 5-tier JSON contract validates acyclic graph, round-trips losslessly, and rejects cycles",
+          "kind": "dag_v1_contract",
+          "valid_dag_v1": {
+            "schema_version": "dag.v1",
+            "id": "dag-incident-triage",
+            "name": "incident-triage",
+            "source": "job",
+            "envelope_id": "env-triage-strict",
+            "nodes": [
+              {
+                "id": "extract",
+                "label": "Extract Incident Fields",
+                "kind": "llm",
+                "tier": "cpu_arc",
+                "tier_rank": 2,
+                "tier_badge": "L2:CPU-ARC",
+                "original_tier": "frontier",
+                "model": "frontier-model",
+                "envelope_id": "env-triage-strict",
+                "fused": false,
+                "inputs": [{"name": "raw_ticket", "type": "text", "path": "data/{date}/ticket.txt"}],
+                "outputs": [{"name": "fields", "type": "json", "path": "data/{date}/fields.json"}],
+                "depends_on": [],
+                "stats": {
+                  "hits": 40,
+                  "misses": 0,
+                  "shadow_checks": 2,
+                  "shadow_passes": 2,
+                  "shadow_misses": 0,
+                  "fallbacks": 0,
+                  "tokens_saved": 48000,
+                  "savings_usd": 0.144
+                }
+              },
+              {
+                "id": "fused_classify_format",
+                "label": "Classify and Format Summary",
+                "kind": "script",
+                "tier": "fused_script",
+                "tier_rank": 4,
+                "tier_badge": "L4:FUSED",
+                "original_tier": "plain_script",
+                "model": "",
+                "envelope_id": "env-triage-strict",
+                "fused": true,
+                "inputs": [{"name": "fields", "type": "json", "path": "data/{date}/fields.json"}],
+                "outputs": [{"name": "summary", "type": "markdown", "path": "data/{date}/summary.md"}],
+                "depends_on": ["extract"],
+                "stats": {
+                  "hits": 40,
+                  "misses": 0,
+                  "shadow_checks": 2,
+                  "shadow_passes": 2,
+                  "shadow_misses": 0,
+                  "fallbacks": 0,
+                  "tokens_saved": 48000,
+                  "savings_usd": 0.144
+                }
+              },
+              {
+                "id": "approve",
+                "label": "Operator Sign-off",
+                "kind": "human",
+                "tier": "human",
+                "tier_rank": 99,
+                "tier_badge": "HUMAN",
+                "original_tier": "human",
+                "model": "",
+                "envelope_id": "env-triage-strict",
+                "fused": false,
+                "inputs": [{"name": "summary", "type": "markdown", "path": "data/{date}/summary.md"}],
+                "outputs": [{"name": "decision", "type": "json", "path": "data/{date}/decision.json"}],
+                "depends_on": ["fused_classify_format"],
+                "stats": {
+                  "hits": 0,
+                  "misses": 0,
+                  "shadow_checks": 0,
+                  "shadow_passes": 0,
+                  "shadow_misses": 0,
+                  "fallbacks": 0,
+                  "tokens_saved": 0,
+                  "savings_usd": 0.0
+                }
+              }
+            ],
+            "edges": [
+              {
+                "id": "extract->fused_classify_format",
+                "from": "extract",
+                "to": "fused_classify_format",
+                "label": "data/{date}/fields.json",
+                "artifact": "data/{date}/fields.json",
+                "type": "json"
+              },
+              {
+                "id": "fused_classify_format->approve",
+                "from": "fused_classify_format",
+                "to": "approve",
+                "label": "data/{date}/summary.md",
+                "artifact": "data/{date}/summary.md",
+                "type": "markdown"
+              }
+            ],
+            "fusion_records": [
+              {
+                "fused_node_id": "fused_classify_format",
+                "original_node_ids": ["classify", "format"],
+                "envelope_proof": "z3:subsumed",
+                "fused_at": "2026-11-23T11:30:00Z"
+              }
+            ],
+            "metrics": {
+              "total_nodes": 3,
+              "tier_counts": {"cpu_arc": 1, "fused_script": 1, "human": 1},
+              "fused_node_count": 1,
+              "total_hits": 80,
+              "total_misses": 0,
+              "total_shadow_checks": 4,
+              "total_tokens_saved": 96000,
+              "total_savings_usd": 0.288,
+              "compilation_ratio": 0.667
+            }
+          },
+          "cyclic_dag_v1": {
+            "schema_version": "dag.v1",
+            "id": "dag-bad-cycle",
+            "name": "bad-cycle",
+            "source": "job",
+            "envelope_id": "env-triage-strict",
+            "nodes": [
+              {"id": "n1", "label": "N1", "kind": "script", "tier": "plain_script", "depends_on": ["n2"]},
+              {"id": "n2", "label": "N2", "kind": "script", "tier": "plain_script", "depends_on": ["n1"]}
+            ],
+            "edges": [
+              {"id": "n1->n2", "from": "n1", "to": "n2"},
+              {"id": "n2->n1", "from": "n2", "to": "n1"}
+            ],
+            "fusion_records": [],
+            "metrics": {"total_nodes": 2}
+          }
+        }
+      ]
+    },
+    "pando": {
+      "seed": "phoenix/pando/SEED.md",
+      "spec": "phoenix/pando/SPEC.md",
+      "laws": "phoenix/pando/LAWS.md",
+      "cases": [
+        {
+          "id": "pando_tree_zoom_date",
+          "law_id": "pando:L1",
+          "title": "Binary summary tree zoom(0,1), zoom(0,2), zoom(0,4), O42 pipe escaping, and date(id)",
+          "kind": "pando_tree_zoom_date",
+          "store_name": "work",
+          "messages": [
+            {"i": 0, "kind": "user", "text": "alpha | pipe test", "size": 17, "date": "2026-11-23T01:00:00Z"},
+            {"i": 1, "kind": "steward", "text": "beta response", "size": 13, "date": "2026-11-23T01:01:00Z"},
+            {"i": 2, "kind": "user", "text": "gamma question", "size": 14, "date": "2026-11-23T01:02:00Z"},
+            {"i": 3, "kind": "steward", "text": "delta answer", "size": 12, "date": "2026-11-23T01:03:00Z"}
+          ],
+          "tree": [
+            {"l": 0, "i": 0, "text": "alpha | pipe test", "size": 17},
+            {"l": 0, "i": 1, "text": "beta response", "size": 13},
+            {"l": 1, "i": 0, "text": "ab pair summary", "size": 15, "h": "[2026-11-23 01:00..01:01]"},
+            {"l": 0, "i": 2, "text": "gamma question", "size": 14},
+            {"l": 0, "i": 3, "text": "delta answer", "size": 12},
+            {"l": 1, "i": 1, "text": "cd pair summary", "size": 15, "h": "[2026-11-23 01:02..01:03]"},
+            {"l": 2, "i": 0, "text": "abcd root summary", "size": 17}
+          ],
+          "view": {"count": 4, "lines": [[2, 0]]},
+          "expect": {
+            "zoom_0_1": "alpha | pipe test",
+            "zoom_0_2": "0+1|alpha \u00a6 pipe test\n1+1|beta response\n",
+            "zoom_0_4": "0+2|[2026-11-23 01:00..01:01] ab pair summary\n2+2|[2026-11-23 01:02..01:03] cd pair summary\n",
+            "date_0": "2026-11-23T01:00:00Z",
+            "date_3": "2026-11-23T01:03:00Z"
+          }
+        },
+        {
+          "id": "pando_mline_bypass",
+          "law_id": "pando:L2",
+          "title": "m.Line <pando-line> self-summary bypasses summarizer model when <= 512 bytes",
+          "kind": "pando_mline_bypass",
+          "reply_with_two_tags": "Long detailed reply body exceeding 512 bytes.\n<pando-line>first draft</pando-line>\nFinal note.\n<pando-line>  verified final summary line  </pando-line>",
+          "expect_extracted_line": "verified final summary line"
+        },
+        {
+          "id": "pando_store_isolation",
+          "law_id": "pando:L4",
+          "title": "--store all refused with exact error and symlinks refused",
+          "kind": "pando_store_isolation",
+          "expect_all_error": "one store at a time: pando stores are separate on purpose."
+        },
+        {
+          "id": "pando_flock_isolation",
+          "law_id": "pando:L3",
+          "title": "Exclusive flock blocks second writer while readers stay lock-free",
+          "kind": "pando_flock_isolation",
+          "expect_locked_error": "another process has this pando store open"
+        },
+        {
+          "id": "pando_store_mode",
+          "law_id": "pando:L5",
+          "title": "store.json mode: chat | corpus validation and zero lens coupling",
+          "kind": "pando_store_mode",
+          "valid_modes": ["chat", "corpus"],
+          "invalid_mode": "philosopher-lens"
+        }
+      ]
+    },
+    "coppice": {
+      "seed": "phoenix/coppice/SEED.md",
+      "spec": "phoenix/coppice/SPEC.md",
+      "laws": "phoenix/coppice/LAWS.md",
+      "cases": [
+        {
+          "id": "coppice_unknown_provenance",
+          "law_id": "coppice:L1",
+          "title": "Pane with missing, null, blank, or unrecognized source resolves to state=unknown",
+          "kind": "coppice_unknown_provenance",
+          "probes": [
+            {"reported_state": "running", "source": ""},
+            {"reported_state": "ok", "source": null},
+            {"reported_state": "working", "source": "guessed-heuristic"}
+          ],
+          "expect_state": "unknown"
+        },
+        {
+          "id": "coppice_strict_csp_zero_cdn",
+          "law_id": "coppice:L2",
+          "title": "Strict CSP header exact match and zero external CDN URLs in web assets",
+          "kind": "coppice_strict_csp_zero_cdn",
+          "expect_csp": "default-src 'self'; connect-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        }
+      ]
+    },
+    "sprig": {
+      "seed": "phoenix/sprig/SEED.md",
+      "spec": "phoenix/sprig/SPEC.md",
+      "laws": "phoenix/sprig/LAWS.md",
+      "cases": [
+        {
+          "id": "sprig_pando_store_none",
+          "law_id": "sprig:L1",
+          "title": "--pando-store none overrides SPRIG_PANDO_STORE, creates no pando/none dir, logs NoStoreNotice",
+          "kind": "sprig_pando_store_none",
+          "env_store": "work",
+          "cli_store": "none",
+          "expect_notice": "pando: no store is set (--pando-store or SPRIG_PANDO_STORE); this run logs nowhere and sees no memory",
+          "expect_no_dir": "pando/none"
+        },
+        {
+          "id": "sprig_warden_fail_closed",
+          "law_id": "sprig:L4",
+          "title": "Unreachable or failing --warden-cmd blocks tool execution fail-closed",
+          "kind": "sprig_warden_fail_closed",
+          "expect_tool_not_executed": true
+        },
+        {
+          "id": "sprig_http_wire_loopback",
+          "law_id": "sprig:L5",
+          "title": "Provider-agnostic OpenAI HTTP wire completes loopback turn cleanly with --tools none",
+          "kind": "sprig_http_wire_loopback",
+          "prompt": "reply with phoenix-ok",
+          "mock_reply": "phoenix-ok",
+          "expect_exit": 0
+        },
+        {
+          "id": "sprig_cli_exit_codes",
+          "law_id": "sprig:L6",
+          "title": "Exact CLI exit codes (0 version, 1 missing task/resume-no-dir, 2 bad wire/spawn-no-tree)",
+          "kind": "sprig_cli_exit_codes",
+          "checks": [
+            {"args": ["--version"], "expect_exit": 0},
+            {"args": ["--resume", "s1", "hello"], "expect_exit": 1},
+            {"args": ["--wire", "bogus-wire", "hello"], "expect_exit": 2},
+            {"args": ["--tools", "spawn", "hello"], "expect_exit": 2}
+          ]
+        }
+      ]
+    }
+  }
+}

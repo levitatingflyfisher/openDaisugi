@@ -44,6 +44,9 @@ type Supervisor struct {
 	// parallel-safe steps are prefetched concurrently, at most this many
 	// at a time.
 	MaxParallel int
+	// Origin is the run's trace origin, written in its body (a fenced
+	// pane's run through the resident service); nil writes none.
+	Origin *pyjson.Object
 }
 
 // Prefetcher is a hook with prefetchable: a step it says false for is
@@ -654,7 +657,8 @@ func (s *Supervisor) journalSession(sess *Session, plan, env *pyjson.Object, tas
 	created := NowISO()
 	traceID := created[:10] + "-" + hex8()
 	r := tracejournal.Run{Task: task, Env: env, Plan: plan, Verification: sess.Verification, Session: sess.Dump(),
-		RunID: sess.ID, Status: sess.Status, FailedStepID: failed, TotalDurationMs: pyjson.SumFloats(durations)}
+		RunID: sess.ID, Status: sess.Status, FailedStepID: failed, TotalDurationMs: pyjson.SumFloats(durations),
+		Origin: s.Origin}
 	if err := s.Journal.LogRun(r, traceID, created); err == nil {
 		sess.TraceID = strp(traceID)
 	} else {

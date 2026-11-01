@@ -30,6 +30,29 @@ var (
 // records the schema it is actually using instead of writing "v": 0 forever.
 const schemaVersion = 1
 
+// MadeByAgent is the MadeBy of a pane another pane's connection created.
+const MadeByAgent = "agent"
+
+// Why a pane's record is ended. A pane the operator closed has no record
+// at all, so it has no word here.
+const (
+	// EndedByExit: the pane's process ended by itself.
+	EndedByExit = "exit"
+	// EndedByServer: the pane was live when the server stopped.
+	EndedByServer = "server"
+	// EndedByMemory: signal 9 that the server did not send ended it. That
+	// is how a kill for memory, by the kernel or by oomd, looks from here.
+	EndedByMemory = "memory"
+	// EndedByShed: the floor ended it to free memory, as the next pane
+	// in the owner's order of loss. It was not at fault, so the kill is
+	// not counted against it.
+	EndedByShed = "shed"
+	// EndedBySleep: the pane was quiet for the sleep wait, so the floor
+	// ended it to free its memory. It wakes on the same session when a
+	// send, a message or a timer comes for it.
+	EndedBySleep = "sleep"
+)
+
 type PaneKind string
 
 const (
@@ -69,12 +92,22 @@ type Pane struct {
 	// A pane keeps it after the parent closes. It is a fact about how the
 	// pane began, not a live link.
 	ParentPane string `json:"parent_pane,omitempty"`
+	// MadeBy is "agent" for a pane another pane's connection created (the
+	// steward, or any agent), and empty for a pane the operator made. The
+	// floor answers a routine prompt only in an agent-made pane.
+	MadeBy string `json:"made_by,omitempty"`
 	// Fence is the pane's own fence setting: "on", "off" or empty. Empty
-	// follows the config's fence setting ("off" unless the config turns it
-	// on; under "auto" the harness starts under `daisugi fence` while the
-	// gate is on). It is never wrapped into
-	// Argv: the server builds the command at start.
+	// follows the config's fence setting (unset is "auto": the harness
+	// starts under `daisugi fence` while the warden is on). "off" counts
+	// only with FenceByOperator; without it the config decides, so a
+	// record never loosens the config. It is never wrapped into Argv: the
+	// server builds the command at start.
 	Fence string `json:"fence,omitempty"`
+	// FenceByOperator is true when the operator turned this pane's fence
+	// off by name (pane.create with fence "off"). It is the only "off" a
+	// start honours; a resume or a restore of that pane keeps it, and a
+	// fork does not.
+	FenceByOperator bool `json:"fence_by_operator,omitempty"`
 	// WorkspaceChanged lists the watched workspace files (git hooks, git
 	// config, Claude's project settings) a fenced run of this pane added,
 	// removed or changed, from its start to its end. The rail shows it.
@@ -85,12 +118,36 @@ type Pane struct {
 	// resuming the parent's session in this pane, and the pane cannot be
 	// forked again.
 	ForkPending bool `json:"fork_pending,omitempty"`
+	// EndedBy is why the record is ended: one of the EndedBy words, or
+	// empty for a record from before the word existed. The server brings
+	// back by itself only a pane ended by the server or by memory.
+	EndedBy string `json:"ended_by,omitempty"`
+	// MemKills is how many times in a row this pane, counted through each
+	// return, was ended by memory. A pane that lived long before a kill
+	// starts the count again.
+	MemKills int `json:"mem_kills,omitempty"`
+	// Held is true once MemKills reached the limit. The pane stays down
+	// until someone resumes it by hand.
+	Held bool `json:"held,omitempty"`
 	// TaskID is the task this pane works for, or empty.
 	TaskID string `json:"task_id,omitempty"`
 	// Model is the model an operator chose for a per-turn harness (sprig),
 	// so a resume or a restart of the pane keeps it. Empty means the
 	// harness's own.
 	Model string `json:"model,omitempty"`
+	// StartedAt is the unix second the record was made. Two panes that
+	// share one Hermes session compare it: the newer pane owns the
+	// session. Records from before this field have none.
+	StartedAt int64 `json:"started_at,omitempty"`
+	// HermesSession is the Hermes session id this pane showed first. It
+	// stays: a closed pane reads that session and never the newest one.
+	HermesSession string `json:"hermes_session,omitempty"`
+	// HermesPrompt is the first prompt a Hermes pane without -c or -r was
+	// sent, and HermesPromptAt the moment, in unix milliseconds. Hermes
+	// writes its session at the first prompt, so the session whose first
+	// user message is this text, written then, is the pane's own.
+	HermesPrompt   string `json:"hermes_prompt,omitempty"`
+	HermesPromptAt int64  `json:"hermes_prompt_at,omitempty"`
 }
 
 // Task is the unit of work above the pane. A task with Parent set is a
@@ -104,10 +161,17 @@ type Task struct {
 	Worktree string `json:"worktree,omitempty"`
 	Parent   string `json:"parent,omitempty"`
 	Model    string `json:"model,omitempty"`
-	// Foreman is the id of the pane that hears this task's asks first, or
+	// Steward is the id of the pane that hears this task's asks first, or
 	// empty. Only the operator sets it.
-	Foreman  string   `json:"foreman,omitempty"`
-	Children []string `json:"children"`
+	Steward string `json:"steward,omitempty"`
+	// Envelope is the task's own safety envelope, the whole JSON object
+	// daisugi reads. A task that has one is proved against its parent's and
+	// every pane in it is pinned to it. Session is the daisugi tree session
+	// the server minted and registered the envelope under, set when the
+	// first pane starts.
+	Envelope json.RawMessage `json:"envelope,omitempty"`
+	Session  string          `json:"session,omitempty"`
+	Children []string        `json:"children"`
 }
 
 type Tab struct {
@@ -696,27 +760,40 @@ func (t *Tree) dropChild(parentID, id string) {
 	p.Children = kept
 }
 
-// SetForeman names the pane that hears task id's asks first. An empty
+// SetSteward names the pane that hears task id's asks first. An empty
 // pane clears it.
-func (t *Tree) SetForeman(id, pane string) error {
+func (t *Tree) SetSteward(id, pane string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	tk, ok := t.snap.Tasks[id]
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNoTask, id)
 	}
-	tk.Foreman = pane
+	tk.Steward = pane
 	return nil
 }
 
-// DropForeman clears Foreman on every task that names pane, for a pane
+// SetTaskSession records the daisugi session a task's envelope is
+// registered under.
+func (t *Tree) SetTaskSession(id, session string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	tk, ok := t.snap.Tasks[id]
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNoTask, id)
+	}
+	tk.Session = session
+	return nil
+}
+
+// DropSteward clears Steward on every task that names pane, for a pane
 // that closed.
-func (t *Tree) DropForeman(pane string) {
+func (t *Tree) DropSteward(pane string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, tk := range t.snap.Tasks {
-		if tk.Foreman == pane {
-			tk.Foreman = ""
+		if tk.Steward == pane {
+			tk.Steward = ""
 		}
 	}
 }

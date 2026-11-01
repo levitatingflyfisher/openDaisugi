@@ -218,7 +218,7 @@ func (t *translator) translate(ev busEvent) []pane.Event {
 			return state(pane.StateIdleStr)
 		}
 		return nil
-	case "session.idle":
+	case "session.idle", "session.execution.succeeded":
 		if !own {
 			return nil
 		}

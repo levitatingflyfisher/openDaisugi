@@ -336,7 +336,7 @@ def _embedder_device() -> str:
 
     This is deliberately NOT a blanket force to CPU. Sentence-transformers with no
     device grabs any visible GPU; on a card whose compute capability is not in the
-    installed torch build (e.g. a Pascal ``sm_61`` GTX 10-series against a build for
+    installed torch build (e.g. an older ``sm_61`` card against a build for
     ``sm_75+``), that later crashes with ``CUDA error: no kernel image is available``.
     We use the GPU where it genuinely works and fall back to CPU only where it cannot,
     so machines with a supported GPU keep the acceleration.
@@ -547,7 +547,9 @@ class _PotionEmbedder:
     guidance instead of silently falling back and stamping the wrong provenance.
     """
 
-    def __init__(self, model_id):
+    def __init__(self, model_id, source: str | None = None):
+        """``source``, when given, is a local directory to load as it is;
+        else the model is resolved by ``_potion_source``, which may fetch."""
         try:
             from model2vec import StaticModel
         except ImportError as exc:
@@ -557,7 +559,7 @@ class _PotionEmbedder:
             ) from exc
 
         try:
-            self._m = StaticModel.from_pretrained(_potion_source(model_id))
+            self._m = StaticModel.from_pretrained(source or _potion_source(model_id))
         except Exception as exc:
             from opendaisugi.exceptions import MatcherNotAvailable
 
@@ -608,6 +610,95 @@ class _LexicalEmbedder:
         if not texts:
             return np.zeros((0, _LEXICAL_DIM))
         return _l2(np.array([_lexical_vector(t) for t in texts], dtype=float))
+
+
+# The matchers `tend --explain-clusters --compare-matchers` tries beside
+# today's: the meaning-based ones a local tend can run.
+COMPARE_MATCHERS = ("potion", "int8")
+
+# Why a matcher is not available to the compare. Fixed words, the same in
+# every port: no path, no exception text.
+NOT_INSTALLED = "its package is not installed"
+NOT_CACHED = "its model is not in the local cache"
+NOT_LOADED = "its model could not be loaded"
+NO_CPU_BUILD = "no int8 build for this CPU"
+OTHER_POTION = "only the pinned potion model or a local directory is checked"
+NOT_CHECKED = "it is not checked without a download"
+NOT_BUILT = "it is not a built embedder"
+
+
+def local_embedder(key: str) -> tuple[Any, float | None, str | None]:
+    """The embedder for matcher ``key`` when it can run here with no
+    download, its threshold, and None; or (None, threshold, why not).
+
+    Nothing is fetched: potion is loaded only from a local directory or the
+    Hugging Face cache, int8 only from its cache directory after its pinned
+    sha256 check. The torch matcher is never checked, as its loader may
+    download."""
+    import importlib.util
+    import os
+
+    from opendaisugi.pathway_store import DEFAULT_PATHWAY_THRESHOLD
+
+    thresholds = {
+        "lexical": _LEXICAL_THRESHOLD,
+        "potion": _POTION_THRESHOLD,
+        "int8": _INT8_THRESHOLD,
+        _MODEL_NAME: DEFAULT_PATHWAY_THRESHOLD,
+    }
+    threshold = thresholds.get(key)
+    if key == "lexical":
+        return _LexicalEmbedder(), threshold, None
+    if key == "potion":
+        if importlib.util.find_spec("model2vec") is None:
+            return None, threshold, NOT_INSTALLED
+        model_id = resolve_potion_model()
+        if Path(model_id).is_dir():
+            source = model_id
+        elif model_id == _POTION_DEFAULT:
+            try:
+                from huggingface_hub import snapshot_download
+
+                source = snapshot_download(
+                    model_id, revision=_POTION_REVISION, local_files_only=True
+                )
+            except Exception:  # noqa: BLE001 - any miss means not cached
+                return None, threshold, NOT_CACHED
+        else:
+            return None, threshold, OTHER_POTION
+        try:
+            return _PotionEmbedder(model_id, source=source), threshold, None
+        except Exception:  # noqa: BLE001
+            return None, threshold, NOT_LOADED
+    if key == "int8":
+        if any(importlib.util.find_spec(m) is None for m in ("onnxruntime", "tokenizers")):
+            return None, threshold, NOT_INSTALLED
+        try:
+            variant = _detect_int8_variant()
+        except Exception:  # noqa: BLE001
+            return None, threshold, NO_CPU_BUILD
+        from opendaisugi._model_fetch import sha256_file
+
+        cache_dir = _int8_cache_dir()
+        for rel, sha, _ in (_INT8_FILES[variant], _INT8_FILES["tokenizer"]):
+            p = cache_dir / Path(rel).name
+            if not p.is_file() or sha256_file(p) != sha:
+                return None, threshold, NOT_CACHED
+        # The offline branch: it checks the files again and never fetches.
+        before = os.environ.get("OPENDAISUGI_INT8_MODEL")
+        os.environ["OPENDAISUGI_INT8_MODEL"] = str(cache_dir)
+        try:
+            return _Int8Embedder(), threshold, None
+        except Exception:  # noqa: BLE001
+            return None, threshold, NOT_LOADED
+        finally:
+            if before is None:
+                os.environ.pop("OPENDAISUGI_INT8_MODEL", None)
+            else:
+                os.environ["OPENDAISUGI_INT8_MODEL"] = before
+    if key == _MODEL_NAME:
+        return None, threshold, NOT_CHECKED
+    return None, None, NOT_BUILT
 
 
 def reload() -> None:

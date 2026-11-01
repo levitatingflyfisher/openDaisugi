@@ -1,6 +1,6 @@
 """`daisugi agent-profiles bundle --fd N`: the operator's table, with its
 keys, written once to a descriptor. It is for an operator-side root starter,
-so the gate denies it to an agent."""
+so the warden denies it to an agent."""
 
 from __future__ import annotations
 
@@ -113,7 +113,7 @@ def test_operator_bundle_lists_each_left_out_profile_once():
     assert sorted(json.loads(data)) == ["c", "default"]
     assert notes == [
         "agent profile 'a' is left out: A_API_KEY is not set",
-        "agent profile 'b' is left out: wire must be claude-code, anthropic or openai",
+        "agent profile 'b' is left out: wire must be claude-code, anthropic, openai or agy",
     ]
 
 
@@ -125,17 +125,23 @@ def test_operator_bundle_lists_each_left_out_profile_once():
         "uv run --no-sync python -m opendaisugi agent-profiles bundle --fd 1",
         "sh -c 'daisugi agent-profiles bundle --fd 3'",
         "daisugi --data-dir /d agent-profiles bundle --fd 3",
-        "daisugi agent-profiles list --json",
-        "daisugi agent-profiles list",
     ],
 )
-def test_the_gate_denies_the_verb_to_an_agent(command):
+def test_the_warden_denies_the_verb_to_an_agent(command):
     assert names_tree_write(command)
 
 
 @pytest.mark.parametrize(
     "command",
-    ["daisugi agent-profiles", "echo agent-profiles bundle", "daisugi agent-profile bundle"],
+    [
+        "daisugi agent-profiles",
+        "echo agent-profiles bundle",
+        "daisugi agent-profile bundle",
+        # list names the profiles, their URLs and whether a key is set, and
+        # no key: a read, which the owner allows an agent (21 Nov 2026).
+        "daisugi agent-profiles list --json",
+        "daisugi agent-profiles list",
+    ],
 )
 def test_other_lines_are_left_alone(command):
     assert not names_tree_write(command)

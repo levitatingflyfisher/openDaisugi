@@ -1,7 +1,7 @@
 """Supervisor — composition root for runtime-supervised execution.
 
 Owns the RunSession lifecycle: re-verifies the plan, runs each step under
-an approval gate, hands results to an executor, and logs the final session
+an approval check, hands results to an executor, and logs the final session
 to the journal. Per-step verification feeds rejected steps to a
 ``FallbackHandler`` (default: halt). A failed step aborts the run.
 
@@ -83,6 +83,7 @@ class Supervisor:
         strict: bool | None = None,
         max_parallel: int = 1,
         hook: "StepHook | None" = None,
+        origin: dict | None = None,
     ) -> None:
         self._executors: dict[str, StepExecutor] = executors or default_executors()
         self._approval: ApprovalStrategy = approval or default_strategy()
@@ -105,6 +106,9 @@ class Supervisor:
         # A runner's per-step hook (weave): it may fill a step, skip it,
         # stop the run before it, and check its output. None changes nothing.
         self._hook = hook
+        # The run's trace origin (a fenced pane's run through the resident
+        # service, security condition 3); None writes none.
+        self._origin = origin
 
     def _resolve_fallback(self, envelope: Envelope) -> FallbackHandler:
         """Determine fallback handler from envelope if none was injected."""
@@ -292,7 +296,7 @@ class Supervisor:
                             )
                             step = record.recomputed_step
                             # The recomputed replacement is LLM-authored and must
-                            # pass the same per-step gate as any other step before
+                            # pass the same per-step warden as any other step before
                             # it can reach the executor — RecomputeHandler verified a
                             # bare singleton without the supervisor's strict setting.
                             # If the replacement is itself out of policy, halt (don't
@@ -578,7 +582,7 @@ class Supervisor:
     def _execute_one(self, step, step_started, decision, prefetched=None):
         # ``prefetched`` is an ExecutorResult already produced concurrently for this
         # exact step (parallel mode). Using it skips a redundant re-run; the step's
-        # verify + approval gates were applied before it was prefetched.
+        # verify + approval checks were applied before it was prefetched.
         if prefetched is not None:
             result = prefetched
         else:
@@ -738,7 +742,7 @@ class Supervisor:
     def _write_step_receipt(self, step, outcome, run_id: str) -> None:
         """Append a Receipt for an executed step (v0.18).
 
-        Evidence carries execution output; postcondition (if any) gates
+        Evidence carries execution output; postcondition (if any) checks
         verify_result. When no journal is attached (pure in-memory supervision)
         this is a no-op. When no postcondition is declared, the receipt's
         verify_result defaults to True (execution-happened-is-enough), but the
@@ -823,9 +827,11 @@ class Supervisor:
     def _journal_session(self, session, plan, envelope, *, task):
         if self._journal is None:
             return
+        extra = {"origin": self._origin} if self._origin is not None else {}
         session.trace_id = self._journal.log_run(
             session,
             task=task,
             envelope=envelope,
             plan=plan,
+            **extra,
         )

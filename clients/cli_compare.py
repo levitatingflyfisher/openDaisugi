@@ -8,7 +8,7 @@ Cases come from clients/fixtures/cli/cases.jsonl (clients/cli_cases.py
 writes them from the Python CLI). Each case runs in a fresh scratch HOME;
 the binary's exit code, stdout, stderr and the tree it leaves are
 normalized the way the oracle's were and compared structurally: file set,
-modes, JSON files parsed, gate hook commands compared on their flags.
+modes, JSON files parsed, warden hook commands compared on their flags.
 
 Each case lands in one class:
 
@@ -18,7 +18,12 @@ Each case lands in one class:
 - not-ported: a case marked go_refuses, where the binary printed its one
   line and exited 2 without changing anything, as it must.
 - disagree: anything else. A disagreement where the binary's tree or
-  status reports a stronger gate than Python's is flagged fail-open.
+  status reports a stronger warden than Python's is flagged fail-open.
+
+A case marked go_only is left out: install is built in Go only and the
+oracle's copy is frozen, so its answer there is a record, not a reference
+(clients/ADJUDICATIONS.md, INS-5). The binary is not run on it. Such cases
+are counted on their own line and are never an agreement.
 
 Output compared: stdout exactly, except --version, whose number comes
 from the binary's build (only one version line is asked for). In an
@@ -29,7 +34,7 @@ binary's own note that it wrote through a symlink is dropped.
 
 With --oracle the Python CLI is also run live, so a stale fixture shows
 up. Every install case the binary wrote is also checked for interop:
-Python's `gate status --json` on the binary's tree must equal the
+Python's `warden status --json` on the binary's tree must equal the
 binary's own.
 """
 
@@ -122,7 +127,7 @@ def without_notes(lines: list[str]) -> list[str]:
 
 def warnings_as_go(lines: list[str]) -> list[str]:
     return [
-        ("warning: " + ln.split(": ", 1)[1]) if ln.startswith("UserWarning: ") else ln
+        ("warning: " + ln.split(": ", 1)[1]) if re.match(r"^\w*Warning: ", ln) else ln
         for ln in lines
     ]
 
@@ -149,6 +154,89 @@ def diff(a: Any, b: Any, path: str = "", out: list[str] | None = None) -> list[s
     elif a != b:
         out.append(f"{path}: {a!r:.300} vs {b!r:.300}")
     return out
+
+
+# INS-8: auto-tend is part of the default install, and install is built in
+# Go only (INS-5): the frozen oracle never asks about it. On a clean install
+# the binary also turns auto-tend on (--yes takes the default, never paid),
+# saves config.yaml as save_config writes it, and writes the nightly timer.
+# A scratch home never starts the timer. This is that answer, added to the
+# oracle's, so every other line of the case is still compared.
+_TEND_TIMER = (
+    "# Managed by daisugi install.\n[Unit]\nDescription=openDaisugi: turn captures into traces "
+    "and tend them\n\n[Timer]\nOnCalendar=*-*-* 02:30:00\nRandomizedDelaySec=30min\n"
+    "Persistent=true\n\n[Install]\nWantedBy=timers.target\n"
+)
+_TEND_SERVICE = (
+    "# Managed by daisugi install.\n[Unit]\nDescription=openDaisugi auto-tend\n\n[Service]\n"
+    "Type=oneshot\nExecStart={DAISUGI} hook auto-tend --data-dir {HOME}/.opendaisugi\n"
+    "Nice=19\nIOSchedulingClass=idle\n"
+)
+
+
+def with_auto_tend(case: dict[str, Any], expect: dict[str, Any]) -> dict[str, Any]:
+    argv = case["argv"]
+    tree = expect["tree"]
+    cfg = tree.get(".opendaisugi/config.yaml")
+    if (
+        argv[:1] != ["install"]
+        # Exit 1 after the step when a hook left as it is cannot run.
+        or expect["exit"] not in (0, 1)
+        or (expect["exit"] == 1 and "openDaisugi will make these changes" not in expect["stdout"])
+        or any(ln.startswith("Failed: ") for ln in expect["stderr"])
+        or "No supported agent runtimes detected" in expect["stdout"]
+        or {"--dry-run", "--uninstall", "--list", "--harness"} & set(argv)
+        or "--yes" not in argv
+        or (case.get("env") or {})
+        or "Auto-tend" in expect["stdout"]
+        or (cfg is not None and re.search(r"^auto_tend:", cfg.get("text", ""), re.M))
+    ):
+        return expect
+    import tempfile
+
+    from opendaisugi.config import load_config, save_config
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "config.yaml"
+        if cfg is not None:
+            path.write_text(cfg["text"].replace("{HOME}", tmp), encoding="utf-8")
+        else:
+            # The default data_dir is the home's: load it as that home does.
+            path.write_text(f"data_dir: {tmp}/.opendaisugi\n", encoding="utf-8")
+        try:
+            cfg_now = load_config(path)
+        except ValueError:
+            # A config.yaml save_config cannot read: the install refuses it.
+            return expect
+        save_config(cfg_now.model_copy(update={"auto_tend": True}), path)
+        text = path.read_text(encoding="utf-8").replace(tmp, "{HOME}")
+    tree = dict(tree)
+    if ".opendaisugi" not in tree:
+        tree[".opendaisugi"] = {"dir": True, "mode": 0o700}
+    tree[".opendaisugi/config.yaml"] = {"mode": (cfg or {}).get("mode", 0o644), "text": text}
+    lines = [
+        "Auto-tend is on. Each night captures become traces. Tend waits until a local model is "
+        "set up (`daisugi tiers setup`): no local model is set up yet."
+    ]
+    if shutil.which("systemctl", path="/usr/bin:/bin"):
+        for d in (".config", ".config/systemd", ".config/systemd/user"):
+            tree.setdefault(d, {"dir": True, "mode": 0o755})
+        tree[".config/systemd/user/daisugi-tend.service"] = {"mode": 0o644, "text": _TEND_SERVICE}
+        tree[".config/systemd/user/daisugi-tend.timer"] = {"mode": 0o644, "text": _TEND_TIMER}
+        lines.append(
+            "Timer written to {HOME}/.config/systemd/user. It is not started from this home: "
+            "run `systemctl --user enable --now daisugi-tend.timer`."
+        )
+    elif shutil.which("crontab", path="/usr/bin:/bin"):
+        lines.append(
+            "No systemd here. No cron line was added from this home: add `30 2 * * * {DAISUGI} "
+            "hook auto-tend --data-dir {HOME}/.opendaisugi # daisugi-tend`."
+        )
+    else:
+        lines.append(
+            "No systemd and no cron here: run `daisugi hook auto-tend` yourself, or from your scheduler."
+        )
+    return {**expect, "tree": tree, "stdout": expect["stdout"] + "".join(ln + "\n" for ln in lines)}
 
 
 def before_tree(case: dict[str, Any], work: Path) -> dict[str, Any]:
@@ -222,7 +310,7 @@ def compare(
 
 
 def fail_open(case: dict[str, Any], expect: dict[str, Any], got: dict[str, Any]) -> bool:
-    """The binary reported or wrote a stronger gate than Python did."""
+    """The binary reported or wrote a stronger warden than Python did."""
     text = json.dumps(got["tree"]) + json.dumps(got["stdout"])
     want = json.dumps(expect["tree"]) + json.dumps(expect["stdout"])
     return ("enforce" in text and "enforce" not in want) or (
@@ -231,7 +319,7 @@ def fail_open(case: dict[str, Any], expect: dict[str, Any], got: dict[str, Any])
 
 
 def interop(case: dict[str, Any], binary: str, work: Path) -> list[str]:
-    """Python's gate status on the tree the binary left must equal the
+    """Python's warden status on the tree the binary left must equal the
     binary's own status there."""
     import os
     import subprocess
@@ -249,7 +337,7 @@ def interop(case: dict[str, Any], binary: str, work: Path) -> list[str]:
     }
     cwd = home
     py = subprocess.run(
-        [sys.executable, "-m", "opendaisugi.cli", "gate", "status", "--json"],
+        [sys.executable, "-m", "opendaisugi.cli", "warden", "status", "--json"],
         env=env,
         cwd=cwd,
         capture_output=True,
@@ -258,7 +346,7 @@ def interop(case: dict[str, Any], binary: str, work: Path) -> list[str]:
         check=False,
     )
     go = subprocess.run(
-        [binary, "gate", "status", "--json"],
+        [binary, "warden", "status", "--json"],
         env=env,
         cwd=cwd,
         capture_output=True,
@@ -295,7 +383,7 @@ def carries_view(binary: str) -> bool:
 
 
 def start_wrapper(binary: str) -> str:
-    """The binary behind a wrapper that stands in for its spawned `gate
+    """The binary behind a wrapper that stands in for its spawned `warden
     serve` the way the oracle's fake spawn does: it logs the argv and makes
     the socket file. It takes any extra flags (`start` adds --captures-root,
     as the oracle's does) and logs them all. Everything else runs the binary, with the wrapper's
@@ -305,10 +393,10 @@ def start_wrapper(binary: str) -> str:
     w = d / "daisugi"
     w.write_text(
         "#!/bin/bash\n"
-        'if [ "$1" = gate ] && [ "$2" = serve ] && [ "$3" = --root ] && [ $# -ge 4 ]; then\n'
+        'if [ "$1" = warden ] && [ "$2" = serve ] && [ "$3" = --root ] && [ $# -ge 4 ]; then\n'
         '  items=""; for a in "$@"; do items="$items, \\"$a\\""; done\n'
         '  printf \'["{DAISUGI}"%s]\\n\' "$items" >> "$FAKE_SPAWN_LOG"\n'
-        '  : > "$4/gate.sock"\n'
+        '  : > "$4/warden.sock"\n'
         "  exit 0\n"
         "fi\n"
         f'exec -a "$0" {shlex.quote(binary)} "$@"\n',
@@ -316,6 +404,47 @@ def start_wrapper(binary: str) -> str:
     )
     w.chmod(0o755)
     return str(w)
+
+
+# The minted ids a run normalizes ({TRACE1}, {PLAN2}, ...) are numbered in
+# the order they first appear. A trace file is named by its random id, so
+# two traces made in one run can sort either way, and the numbers swap with
+# them on the same tool. Two answers that differ only by such a renaming,
+# one to one within each kind, are the same answer.
+_MINTED_REF = re.compile(r"\{(PATHWAY|ENV|PLAN|TRACE|CHATCMPL)(\d+)\}")
+
+
+def relabelings(obs: dict[str, Any], limit: int = 5000) -> Any:
+    """obs with its minted ids renumbered every way, one to one within each
+    kind (at most `limit` ways; the identity is not among them)."""
+    import itertools
+
+    text = json.dumps(obs, sort_keys=False, ensure_ascii=True)
+    kinds: dict[str, list[str]] = {}
+    for kind, n in _MINTED_REF.findall(text):
+        if n not in kinds.setdefault(kind, []):
+            kinds[kind].append(n)
+    names = sorted(kinds)
+    perms = [list(itertools.permutations(kinds[k])) for k in names]
+    for count, choice in enumerate(itertools.product(*perms)):
+        if count >= limit:
+            return
+        table = {
+            (k, a): b
+            for k, order in zip(names, choice, strict=True)
+            for a, b in zip(kinds[k], order, strict=True)
+        }
+        if all(a == b for (_, a), b in table.items()):
+            continue
+        yield json.loads(
+            _MINTED_REF.sub(
+                lambda m, t=table: "{" + m.group(1) + t[(m.group(1), m.group(2))] + "}", text
+            )
+        )
+
+
+def same_up_to_ids(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    return a == b or any(r == a for r in relabelings(b))
 
 
 def compare_rich(
@@ -342,7 +471,7 @@ def compare_rich(
         t0 = _time.perf_counter()
         live = run_rich(case, python_cmd(case), SCRATCH / "cmp" / f"{i:04d}py")
         times["python"].append(_time.perf_counter() - t0)
-        if oracle and not case.get("live") and live != case["expect"]:
+        if oracle and not case.get("live") and not same_up_to_ids(case["expect"], live):
             stale = 1
             print(
                 f"STALE fixture: {case['name']}: {diff(case['expect'], live)[:3]}", file=sys.stderr
@@ -357,6 +486,11 @@ def compare_rich(
         fresh = {**case, "expect": live}
         expect = {**live, **(go_expect_for(fresh) or {})}
     cls, problems = garden_compare({**case, "expect": expect}, got, before)
+    if cls == "disagree":
+        for other in relabelings(got):
+            if garden_compare({**case, "expect": expect}, other, before)[0] == "agree":
+                cls, problems, got = "agree", [], other
+                break
     if cls == "agree" and got.get("spawned", []) != expect.get("spawned", []):
         cls, problems = "disagree", [f"spawned {expect.get('spawned')} vs {got.get('spawned')}"]
     if cls == "agree" and got["tree"] != before:
@@ -395,10 +529,15 @@ def main() -> int:
     results = []
     times = {"go": [], "python": []}
     stale = 0
+    left_out = 0
     for i, case in enumerate(cases):
         if args.only and args.only not in case["name"]:
             continue
         if args.skip and any(t in case["name"] for t in args.skip.split(",")):
+            continue
+        if case.get("go_only"):
+            left_out += 1
+            results.append({"name": case["name"], "class": "go-only", "problems": []})
             continue
         if case.get("runner") == "rich":
             cls, problems, st = compare_rich(case, binary, i, args.oracle, times)
@@ -417,7 +556,8 @@ def main() -> int:
         prog = as_daisugi(args.binary, name=case["prog"]) if case.get("prog") else binary
         got, t = run_twice_aware(case, [prog], work)
         times["go"].append(t)
-        cls, problems = compare(case, case["expect"], got, before)
+        expect = with_auto_tend(case, case["expect"])
+        cls, problems = compare(case, expect, got, before)
         if (
             cls == "agree"
             and case["argv"][:1] == ["install"]
@@ -427,7 +567,7 @@ def main() -> int:
             problems = interop(case, prog, work)
             if problems:
                 cls = "disagree"
-        if cls == "disagree" and fail_open(case, case["expect"], got):
+        if cls == "disagree" and fail_open(case, expect, got):
             cls = "disagree fail-open"
         if args.oracle:
             live, tp = run_twice_aware(case, python_cmd(case), SCRATCH / "cmp" / f"{i:04d}py")
@@ -448,6 +588,8 @@ def main() -> int:
     shutil.rmtree(SCRATCH / "cmp", ignore_errors=True)
     total = sum(classes.values())
     print(f"\n{total} cases: " + ", ".join(f"{k}={v}" for k, v in sorted(classes.items())))
+    if left_out:
+        print(f"go-only, left out and not compared (INS-5): {left_out}")
     for side, ts in times.items():
         if ts:
             ts_ms = sorted(x * 1000 for x in ts)

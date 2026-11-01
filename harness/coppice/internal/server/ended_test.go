@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -361,6 +362,25 @@ func TestPaneResumeStartsAPtyFreshWithNoResumeArgs(t *testing.T) {
 	waitDone(t, s, newID)
 }
 
+// A resumed pane keeps made_by, so an agent-made pane that stops at the trust
+// screen again is still answered for a trusted folder.
+func TestPaneResumeKeepsMadeBy(t *testing.T) {
+	s := newEndedServer(t)
+	id := createShellPane(t, s, "sh", "-c", "exit 0")
+	waitDone(t, s, id)
+	if err := s.updatePane(id, func(r *layout.Pane) { r.MadeBy = layout.MadeByAgent }); err != nil {
+		t.Fatal(err)
+	}
+	got := roundTrip(t, s, `{"id":"2","cmd":"pane.resume","pane":"`+id+`"}`)
+	if !got[0].OK {
+		t.Fatalf("pane.resume failed: %+v", got[0].Error)
+	}
+	newID, _ := result(t, got[0])["pane"].(string)
+	if rec, ok := s.tree.Pane(newID); !ok || rec.MadeBy != layout.MadeByAgent {
+		t.Fatalf("resumed pane MadeBy = %q", rec.MadeBy)
+	}
+}
+
 // pane.resume takes an optional size, so a client can start the new pane
 // at the size of the window it will show in. With none, the ended
 // record's own size is kept. A size that is not positive is refused.
@@ -701,7 +721,7 @@ func TestPaneListReportsDoneForAPaneThatEndedBeforeARestart(t *testing.T) {
 }
 
 // A resumed pane keeps the env its ended record was started with, so a
-// resumed agent still talks to the gateway it was pointed at.
+// resumed agent still talks to the router it was pointed at.
 func TestPaneResumeKeepsTheRecordsEnv(t *testing.T) {
 	s := newEndedServer(t)
 	cwd := t.TempDir()
@@ -724,4 +744,68 @@ func TestPaneResumeKeepsTheRecordsEnv(t *testing.T) {
 		t.Fatalf("resumed record env = %v, want ANTHROPIC_BASE_URL kept", rec.Env)
 	}
 	waitDone(t, s, newID)
+}
+
+// A resumed claude pane does not get its first prompt again: claude reads
+// a prompt after --resume as a new message, so every restart replayed a
+// lead's old start brief as an order. The prompt is swapped
+// for one short line; flags such as --model stay, and the record keeps
+// the brief.
+func TestResumeExtraSwapsClaudesFirstPromptForTheResumeNote(t *testing.T) {
+	for _, c := range []struct {
+		harness string
+		in, out []string
+	}{
+		{"claude", []string{"build the reader"}, []string{ResumeNote}},
+		{"claude", []string{"--model", "opus", "build the reader"}, []string{"--model", "opus", ResumeNote}},
+		{"claude", []string{"--model=opus", "build the reader"}, []string{"--model=opus", ResumeNote}},
+		{"claude", []string{"--dangerously-skip-permissions", "go"}, []string{"--dangerously-skip-permissions", ResumeNote}},
+		{"claude", []string{"--model", "opus"}, []string{"--model", "opus"}},
+		{"claude", []string{"--verbose"}, []string{"--verbose"}},
+		{"claude", nil, nil},
+		{"fakeh", []string{"exit 0", "--task", "abc"}, []string{"exit 0", "--task", "abc"}},
+		{"codex", []string{"build the reader"}, []string{"build the reader"}},
+	} {
+		in := slices.Clone(c.in)
+		if got := resumeExtra(c.harness, c.in); !slices.Equal(got, c.out) {
+			t.Errorf("%s %q: got %q, want %q", c.harness, c.in, got, c.out)
+		}
+		if !slices.Equal(c.in, in) {
+			t.Errorf("%s %q: the record's own args were changed", c.harness, in)
+		}
+	}
+}
+
+func TestAResumedClaudeLeadGetsTheResumeNoteNotItsOldBrief(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := config.Save(config.Config{Harness: map[string]config.Harness{
+		"claude": {Command: "sh", Args: []string{"-c", "exit 0"}, ResumeArgs: []string{"--resume", "{session}"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	s := newEndedServer(t)
+	cwd := t.TempDir()
+	got := roundTrip(t, s,
+		`{"id":"1","cmd":"pane.create","cwd":"`+cwd+`","harness":"claude","kind":"pty","args":["--model","opus","old brief: branch x"]}`)
+	id, _ := result(t, got[0])["pane"].(string)
+	waitDone(t, s, id)
+	if err := s.updatePane(id, func(p *layout.Pane) { p.HarnessSessionID = "sess-brief-1" }); err != nil {
+		t.Fatal(err)
+	}
+	got = roundTrip(t, s, `{"id":"2","cmd":"pane.resume","pane":"`+id+`"}`)
+	if !got[0].OK {
+		t.Fatalf("pane.resume failed: %+v", got[0].Error)
+	}
+	newID, _ := result(t, got[0])["pane"].(string)
+	rec, ok := s.tree.Pane(newID)
+	if !ok {
+		t.Fatal("the resumed pane has no record")
+	}
+	want := []string{"sh", "-c", "exit 0", "--resume", "sess-brief-1", "--model", "opus", ResumeNote}
+	if !slices.Equal(rec.Argv, want) {
+		t.Fatalf("resumed argv = %q, want %q", rec.Argv, want)
+	}
+	if !slices.Equal(rec.ExtraArgs, []string{"--model", "opus", "old brief: branch x"}) {
+		t.Fatalf("the record lost the original brief: %q", rec.ExtraArgs)
+	}
 }

@@ -1,7 +1,7 @@
 """Herdr as a pane backend, driven through its CLI.
 
 Master spec 5.5 keeps Herdr first-class. A Herdr user gets exact `blocked`
-from our gate on day one, and a coppice user can fall back to Herdr without
+from our warden on day one, and a coppice user can fall back to Herdr without
 relearning a vocabulary.
 
 Two facts are PINNED in `herdr_verbs.json` rather than hardcoded, because
@@ -15,17 +15,23 @@ Herdr's own CLI reference contradicted the sub-spec:
   backend reads most. So every list call tries `--json` first and falls back
   to parsing the text table.
 
-The pin carries `verified: false` until a box with `herdr` on it confirms
-both. Read the pin, never the sub-spec, for the argv.
+herdr 0.9.1 confirmed the pin on a scratch headless server (18 Nov 2026).
+Neither list verb takes `--json`, and both answer a JSON envelope,
+`{"id": ..., "result": {"panes" | "agents": [...]}}`, by default; the text
+table is kept for an older herdr. A fresh server has no workspace, so spawn
+makes one when `tab create` says `workspace_not_found`. Read the pin, never
+the sub-spec, for the argv.
 
-State source: `gate` only when `herdr agent explain <target> --json` names
-`daisugi` at the PINNED authority path, compared exactly. Anything else is
-`manifest`. A substring search would stamp Herdr's screen guess as a gate
-fact, and master spec 3.1 ranks a gate fact above a screen guess, so this
-fails closed: no field, no dict, no match, no `gate`.
+State source: `warden` only when `herdr agent explain <target> --json` names
+`daisugi` at the PINNED authority path, compared exactly. herdr 0.9.1 has no
+such field, so its own states read as `manifest`; a warden fact reaches a
+pane through warden_states instead. Anything else is
+`manifest`. A substring search would stamp Herdr's screen guess as a warden
+fact, and master spec 3.1 ranks a warden fact above a screen guess, so this
+fails closed: no field, no dict, no match, no `warden`.
 
 A blocked row is the one exception. Herdr's agent list carries no Ask, and
-PaneStateEvent refuses a gate source on a blocked state with no Ask. A block
+PaneStateEvent refuses a warden source on a blocked state with no Ask. A block
 Herdr attributes to daisugi is reported as manifest instead, with a detail
 that says where it really came from, so the operator still learns it.
 
@@ -38,6 +44,7 @@ means "ready for work", which a pane whose process exited is not. The word
 from __future__ import annotations
 
 import json
+import shlex
 import shutil
 import subprocess
 import threading
@@ -61,11 +68,12 @@ _DEFAULT_ARGV = {
     "prompt": ["agent", "prompt"],
     "explain": ["agent", "explain"],
     "report_agent": ["pane", "report-agent"],
+    "create_workspace": ["workspace", "create"],
 }
 _PROBE_S = 0.5
 _CALL_S = 10.0
 _POLL_S = 1.0
-_GATE_BLOCKED_DETAIL = "reported by herdr as gate-blocked"
+_WARDEN_BLOCKED_DETAIL = "reported by herdr as warden-blocked"
 
 # Our states map onto the four Herdr accepts on `pane report-agent --state`.
 # `done` maps to `unknown`, never `idle`: `idle` in Herdr's UI reads as
@@ -131,20 +139,20 @@ class HerdrBackend:
         verbs: HerdrVerbs | None = None,
         *,
         timeout_s: float = _PROBE_S,
-        gate_states: Callable[[], dict[str, PaneStateEvent]] | None = None,
+        warden_states: Callable[[], dict[str, PaneStateEvent]] | None = None,
     ) -> None:
         self.verbs = verbs or load_verbs()
         self._probe_s = timeout_s
-        self._gate_states = gate_states or (lambda: {})
+        self._warden_states = warden_states or (lambda: {})
         # The backend's own idea of each pane's current state, merged
         # forward the same way tmux's own cache is: a fresh screen guess
-        # never overwrites a still-live gate hold outright, it goes
+        # never overwrites a still-live warden hold outright, it goes
         # through merge() first.
         self._current: dict[str, PaneStateEvent] = {}
-        # The ts of the last gate event actually merged in for each pane, so
-        # a gate_states() callback that keeps returning the same snapshot
+        # The ts of the last warden event actually merged in for each pane, so
+        # a warden_states() callback that keeps returning the same snapshot
         # does not get re-applied every poll.
-        self._gate_seen: dict[str, float] = {}
+        self._warden_seen: dict[str, float] = {}
         # subscribe() polls forever until this is set. close_connection()
         # is the only way to set it from outside the loop.
         self._stopped = False
@@ -207,12 +215,12 @@ class HerdrBackend:
                         parsed = json.loads(proc.stdout)
                     except ValueError:
                         parsed = None
-                    rows = parsed if isinstance(parsed, list) else _parse_table(proc.stdout)
+                    rows = _rows(parsed, proc.stdout, "panes")
             if rows is None:
                 proc = self._run(verb)
                 if proc.returncode != 0:
                     return None
-                rows = _parse_table(proc.stdout)
+                rows = _rows(None, proc.stdout, "panes")
         except (OSError, subprocess.SubprocessError):
             return None
         ids = {str(row.get("pane_id") or row.get("id") or row.get("col0") or "") for row in rows}
@@ -250,21 +258,28 @@ class HerdrBackend:
         if task is not None:
             raise self._no_tasks()
         create, run_verb, rename = (list(v.split()) for v in self.verbs.spawn_chain[:3])
-        args = [*create, "--cwd", str(cwd)]
+        opts = ["--cwd", str(cwd)]
         if label:
-            args += ["--label", label]
+            opts += ["--label", label]
         for key, value in env.items():
-            args += ["--env", f"{key}={value}"]
-        proc = self._run(args)
+            opts += ["--env", f"{key}={value}"]
+        proc = self._run([*create, *opts])
+        if proc.returncode != 0 and _error_code(proc) == "workspace_not_found":
+            # A fresh server has no workspace, and tab create needs one. A
+            # new workspace's root pane is the new pane.
+            create = self.verbs.verb("create_workspace")
+            proc = self._run([*create, *opts])
         if proc.returncode != 0:
-            raise RuntimeError(f"herdr {' '.join(create)}: {proc.stderr.strip()}")
+            raise RuntimeError(f"herdr {' '.join(create)}: {(proc.stderr or proc.stdout).strip()}")
         pane_id = _parse_pane_id(proc.stdout)
         if not pane_id:
             raise RuntimeError(
                 f"herdr {' '.join(create)} printed no pane id: {proc.stdout.strip()!r}"
             )
         if cmd:
-            self._run([*run_verb, pane_id, " ".join(cmd)])
+            # `pane run` types one line into the pane's shell. exec makes the
+            # command the pane's process, so the pane ends when it does.
+            self._run([*run_verb, pane_id, "exec " + shlex.join(cmd)])
         if label:
             self._run([*rename, pane_id, label])
         return PaneRef(backend=self.name, id=pane_id)
@@ -292,7 +307,7 @@ class HerdrBackend:
 
     def list(self) -> list[PaneInfo]:
         parsed, text = self._list_json(self.verbs.verb("list_panes"))
-        rows = parsed if isinstance(parsed, list) else _parse_table(text)
+        rows = _rows(parsed, text, "panes")
         agents = self._agent_states()
         out: list[PaneInfo] = []
         for row in rows:
@@ -490,7 +505,7 @@ class HerdrBackend:
 
     # --- state ------------------------------------------------------------
     def _authority_is_daisugi(self, pane_id: str) -> bool:
-        """`agent explain --json` says who decided. Only the gate may speak as the gate.
+        """`agent explain --json` says who decided. Only the warden may speak as the warden.
 
         Walks the PINNED path and compares exactly. Never a substring search
         over the document: `daisugi` appears in a cwd like `/work/openDaisugi`,
@@ -511,41 +526,42 @@ class HerdrBackend:
 
     def _agent_states(self) -> dict[str, PaneStateEvent]:
         """Herdr's own screen guess for each pane, merged behind whatever the
-        gate itself already reported for that pane.
+        warden itself already reported for that pane.
 
-        Master 5.1 ranks a gate fact above a screen guess the same way on
-        every backend. gate_states(), when it names a newer event for this
+        Master 5.1 ranks a warden fact above a screen guess the same way on
+        every backend. warden_states(), when it names a newer event for this
         pane than the last one already merged in, is folded in first,
         through the same merge() tmux's own cache uses; Herdr's own guess
-        for this cycle is then merged on top of that, so a gate hold still
+        for this cycle is then merged on top of that, so a warden hold still
         outranks a stale or wrong screen read.
         """
         parsed, text = self._list_json(self.verbs.verb("list_agents"))
-        rows = parsed if isinstance(parsed, list) else _parse_table(text)
+        rows = _rows(parsed, text, "agents")
         now = time.time()
-        gate = self._gate_states()
+        warden = self._warden_states()
         out: dict[str, PaneStateEvent] = {}
         for row in rows:
             pane_id = str(row.get("pane_id") or row.get("col0") or "")
             harness = str(row.get("agent") or row.get("col1") or "unknown")
-            state = str(row.get("state") or row.get("col2") or "unknown").strip().lower()
+            state = row.get("agent_status") or row.get("state") or row.get("col2") or "unknown"
+            state = str(state).strip().lower()
             if not pane_id or state not in self.verbs.states:
                 continue
             authored_by_daisugi = self._authority_is_daisugi(pane_id)
             if state == "blocked":
                 # agent list carries no Ask id, tool, summary or deadline, so
-                # a blocked row can never be a gate source: PaneStateEvent
-                # requires an Ask whenever source is gate and state is
+                # a blocked row can never be a warden source: PaneStateEvent
+                # requires an Ask whenever source is warden and state is
                 # blocked. Report the honest screen fact instead, and say in
                 # the detail when Herdr itself thinks the block is ours.
                 source = "manifest"
                 detail = (
-                    _GATE_BLOCKED_DETAIL
+                    _WARDEN_BLOCKED_DETAIL
                     if authored_by_daisugi
                     else f"herdr agent list says {source}"
                 )
             else:
-                source = "gate" if authored_by_daisugi else "manifest"
+                source = "warden" if authored_by_daisugi else "manifest"
                 detail = f"herdr agent list says {source}"
             event = PaneStateEvent(
                 session_id="",
@@ -557,18 +573,70 @@ class HerdrBackend:
                 detail=detail,
             )
             prior = self._current.get(pane_id)
-            gate_event = gate.get(pane_id)
-            if gate_event is not None and gate_event.ts > self._gate_seen.get(pane_id, 0.0):
-                self._gate_seen[pane_id] = gate_event.ts
-                prior = merge(prior, gate_event, now=now)
+            warden_event = warden.get(pane_id)
+            if warden_event is not None and warden_event.ts > self._warden_seen.get(pane_id, 0.0):
+                self._warden_seen[pane_id] = warden_event.ts
+                prior = merge(prior, warden_event, now=now)
             prior = merge(prior, event, now=now)
             self._current[pane_id] = prior
             out[pane_id] = prior
+        # A plain pane is in pane list but not in agent list. A warden fact
+        # for it still counts, the same as on tmux.
+        for pane_id, warden_event in warden.items():
+            if pane_id in out:
+                continue
+            prior = self._current.get(pane_id)
+            if warden_event.ts > self._warden_seen.get(pane_id, 0.0):
+                self._warden_seen[pane_id] = warden_event.ts
+                prior = merge(prior, warden_event, now=now)
+                self._current[pane_id] = prior
+            if prior is not None:
+                out[pane_id] = prior
         return out
 
 
+def _envelope(text: str) -> dict | None:
+    """herdr 0.9's JSON answer, `{"id": ..., "result": {...}}` or
+    `{"id": ..., "error": {...}}`, or None when text is not one."""
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def _error_code(proc: subprocess.CompletedProcess) -> str:
+    """The error code herdr printed, on stderr or stdout, or ''."""
+    for text in (proc.stderr or "", proc.stdout or ""):
+        doc = _envelope(text)
+        err = doc.get("error") if doc else None
+        if isinstance(err, dict):
+            return str(err.get("code") or "")
+    return ""
+
+
+def _rows(parsed: object, text: str, key: str) -> list[dict]:
+    """The rows of a list verb: a bare JSON list, herdr 0.9's envelope with
+    the rows under `result.<key>`, or else a whitespace table."""
+    if isinstance(parsed, list):
+        return [r for r in parsed if isinstance(r, dict)]
+    doc = parsed if isinstance(parsed, dict) else _envelope(text)
+    if doc is not None:
+        result = doc.get("result")
+        rows = result.get(key) if isinstance(result, dict) else None
+        return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    return _parse_table(text)
+
+
 def _parse_pane_id(text: str) -> str:
-    """Take a pane id off `tab create` output, whatever shape it prints."""
+    """Take a pane id off `tab create` or `workspace create` output: herdr
+    0.9's envelope (`result.root_pane.pane_id`), else a text line."""
+    doc = _envelope(text)
+    if doc is not None:
+        result = doc.get("result")
+        root = result.get("root_pane") if isinstance(result, dict) else None
+        pane_id = root.get("pane_id") if isinstance(root, dict) else None
+        return pane_id if isinstance(pane_id, str) else ""
     for line in text.splitlines():
         line = line.strip()
         if not line:

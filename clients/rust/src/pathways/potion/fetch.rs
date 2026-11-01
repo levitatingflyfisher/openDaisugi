@@ -13,7 +13,7 @@ use std::time::Duration;
 use crate::netproxy;
 
 use super::{Env, Pinned};
-use crate::gate::sha256;
+use crate::warden::sha256;
 
 /// The most redirects one download follows.
 const MAX_HOPS: usize = 8;
@@ -41,7 +41,7 @@ pub fn fetch(url: &str, f: &Pinned, dest: &str, e: &Env) -> Result<(), String> {
     }
     // A temporary file of its own, so two processes fetching at once
     // never write into one file; each renames a checked file into place.
-    let part = dir.join(format!("{name}.part-{}", crate::gate::random_hex(8).unwrap_or_else(|_| "0".into())));
+    let part = dir.join(format!("{name}.part-{}", crate::warden::random_hex(8).unwrap_or_else(|_| "0".into())));
     let write = || -> std::io::Result<()> {
         let mut out = std::fs::File::create(&part)?;
         out.write_all(&body)?;
@@ -154,7 +154,7 @@ fn send(u: &Url, proxies: &netproxy::Urllib) -> Result<netproxy::Conn, String> {
     let host = if u.port == default { u.host.clone() } else { format!("{}:{}", u.host, u.port) };
     let line = netproxy::request_target(&conn, &origin, &u.path);
     let req = format!(
-        "GET {line} HTTP/1.1\r\n{}host: {host}\r\nuser-agent: opendaisugi\r\naccept-encoding: identity\r\nconnection: close\r\n\r\n",
+        "GET {line} HTTP/1.1\r\n{}host: {host}\r\nuser-agent: Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0\r\naccept-encoding: identity\r\nconnection: close\r\n\r\n",
         netproxy::auth_line(&conn)
     );
     conn.io.write_all(req.as_bytes()).and_then(|_| conn.io.flush()).map_err(|e| e.to_string())?;
@@ -195,7 +195,7 @@ fn get_once(u: &Url, size: u64, proxies: &netproxy::Urllib) -> Result<Reply, Str
     }
     if (200..300).contains(&status) {
         if chunked {
-            body = crate::gate::llm::dechunk(&body).ok_or("a chunked reply that could not be read")?;
+            body = crate::warden::llm::dechunk(&body).ok_or("a chunked reply that could not be read")?;
         } else if let Some(n) = length {
             if body.len() < n {
                 return Err("a reply cut short".into());

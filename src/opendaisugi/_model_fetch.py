@@ -66,9 +66,14 @@ def fetch(
     if notice:
         _log.warning("fetching %s%s from %s ...", dest.name, size_note, url)
 
-    # A plain name, not Python-urllib's default: download.moonshine.ai
-    # answers that one 403. The Go and Rust fetchers send the same name.
-    req = urllib.request.Request(url, headers={"User-Agent": "opendaisugi"})
+    # A standard browser User-Agent, not Python-urllib's default:
+    # download.moonshine.ai answers that one 403. The Go and Rust fetchers send the same string.
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0"
+        },
+    )
     if resume_from:
         req.add_header("Range", f"bytes={resume_from}-")
     try:

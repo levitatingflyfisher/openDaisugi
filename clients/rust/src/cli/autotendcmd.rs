@@ -1,18 +1,26 @@
 //! `daisugi hook auto-tend`: captured sessions turned into journal traces,
-//! then a tend, with the flags, output, exit codes and files of the Python
-//! CLI. Every conversion is read and checked before the first write.
+//! then the staged tend, with the flags, output, exit codes
+//! and files of the Python CLI. Every conversion is read and checked
+//! before the first write.
+//!
+//! The stages, after the conversions and unless --skip-distill: the model
+//! rule (a local model only, unless the person said yes to paid Claude),
+//! the stop after a run that kept nothing, a dry pass that calls no model,
+//! and the tend with the local model's environment pinned for that call
+//! only. --force lifts the consent check and the stop, never the paid rule.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use super::autotend::{self, Outcome, TendModel};
 use super::gardencmd::{now_seconds, read_stamp};
-use super::gateroot::{join, path_str};
+use super::wardenroot::{join, path_str};
 use super::journalparse::journal_result;
-use super::tendcmd::{CheckStop, TendReport, DEFAULT_MODEL};
+use super::tendcmd::{tend_failure, CheckStop, TendReport};
 use super::{exit, parse_args, Env, Opt, Res, Stop};
-use crate::capture::{infer_envelope, list_sessions, plan, records, CapErr, Session};
+use crate::capture::{infer_envelope, list_sessions_in, plan, records, CapErr, Session};
 use crate::distill::token_hex;
-use crate::gate::pyjson::{float_repr, Object};
+use crate::warden::pyjson::{float_repr, Object};
 use crate::pathways::PwErr;
 use crate::shell_decompose::ShellParser;
 use crate::tracejournal::{iso_seconds, Journal};
@@ -73,7 +81,116 @@ fn prepare_conversion(parser: &mut ShellParser, s: &Session, root: &str, decompo
     }
 }
 
+/// The three calls of the staged tend that reach the distiller. The
+/// command runs `RealTend`; a test gives a fake, where the oracle's tests
+/// monkeypatch `auto_tend.dry_pass` and `auto_tend.full_pass`.
+pub(super) trait Tend {
+    /// The tend's checks, made before the conversions are written, with
+    /// `extra` conversions counted in: a tend this binary would refuse
+    /// refuses with nothing changed.
+    fn check(&mut self, e: &mut Env, data_dir: &str, choice: &TendModel, extra: usize) -> Res;
+    /// `auto_tend.dry_pass`: how many groups a tend would distil now. It
+    /// calls no model and stores nothing. Err is the exception's text.
+    fn dry(&mut self, e: &mut Env, data_dir: &str, choice: &TendModel) -> Result<usize, String>;
+    /// `auto_tend.full_pass`: the tend, under the environment the caller
+    /// pinned. None: it failed and said so ("tend failed: ...").
+    fn full(&mut self, e: &mut Env, data_dir: &str, choice: &TendModel) -> Result<Option<Outcome>, Stop>;
+}
+
+/// The distiller itself.
+pub(super) struct RealTend;
+
+impl Tend for RealTend {
+    fn check(&mut self, e: &mut Env, data_dir: &str, choice: &TendModel, extra: usize) -> Res {
+        let notes = Rc::new(RefCell::new(String::new()));
+        match e.tend_check(data_dir, &choice.model, 3, 30, false, extra, now_seconds(), &notes) {
+            // Daisugi() raising is the oracle's "tend failed", reported
+            // when the stages run.
+            Ok(_) | Err(CheckStop::Raised(_)) => Ok(()),
+            Err(CheckStop::Stop(s)) => Err(s),
+        }
+    }
+
+    fn dry(&mut self, e: &mut Env, data_dir: &str, choice: &TendModel) -> Result<usize, String> {
+        e.dry_pass(data_dir, &choice.model)
+    }
+
+    fn full(&mut self, e: &mut Env, data_dir: &str, choice: &TendModel) -> Result<Option<Outcome>, Stop> {
+        Ok(e.run_tend_quiet(data_dir, &choice.model)?.map(|r| Outcome {
+            created: r.rep.created,
+            updated: r.rep.updated,
+            skipped: r.rep.skipped,
+        }))
+    }
+}
+
+/// `auto_tend.trace_count`: the successful traces of the last 30 days.
+fn trace_count(data_dir: &str) -> Result<usize, PwErr> {
+    if std::fs::metadata(format!("{data_dir}/journal/index.db")).is_err() {
+        return Ok(0);
+    }
+    let since = now_seconds() - 30.0 * 86_400.0;
+    Ok(Journal::open_read_only(data_dir)?.list_successful(Some(since))?.len())
+}
+
 impl Env {
+    /// `auto_tend.pinned`: `vars` set in this run's environment for `f`
+    /// only, and the environment as it was afterwards.
+    fn pinned<T>(&mut self, vars: &[(String, String)], f: impl FnOnce(&mut Env) -> T) -> T {
+        let before: Vec<(String, Option<String>)> = vars.iter().map(|(k, _)| (k.clone(), self.env.get(k).cloned())).collect();
+        for (k, v) in vars {
+            self.env.insert(k.clone(), v.clone());
+        }
+        let r = f(self);
+        for (k, v) in before {
+            match v {
+                Some(v) => self.env.insert(k, v),
+                None => self.env.remove(&k),
+            };
+        }
+        r
+    }
+
+    /// `cli._auto_tend_stages`.
+    fn auto_tend_stages(&mut self, data_dir: &str, cfg: &super::config::Config, force: bool, t: &mut dyn Tend) -> Res {
+        const CMD: &str = "hook auto-tend";
+        let Some(choice) = autotend::tend_model(cfg, data_dir) else {
+            self.out(
+                "tend waits: no local model is set up, and paid Claude is off. Set one up with `daisugi tiers setup`, \
+                 or set auto_tend_model in config.yaml.\n",
+            );
+            return Ok(());
+        };
+        let traces = match trace_count(data_dir) {
+            Ok(n) => n,
+            Err(e) => {
+                self.errf(&format!("{}\n", tend_failure(&e.to_string())));
+                return Ok(());
+            }
+        };
+        if !force && autotend::kept_nothing_at(data_dir) == Some(traces as i128) {
+            self.out("tend skipped: no new traces since a run that kept nothing\n");
+            return Ok(());
+        }
+        let groups = match t.dry(self, data_dir, &choice) {
+            Ok(n) => n,
+            Err(msg) => {
+                self.errf(&format!("{}\n", tend_failure(&msg)));
+                return Ok(());
+            }
+        };
+        if groups == 0 {
+            self.out("dry run: nothing to distil\n");
+            return autotend::record_outcome(data_dir, traces, 0).map_err(|e| self.pw_err(CMD, PwErr::Io(e)));
+        }
+        self.out(&format!("dry run: {groups} group(s) to distil; tending on {}\n", choice.model));
+        let Some(out) = self.pinned(&autotend::model_env(&choice), |e| t.full(e, data_dir, &choice))? else {
+            return Ok(());
+        };
+        self.out(&format!("tend: created={} updated={} skipped={}\n", out.created, out.updated, out.skipped));
+        autotend::record_outcome(data_dir, traces, out.created + out.updated).map_err(|e| self.pw_err(CMD, PwErr::Io(e)))
+    }
+
     pub(super) fn hook(&mut self, args: &[String]) -> Res {
         if args.is_empty() || args[0] == "--help" {
             self.out(
@@ -87,7 +204,7 @@ impl Env {
             return Ok(());
         }
         match args[0].as_str() {
-            "auto-tend" => return self.auto_tend(&args[1..]),
+            "auto-tend" => return self.auto_tend(&args[1..], &mut RealTend),
             "record" => return self.hook_record(&args[1..]),
             "list" => return self.hook_list(&args[1..]),
             "to-trace" => return self.hook_to_trace(&args[1..]),
@@ -98,13 +215,13 @@ impl Env {
         self.not_yet(&what)
     }
 
-    fn auto_tend(&mut self, args: &[String]) -> Res {
+    fn auto_tend(&mut self, args: &[String], t: &mut dyn Tend) -> Res {
         const CMD: &str = "hook auto-tend";
         let opts = [
-            Opt::val(&["--captures-root"], "PATH", "Where the captured sessions are."),
+            super::hookcapcmd::CAPTURES_ROOT,
             Opt::val(&["--data-dir"], "PATH", "Daisugi data directory."),
             Opt::val(&["--min-interval"], "INTEGER", "Skip if last auto-tend was newer than this many seconds."),
-            Opt::flag(&["--force"], "Ignore the min-interval gate."),
+            Opt::flag(&["--force"], "Ignore the min-interval warden."),
             Opt::flag(&["--skip-distill"], "Convert captures-to-traces but don't run tend afterwards."),
             Opt::pair(&["--allow-shell-decomposition"], "--no-allow-shell-decomposition", "Let the envelope admit compound shell (ADR-0010)."),
         ];
@@ -113,8 +230,8 @@ impl Env {
             return self.cmd_help(CMD, "", "Close the captures->traces->distillation loop in one cron-friendly call.", &opts);
         }
         let min_interval = self.click_int(CMD, &p, "--min-interval", 3600)?;
-        let root = p.str("--captures-root", &super::gateroot::join(&self.data_home(), "captures"));
         let data_dir = p.str("--data-dir", &self.data_home());
+        let roots = self.capture_roots(&p, &data_dir);
         let force = p.flag("--force");
         let cfg = match super::config::load(&format!("{data_dir}/config.yaml")) {
             Ok(c) => c,
@@ -142,7 +259,7 @@ impl Env {
             if p.flag_set("--allow-shell-decomposition") { p.flag("--allow-shell-decomposition") } else { cfg.shell_allow_decomposition };
         // Everything this run would convert is read and checked first, so a
         // capture this binary cannot convert changes nothing.
-        let sessions = list_sessions(&root).map_err(|e| self.cap_err(CMD, e))?;
+        let sessions = list_sessions_in(&roots).map_err(|e| self.cap_err(CMD, e))?;
         // Read only: the journal is made or migrated after every refusal.
         let jr = if std::fs::metadata(format!("{data_dir}/journal/index.db")).is_ok() {
             Some(Journal::open_read_only(&data_dir).map_err(|e| self.pw_err(CMD, e))?)
@@ -157,20 +274,19 @@ impl Env {
                     continue;
                 }
             }
-            let c = prepare_conversion(&mut parser, s, &root, decompose).map_err(|e| self.cap_err(CMD, e))?;
+            let c = prepare_conversion(&mut parser, s, &s.root, decompose).map_err(|e| self.cap_err(CMD, e))?;
             todo.push(c);
         }
         drop(jr);
         let nconv = todo.iter().filter(|c| matches!(c, Prepared::Convert(..))).count();
-        if nconv > 0 && !p.flag("--skip-distill") {
+        let skip_distill = p.flag("--skip-distill");
+        if !skip_distill {
             // The tend that follows the conversions must not refuse after
-            // they are written: its checks run now, with the conversions
-            // counted in. Daisugi() raises only after the conversions, in
-            // Python; that one is reported when tend runs.
-            let notes = Rc::new(RefCell::new(String::new()));
-            match self.tend_check(&data_dir, DEFAULT_MODEL, 3, 30, false, nconv, now_seconds(), &notes) {
-                Ok(_) | Err(CheckStop::Raised(_)) => {}
-                Err(CheckStop::Stop(s)) => return Err(s),
+            // they are written: its checks run now, on the model it would
+            // use and under that model's environment, with the conversions
+            // counted in.
+            if let Some(choice) = autotend::tend_model(&cfg, &data_dir) {
+                self.pinned(&autotend::model_env(&choice), |e| t.check(e, &data_dir, &choice, nconv))?;
             }
         }
         // The trace ids are drawn before the first write, so a failed draw
@@ -199,10 +315,8 @@ impl Env {
         }
         drop(j);
         self.out(&format!("converted {} sessions\n", converted.len()));
-        if !converted.is_empty() && !p.flag("--skip-distill") {
-            if let Some(r) = self.run_tend_quiet(&data_dir)? {
-                self.out(&format!("tend: created={} updated={} skipped={}\n", r.rep.created, r.rep.updated, r.rep.skipped));
-            }
+        if !skip_distill {
+            self.auto_tend_stages(&data_dir, &cfg, force, t)?;
         }
         let write = std::fs::create_dir_all(&data_dir).and_then(|_| std::fs::write(&stamp, float_repr(now)));
         if let Err(e) = write {
@@ -224,11 +338,12 @@ impl Env {
         }
     }
 
-    /// `Daisugi(data_dir=...).tend()` as auto-tend runs it: the defaults,
-    /// and a failure reported as "tend failed" rather than raised.
-    pub(super) fn run_tend_quiet(&mut self, data_dir: &str) -> Result<Option<TendReport>, Stop> {
+    /// `Daisugi(data_dir=..., model=...).tend()` as auto-tend runs it: the
+    /// defaults, and a failure reported as "tend failed" rather than
+    /// raised.
+    pub(super) fn run_tend_quiet(&mut self, data_dir: &str, model: &str) -> Result<Option<TendReport>, Stop> {
         self.tend_failed = true;
-        let r = self.run_tend(data_dir, DEFAULT_MODEL, 3, 30, false, None);
+        let r = self.run_tend(data_dir, model, 3, 30, false, None);
         self.tend_failed = false;
         match r {
             Ok(r) => Ok(Some(r)),
@@ -238,5 +353,153 @@ impl Env {
             Err(Stop::Exit(1)) => Ok(None),
             Err(s) => Err(s),
         }
+    }
+}
+
+// The oracle's tests/test_auto_tend_default.py: the stages
+// with a fake tend in place of the distiller.
+#[cfg(test)]
+mod stage_tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    /// Records each call of the dry pass and the tend, and the backend the
+    /// tend ran under.
+    #[derive(Default)]
+    struct Fake {
+        calls: Vec<String>,
+        backend: Option<String>,
+        groups: usize,
+        kept: usize,
+    }
+
+    impl Tend for Fake {
+        fn check(&mut self, _: &mut Env, _: &str, _: &TendModel, _: usize) -> Res {
+            Ok(())
+        }
+        fn dry(&mut self, _: &mut Env, _: &str, choice: &TendModel) -> Result<usize, String> {
+            self.calls.push(format!("dry {}", choice.model));
+            Ok(self.groups)
+        }
+        fn full(&mut self, e: &mut Env, _: &str, choice: &TendModel) -> Result<Option<Outcome>, Stop> {
+            self.calls.push(format!("tend {}", choice.model));
+            self.backend = e.env.get("OPENDAISUGI_LLM_BACKEND").cloned();
+            Ok(Some(Outcome { created: self.kept, updated: 0, skipped: 0 }))
+        }
+    }
+
+    fn home(tag: &str, cfg: &str) -> (std::path::PathBuf, String) {
+        let h = std::env::temp_dir().join(format!("autotend-stages-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&h);
+        let dd = h.join(".opendaisugi");
+        std::fs::create_dir_all(&dd).unwrap();
+        std::fs::write(dd.join("config.yaml"), cfg).unwrap();
+        (h, dd.to_string_lossy().into_owned())
+    }
+
+    fn cap(dd: &str, sid: &str) {
+        let root = format!("{dd}/captures");
+        std::fs::create_dir_all(&root).unwrap();
+        let line = |t: f64, c: &str| {
+            format!("{{\"captured_at\": {t:?}, \"session_id\": \"{sid}\", \"tool_name\": \"Bash\", \"step_type\": \"shell\", \"command\": \"{c}\"}}\n")
+        };
+        std::fs::write(format!("{root}/{sid}.jsonl"), line(1.0, "ls") + &line(2.0, "pwd")).unwrap();
+    }
+
+    fn run(h: &std::path::Path, f: &mut Fake, args: &[&str]) -> (Res, String) {
+        let mut env = HashMap::new();
+        env.insert("HOME".to_string(), h.to_string_lossy().into_owned());
+        env.insert("PATH".to_string(), "/nonexistent".to_string());
+        env.insert("OPENDAISUGI_LLM_BACKEND".to_string(), "claude-code".to_string());
+        let mut e = Env { args: vec![], env, home: h.to_string_lossy().into_owned(), out: vec![], err: vec![],
+            tend_failed: false, raised: false, quiet: false, plain: false };
+        let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        let r = e.auto_tend(&args, f);
+        let after = e.env.get("OPENDAISUGI_LLM_BACKEND").cloned();
+        assert_eq!(after.as_deref(), Some("claude-code"), "the pin outlived the tend");
+        (r, String::from_utf8_lossy(&e.out).into_owned())
+    }
+
+    const LOCAL: &str = "auto_tend: true\nauto_tend_model: ollama/q\n";
+
+    #[test]
+    fn with_no_local_model_captures_become_traces_and_tend_waits() {
+        let (h, dd) = home("waits", "auto_tend: true\n");
+        cap(&dd, "s1");
+        let mut f = Fake { groups: 1, kept: 1, ..Default::default() };
+        let (r, out) = run(&h, &mut f, &["--data-dir", &dd]);
+        assert!(r.is_ok(), "{out}");
+        assert!(out.contains("converted 1 sessions") && out.contains("tend waits: no local model is set up"), "{out}");
+        assert!(f.calls.is_empty(), "{:?}", f.calls);
+    }
+
+    #[test]
+    fn a_local_run_is_a_dry_pass_then_a_tend_pinned_to_the_local_model() {
+        let (h, dd) = home("local", LOCAL);
+        cap(&dd, "s1");
+        let mut f = Fake { groups: 1, kept: 1, ..Default::default() };
+        let (r, out) = run(&h, &mut f, &["--data-dir", &dd]);
+        assert!(r.is_ok(), "{out}");
+        assert_eq!(f.calls, ["dry ollama/q", "tend ollama/q"]);
+        assert_eq!(f.backend.as_deref(), Some("api"));
+        assert!(out.contains("dry run: 1 group(s) to distil; tending on ollama/q"), "{out}");
+        assert!(out.contains("tend: created=1 updated=0 skipped=0"), "{out}");
+    }
+
+    #[test]
+    fn a_dry_pass_with_nothing_to_distil_calls_no_model() {
+        let (h, dd) = home("nothing", LOCAL);
+        cap(&dd, "s1");
+        let mut f = Fake { groups: 0, kept: 1, ..Default::default() };
+        let (_, out) = run(&h, &mut f, &["--data-dir", &dd]);
+        assert_eq!(f.calls, ["dry ollama/q"]);
+        assert!(out.contains("dry run: nothing to distil"), "{out}");
+    }
+
+    #[test]
+    fn force_never_spends_paid_claude_without_the_yes() {
+        let (h, dd) = home("force", "");
+        cap(&dd, "s1");
+        let mut f = Fake { groups: 1, kept: 1, ..Default::default() };
+        let (_, out) = run(&h, &mut f, &["--data-dir", &dd, "--force"]);
+        assert!(out.contains("tend waits: no local model is set up"), "{out}");
+        assert!(f.calls.is_empty(), "{:?}", f.calls);
+    }
+
+    #[test]
+    fn skip_distill_converts_only() {
+        let (h, dd) = home("skip", LOCAL);
+        cap(&dd, "s1");
+        let mut f = Fake { groups: 1, kept: 1, ..Default::default() };
+        let (r, out) = run(&h, &mut f, &["--data-dir", &dd, "--skip-distill"]);
+        assert!(r.is_ok(), "{out}");
+        assert!(f.calls.is_empty(), "{:?}", f.calls);
+    }
+
+    #[test]
+    fn a_run_that_kept_nothing_stops_the_next_until_new_traces() {
+        let (h, dd) = home("stop", LOCAL);
+        cap(&dd, "s1");
+        let mut f = Fake { groups: 1, kept: 0, ..Default::default() };
+        run(&h, &mut f, &["--data-dir", &dd]);
+        assert_eq!(f.calls.len(), 2, "{:?}", f.calls);
+        f.calls.clear();
+        let (_, out) = run(&h, &mut f, &["--data-dir", &dd, "--min-interval", "0"]);
+        assert!(f.calls.is_empty(), "{:?}", f.calls);
+        assert!(out.contains("tend skipped: no new traces since a run that kept nothing"), "{out}");
+        cap(&dd, "s2");
+        run(&h, &mut f, &["--data-dir", &dd, "--min-interval", "0"]);
+        assert_eq!(f.calls.len(), 2, "{:?}", f.calls);
+    }
+
+    #[test]
+    fn a_run_that_kept_something_does_not_stop_the_next() {
+        let (h, dd) = home("kept", LOCAL);
+        cap(&dd, "s1");
+        let mut f = Fake { groups: 1, kept: 1, ..Default::default() };
+        run(&h, &mut f, &["--data-dir", &dd]);
+        f.calls.clear();
+        run(&h, &mut f, &["--data-dir", &dd, "--min-interval", "0"]);
+        assert_eq!(f.calls.len(), 2, "{:?}", f.calls);
     }
 }

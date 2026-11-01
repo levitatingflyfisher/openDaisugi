@@ -1,0 +1,64 @@
+# Written by `daisugi install` (the warden layer). Every install rewrites
+# this file and `daisugi install --uninstall` removes it: put your own rules
+# in another file in this folder.
+#
+# forbidden: the verbs that change how the warden enforces. The warden
+#   denies them in every mode; Codex blocks them first.
+# Everything else stays with the warden's PreToolUse hook, which allows or
+# denies.
+
+prefix_rule(
+    pattern = [["daisugi", "daisugi-py", "opendaisugi"], "graft", ["install", "remove"]],
+    decision = "forbidden",
+    justification = "only the operator changes how the warden enforces. Run it yourself. The warden denies it too.",
+    match = ["daisugi graft install"],
+)
+
+prefix_rule(
+    pattern = [["python", "python3"], "-m", ["opendaisugi", "opendaisugi.cli", "opendaisugi.cli_entry"], "graft", ["install", "remove"]],
+    decision = "forbidden",
+    justification = "only the operator changes how the warden enforces. Run it yourself. The warden denies it too.",
+    match = ["python3 -m opendaisugi.cli graft install"],
+)
+
+prefix_rule(
+    pattern = [["daisugi", "daisugi-py", "opendaisugi"], "install"],
+    decision = "forbidden",
+    justification = "only the operator changes how the warden enforces. Run it yourself. The warden denies it too.",
+    match = ["daisugi install"],
+)
+
+prefix_rule(
+    pattern = [["python", "python3"], "-m", ["opendaisugi", "opendaisugi.cli", "opendaisugi.cli_entry"], "install"],
+    decision = "forbidden",
+    justification = "only the operator changes how the warden enforces. Run it yourself. The warden denies it too.",
+    match = ["python3 -m opendaisugi.cli install"],
+)
+
+prefix_rule(
+    pattern = [["daisugi", "daisugi-py", "opendaisugi"], "recipe", ["apply", "revert"]],
+    decision = "forbidden",
+    justification = "only the operator changes how the warden enforces. Run it yourself. The warden denies it too.",
+    match = ["daisugi recipe apply"],
+)
+
+prefix_rule(
+    pattern = [["python", "python3"], "-m", ["opendaisugi", "opendaisugi.cli", "opendaisugi.cli_entry"], "recipe", ["apply", "revert"]],
+    decision = "forbidden",
+    justification = "only the operator changes how the warden enforces. Run it yourself. The warden denies it too.",
+    match = ["python3 -m opendaisugi.cli recipe apply"],
+)
+
+prefix_rule(
+    pattern = [["daisugi", "daisugi-py", "opendaisugi"], "warden", ["approve", "arm", "disarm", "init", "register", "serve"]],
+    decision = "forbidden",
+    justification = "only the operator changes how the warden enforces. Run it yourself. The warden denies it too.",
+    match = ["daisugi warden approve"],
+)
+
+prefix_rule(
+    pattern = [["python", "python3"], "-m", ["opendaisugi", "opendaisugi.cli", "opendaisugi.cli_entry"], "warden", ["approve", "arm", "disarm", "init", "register", "serve"]],
+    decision = "forbidden",
+    justification = "only the operator changes how the warden enforces. Run it yourself. The warden denies it too.",
+    match = ["python3 -m opendaisugi.cli warden approve"],
+)
