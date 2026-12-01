@@ -1,6 +1,7 @@
 package warden
 
 import (
+	"slices"
 	"strings"
 
 	"daisugi-verify/internal/shell"
@@ -145,55 +146,249 @@ func allLiteral(c shell.SimpleCommand) bool {
 	return true
 }
 
+// showsItsCommand is owner_rule._SHOWS_ITS_COMMAND: each word of the
+// command these run is a word of their own, so a reader of every word has
+// seen it. env is here but for -S, which holds a line in one word.
+var showsItsCommand = setOf("timeout", "nice", "nohup", "time", "stdbuf", "command",
+	"setsid", "ionice", "env", "xargs", "find")
+
+// paneHeads is owner_rule._PANE_HEADS: pane run PANE WORDS types the words
+// into a shell.
+var paneHeads = setOf("coppice", "herdr")
+
+// maxStarts is owner_rule._MAX_STARTS.
+const maxStarts = 4
+
+// pythonFlags is owner_rule._PYTHON_FLAGS.
+var pythonFlags = setOf("-I", "-u", "-s", "-S", "-E", "-B", "-P", "-O", "-OO", "-q")
+
+// runsOurModule is owner_rule._runs_our_module: python -m opendaisugi at
+// argv[i], whose words are all the CLI's own arguments.
+func runsOurModule(argv []string, i int) bool {
+	switch baseName(argv[i]) {
+	case "python", "python2", "python3":
+	default:
+		return false
+	}
+	for j := i + 1; j < len(argv)-1; j++ {
+		if argv[j] == "-m" {
+			return ownerHead(argv[j+1])
+		}
+		if !pythonFlags[argv[j]] {
+			return false
+		}
+	}
+	return false
+}
+
+// handed is owner_rule.handed: what a simple command hands on to be run,
+// read by position. lines can be read; dark is the words of the part that
+// cannot, when isDark.
+func handed(c shell.SimpleCommand) (lines []string, dark string, isDark bool) {
+	argv := c.Argv()
+	if c.Head == nil {
+		return nil, strings.Join(argv, " "), true
+	}
+	known := make([]bool, len(argv))
+	known[0] = true
+	// lastDark is the last word known only at run time, or -1.
+	lastDark := -1
+	for i, w := range c.Words {
+		known[i+1] = w.Literal
+		if !w.Literal {
+			lastDark = i + 1
+		}
+	}
+	darkAt := -1
+	shells, split := true, false
+	for i := 0; i < len(argv); i++ {
+		if !known[i] {
+			continue
+		}
+		allKnown := lastDark < i
+		base := baseName(argv[i])
+		switch {
+		case shell.ShellHeads[base]:
+			if !allKnown && darkAt < 0 {
+				darkAt = i
+			}
+			if !shells {
+				continue
+			}
+			line, at, ok := shell.ShellCAt(argv, i)
+			if !ok {
+				shells = false
+				continue
+			}
+			if known[at] {
+				lines = append(lines, line)
+			}
+			i = at
+		case base == "env":
+			if split || !holdsSplitString(argv[i+1:]) {
+				continue
+			}
+			split = true
+			if allKnown {
+				if inner, ok := payloads(argv[i:]); ok {
+					lines = append(lines, inner...)
+					continue
+				}
+			}
+			if darkAt < 0 {
+				darkAt = i
+			}
+		case showsItsCommand[base]:
+		case paneHeads[base] && slices.Contains(argv[i+1:], "pane"):
+			at := i + 1 + slices.Index(argv[i+1:], "pane")
+			if at+3 < len(argv) && argv[at+1] == "run" {
+				if lastDark < at+3 {
+					lines = append(lines, strings.Join(argv[at+3:], " "))
+				} else if darkAt < 0 {
+					darkAt = at + 3
+				}
+				i = at + 2
+			}
+		case darkAt < 0 && runsItsWords(argv[i]) && !runsOurModule(argv, i):
+			darkAt = i
+		}
+	}
+	if darkAt < 0 {
+		return lines, "", false
+	}
+	return lines, strings.Join(argv[darkAt:], " "), true
+}
+
+// holdsSplitString is true when a word may be env's -S or --split-string.
+func holdsSplitString(ws []string) bool {
+	for _, a := range ws {
+		if strings.HasPrefix(a, "--s") ||
+			(strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a, "S")) {
+			return true
+		}
+	}
+	return false
+}
+
+// wrappedLines is owner_rule.wrapped_lines: the command our own allotment
+// run and fence start, as a line.
+func wrappedLines(c shell.SimpleCommand) []string {
+	if c.Head == nil {
+		return nil
+	}
+	for i, tok := range c.Argv() {
+		if !ownerHead(tok) {
+			continue
+		}
+		rest := c.Words[i:]
+		switch {
+		case len(rest) > 0 && rest[0].Text == "fence":
+			rest = rest[1:]
+		case len(rest) > 1 && rest[0].Text == "allotment" && rest[1].Text == "run":
+			rest = rest[2:]
+		default:
+			return nil
+		}
+		starts := []int{}
+		if at := slices.IndexFunc(rest, func(w shell.Word) bool { return w.Text == "--" }); at >= 0 {
+			starts = append(starts, at+1)
+		} else {
+			for j, w := range rest {
+				if !strings.HasPrefix(w.Text, "-") && len(starts) < maxStarts {
+					starts = append(starts, j)
+				}
+			}
+		}
+		var out []string
+		for _, j := range starts {
+			if j >= len(rest) {
+				continue
+			}
+			ws := make([]string, 0, len(rest)-j)
+			for _, w := range rest[j:] {
+				if w.Literal {
+					ws = append(ws, verify.ShlexQuote(w.Text))
+				} else {
+					ws = append(ws, w.Text)
+				}
+			}
+			out = append(out, strings.Join(ws, " "))
+		}
+		return out
+	}
+	return nil
+}
+
+// otherCommand is owner_rule._other_command: the literal words after a
+// daisugi head already name a top-level command no verb starts with.
+func otherCommand(after []shell.Word, verbs map[string]bool) bool {
+	for _, w := range after {
+		if !w.Literal {
+			return false
+		}
+		if _, top := DaisugiVerbs().Commands[w.Text]; top {
+			for v := range verbs {
+				if first, _, _ := strings.Cut(v, " "); first == w.Text {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
 // errUnread is owner_rule._Unread: a use only the word scan reads names
 // a verb.
 type errUnread struct{}
 
 // commandUses is owner_rule._command_uses.
 func (r *runner) commandUses(c shell.SimpleCommand, verbs map[string]bool, depth int, out *[][]string) {
-	argv := c.Argv()
-	joined := strings.Join(argv, " ")
-	literal := allLiteral(c)
-	if c.Head == nil {
-		if scanWords(joined, verbs) {
-			panic(errUnread{})
-		}
-		return
-	}
-	for i, tok := range argv {
-		if ownerHead(tok) {
+	if c.Head != nil {
+		argv := c.Argv()
+		literal := allLiteral(c)
+		for i, tok := range argv {
+			if !ownerHead(tok) {
+				continue
+			}
 			if !literal {
-				if scanWords(joined, verbs) {
+				if otherCommand(c.Words[i:], verbs) {
+					continue
+				}
+				if scanWords(strings.Join(argv[i:], " "), verbs) {
 					panic(errUnread{})
 				}
-				return
+				break
 			}
 			if verbHit(argv[i+1:], verbs) {
 				*out = append(*out, append([]string{}, argv[i+1:]...))
 			}
 		}
 	}
-	if !runsItsWords(*c.Head) {
-		return
+	lines, dark, isDark := handed(c)
+	if isDark && scanWords(dark, verbs) {
+		panic(errUnread{})
 	}
-	var inner []string
-	ok := false
-	if literal {
-		inner, ok = payloads(argv)
+	for _, line := range lines {
+		r.textUses(line, verbs, depth, out)
 	}
-	if !ok || depth >= maxPayloadDepth {
-		if scanWords(joined, verbs) {
+}
+
+// textUses is owner_rule._text_uses: the uses in a line another program
+// runs, one level down; past the depth the rule follows, the word scan
+// decides.
+func (r *runner) textUses(text string, verbs map[string]bool, depth int, out *[][]string) {
+	if depth >= maxPayloadDepth {
+		if scanWords(text, verbs) {
 			panic(errUnread{})
 		}
 		return
 	}
-	for _, line := range inner {
-		got, readable := r.verbUses(line, verbs, depth+1)
-		if !readable {
-			panic(errUnread{})
-		}
-		*out = append(*out, got...)
+	got, readable := r.verbUses(text, verbs, depth+1)
+	if !readable {
+		panic(errUnread{})
 	}
+	*out = append(*out, got...)
 }
 
 // verbUses is owner_rule.verb_uses: the argument lists of each use that
@@ -215,6 +410,9 @@ func (r *runner) verbUses(command string, verbs map[string]bool, depth int) (out
 	}()
 	for _, c := range line.Commands {
 		r.commandUses(c, verbs, depth, &out)
+	}
+	for _, text := range r.feeds(command) {
+		r.textUses(text, verbs, depth, &out)
 	}
 	return out, true
 }

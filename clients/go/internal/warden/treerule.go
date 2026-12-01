@@ -1,9 +1,11 @@
 package warden
 
 import (
+	"slices"
 	"strings"
 
 	"daisugi-verify/internal/pystr"
+	"daisugi-verify/internal/shell"
 )
 
 // tree_rule: no node of the delegation tree widens itself or its
@@ -159,7 +161,7 @@ var configHomes = set("HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "OPENCODE_CONFI
 	"OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME")
 
 // unplainWords is tree_rule._UNPLAIN_WORDS.
-var unplainWords = set("source", ".", "eval", "trap", "read", "mapfile", "readarray", "getopts",
+var unplainWords = set("source", "eval", "trap", "read", "mapfile", "readarray", "getopts",
 	"alias", "expand_aliases", "unshare", "mount", "bwrap", "firejail", "proot", "chroot", "nsenter")
 
 // unplain is tree_rule._unplain.
@@ -169,8 +171,9 @@ func (r *runner) unplain(text string) bool {
 		return true
 	}
 	ws := ownerWords(text)
-	printf, dashV := false, false
+	printf, dashV, dot := false, false, false
 	for _, w := range ws {
+		dot = dot || w == "."
 		if unplainWords[w] {
 			return true
 		}
@@ -181,7 +184,8 @@ func (r *runner) unplain(text string) bool {
 			dashV = true
 		}
 	}
-	if printf && dashV {
+	// A . counts only where it starts a command: find . names a folder.
+	if (dot && r.runsDot(text, 0)) || (printf && dashV) {
 		return true
 	}
 	for _, d := range declaredNames(pystr.Runes(text)) {
@@ -192,32 +196,137 @@ func (r *runner) unplain(text string) bool {
 	return false
 }
 
-// movesConfigHome is tree_rule.moves_config_home.
-func (r *runner) movesConfigHome(text string) bool {
+// namesHarness is tree_rule._names_harness.
+func (r *runner) namesHarness(text string) bool {
 	defer r.enter()()
 	ws := ownerWords(text)
 	// any(_harness_of(w) is not None for w in ws): a generator frame.
-	if !r.genexpr(func() bool {
+	return r.genexpr(func() bool {
 		for _, w := range ws {
 			if r.harnessOf(w) != "" {
 				return true
 			}
 		}
 		return false
-	}) {
-		return false
-	}
-	if r.unplain(text) {
+	})
+}
+
+// runsDot is tree_rule._runs_dot: a . starts a command in the line or in a
+// line it hands on, or stands in a part the reader cannot follow.
+func (r *runner) runsDot(text string, depth int) bool {
+	defer r.enter()()
+	line := r.readLine(text)
+	if !line.OK {
 		return true
 	}
-	return r.genexpr(func() bool {
+	for _, c := range line.Commands {
+		head := "eval"
+		if c.Head != nil {
+			head = *c.Head
+		}
+		if head == "." || ((head == "builtin" || head == "command") && slices.Contains(c.Argv(), ".")) {
+			return true
+		}
+		lines, dark, isDark := handed(c)
+		if isDark && runsItsWords(head) && slices.Contains(ownerWords(dark), ".") {
+			return true
+		}
+		for _, sub := range lines {
+			if depth >= maxPayloadDepth {
+				if slices.Contains(ownerWords(sub), ".") {
+					return true
+				}
+			} else if r.runsDot(sub, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// scriptHeads is tree_rule._SCRIPT_HEADS: interpreters whose words are a
+// file or a program in their own language, never a program to start.
+var scriptHeads = set("python", "python2", "python3", "perl", "ruby", "node", "deno",
+	"awk", "gawk", "sed", "make", "find")
+
+// startsARuntimeName is tree_rule._starts_a_runtime_name.
+func startsARuntimeName(c shell.SimpleCommand) bool {
+	if c.Head == nil {
+		return true
+	}
+	first := slices.IndexFunc(c.Words, func(w shell.Word) bool { return !w.Literal })
+	if first < 0 {
+		return false
+	}
+	argv := c.Argv()
+	for i, tok := range argv {
+		if i < first+1 && shell.ShellHeads[baseName(tok)] {
+			_, at, ok := shell.ShellCAt(argv, i)
+			return ok && at > 0 && !c.Words[at-1].Literal
+		}
+	}
+	return runsItsWords(*c.Head) && !scriptHeads[baseName(*c.Head)]
+}
+
+// mayStartHarness is tree_rule._may_start_harness.
+func (r *runner) mayStartHarness(text string, depth int) bool {
+	defer r.enter()()
+	line := r.readLine(text)
+	if !line.OK {
+		return true
+	}
+	for _, c := range line.Commands {
+		if startsARuntimeName(c) {
+			return true
+		}
+		for _, t := range c.Argv() {
+			if r.harnessOf(t) != "" {
+				return true
+			}
+		}
+		lines, dark, isDark := handed(c)
+		if isDark && r.namesHarness(dark) {
+			return true
+		}
+		for _, sub := range lines {
+			if depth >= maxPayloadDepth {
+				if r.namesHarness(sub) {
+					return true
+				}
+			} else if r.mayStartHarness(sub, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// movesConfigHome is tree_rule.moves_config_home.
+func (r *runner) movesConfigHome(text string, depth int) bool {
+	defer r.enter()()
+	if depth < maxPayloadDepth {
+		for _, fed := range r.feeds(text) {
+			if r.movesConfigHome(fed, depth+1) {
+				return true
+			}
+		}
+	}
+	cut := shell.Dataless(text)
+	if !r.namesHarness(cut) {
+		return false
+	}
+	ws := ownerWords(cut)
+	if r.genexpr(func() bool {
 		for _, w := range ws {
 			if name, _, ok := strings.Cut(w, "="); ok && configHomes[name] {
 				return true
 			}
 		}
 		return false
-	})
+	}) {
+		return true
+	}
+	return r.unplain(cut) && r.mayStartHarness(cut, 0)
 }
 
 // harnessOf is tree_rule._harness_of: "" for no harness.
@@ -318,28 +427,32 @@ func (r *runner) launchSkips(command string, depth int) (hit, ok bool) {
 				return true, true
 			}
 		}
-		if !runsItsWords(*c.Head) {
-			continue
+		lines, dark, isDark := handed(c)
+		if isDark && r.scanLaunch(dark) {
+			return false, false
 		}
-		var inner []string
-		got := false
-		if literal {
-			inner, got = payloads(argv)
-		}
-		if !got || depth >= maxPayloadDepth {
-			if r.scanLaunch(joined) {
-				return false, false
-			}
-			continue
-		}
-		for _, sub := range inner {
-			h, ok := r.launchSkips(sub, depth+1)
-			if !ok || h {
+		for _, sub := range lines {
+			if h, ok := r.textLaunch(sub, depth); !ok || h {
 				return h, ok
 			}
 		}
 	}
+	for _, fed := range r.feeds(command) {
+		if h, ok := r.textLaunch(fed, depth); !ok || h {
+			return h, ok
+		}
+	}
 	return false, true
+}
+
+// textLaunch is tree_rule._text_launch: launchSkips one level down; past
+// the depth the rule follows, the word scan decides.
+func (r *runner) textLaunch(text string, depth int) (hit, ok bool) {
+	defer r.enter()()
+	if depth >= maxPayloadDepth {
+		return false, !r.scanLaunch(text)
+	}
+	return r.launchSkips(text, depth+1)
 }
 
 // treeReason is tree_rule.tree_reason.
@@ -356,7 +469,7 @@ func (r *runner) treeReason(text, session string) string {
 	if !ok {
 		return treeUnreadRefusal
 	}
-	if launched || r.movesConfigHome(text) {
+	if launched || r.movesConfigHome(text, 0) {
 		return treeLaunchRefusal
 	}
 	return r.treeStartReason(text, session)

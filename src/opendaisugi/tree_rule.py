@@ -54,7 +54,7 @@ from typing import Any
 from opendaisugi.owner_rule import (
     _MAX_PAYLOAD_DEPTH,
     TREE_START_VERBS,
-    payloads,
+    handed,
     runs_its_words,
     runs_verb,
     verb_uses,
@@ -245,7 +245,7 @@ _CONFIG_HOMES = frozenset(
 # reader cannot read, a namespace or a mount over the config folder.
 _UNPLAIN_WORDS = frozenset(
     {
-        "source", ".", "eval", "trap", "read", "mapfile", "readarray", "getopts",
+        "source", "eval", "trap", "read", "mapfile", "readarray", "getopts",
         "alias", "expand_aliases", "unshare", "mount", "bwrap", "firejail", "proot",
         "chroot", "nsenter",
     }
@@ -256,30 +256,122 @@ def _unplain(text: str) -> bool:
     """True when a line holds anything the reader does not fully bind: a
     $'...' word, printf -v, a declared name that is quoted, escaped or known
     only at run time, BASH_ENV, ENV, a function or alias, text run from
-    elsewhere, or a namespace or mount tool, anywhere, payloads included."""
+    elsewhere, or a namespace or mount tool, anywhere, payloads included.
+    A ``.`` counts only where it starts a command: ``find .`` names a folder."""
     from opendaisugi.floor_config import _HOME_SETUP, _declared_names
 
     if "$'" in text or _HOME_SETUP.search(text):
         return True
     ws = words(text)
-    if any(w in _UNPLAIN_WORDS for w in ws):
+    if any(w in _UNPLAIN_WORDS for w in ws) or ("." in ws and _runs_dot(text)):
         return True
     if "printf" in ws and any(w.startswith("-v") for w in ws):
         return True
     return any(name is None or name != raw for _, name, raw, _ in _declared_names(text))
 
 
-def moves_config_home(text: str) -> bool:
-    """True when the line starts a harness and sets a variable that moves
-    where a harness reads its config, or holds anything the reader does
-    not fully bind (_unplain). Read in words with quotes and backslashes
-    dropped, so a split name counts."""
-    ws = words(text)
-    if not any(_harness_of(w) is not None for w in ws):
-        return False
-    if _unplain(text):
+def _names_harness(text: str) -> bool:
+    """True when a harness is named anywhere in the text's words."""
+    return any(_harness_of(w) is not None for w in words(text))
+
+
+def _runs_dot(text: str, depth: int = 0) -> bool:
+    """True when ``.`` starts a command in the line or in a line it hands
+    on, or stands in a part the reader cannot follow."""
+    from opendaisugi.shell_decompose import read_line
+
+    line = read_line(text)
+    if not line.ok:
         return True
-    return any(w.partition("=")[0] in _CONFIG_HOMES for w in ws if "=" in w)
+    for cmd in line.commands:
+        if cmd.head == "." or (cmd.head in ("builtin", "command") and "." in cmd.argv):
+            return True
+        lines, dark = handed(cmd)
+        if dark is not None and runs_its_words(cmd.head or "eval") and "." in words(dark):
+            return True
+        for sub in lines:
+            if depth >= _MAX_PAYLOAD_DEPTH:
+                if "." in words(sub):
+                    return True
+            elif _runs_dot(sub, depth + 1):
+                return True
+    return False
+
+
+# Interpreters whose words are a file or a program in their own language,
+# never the name of a program to start.
+_SCRIPT_HEADS = frozenset(
+    {
+        "python", "python2", "python3", "perl", "ruby", "node", "deno",
+        "awk", "gawk", "sed", "make", "find",
+    }
+)  # fmt: skip
+
+
+def _starts_a_runtime_name(cmd: Any) -> bool:
+    """True when a word known only at run time could be, or hold, the
+    program the command starts: ``$x -p``, ``timeout 5 $x``, ``bash -c
+    "$x"``. A script's path (``bash $S/x.sh``) is a file."""
+    from opendaisugi.shell_decompose import SHELL_HEADS, shell_c_at
+
+    if cmd.head is None:
+        return True
+    argv = cmd.argv
+    dark = [i for i, w in enumerate(cmd.words, 1) if not w.literal]
+    if not dark:
+        return False
+    for i, tok in enumerate(argv):
+        if i < dark[0] and tok.rsplit("/", 1)[-1] in SHELL_HEADS:
+            got = shell_c_at(argv, i)
+            return got is not None and got[1] in dark
+    return runs_its_words(cmd.head) and cmd.head.rsplit("/", 1)[-1] not in _SCRIPT_HEADS
+
+
+def _may_start_harness(text: str, depth: int = 0) -> bool:
+    """True when a harness may start on the line: its name is a word of a
+    command or stands in a line handed on, or the program a command starts
+    is known only at run time. False when the name is only inside a longer
+    text that no command here runs: a commit message, the body of a Python
+    heredoc."""
+    from opendaisugi.shell_decompose import read_line
+
+    line = read_line(text)
+    if not line.ok:
+        return True
+    for cmd in line.commands:
+        if _starts_a_runtime_name(cmd) or any(_harness_of(t) is not None for t in cmd.argv):
+            return True
+        lines, dark = handed(cmd)
+        if dark is not None and _names_harness(dark):
+            return True
+        for sub in lines:
+            if depth >= _MAX_PAYLOAD_DEPTH:
+                if _names_harness(sub):
+                    return True
+            elif _may_start_harness(sub, depth + 1):
+                return True
+    return False
+
+
+def moves_config_home(text: str, depth: int = 0) -> bool:
+    """True when the line names a harness and sets a variable that moves
+    where a harness reads its config, or may start one and holds anything
+    the reader does not fully bind (_unplain). Read in words with quotes and
+    backslashes dropped, so a split name counts. Data the line only writes
+    (dataless) is cut first; text it gives a shell to run (shell_feeds) is
+    read as a line of its own."""
+    from opendaisugi.shell_decompose import dataless, shell_feeds
+
+    if depth < _MAX_PAYLOAD_DEPTH:
+        for fed in shell_feeds(text):
+            if moves_config_home(fed, depth + 1):
+                return True
+    cut = dataless(text)
+    if not _names_harness(cut):
+        return False
+    if any(w.partition("=")[0] in _CONFIG_HOMES for w in words(cut) if "=" in w):
+        return True
+    return _unplain(cut) and _may_start_harness(cut)
 
 
 def _harness_of(tok: str) -> str | None:
@@ -324,8 +416,9 @@ def _scan_launch(text: str) -> bool:
 def launch_skips(command: str, depth: int = 0) -> bool | None:
     """True when the shell line starts a harness with its permission
     checks off, wherever its head stands among a command's literal words or
-    in a payload it runs; None when only the word reading names one."""
-    from opendaisugi.shell_decompose import read_line
+    in a line it hands on or feeds a shell; None when only the word reading
+    names one."""
+    from opendaisugi.shell_decompose import read_line, shell_feeds
 
     line = read_line(command)
     if not line.ok:
@@ -347,18 +440,26 @@ def launch_skips(command: str, depth: int = 0) -> bool | None:
                     break
                 if _skips(name, argv[i + 1 :]):
                     return True
-        if not runs_its_words(cmd.head):
-            continue
-        inner = payloads(argv) if literal else None
-        if inner is None or depth >= _MAX_PAYLOAD_DEPTH:
-            if _scan_launch(joined):
-                return None
-            continue
-        for sub in inner:
-            got = launch_skips(sub, depth + 1)
+        lines, dark = handed(cmd)
+        if dark is not None and _scan_launch(dark):
+            return None
+        for sub in lines:
+            got = _text_launch(sub, depth)
             if got is None or got:
                 return got
+    for fed in shell_feeds(command):
+        got = _text_launch(fed, depth)
+        if got is None or got:
+            return got
     return False
+
+
+def _text_launch(text: str, depth: int) -> bool | None:
+    """launch_skips one level down; past the depth the rule follows, the
+    word scan decides."""
+    if depth >= _MAX_PAYLOAD_DEPTH:
+        return None if _scan_launch(text) else False
+    return launch_skips(text, depth + 1)
 
 
 def tree_reason(text: str, session: str) -> str | None:

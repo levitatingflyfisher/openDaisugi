@@ -16448,3 +16448,39 @@ Between 2026-11-23 (`7ee916b8`) and Wave 5, Go `harness/sprig` landed several be
 
 Status: in force; the Rust half is a frozen gap.
 Retires when: `harness/sprig-rs` is unfrozen and updated to match Go `harness/sprig`, or `harness/sprig-rs` is retired.
+
+## December 2026: a line one program hands to another (HL-1)
+
+**HL-1 (ruling, Python and Go; debt, Rust): the rules read a handed line by
+position.** The rules that look for an owner's verb, a harness started with
+its checks off, or a search above a secret opened a payload only for the
+programs on a list. Behind any other program, our own `allotment run` and
+`fence` among them, the line after `bash -c` was data. Now:
+
+- a shell is found wherever it stands among the words of a command, and the
+  line after its `-c` is read as a line (`owner_rule.handed`);
+- the words after `allotment run` and `fence` are read as a command by the
+  search rule (`owner_rule.wrapped_lines`), and the words of `coppice pane
+  run` as a line;
+- a heredoc, a here-string and what `echo` or `printf` prints are read as
+  lines when a command here runs its input (`shell_decompose.shell_feeds`).
+  The secret-file rule reads them too.
+
+Two readings that refused plain work are gone. `allotment run` with a word
+known only when the line runs is no longer taken for `daisugi run`. The
+harness rule reads the line with the data it writes cut out, as the standing
+rules do, a `.` counts only where it starts a command, and a harness named
+only in text that no command runs is no launch.
+
+Not read, by ruling: a program given to an interpreter on its input
+(`python3 - <<EOF`), a file the line writes and then runs, an alias, a
+variable that holds a line, and a tool's own command option (`git rebase
+--exec`). The sandbox is the answer to those. A heredoc that writes a script
+which moves a harness's config folder, beside a line that runs the script,
+was refused before and is not now; the same script made by a Write call
+never was.
+
+The cases tagged `handed` in `warden_cases.py` hold the verdicts. Rust is
+frozen and has none of this, so a Rust compare disagrees on them.
+
+Status: in force; the Rust half is open debt.

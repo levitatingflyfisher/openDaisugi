@@ -45,6 +45,12 @@ So ``daisugi status && npm start`` is not a hit: ``start`` is npm's. And
 ``echo daisugi warden disarm`` is a hit: the rule does not know what echo
 does with its words.
 
+A shell among the words of any program runs the line after its ``-c``
+(``handed``), so ``daisugi allotment run -- bash -c LINE`` is read as
+``bash -c LINE`` is. Text the line gives a shell to run, by a heredoc, a
+here-string or a pipe from ``echo``, is read as a line too
+(``shell_decompose.shell_feeds``).
+
 Four fallbacks read words in order, as the rules did before they parsed:
 a line that does not decompose, a simple command ``shlex`` cannot split,
 a simple command that holds a form ``shlex`` splits differently from the
@@ -227,6 +233,142 @@ def payloads(argv: list[str]) -> list[str] | None:
     return list(p.inner_commands)
 
 
+# Programs that run the command among their words in place: each word of
+# that command is a word of this one, so a reader that looks at every word
+# has seen it. env is here but for -S, which holds a line in one word.
+_SHOWS_ITS_COMMAND = frozenset(
+    {
+        "timeout", "nice", "nohup", "time", "stdbuf", "command", "setsid",
+        "ionice", "env", "xargs", "find",
+    }
+)  # fmt: skip
+# Programs whose ``pane run PANE WORDS`` types the words into a shell.
+_PANE_HEADS = frozenset({"coppice", "herdr"})
+
+
+def _runs_our_module(argv: list[str], i: int) -> bool:
+    """True for ``python -m opendaisugi`` at argv[i]: every word after it is
+    the CLI's own argument, so no word holds code."""
+    if argv[i].rsplit("/", 1)[-1] not in ("python", "python2", "python3"):
+        return False
+    for j in range(i + 1, len(argv) - 1):
+        if argv[j] == "-m":
+            return is_head(argv[j + 1])
+        if argv[j] not in _PYTHON_FLAGS:
+            return False
+    return False
+
+
+# python's options with no value that may stand before -m.
+_PYTHON_FLAGS = frozenset({"-I", "-u", "-s", "-S", "-E", "-B", "-P", "-O", "-OO", "-q"})
+
+
+def handed(cmd: Any) -> tuple[list[str], str | None]:
+    """What a simple command hands on to be run, read by position: (the
+    lines that can be read, the words of the part that cannot or None).
+
+    A shell runs the line after its ``-c`` wherever it stands among the
+    words: ``allotment run -- bash -c LINE``, ``uv run bash -c LINE`` and
+    ``strace bash -c LINE`` all run LINE, and no list of such programs is
+    ever whole. A program that runs its words another way (an interpreter,
+    ssh, sudo, eval) gives its words from there on, for a word scan.
+    Only a bounded number of passes over the words is made, however many
+    shells they name."""
+    from opendaisugi.shell_decompose import SHELL_HEADS, shell_c_at
+
+    argv = cmd.argv
+    if cmd.head is None:
+        return [], " ".join(argv)
+    known = [True, *(w.literal for w in cmd.words)]
+    lines: list[str] = []
+    dark: int | None = None
+    shells = True  # False once no -c is left in the words
+    split = False
+    i = 0
+    while i < len(argv):
+        base = argv[i].rsplit("/", 1)[-1]
+        if not known[i]:
+            pass
+        elif base in SHELL_HEADS:
+            if not all(known[i:]) and dark is None:
+                dark = i
+            got = shell_c_at(argv, i) if shells else None
+            if got is None:
+                shells = False
+            else:
+                if known[got[1]]:
+                    lines.append(got[0])
+                i = got[1]
+        elif base == "env":
+            if not split and any(
+                a[:3] == "--s" or (a[:1] == "-" and a[1:2] != "-" and "S" in a)
+                for a in argv[i + 1 :]
+            ):
+                split = True
+                inner = payloads(argv[i:]) if all(known[i:]) else None
+                if inner is not None:
+                    lines.extend(inner)
+                elif dark is None:
+                    dark = i
+        elif base in _SHOWS_ITS_COMMAND:
+            pass
+        elif base in _PANE_HEADS and "pane" in argv[i + 1 :]:
+            at = argv.index("pane", i + 1)
+            if argv[at + 1 : at + 2] == ["run"] and at + 3 < len(argv):
+                if all(known[at + 3 :]):
+                    lines.append(" ".join(argv[at + 3 :]))
+                elif dark is None:
+                    dark = at + 3
+                i = at + 2
+        elif dark is None and runs_its_words(argv[i]) and not _runs_our_module(argv, i):
+            dark = i
+        i += 1
+    return lines, None if dark is None else " ".join(argv[dark:])
+
+
+def wrapped_lines(cmd: Any) -> list[str]:
+    """The command our own ``allotment run`` and ``fence`` start, as a line,
+    for a rule that asks what a program does with its operands: the words
+    after ``--``, or, with none, from each word that is not an option."""
+    if cmd.head is None:
+        return []
+    for i, tok in enumerate(cmd.argv):
+        if not is_head(tok):
+            continue
+        rest = cmd.words[i:]
+        path = [w.text for w in rest[:2]]
+        if path[:1] != ["fence"] and path != ["allotment", "run"]:
+            return []
+        rest = rest[1:] if path[:1] == ["fence"] else rest[2:]
+        texts = [w.text for w in rest]
+        if "--" in texts:
+            starts = [texts.index("--") + 1]
+        else:
+            starts = [j for j, t in enumerate(texts) if not t.startswith("-")][:_MAX_STARTS]
+        return [
+            " ".join(shlex.quote(w.text) if w.literal else w.text for w in rest[j:])
+            for j in starts
+            if j < len(rest)
+        ]
+    return []
+
+
+# How many words of a wrapper with no ``--`` are tried as its command.
+_MAX_STARTS = 4
+
+
+def _other_command(after: tuple[Any, ...], verbs: frozenset[tuple[str, ...]]) -> bool:
+    """True when the literal words after a daisugi head, up to the first one
+    known only at run time, already name a top-level command that none of
+    ``verbs`` starts with: ``allotment run ... $X`` is never ``run``."""
+    for w in after:
+        if not w.literal:
+            return False
+        if w.text in COMMANDS:
+            return all(v[0] != w.text for v in verbs)
+    return False
+
+
 class _Unread(Exception):
     """A use the rule reads only as text names a verb: the word-order
     fallback hit, so no argument list can be given."""
@@ -239,32 +381,38 @@ def _command_uses(cmd, verbs: frozenset[tuple[str, ...]], depth: int, out: list[
     one. A quoted word of any other program is data. Raises _Unread when
     the command names a verb in a form only the word scan reads."""
     argv = cmd.argv
-    joined = " ".join(argv)
-    literal = cmd.head is not None and all(w.literal for w in cmd.words)
-    if cmd.head is None:
-        if scan_words(joined, verbs):
+    if cmd.head is not None:
+        literal = all(w.literal for w in cmd.words)
+        for i, tok in enumerate(argv):
+            if is_head(tok):
+                if not literal:
+                    if _other_command(cmd.words[i:], verbs):
+                        continue
+                    if scan_words(" ".join(argv[i:]), verbs):
+                        raise _Unread
+                    break
+                if verb_hit(argv[i + 1 :], verbs):
+                    out.append(argv[i + 1 :])
+    lines, dark = handed(cmd)
+    if dark is not None and scan_words(dark, verbs):
+        raise _Unread
+    for line in lines:
+        _text_uses(line, verbs, depth, out)
+
+
+def _text_uses(
+    text: str, verbs: frozenset[tuple[str, ...]], depth: int, out: list[list[str]]
+) -> None:
+    """Add the uses in a line another program runs, one level down; past the
+    depth the rule follows, the word scan decides."""
+    if depth >= _MAX_PAYLOAD_DEPTH:
+        if scan_words(text, verbs):
             raise _Unread
         return
-    for i, tok in enumerate(argv):
-        if is_head(tok):
-            if not literal:
-                if scan_words(joined, verbs):
-                    raise _Unread
-                return
-            if verb_hit(argv[i + 1 :], verbs):
-                out.append(argv[i + 1 :])
-    if not runs_its_words(cmd.head):
-        return
-    inner = payloads(argv) if literal else None
-    if inner is None or depth >= _MAX_PAYLOAD_DEPTH:
-        if scan_words(joined, verbs):
-            raise _Unread
-        return
-    for line in inner:
-        got = verb_uses(line, verbs, depth + 1)
-        if got is None:
-            raise _Unread
-        out.extend(got)
+    got = verb_uses(text, verbs, depth + 1)
+    if got is None:
+        raise _Unread
+    out.extend(got)
 
 
 def verb_uses(
@@ -275,7 +423,7 @@ def verb_uses(
     line names one in a form only the word scan reads. A line the parser
     cannot read is not this rule's: the unread rule refuses it when it
     names a verb (``search_rule.line_unreadable``)."""
-    from opendaisugi.shell_decompose import read_line
+    from opendaisugi.shell_decompose import read_line, shell_feeds
 
     line = read_line(command)
     if not line.ok:
@@ -284,6 +432,8 @@ def verb_uses(
     try:
         for c in line.commands:
             _command_uses(c, verbs, depth, out)
+        for text in shell_feeds(command):
+            _text_uses(text, verbs, depth, out)
     except _Unread:
         return None
     return out

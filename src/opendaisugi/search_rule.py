@@ -636,8 +636,8 @@ def _line_verdict(
     each plain-name cd as its ./ form (search_refusal's fix hint)."""
     from opendaisugi.effects import cd_lookup, next_cwds
     from opendaisugi.floor_config import _expand_home
-    from opendaisugi.owner_rule import payloads, runs_its_words
-    from opendaisugi.shell_decompose import env_child_env, read_line
+    from opendaisugi.owner_rule import handed, payloads, runs_its_words, wrapped_lines
+    from opendaisugi.shell_decompose import env_child_env, read_line, shell_feeds
 
     line = read_line(command, env)
     if not line.ok:
@@ -665,8 +665,14 @@ def _line_verdict(
             continue
         raw = cmd.argv
         literal = all(w.literal for w in cmd.words)
-        if runs_its_words(cmd.head):
-            inner = payloads(raw) if literal else None
+        # What a program that is no runner itself hands on: the command of
+        # allotment run or fence, or the line of a shell among its words.
+        others = wrapped_lines(cmd) or handed(cmd)[0]
+        if runs_its_words(cmd.head) or others:
+            if not runs_its_words(cmd.head):
+                inner = others
+            else:
+                inner = payloads(raw) if literal else None
             if (
                 depth >= _MAX_DEPTH
                 and (inner is None or inner)
@@ -700,6 +706,15 @@ def _line_verdict(
             look=look,
             plain_here=plain_here,
         )
+    for text in shell_feeds(command):
+        if depth >= _MAX_DEPTH:
+            if _PROGRAM_TEXT.search(text):
+                return _REACH
+            continue
+        # The shell that reads it may stand before or after a cd.
+        v = _line_verdict(text, [*cwds, *heres], depth + 1, look, plain_here)
+        if v is not None:
+            return v
     return None
 
 

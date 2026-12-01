@@ -736,11 +736,19 @@ func (r *runner) lineVerdictEnv(command string, cwds []*string, depth int, look 
 			}
 			continue
 		}
-		if runsItsWords(*c.Head) {
-			var inner []string
-			ok := false
-			if allLiteral(c) {
-				inner, ok = payloads(raw)
+		// What a program that is no runner itself hands on: the command of
+		// allotment run or fence, or the line of a shell among its words.
+		others := wrappedLines(c)
+		if len(others) == 0 {
+			others, _, _ = handed(c)
+		}
+		if runner := runsItsWords(*c.Head); runner || len(others) > 0 {
+			inner, ok := others, true
+			if runner {
+				inner, ok = nil, false
+				if allLiteral(c) {
+					inner, ok = payloads(raw)
+				}
 			}
 			if depth >= maxSearchDepth && (!ok || len(inner) > 0) && programText().MatchString(strings.Join(raw, " ")) {
 				return verdictReach
@@ -786,6 +794,19 @@ func (r *runner) lineVerdictEnv(command string, cwds []*string, depth int, look 
 			tokens[i] = r.expandHome(t)
 		}
 		heres = r.nextCwds(tokens, heres, !line.AndChain, *look)
+	}
+	for _, text := range r.feeds(command) {
+		if depth >= maxSearchDepth {
+			if programText().MatchString(text) {
+				return verdictReach
+			}
+			continue
+		}
+		// The shell that reads it may stand before or after a cd.
+		at := append(append([]*string{}, cwds...), heres...)
+		if v := r.lineVerdict(text, at, depth+1, look, plainHere); v != "" {
+			return v
+		}
 	}
 	return ""
 }

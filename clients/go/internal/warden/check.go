@@ -528,6 +528,19 @@ func (r *runner) readLine(command string) shell.Line {
 	return r.shellCache.ReadLine(command)
 }
 
+// feeds is shell_decompose.shell_feeds, kept per line: several rules ask.
+func (r *runner) feeds(command string) []string {
+	if got, ok := r.fed[command]; ok {
+		return got
+	}
+	got := shell.Feeds(command)
+	if r.fed == nil {
+		r.fed = map[string][]string{}
+	}
+	r.fed[command] = got
+	return got
+}
+
 // depthLog writes one line per decompose_command and realpath call to
 // DAISUGI_WARDEN_DEPTH_LOG, the frame depth the oracle would call it at,
 // for comparison with the oracle's own log of the same calls.

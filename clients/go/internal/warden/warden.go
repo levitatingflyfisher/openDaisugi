@@ -115,6 +115,8 @@ type runner struct {
 
 	// shellCache keeps this call's decompositions.
 	shellCache shell.Cache
+	// fed keeps this call's shell.Feeds answers.
+	fed map[string][]string
 
 	// vacuityCache is vacuity._VACUITY_CACHE for this call, keyed by the
 	// expression's JSON.

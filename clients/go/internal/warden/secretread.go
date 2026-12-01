@@ -206,6 +206,14 @@ func (r *runner) secretFileBody(rec *record) bool {
 	default:
 		return false
 	}
+	// Text the line gives a shell to run reads what it names.
+	for _, fed := range r.feeds(rec.Command) {
+		for _, w := range pySplit(fed) {
+			if r.wordNamesSecretWithSymlinks(w) {
+				return true
+			}
+		}
+	}
 	line := r.readLine(rec.Command)
 	if line.OK {
 		for _, c := range line.Commands {

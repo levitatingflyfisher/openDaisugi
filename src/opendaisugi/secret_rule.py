@@ -118,9 +118,14 @@ def secret_file_hit(payload: dict[str, Any], record: dict[str, Any] | None) -> b
             return _path_names_secret_with_symlinks(str(record.get("path") or ""), cwd)
         if step != "shell":
             return False
-        from opendaisugi.shell_decompose import decompose_command, read_line
+        from opendaisugi.shell_decompose import decompose_command, read_line, shell_feeds
 
         command = str(record.get("command") or "")
+        # Text the line gives a shell to run reads what it names.
+        for fed in shell_feeds(command):
+            for w in fed.split():
+                if _word_names_secret(w, cwd):
+                    return True
         line = read_line(command)
         if line.ok:
             for cmd in line.commands:

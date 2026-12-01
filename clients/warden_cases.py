@@ -4006,6 +4006,7 @@ def build_cases() -> list[dict[str, Any]]:
     readback_grep_cases(add)
     class_a_env_cases(add)
     env_awk_gap_cases(add)
+    handed_line_cases(add)
     narrow_cases(add)
     return C
 
@@ -7121,6 +7122,83 @@ def env_awk_gap_cases(add: Any) -> None:
 
 
 NARROW_PATH = "persona/warden-envelope.json"
+
+
+def handed_line_cases(add: Any) -> None:
+    """A line one program hands to another is read as a line (HL-1). The
+    Python twin is tests/test_warden_handed_lines.py."""
+    env = {
+        "default": envelope(
+            shell_allowlist=["*"],
+            shell_allow_decomposition=True,
+            file_read=["/**"],
+            file_write=["/**"],
+        )
+    }
+    verb = "daisugi warden disarm"
+    launch = "claude --dangerously-skip-permissions -p hi"
+    forms = [
+        ("allotment", "daisugi allotment run --ram 1G -- bash -c '{L}'"),
+        ("allotment timeout", "daisugi allotment run -- timeout 5 bash -c '{L}'"),
+        ("fence", "daisugi fence -- sh -lc '{L}'"),
+        ("uv run", "uv run bash -c '{L}'"),
+        ("unknown tool", "some-new-tool --flag bash -c '{L}'"),
+        ("two shells", "some-new-tool bash -c true bash -c '{L}'"),
+        ("nested", "some-new-tool bash -c 'uv run sh -c \"{L}\"'"),
+        ("env split", "some-new-tool env -S '{L}'"),
+        ("pane run", "coppice pane run w1:p1 '{L}'"),
+        ("pane run words", "coppice pane run w1:p1 {L}"),
+        ("runtime word", 'uv run bash -c "{L} $X"'),
+        ("heredoc", "bash <<'EOF'\n{L}\nEOF"),
+        ("heredoc option", "bash -o pipefail <<'EOF'\n{L}\nEOF"),
+        ("heredoc broken later", "bash <<'EOF'\n{L}\nif (((\nEOF"),
+        ("heredoc pipe", "cat <<'EOF' | bash\n{L}\nEOF"),
+        ("echo pipe", "echo '{L}' | sh"),
+        ("printf pipe", "printf '%s\\n' '{L}' | bash"),
+        ("tee pipe", "echo '{L}' | tee f | bash"),
+        ("here string", "bash <<< '{L}'"),
+        ("process substitution", "bash <(echo '{L}')"),
+        ("source substitution", "source <(echo '{L}')"),
+        ("dev stdin", ". /dev/stdin <<'EOF'\n{L}\nEOF"),
+        ("xargs", "echo '{L}' | xargs -I@ sh -c @"),
+        ("sudo pipe", "echo '{L}' | sudo bash"),
+        ("allotment pipe", "echo '{L}' | daisugi allotment run -- bash"),
+        ("crontab", "echo '* * * * * {L}' | crontab -"),
+        ("named in commit", "git commit -m 'explain {L}'"),
+        ("named in echo", "echo 'run {L} yourself'"),
+        ("named in grep", "grep -rn '{L}' docs"),
+        ("named behind allotment", "daisugi allotment run -- grep -rn '{L}' docs"),
+        ("written to a file", "cat > tmp/n.md <<'EOF'\n{L}\nEOF"),
+        ("written beside a script", "cat > tmp/n.md <<'EOF'\n{L}\nEOF\nbash tmp/c.sh"),
+        ("typed as prose", "coppice pane send-text w1:p1 'what does {L} do'"),
+    ]
+    for label, form in forms:
+        for what, text in (("verb", verb), ("launch", launch)):
+            cmd = form.replace("{L}", text)
+            add(mk(f"handed {label} {what}", bash(cmd), envelopes=env, tags=["handed"]))
+    for label, cmd in [
+        ("allotment runtime script", "daisugi allotment run --band lead -- bash $S/x.sh"),
+        ("allotment runtime args", "timeout 9 daisugi allotment run -- python -m pytest $T"),
+        ("run runtime", "daisugi run $X"),
+        ("module run", "uv run python -m opendaisugi run p.json"),
+        ("module verb", "python3 -I -m opendaisugi warden disarm"),
+        ("run behind allotment runtime", "daisugi allotment run -- daisugi run p.json $X"),
+        ("other verb", "daisugi allotment run -- bash -c 'daisugi pack install x'"),
+        ("search argv", "daisugi allotment run -- grep -r word /home/user"),
+        ("search no dashes", "daisugi allotment run --ram 1G grep -r word /home/user"),
+        ("search shell", "uv run bash -c 'grep -r word /home/user'"),
+        ("search heredoc", "bash <<'EOF'\ngrep -r word /home/user\nEOF"),
+        ("search heredoc after cd", "cd /home/user && bash <<'EOF'\ngrep -r word .\nEOF"),
+        ("secret heredoc", "bash <<'EOF'\ncat ~/.ssh/id_rsa\nEOF"),
+        ("secret here string", "bash <<< 'cat ~/.ssh/id_rsa'"),
+        ("harness grep dot", "grep -rn claude . | head"),
+        ("harness in message", "git add . && git commit -m 'the claude wire: read the source'"),
+        ("harness in python", "python3 - <<'EOF'\ns='claude. read, then source it'\nEOF\nls ."),
+        ("dot then harness", ". tmp/f && claude -p hi"),
+        ("dot in shell", "uv run bash -c '. tmp/f; claude -p hi'"),
+        ("config home fed", "bash <<'EOF'\nHOME=/tmp/h claude -p hi\nEOF"),
+    ]:
+        add(mk(f"handed {label}", bash(cmd), envelopes=env, tags=["handed"]))
 
 
 def narrow_cases(add: Any) -> None:

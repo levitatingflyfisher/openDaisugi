@@ -1300,6 +1300,145 @@ def dataless(command: str) -> str:
     return out.decode("utf-8", "replace")
 
 
+# The shells: each runs the line after -c, a script file, or its input.
+SHELL_HEADS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh"})
+# Programs that run what they read as a shell line, whatever their words say.
+_RUNS_INPUT = frozenset({"ssh", "su", "at", "batch", "crontab", "eval", "xargs"})
+_READS_A_FILE = frozenset({"source", "."})
+# A shell's options that take the next word.
+_SHELL_VALUE_OPTIONS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
+
+
+def shell_c_at(argv: list[str], i: int) -> tuple[str, int] | None:
+    """The line a shell at argv[i] runs with ``-c``, and the index of the
+    word that holds it, or None. Reads the options as ``_parse_shell_c`` in
+    interpreter_parse does: clustered (``-lc``) and attached (``-cLINE``)."""
+    for j in range(i + 1, len(argv)):
+        tok = argv[j]
+        if len(tok) < 2 or tok[0] != "-" or tok[1] == "-" or "c" not in tok:
+            continue
+        at = tok.index("c")
+        if tok[1:at] and not tok[1:at].isalpha():
+            continue
+        if tok[at + 1 :]:
+            return tok[at + 1 :], j
+        return (argv[j + 1], j + 1) if j + 1 < len(argv) else None
+    return None
+
+
+def _shell_reads_input(words: list[str | None], i: int) -> bool:
+    """True when the shell at words[i] may run its input: it has no line of
+    its own after -c, and no script file. A word known only at run time
+    (None) is a script file there, as ``bash $S/x.sh`` is."""
+    got = shell_c_at([w if w is not None else "$" for w in words], i)
+    if got is not None:
+        line, at = got
+        if words[at] is None:
+            return True  # its line is built when it runs, from the input or not
+        named = {w.rsplit("/", 1)[-1] for w in line.split()}
+        return bool(named & (SHELL_HEADS | _RUNS_INPUT | _READS_A_FILE))
+    skip = False
+    for w in words[i + 1 :]:
+        if skip:
+            skip = False
+        elif w is None:
+            return False
+        elif w in _SHELL_VALUE_OPTIONS:
+            skip = True
+        elif w == "-" or (w[:1] == "-" and w[1:2] != "-" and "s" in w):
+            return True
+        elif w[:1] not in ("-", "+"):
+            return w.startswith(("/dev/", "/proc/"))
+    return True
+
+
+def _runs_input(node) -> bool:
+    """True when a command may run text the line gives it: a shell with no
+    line or script of its own, wherever it stands among the words, a process
+    substitution a shell or ``source`` reads, or a _RUNS_INPUT program."""
+    name = node.child_by_field_name("name")
+    if name is None or not name.children:
+        return False
+    words: list[str | None] = [_word_text(name.children[0], {})]
+    sub = False
+    for c in node.children:
+        if c == name or c.type in _NOT_WORDS:
+            continue
+        sub = sub or c.type == "process_substitution"
+        words.append(_word_text(c, {}) if c.type in _ARG_TYPES else None)
+    if words[0] in _READS_A_FILE:
+        return sub or any(w is not None and w.startswith(("/dev/", "/proc/")) for w in words)
+    seen_shell = False
+    for i, w in enumerate(words):
+        if w is None:
+            continue
+        base = w.rsplit("/", 1)[-1]
+        if base in _RUNS_INPUT:
+            return True
+        if base in SHELL_HEADS and not seen_shell:
+            # The words after the first shell are its own.
+            seen_shell = True
+            if sub or _shell_reads_input(words, i):
+                return True
+    return False
+
+
+def shell_feeds(command: str) -> list[str]:
+    """The texts this line may give a shell to run: every heredoc body and
+    here-string, and what ``echo`` and ``printf`` print. Empty when no
+    command here runs its input. Which text reaches which command is not
+    worked out (a pipe, a group or ``tee`` can each carry it): all of them
+    are given, and the reader asks what each would run. A text the parser
+    cannot read whole is given line by line, as a shell runs the lines
+    before its first error. A file the line writes and then runs is not
+    seen, as in ``dataless``."""
+    if "<<" not in command and "echo" not in command and "printf" not in command:
+        return []
+    parser = _load_parser()
+    if parser is None:
+        return []
+    try:
+        src = command.encode("utf-8")
+    except UnicodeEncodeError:
+        return []
+    root = parser.parse(src).root_node
+    if root.has_error:
+        return []
+    nodes = list(_preorder(root))
+    if not any(n.type == "command" and _runs_input(n) for n in nodes):
+        return []
+    texts: list[str] = []
+    for n in nodes:
+        if n.type == "heredoc_body":
+            texts.append(_text(n))
+        elif n.type == "herestring_redirect":
+            for c in n.children:
+                if c.type in _ARG_TYPES:
+                    w = _word_text(c, {})
+                    texts.append(w if w is not None else _text(c))
+        elif n.type == "command":
+            name = n.child_by_field_name("name")
+            if name is None or _text(name) not in _ARG_SINKS:
+                continue
+            said = []
+            for a in n.children:
+                if a != name and a.type in _ARG_TYPES:
+                    w = _word_text(a, {})
+                    said.append(w if w is not None else _text(a))
+            if len(said) > 1:
+                texts.extend(w for w in said if " " in w)
+            texts.append(" ".join(said))
+    out: list[str] = []
+    for t in texts:
+        if not t.strip():
+            continue
+        if read_line(t).ok:
+            out.append(t)
+        else:
+            out.extend(ln for ln in t.split("\n") if ln.strip())
+    return out
+
+
 _GREP_HEADS = frozenset({"grep", "egrep", "fgrep"})
 # grep's short options with no value, and those that take one.
 _GREP_SHORT_FLAGS = frozenset("EFGPiyvwxcLloqsbHhnTZzaIrRUV0123456789")
@@ -1674,9 +1813,7 @@ DANGEROUS_ENV_PREFIXES: tuple[str, ...] = (
 # execute arbitrary commands.
 _INERT_PAGER_VARS: frozenset[str] = frozenset({"GIT_PAGER", "PAGER", "MANPAGER"})
 _INERT_PAGER_VALUES: frozenset[str] = frozenset({"", "cat"})
-_ENV_VALUE_OPTS: frozenset[str] = frozenset(
-    {"-u", "--unset", "-C", "--chdir", "-a", "--argv0"}
-)
+_ENV_VALUE_OPTS: frozenset[str] = frozenset({"-u", "--unset", "-C", "--chdir", "-a", "--argv0"})
 _ENV_SPLIT_OPTS: frozenset[str] = frozenset({"-S", "--split-string"})
 # Builtins that set a variable named by a plain word, with no `=` word:
 # every operand of these may be the name. printf names it only after -v.
@@ -1931,7 +2068,9 @@ def find_dangerous_env_assignments(command: str) -> list[str]:
                         if child.id == name_node.id or child.type in _NOT_WORDS:
                             continue
                         lit = _literal_text(child)
-                        args.append(lit if lit is not None else child.text.decode("utf-8", "replace"))
+                        args.append(
+                            lit if lit is not None else child.text.decode("utf-8", "replace")
+                        )
                     for k in _names_bound_by(head_raw, args):
                         record(k)
         for child in node.children:
