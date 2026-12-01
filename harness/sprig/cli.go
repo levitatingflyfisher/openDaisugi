@@ -1128,7 +1128,7 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		} else {
 			var err error
 			if mcp, err = StartMCPWithOptions(mcpSpecs, stderr, *mcpLean); err != nil {
-				fmt.Fprintln(stderr, "sprig:", Redact(err.Error(), key))
+				fmt.Fprintln(stderr, "sprig:", RedactKeys(err.Error(), collectRedactKeys(key)))
 				return 1
 			}
 			defer mcp.Close()
@@ -1156,7 +1156,7 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	}
 	model, err := newModel(opts)
 	if err != nil {
-		fmt.Fprintln(stderr, "sprig:", Redact(err.Error(), key))
+		fmt.Fprintln(stderr, "sprig:", RedactKeys(err.Error(), collectRedactKeys(key)))
 		return 1
 	}
 	if closer, ok := model.(io.Closer); ok {
@@ -1165,11 +1165,12 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	if kh, ok := model.(interface{ HeldKey() string }); ok && key == "" {
 		key = kh.HeldKey()
 	}
+	redactKeys := collectRedactKeys(key)
 	if _, _, configured, _ := mediaGuard.ResolveLocalVLMFallback(); configured {
 		model = &PrivateFallbackModel{Primary: model, Guard: *mediaGuard}
 	}
-	if key != "" {
-		model = redactingModel{Model: model, key: key}
+	if len(redactKeys) > 0 {
+		model = redactingModel{Model: model, key: key, keys: redactKeys}
 	}
 
 	// The warden is on by default in enforce mode: an out-of-process, fail-closed
@@ -1370,7 +1371,7 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	if mem != nil && !handoffLogged {
 		var runErr error
 		if err != nil {
-			runErr = errors.New(Redact(err.Error(), key))
+			runErr = errors.New(RedactKeys(err.Error(), redactKeys))
 		}
 		summaryLine := ""
 		if !askPandoLine && strings.TrimSpace(*pandoLine) != "" {
@@ -1385,7 +1386,7 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		}
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "sprig:", Redact(err.Error(), key))
+		fmt.Fprintln(stderr, "sprig:", RedactKeys(err.Error(), redactKeys))
 		if exec.WardenDenied {
 			return 3
 		}
