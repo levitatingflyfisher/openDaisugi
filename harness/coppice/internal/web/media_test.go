@@ -419,3 +419,38 @@ func TestMediaPrivateQueryParamAndPatchSensitivityToggle(t *testing.T) {
 		t.Fatalf("expected sensitivity=private after PATCH toggle, got %s", string(rawMeta2))
 	}
 }
+
+// New media is private unless the operator marks it shareable, so a family
+// photo dropped in the tray never goes to a cloud wire by default.
+func TestMediaUploadIsPrivateByDefault(t *testing.T) {
+	_, d := newFakeServer(t, echoOK)
+	ts, _, tok := newTestServer(t, Options{Dial: d, MediaDir: t.TempDir()})
+	for _, tc := range []struct {
+		query, header, want string
+	}{
+		{"", "", "private"},
+		{"", "normal", "normal"},
+		{"?private=0", "", "normal"},
+		{"?private=1", "", "private"},
+		{"", "something", "private"},
+	} {
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/media"+tc.query, bytes.NewReader(makeTestPNG(t, 40, 30)))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Content-Type", "image/png")
+		if tc.header != "" {
+			req.Header.Set("X-Media-Sensitivity", tc.header)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var up struct {
+			Sensitivity string `json:"sensitivity"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&up)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated || up.Sensitivity != tc.want {
+			t.Errorf("query %q header %q: status %d sensitivity %q, want %q", tc.query, tc.header, resp.StatusCode, up.Sensitivity, tc.want)
+		}
+	}
+}

@@ -203,7 +203,7 @@ export async function uploadMediaFile(file, opts = {}) {
     thumb_url: String(data.thumb_url || mediaHandleToThumbUrl(data.handle)),
     url: String(data.url || mediaHandleToFullUrl(data.handle)),
     name: prepared.name,
-    sensitivity: String(data.sensitivity || (isPrivate ? 'private' : 'normal')),
+    sensitivity: String(data.sensitivity || 'private'),
   };
 }
 

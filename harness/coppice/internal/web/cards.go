@@ -398,6 +398,17 @@ func (s *Server) handleCardAnswer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, reply)
 }
 
+// operator is guard for a route only the operator uses: a pane process
+// that holds the token is still refused (operatorOnly).
+func (s *Server) operator(next http.HandlerFunc) http.HandlerFunc {
+	return s.guard(func(w http.ResponseWriter, r *http.Request) {
+		if !s.operatorOnly(w, r) {
+			return
+		}
+		next(w, r)
+	})
+}
+
 // operatorOnly refuses, and answers, any request that is not the
 // operator's: a lock-screen deny token, a pane process, a local peer the
 // server cannot place.

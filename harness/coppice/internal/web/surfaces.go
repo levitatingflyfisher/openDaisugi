@@ -24,7 +24,7 @@ type SurfaceRecord struct {
 
 func (s *Server) surfaceRoutes() {
 	s.mux.HandleFunc("GET /api/surfaces", s.guard(s.handleSurfacesList))
-	s.mux.HandleFunc("POST /api/surfaces/{id}/event", s.guard(s.handleSurfaceEvent))
+	s.mux.HandleFunc("POST /api/surfaces/{id}/event", s.operator(s.handleSurfaceEvent))
 }
 
 func (s *Server) discoverWillowSurfaces() []SurfaceRecord {

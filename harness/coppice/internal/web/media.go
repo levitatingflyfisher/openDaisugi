@@ -63,9 +63,9 @@ func (s *Server) mediaRootDir() string {
 }
 
 func (s *Server) mediaRoutes() {
-	s.mux.HandleFunc("POST /api/media", s.guard(s.handleMediaUpload))
-	s.mux.HandleFunc("GET /api/media/{sha256}", s.guard(s.handleMediaGet))
-	s.mux.HandleFunc("PATCH /api/media/{sha256}", s.guard(s.handleMediaPatch))
+	s.mux.HandleFunc("POST /api/media", s.operator(s.handleMediaUpload))
+	s.mux.HandleFunc("GET /api/media/{sha256}", s.operator(s.handleMediaGet))
+	s.mux.HandleFunc("PATCH /api/media/{sha256}", s.operator(s.handleMediaPatch))
 	s.mux.HandleFunc("/api/media/", s.guard(s.handleMediaMalformed))
 }
 
@@ -573,13 +573,17 @@ func (s *Server) handleMediaUpload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	sensitivity := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Media-Sensitivity")))
+	// New media is private: it stays on this box until the operator marks it
+	// shareable, here (X-Media-Sensitivity: normal or ?private=0) or later
+	// with PATCH. Privacy by default; the cloud is opt-in.
+	sensitivity := "private"
+	hdr := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Media-Sensitivity")))
 	qPriv := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("private")))
-	if qPriv == "1" || qPriv == "true" || qPriv == "yes" {
-		sensitivity = "private"
-	}
-	if sensitivity != "private" {
+	if hdr == "normal" || qPriv == "0" || qPriv == "false" || qPriv == "no" {
 		sensitivity = "normal"
+	}
+	if hdr == "private" || qPriv == "1" || qPriv == "true" || qPriv == "yes" {
+		sensitivity = "private"
 	}
 	handle := "media://sha256:" + hexSum
 	rec := MediaRecord{
