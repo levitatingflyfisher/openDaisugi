@@ -10,7 +10,10 @@ set -euo pipefail
 dir="${1:?usage: check-install-builds.sh DIR}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$root/scripts/lib/rm_guard.sh"
-# The clone is this script's own, so it may hold .git.
+# DIR is the caller's: it must be new, empty or one this script made. Its
+# clone is this script's own, so it may hold .git.
+guard_owned "$dir" || exit 2
+guard_claim "$dir"
 guarded_rm_rf --checkout-ok --under "$dir" "$dir/clone" "$dir/bin"
 mkdir -p "$dir/bin"
 git clone -q --no-local "$root" "$dir/clone"

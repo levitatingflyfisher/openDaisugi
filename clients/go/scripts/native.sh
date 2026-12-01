@@ -700,6 +700,8 @@ printf '%s\n' "$stamp" > "$prefix/stamp"
 mv "$prefix" "$final"
 prefix="$final"
 ln -sfn "$prefix" "$gomod/.native"
-guarded_rm_rf "$work/z3_solver-5.1.0.0" "$work/z3-build" "$work/tree_sitter-0.26.0" "$work/tree_sitter_bash-0.25.1" \
-  "$work/ts-obj" "$work/cxxrt-probe" "$work/ghostty" "$work/ghostty-out"
+guarded_rm_rf --under "$work" "$work/z3_solver-5.1.0.0" "$work/z3-build" "$work/tree_sitter-0.26.0" \
+  "$work/tree_sitter_bash-0.25.1" "$work/ts-obj" "$work/cxxrt-probe" "$work/ghostty-out"
+# The ghostty source is this script's own clone.
+guarded_rm_rf --checkout-ok --under "$work" "$work/ghostty"
 echo "done: $prefix (linked from clients/go/.native)"

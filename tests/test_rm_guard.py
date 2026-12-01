@@ -26,8 +26,10 @@ def _bash(script: str, home: Path, *args: str) -> subprocess.CompletedProcess[st
     )
 
 
-def _check(home: Path, path: str, base: str = "", checkout_ok: str = "") -> int:
-    return _bash('_rm_guard_check "$1" "$2" "$3"', home, base, checkout_ok, path).returncode
+def _check(home: Path, path: str, base: str = "", checkout_ok: str = "", owned: str = "") -> int:
+    return _bash(
+        '_rm_guard_check "$1" "$2" "$3" "$4"', home, base, checkout_ok, owned, path
+    ).returncode
 
 
 @pytest.fixture
@@ -83,6 +85,50 @@ def test_it_removes_safe_trees_and_nothing_when_one_path_is_refused(home: Path) 
     r = _bash('guarded_rm_rf --under "$1" "$2" "$3"', home, str(home / "scratch"), str(a), str(b))
     assert r.returncode == 0, r.stderr
     assert not a.exists() and not b.exists()
+
+
+def test_a_folder_of_checkouts_is_refused(home: Path) -> None:
+    """The code folder: no .git of its own, but checkouts inside it."""
+    code = home / "code"
+    (code / "venture" / ".git").mkdir(parents=True)
+    (code / "worktrees" / "lead-x").mkdir(parents=True)
+    (code / "worktrees" / "lead-x" / ".git").write_text("gitdir: /elsewhere\n")
+    assert _check(home, str(code)) == 2
+    assert _check(home, str(code / "worktrees")) == 2
+    assert _check(home, str(code), checkout_ok="1") == 0
+
+
+def test_a_symlink_to_home_is_refused_once_resolved(home: Path, tmp_path: Path) -> None:
+    link = tmp_path / "scratchlink"
+    link.symlink_to(home)
+    assert _check(home, str(link)) == 2
+
+
+def test_owned_takes_only_a_new_empty_or_claimed_folder(home: Path) -> None:
+    shared = home / "scratch"  # the floor's shared scratch: files, no marker
+    (shared / "reports").mkdir(parents=True)
+    (shared / "notes.md").write_text("x")
+    assert _check(home, str(shared)) == 0, "the plain checks cannot tell"
+    assert _check(home, str(shared), owned="1") == 2
+    assert _check(home, "/usr/lib", owned="1") == 2
+    assert _check(home, str(home / "new-folder"), owned="1") == 0
+    (home / "empty").mkdir()
+    assert _check(home, str(home / "empty"), owned="1") == 0
+    made = home / "made"
+    assert _bash('guard_claim "$1"', home, str(made)).returncode == 0
+    (made / "out.txt").write_text("run output")
+    assert _check(home, str(made), owned="1") == 0
+    assert _bash('guard_owned "$1"', home, str(made)).returncode == 0
+    assert _bash('guard_owned "$1"', home, str(shared)).returncode == 2
+
+
+def test_an_owned_run_removes_and_remakes_its_own_folder(home: Path) -> None:
+    d = home / "cache" / "smoke"
+    script = 'guarded_rm_rf --owned "$1" && guard_claim "$1" && touch "$1/run"'
+    for _ in range(2):
+        r = _bash(script, home, str(d))
+        assert r.returncode == 0, r.stderr
+    assert sorted(p.name for p in d.iterdir()) == [".rm-guard-owner", "run"]
 
 
 def test_no_option_or_no_path_is_refused(home: Path) -> None:

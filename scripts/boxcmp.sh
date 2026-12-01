@@ -46,6 +46,7 @@ for c in "$@"; do
 done
 # boxcmp runs alone on the GPU box, without scripts/lib/rm_guard.sh: guard inline.
 case $dc in
+  */./* | */. | */../* | */..) echo "boxcmp: not removing $dc: it holds a . or .. segment" >&2 ;;
   /tmp/?* | "$R"/?*) rm -rf -- "$dc" ;;
   *) echo "boxcmp: not removing $dc: it is outside /tmp and $R" >&2 ;;
 esac

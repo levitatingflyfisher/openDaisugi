@@ -23,7 +23,9 @@ set -euo pipefail
 tarball="${1:?usage: smoke-tarball.sh TARBALL [SCRATCH]}"
 tarball="$(cd "$(dirname "$tarball")" && pwd)/$(basename "$tarball")"
 S="${2:-${XDG_CACHE_HOME:-$HOME/.cache}/opendaisugi-smoke}"
-guarded_rm_rf "$S"
+# SCRATCH may come from the command line: remove it only if this script made it.
+guarded_rm_rf --owned "$S"
+guard_claim "$S"
 mkdir -p "$S/bin" "$S/.claude" "$S/cache" "$S/work"
 run() { env -i HOME="$S" PATH="$S/bin:/usr/bin:/bin" XDG_CACHE_HOME="$S/cache" LANG=C.UTF-8 "$@"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
