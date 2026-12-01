@@ -243,6 +243,10 @@ func TestMCPLeanEnvAndCLIFlag(t *testing.T) {
 	}
 	var out, errb strings.Builder
 	t.Setenv(MCPLeanEnv, "")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("DAISUGI_DATA_DIR", "")
+	t.Setenv("OPENDAISUGI_HOME", "")
 	code := cli.Run([]string{
 		"--wire", "anthropic", "--warden=false", "--mcp-lean", "--mcp-config", string(cfgBytes), "hi",
 	}, strings.NewReader(""), &out, &errb)

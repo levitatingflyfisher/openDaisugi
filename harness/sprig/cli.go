@@ -282,6 +282,9 @@ Routing & API:
   --private-media        Mark attached media private (local-only; hard-blocked from cloud wires)
   --raw-video            Send raw video on video-capable wires instead of 3x3 storyboards
   --mm-fold-after N      Fold visual turns older than N turns (MM-ContextFold, default: 4, 0=off)
+  --tool-fold            Fold verbose tool outputs with lossless expand_ref pointers (env: SPRIG_TOOL_FOLD)
+  --pretriage            Run local Western pre-triage classifier (Gemma 4 E2B/E4B vs frontier)
+  --telemetry            Include roofline harness_telemetry in --json output and session trace
   --allow-restricted-origin-weights
                          Explicitly unlock restricted-origin model weights blocked by OriginGuard
                          (also via DAISUGI_ALLOW_RESTRICTED_ORIGIN_MODELS=1)
@@ -464,6 +467,9 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	privateMedia := fs.Bool("private-media", false, "tag attached media private (local-only; hard-blocked from cloud wires)")
 	rawVideo := fs.Bool("raw-video", false, "pass raw video directly on video-capable wires instead of 3x3 storyboards")
 	mmFoldAfter := fs.Int("mm-fold-after", DefaultMMFoldAfter, "fold visual turns older than N turns (MM-ContextFold; 0 disables)")
+	toolFoldFlag := fs.Bool("tool-fold", toolFoldFromEnv(), "fold verbose tool outputs with expand_ref recovery pointers")
+	preTriageFlag := fs.Bool("pretriage", false, "classify task complexity for Western local Gemma 4 pre-triage vs frontier escalation")
+	telemetryFlag := fs.Bool("telemetry", false, "emit roofline harness_telemetry in --json output and session trace")
 	allowRestrictedOrigin := fs.Bool("allow-restricted-origin-weights", false, "unlock restricted-origin model weights blocked by OriginGuard")
 	noAgentsMD := fs.Bool("no-agents-md", false, "disable automatic hierarchical AGENTS.md loading")
 	stepTimeout := fs.Int("step-timeout", stepCapFromEnv(), "bash call timeout in seconds")
@@ -1024,6 +1030,16 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	if skillCatalog != nil && len(skillCatalog.Entries) > 0 {
 		opts.Extra = append(opts.Extra, ReadSkillToolDef())
 	}
+	var scratchStore *ScratchRefStore
+	var toolFoldOpts *ToolFoldOptions
+	if *toolFoldFlag {
+		scratchStore = NewScratchRefStore(defaultMaxScratchItems)
+		tf := DefaultToolFoldOptions(scratchStore)
+		toolFoldOpts = &tf
+		if !noTools {
+			opts.Extra = append(opts.Extra, ExpandRefToolDef())
+		}
+	}
 	if len(opts.Extra) > 1 {
 		sort.SliceStable(opts.Extra, func(i, j int) bool { return opts.Extra[i].Name < opts.Extra[j].Name })
 	}
@@ -1061,6 +1077,7 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 
 	// Session tree: persisted to --session-dir or default XDG state dir.
 	var obs SessionObserver = NoopSessionObserver{}
+	var sessionWriter *SessionWriter
 	var seedHistory []Message
 	if effectiveSessionDir != "" {
 		sid := *sessionID
@@ -1088,6 +1105,7 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 			// Best-effort if default XDG dir is unwritable in a sandboxed test.
 		} else {
 			obs = sw
+			sessionWriter = sw
 			if *resume != "" {
 				entries, err := HeadPath(sw.Path())
 				if err != nil {
@@ -1147,6 +1165,23 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	if skillCatalog != nil && len(skillCatalog.Entries) > 0 {
 		toolMap[ReadSkillToolName] = ReadSkillTool{Catalog: skillCatalog}
 	}
+	if scratchStore != nil && !noTools {
+		toolMap[ExpandRefToolName] = ExpandRefTool{Store: scratchStore}
+	}
+	var preTriageDecision *PreTriageDecision
+	if *preTriageFlag {
+		hasMedia := len(attachedParts) > 0
+		pt, ptErr := ClassifyPreTriage(task, hasMedia, PreTriageOptions{
+			AllowRestricted: *allowRestrictedOrigin,
+			Getenv:          os.Getenv,
+		})
+		if ptErr != nil {
+			fmt.Fprintln(stderr, "sprig: --pretriage:", ptErr)
+			return 1
+		}
+		preTriageDecision = &pt
+		emitStatus(fmt.Sprintf("sprig: pretriage %s (%s)", pt.Tier, pt.Model))
+	}
 	mediaGuard.OnAudit = func(a MediaGuardAudit) {
 		reason := a.Reason
 		if reason == "" {
@@ -1188,6 +1223,8 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		Help:        help,
 		FreeHand:    fhMeter,
 		MMFoldAfter: max(*mmFoldAfter, 0),
+		ToolFold:    toolFoldOpts,
+		PreTriage:   preTriageDecision,
 	}
 	if mem != nil {
 		agent.OnContextHandoff = func(handoff string, tokens, ceiling int) error {
@@ -1232,6 +1269,11 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		return 1
 	}
 
+	emitTelemetry := *telemetryFlag || *toolFoldFlag || *preTriageFlag || (prof != nil && prof.FreeHand)
+	if sessionWriter != nil && emitTelemetry {
+		sessionWriter.LogTelemetry(agent.HarnessStats())
+	}
+
 	if activeRoom != "" && answer != "" {
 		modelTag := resolvedModel
 		if modelTag == "" {
@@ -1247,6 +1289,9 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		}
 		doc := map[string]any{"answer": answer, "turns": len(agent.History),
 			"model_turns": agent.ModelTurns(), "model": name, "usage": usageSum(agent.History)}
+		if emitTelemetry {
+			doc["harness_telemetry"] = agent.HarnessStats()
+		}
 		if help != nil && help.Called {
 			doc["status"], doc["help_kind"], doc["help_text"] = "help", help.Kind, help.Text
 		}

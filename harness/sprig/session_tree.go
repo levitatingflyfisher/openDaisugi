@@ -398,6 +398,32 @@ func (w *SessionWriter) OnToolResult(id string, ok bool, summary string) {
 	})
 }
 
+// LogTelemetry appends a structured roofline telemetry snapshot to the session
+// JSONL trace for Canopy HUD and post-run cost/cache auditing. HistoryFromEntries
+// ignores "telemetry" entries so --resume replay remains 100% unaffected.
+func (w *SessionWriter) LogTelemetry(t HarnessTelemetry) {
+	if w == nil {
+		return
+	}
+	w.append("telemetry", map[string]any{
+		"prefixTurns":              t.PrefixTurns,
+		"prefixCacheHits":          t.PrefixCacheHits,
+		"prefixCacheDrifts":        t.PrefixCacheDrifts,
+		"prefixHitRatePct":         t.PrefixHitRatePct,
+		"prefixBaselineHex":        t.PrefixBaselineHex,
+		"cachedTokenSharePct":      t.CachedTokenSharePct,
+		"toolFoldCalls":            t.ToolFoldCalls,
+		"toolFoldTokensSaved":      t.ToolFoldTokensSaved,
+		"toolFoldRefsCreated":      t.ToolFoldRefsCreated,
+		"mmFoldParts":              t.MMFoldParts,
+		"mmFoldTokensSaved":        t.MMFoldTokensSaved,
+		"readBatchRoundTripsSaved": t.ReadBatchRoundTripsSaved,
+		"pretriageTier":            string(t.PreTriageTier),
+		"pretriageModel":           t.PreTriageModel,
+		"estimatedCostUsd":         t.EstimatedCostUSD,
+	})
+}
+
 // truncateRunes caps a string at n RUNES, not n bytes. A byte slice
 // (s[:n]) can land inside a multi-byte UTF-8 sequence — tool output with
 // non-ASCII (file contents, error text) is routine — leaving invalid UTF-8

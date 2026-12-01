@@ -105,9 +105,21 @@ type Agent struct {
 	// the original media://sha256:... handles intact. Zero disables folding.
 	MMFoldAfter int
 
-	clarified       bool // whether the current unclear reply has already been nudged
-	contextWarned   bool // whether the 80% context warning has already been emitted
-	contextCeilSent bool // whether the 100% context ceiling event has already been emitted
+	// ToolFold, when enabled, deterministically folds verbose tool outputs
+	// using adaptive head+tail+critical-signal preservation while indexing the
+	// verbatim output in ToolFold.Store for lossless expand_ref retrieval.
+	ToolFold *ToolFoldOptions
+
+	// PreTriage optionally carries the CPU-ARC-inspired local pre-triage
+	// routing decision for session telemetry and cost estimation.
+	PreTriage *PreTriageDecision
+
+	clarified         bool // whether the current unclear reply has already been nudged
+	contextWarned     bool // whether the 80% context warning has already been emitted
+	contextCeilSent   bool // whether the 100% context ceiling event has already been emitted
+	toolFoldStats     ToolFoldStats
+	mmFoldParts       int
+	mmFoldTokensSaved int
 }
 
 // TokensUsed is the four usage counts of every assistant turn so far,
@@ -258,7 +270,14 @@ func (a *Agent) RunWithParts(task string, parts []ContentPart) (string, error) {
 		}
 		activeHistory := a.History
 		if a.MMFoldAfter > 0 {
-			activeHistory, _ = FoldVisualHistory(a.History, a.MMFoldAfter)
+			var mmStats ContextFoldStats
+			activeHistory, mmStats = FoldVisualHistory(a.History, a.MMFoldAfter)
+			if mmStats.FoldedParts > a.mmFoldParts {
+				a.mmFoldParts = mmStats.FoldedParts
+			}
+			if saved := mmStats.EstimatedTokensBefore - mmStats.EstimatedTokensAfter; saved > a.mmFoldTokensSaved {
+				a.mmFoldTokensSaved = saved
+			}
 		}
 		msg, err := a.Model.Next(activeHistory)
 		if err != nil {
@@ -321,6 +340,11 @@ func (a *Agent) RunWithParts(task string, parts []ContentPart) (string, error) {
 				a.report("blocked")
 			}
 			outText := resultText(res)
+			if a.ToolFold != nil && a.ToolFold.Enabled && call.Name != ExpandRefToolName && res.Allowed {
+				folded, _, fStat := FoldToolOutput(call.Name, outText, turn+1, a.ContextTokens(), *a.ToolFold)
+				outText = folded
+				a.toolFoldStats.Add(fStat)
+			}
 			if a.FreeHand != nil && a.FreeHand.Enabled && i == len(msg.Calls)-1 {
 				if meter := a.FreeHand.FormatTail(turn+1, a.MaxTurns, a.ContextTokens(), a.TokensUsed()); meter != "" {
 					if outText == "" {
