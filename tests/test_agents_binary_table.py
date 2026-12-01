@@ -19,7 +19,7 @@ RETIRED = {"help", OLD_VERB}  # the help verb, and the old name
 # doors write (ADR-0036).
 # dag: the unified Action-DAG compiler CLI (ADR-0039) is in the Python oracle
 # and the Go binary; Rust is frozen and carries the library module only.
-GO_ONLY = {"allotment", "calls", "dag", "improve", "job", "steward"}
+GO_ONLY = {"allotment", "calls", "dag", "improve", "job", "persona", "steward"}
 
 
 def go_commands() -> set[str]:
