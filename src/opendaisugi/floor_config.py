@@ -532,7 +532,7 @@ def _placed_hit(
     from the same cwd many times."""
     if _placed_plain(word, heres, guard, seen):
         return True
-    # A spelling the shell rewrites before the program sees it (Jack's
+    # A spelling the shell rewrites before the program sees it (security review
     # review, 1 Dec 2026): $'...' escapes, a brace list, a glob. The word
     # as typed never names the guarded path; the words bash makes may.
     if any(c in _ANSI_C_WORD.sub("", word) for c in " \t\n'\""):
@@ -754,7 +754,7 @@ def _line_rebinds_home(line: Any) -> bool:
     return False
 
 
-# A HOME the reader cannot follow (Jack's review, 1 Dec 2026). The rules
+# A HOME the reader cannot follow (the security review, 1 Dec 2026). The rules
 # read ~ and $HOME through a literal HOME binding, but bash can set HOME in
 # ways the reader does not see: a literal HOME, then `printf -v HOME` back
 # to the real home, then `rm -rf` of the warden's own folder through ~,
@@ -819,7 +819,7 @@ def _bash_dequote(word: str) -> str | None:
     "..." with its backslash escapes, $'...' decoded, a backslash outside
     quotes escaping the next character. None when the word holds an
     expansion ($ or ` that is not quoted away) or an unclosed quote: the
-    name is known only at run time (Jack's recheck, 1 Dec 2026)."""
+    name is known only at run time (the security recheck, 1 Dec 2026)."""
     out: list[str] = []
     i, n = 0, len(word)
     while i < n:
@@ -903,7 +903,7 @@ def _untrusted_home_text(command: str, line: Any) -> bool:
     prefix, env HOME=), or a binding's value starts with ~ (~+ and ~- are
     the cwds). The bindings the reader keeps are counted: one more HOME=
     in the text than that (in a function, an if, a payload) is untrusted.
-    Jack's ruling, 1 Dec 2026: list what is trusted, not the writers."""
+    Security review ruling, 1 Dec 2026: list what is trusted, not the writers."""
     trusted = sum(1 for k, v in line.assigns if k == "HOME" and v is not None)
     for cmd in line.commands:
         trusted += sum(1 for k, v in cmd.assigns if k == "HOME" and v is not None)
@@ -1341,7 +1341,7 @@ def _glob_above(pat: str, cwd: str, guard: Guard) -> bool:
 
 
 # Commands known only to read, whose words above a guarded root are no
-# write (Jack's round four b: an allowlist of readers in place of a list
+# write (security review round four b: an allowlist of readers in place of a list
 # of writers). find reads unless it deletes or runs a command.
 _READERS = frozenset(
     {
@@ -1388,7 +1388,7 @@ def _effective(base: str, ws: list[str]) -> tuple[str, list[str]]:
 
 # A GIT_ variable set on a line: git reads its config, and the commands
 # that config runs, from GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT and the
-# like (Jack's final round, 1 Dec 2026).
+# like (security review final round, 1 Dec 2026).
 _GIT_ENV = re.compile(r"(^|[\s;&|(])GIT_[A-Z0-9_]*=")
 
 
@@ -1569,7 +1569,7 @@ _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "mksh", "fish"})
 
 def _writes_above(command: str, cwd: str, guard: Guard, depth: int = 0) -> bool:
     """True when a shell line deletes, moves or overwrites a folder that
-    holds a guarded root (Jack's item 4, 1 Dec 2026): rm -r, mv, find
+    holds a guarded root (security review item 4, 1 Dec 2026): rm -r, mv, find
     -delete or rsync --delete of a parent, plain or by a glob or brace.
     The writes are write_paths', placed as the state rule places them; a
     glob or brace operand of rm, mv, cp, rsync or find is read as bash
@@ -1625,7 +1625,7 @@ def _writes_above(command: str, cwd: str, guard: Guard, depth: int = 0) -> bool:
     # Every word of a command that does not only read, as the rule for the
     # root reads every word: one that lies strictly above a guarded root,
     # plain, by $HOME, by a glob or brace, as an option's value or inside a
-    # line a word holds, is a hit (Jack's round four b). A git message is
+    # line a word holds, is a hit (security review round four b). A git message is
     # not a path.
     token = _DOTS_MATCH.set(_dots_may_match(text))
     trusted = _readers_trusted(text)

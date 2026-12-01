@@ -1038,7 +1038,7 @@ func (r *runner) placedHit(word string, heres []*string, g guard, seen map[place
 	if r.placedPlain(word, heres, g, seen) {
 		return true
 	}
-	// A spelling the shell rewrites before the program sees it (Jack's
+	// A spelling the shell rewrites before the program sees it (security review
 	// review, 1 Dec 2026): $'...' escapes, a brace list, a glob.
 	stripped := pySub("floor_config._ANSI_C_WORD", word, func([]string) string { return "" })
 	// any(c in ... for c in ...): a generator frame.

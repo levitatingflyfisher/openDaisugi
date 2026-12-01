@@ -31,7 +31,7 @@ and ``tree root`` register an envelope with no parent to fit inside;
 ``agent-profiles bundle`` writes every provider key the operator's
 profiles name.
 
-A child may not get less warden than its parent either (Jack's finding 6,
+A child may not get less warden than its parent either (security review finding 6,
 1 Dec 2026): ``daisugi run``, ``weave``, ``orchestrate`` and ``steward
 run-once|serve`` with ``--warden-mode off`` or ``audit`` start children the
 warden does not stop, and a harness started straight from the shell with
@@ -184,7 +184,7 @@ def warden_mode_reason(command: str) -> str | None:
             return WARDEN_MODE_REFUSAL
         # The steward reads its warden mode and harness from config.json in
         # its state dir: a --state the agent names is a config it can write
-        # (Jack's round four).
+        # (security review round four).
         if args[:1] == ["steward"] and any(
             a == "--state" or a.startswith("--state=") for a in args
         ):
@@ -225,7 +225,7 @@ _HARNESS_VALUES: dict[str, tuple[tuple[str, str], ...]] = {"agy": (("--mode", "a
 
 
 # The variables that move where a harness reads its config, and so its
-# hooks (Jack's round four b): set anywhere on a line that starts one, as a
+# hooks (security review round four b): set anywhere on a line that starts one, as a
 # prefix, an env word, an export or in a payload, they turn the hooks off.
 _CONFIG_HOMES = frozenset(
     {

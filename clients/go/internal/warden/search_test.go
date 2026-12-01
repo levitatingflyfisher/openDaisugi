@@ -68,7 +68,7 @@ func TestASearchThatReachesTheSecretsIsRefused(t *testing.T) {
 			continue // handed to Python, which the corpus compares
 		}
 		// A glob that may reach the warden's state dir (~/.*, a bare *
-		// from home) is refused by the state rule first (Jack's review,
+		// from home) is refused by the state rule first (the security review,
 		// 1 Dec 2026): that refusal is as good.
 		if res.Exit != 2 || !(strings.Contains(res.Stderr, searchRefusal) || strings.Contains(res.Stderr, stateGlobRefusal)) {
 			t.Errorf("%q from %s: want the search refusal, got %+v", c[0], c[1], res)

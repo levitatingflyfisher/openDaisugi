@@ -44,8 +44,8 @@ func (st *stepper) ramShort(needMB int) bool {
 // machine (Steward's ruling, 1 Dec 2026). Strict order is there so that
 // capacity a lease frees goes to the claim it was freed for. Memory
 // held outside the allotment is freed for nobody, and no lease can
-// yield it, so a head short of it froze the whole queue: Inkling's
-// 16 GB claim held every 3 GB test run for days.
+// yield it, so a head short of it froze the whole queue: one agent's
+// large claim held every small test run for days.
 //
 // A later claim that fits the budget and the machine now runs ahead,
 // in order, skipping those that do not fit. Backfill stops once the

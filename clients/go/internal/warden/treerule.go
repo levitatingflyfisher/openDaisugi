@@ -122,7 +122,7 @@ func (r *runner) treeWardenModeReason(command string) string {
 			}
 		}
 		// The steward reads its warden mode and harness from config.json in
-		// its state dir (Jack's round four).
+		// its state dir (security review round four).
 		if len(args) > 0 && args[0] == "steward" {
 			for _, a := range args {
 				if a == "--state" || strings.HasPrefix(a, "--state=") {

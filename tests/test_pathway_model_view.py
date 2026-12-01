@@ -303,7 +303,7 @@ async def test_recent_runs_and_receipts_show_no_task_text(tmp_path):
 
 @pytest.mark.asyncio
 async def test_adapt_plan_gives_no_plan_for_a_pathway_the_view_refuses(monkeypatch):
-    """Jack's nit on c430b9cd: a pathway the public view refuses (a
+    """Security review nit on c430b9cd: a pathway the public view refuses (a
     free-text step) gives no plan, as the facade gives none without a local
     body; its template, which may hold prompt text, never comes back."""
     from opendaisugi import distiller as dist_mod

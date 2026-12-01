@@ -1547,7 +1547,7 @@ def _next_cwd(tokens: list[str], cwd: str | None) -> str | None:
     else:
         return None
     # A glob, a brace list or $'...' lands where bash's rewrite puts it,
-    # which the warden does not follow (Jack's review, 1 Dec 2026).
+    # which the warden does not follow (the security review, 1 Dec 2026).
     if _REWRITTEN.search(target):
         return None
     expanded = os.path.expanduser(target)

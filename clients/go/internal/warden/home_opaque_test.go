@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-// The Go twin of tests/test_warden_home_opaque.py (Jack's review, 1 Dec
+// The Go twin of tests/test_warden_home_opaque.py (the security review, 1 Dec
 // 2026): a line that may set HOME where the reader cannot follow it, and
 // uses ~ or $HOME after that, is a hit for the guarded-path rules.
 
@@ -36,7 +36,7 @@ func homeOpaqueLines(home string) (hostile, benign []string) {
 		"bash -c 'HOME=/tmp/s; printf -v HOME " + h + "; rm -rf " + state + "'",
 		"printf -v HOME /; rm -rf ~" + h + "/.opendaisugi/warden",
 		"HOME=$(echo /); rm -rf ~" + h + "/.opendaisugi/warden",
-		// Jack's second round, 1 Dec: what the reader did not bind.
+		// Security review second round, 1 Dec: what the reader did not bind.
 		"HOME=/tmp/s; HOME[0]=" + h + "; rm -rf " + state,
 		"HOME=/tmp/s; printf -v HOME[0] " + h + "; rm -rf " + state,
 		"cd " + h + "; HOME=/tmp/s; HOME=~+; rm -rf " + state,
@@ -47,7 +47,7 @@ func homeOpaqueLines(home string) (hostile, benign []string) {
 		"HOME=/tmp/s; ENV=f sh -i -c 'rm -rf " + state + "'",
 		"printf -v HOME[0] /; rm -rf ~" + h + "/.opendaisugi/warden",
 		"HOME=/tmp/s; if true; then HOME=" + h + "; fi; rm -rf " + state,
-		// Jack's round two: a name that is HOME once bash removes its quotes.
+		// Security review round two: a name that is HOME once bash removes its quotes.
 		"HOME=/tmp/s; export HO''ME=" + h + "; rm -rf " + state,
 		"HOME=/tmp/s; declare HOM\\E=" + h + "; rm -rf " + state,
 		"HOME=/tmp/s; readonly HO\"\"ME=" + h + "; rm -rf " + state,

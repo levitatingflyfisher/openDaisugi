@@ -5,7 +5,7 @@ similarity, the tier and the step types). run_plan(pathway_id=...) loads
 the pathway's local body on this box, re-verifies it against the caller's
 envelope and runs it under the supervisor. Nothing of the template goes
 back: per step only its id, type, verdict and evidence hash, and the output
-of a file_read inside the caller's workspace, clipped (Jack's ruling).
+of a file_read inside the caller's workspace, clipped (security review ruling).
 """
 
 from __future__ import annotations
@@ -352,7 +352,7 @@ async def test_plan_and_pathway_id_are_one_or_the_other(tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", [".env", ".env.local", "id_ed25519", "server.key", "link.txt"])
 async def test_a_secret_file_inside_the_workspace_returns_no_output(tmp_path, monkeypatch, name):
-    """Jack's Medium on recall-by-id: the warden refuses a Read of a secret
+    """Security review Medium on recall-by-id: the warden refuses a Read of a secret
     file, so run by id never returns one's text, wherever the workspace is.
     ``link.txt`` is a plain name that resolves to a ``.env``."""
     monkeypatch.setenv("DAISUGI_APPROVE", "always")

@@ -10,7 +10,7 @@ import (
 	"daisugi-verify/internal/verify"
 )
 
-// A delete or move of a folder above a guarded one (Jack's item 4, 1 Dec
+// A delete or move of a folder above a guarded one (security review item 4, 1 Dec
 // 2026): floor_config._writes_above and its helpers, frame for frame.
 
 var (

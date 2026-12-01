@@ -7,7 +7,7 @@ import (
 	"daisugi-verify/internal/pystr"
 )
 
-// Spellings the shell rewrites before the program sees them (Jack's
+// Spellings the shell rewrites before the program sees them (security review
 // review, 1 Dec 2026): $'...' escapes, a brace list, a glob. These are
 // floor_config._spellings, _ansi_c and _glob_hit, rune for rune. The brace expander and the glob part
 // matcher are the search rule's own (braceExpand, matchPart).

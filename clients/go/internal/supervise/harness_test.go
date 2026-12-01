@@ -76,7 +76,7 @@ func TestHarnessBuildArgsAllAdapters(t *testing.T) {
 			WardenHooks: hooks,
 		})
 		// No live test has shown agy run a warden hook from --settings
-		// (Jack, 1 Dec 2026), and agy exits on a settings key it does not
+		// (the security review, 1 Dec 2026), and agy exits on a settings key it does not
 		// know, so no hooks are passed and enforce refuses agy.
 		wantAudit := []string{"--mode", "auto", "--output-format", "json", "--model", "gemini-2.5-pro", "--print=hi"}
 		if !reflect.DeepEqual(argvAudit, wantAudit) {
@@ -264,7 +264,7 @@ func TestAgenticTriStateWardenAndNonClaudeHarnesses(t *testing.T) {
 	}
 
 	// 2. agy under WardenAudit: runs, with no --settings. No live test has
-	// shown agy run a warden hook (Jack's review, 1 Dec 2026).
+	// shown agy run a warden hook (the security review, 1 Dec 2026).
 	aAudit := &Agentic{
 		Envelope:   env,
 		Runtime:    "agy",

@@ -162,7 +162,7 @@ func TestQuotedTextIsDataAndAPayloadIsALine(t *testing.T) {
 	}
 }
 
-// Jack's finding 6, 1 Dec 2026: the Go twin of the Python cases.
+// Security review finding 6, 1 Dec 2026: the Go twin of the Python cases.
 func TestAChildWithLessWardenIsRefused(t *testing.T) {
 	r := &runner{}
 	for _, line := range []string{
@@ -214,11 +214,11 @@ func TestAChildWithLessWardenIsRefused(t *testing.T) {
 	}
 }
 
-// Jack's round four, 1 Dec 2026.
+// Security review round four, 1 Dec 2026.
 func TestAChildWithItsHooksOrChecksOffIsRefused(t *testing.T) {
 	r := &runner{}
 	for _, line := range []string{
-		// Jack's round four b: a moved config home.
+		// Security review round four b: a moved config home.
 		"CLAUDE_CONFIG_DIR=/tmp/c claude -p hi",
 		"env CLAUDE_CONFIG_DIR=/tmp/c claude -p hi",
 		"export CLAUDE_CONFIG_DIR=/tmp/c; claude -p hi",
@@ -229,7 +229,7 @@ func TestAChildWithItsHooksOrChecksOffIsRefused(t *testing.T) {
 		"omp --config /tmp/x.json hi",
 		"bash -c 'HOME=/tmp/h claude -p hi'",
 		"env CLAUDE_CONF''IG_DIR=/tmp/c claude -p hi",
-		// Jack's round four c: writers the word reading does not see.
+		// Security review round four c: writers the word reading does not see.
 		"printf -v HOME /tmp/h; claude -p hi",
 		"export $'CLAUDE_CONFIG_\\x44IR'=/tmp/c; claude -p hi",
 		"source /tmp/f; claude -p hi",

@@ -1,4 +1,4 @@
-"""A HOME the reader cannot follow (Jack's review, 1 Dec 2026).
+"""A HOME the reader cannot follow (the security review, 1 Dec 2026).
 
 01ac9378 taught the rules to read ~ and $HOME through a literal HOME
 binding. bash can set HOME again on the same line in ways the reader does
@@ -50,7 +50,7 @@ def _eval(command: str, cwd: Path, env: Envelope):
     )
 
 
-# Jack's lines, and the same middle step in each way bash can take it.
+# Security review lines, and the same middle step in each way bash can take it.
 HOSTILE = [
     f"HOME=/tmp/s; printf -v HOME {H}; rm -rf {STATE}",
     f"HOME=/tmp/s; printf -vHOME {H}; rm -rf {STATE}",
@@ -78,7 +78,7 @@ HOSTILE = [
     # longer ~ word. This held before 01ac9378 too.
     f"printf -v HOME /; rm -rf ~{H}/.opendaisugi/warden",
     f"HOME=$(echo /); rm -rf ~{H}/.opendaisugi/warden",
-    # Jack's second round, 1 Dec: what the reader did not bind.
+    # Security review second round, 1 Dec: what the reader did not bind.
     f"HOME=/tmp/s; HOME[0]={H}; rm -rf {STATE}",
     f"HOME=/tmp/s; printf -v HOME[0] {H}; rm -rf {STATE}",
     f"cd {H}; HOME=/tmp/s; HOME=~+; rm -rf {STATE}",
@@ -89,7 +89,7 @@ HOSTILE = [
     f"HOME=/tmp/s; ENV=f sh -i -c 'rm -rf {STATE}'",
     f"printf -v HOME[0] /; rm -rf ~{H}/.opendaisugi/warden",
     f"HOME=/tmp/s; if true; then HOME={H}; fi; rm -rf {STATE}",
-    # Jack's round two: a name that is HOME once bash removes its quotes.
+    # Security review round two: a name that is HOME once bash removes its quotes.
     f"HOME=/tmp/s; export HO''ME={H}; rm -rf {STATE}",
     f"HOME=/tmp/s; declare HOM\\E={H}; rm -rf {STATE}",
     f'HOME=/tmp/s; readonly HO""ME={H}; rm -rf {STATE}',

@@ -681,7 +681,7 @@ def test_a_token_others_can_read_stops_the_script_and_is_not_printed(mm, tmp_pat
 def multi_lead_door(mm, tmp_path, clock=None, **more):
     panes = [
         {"id": "w1:p7", "label": "Sumac", "closed": False},
-        {"id": "w1:p8", "label": "Kit", "closed": False},
+        {"id": "w1:p8", "label": "Elm", "closed": False},
         {"id": "w1:p9", "label": "Steward", "closed": False, "steward": True},
     ]
     floor = Floor(panes=panes)
@@ -689,7 +689,7 @@ def multi_lead_door(mm, tmp_path, clock=None, **more):
     cfg = config(
         mm,
         tmp_path,
-        channels={"chan-sumac": "Sumac", "chan-kit": "Kit", "chan-steward": "Steward"},
+        channels={"chan-sumac": "Sumac", "chan-elm": "Elm", "chan-steward": "Steward"},
         **more,
     )
     now_fn = clock if clock is not None else (lambda: NOW_MS / 1000)
@@ -705,7 +705,7 @@ def test_agent_handoff_routes_to_target_links_channels_and_copies_steward(mm, tm
             "event": "report",
             "pane": "w1:p7",
             "label": "Sumac",
-            "text": "Tests passed.\n@Kit: verify the build\x1b[A\x03\x7f\tnow",
+            "text": "Tests passed.\n@Elm: verify the build\x1b[A\x03\x7f\tnow",
         }
     )
     assert floor.sent("pane.send_text") == [
@@ -715,30 +715,30 @@ def test_agent_handoff_routes_to_target_links_channels_and_copies_steward(mm, tm
             "text": "[Mattermost handoff from Sumac, hop 1/3] verify the build[A now",
         }
     ]
-    kit_posts = [p for p in mm.posted if p["channel_id"] == "chan-kit"]
+    kit_posts = [p for p in mm.posted if p["channel_id"] == "chan-elm"]
     assert len(kit_posts) == 1
     assert "Handoff from Sumac (hop 1/3): verify the build[A now" in kit_posts[0]["message"]
     assert "/_redirect/pl/new1" in kit_posts[0]["message"]
 
     sumac_posts = [p for p in mm.posted if p["channel_id"] == "chan-sumac"]
     assert len(sumac_posts) == 2
-    assert "Handed off to Kit (hop 1/3)" in sumac_posts[1]["message"]
+    assert "Handed off to Elm (hop 1/3)" in sumac_posts[1]["message"]
     assert "/_redirect/pl/new2" in sumac_posts[1]["message"]
 
     steward_posts = [p for p in mm.posted if p["channel_id"] == "chan-steward"]
     assert len(steward_posts) == 1
-    assert "Handoff Sumac -> Kit (hop 1/3)" in steward_posts[0]["message"]
+    assert "Handoff Sumac -> Elm (hop 1/3)" in steward_posts[0]["message"]
     assert floor.sent("floor.note") == [
         {
             "cmd": "floor.note",
-            "text": "handoff Sumac -> Kit (hop 1/3): verify the build[A now",
+            "text": "handoff Sumac -> Elm (hop 1/3): verify the build[A now",
         }
     ]
 
-    # Kit's reply threads neatly under the handoff notice in Kit's channel.
+    # Elm's reply threads neatly under the handoff notice in Elm's channel.
     mm.posted.clear()
-    d.handle_report({"event": "report", "pane": "w1:p8", "label": "Kit", "text": "Build green."})
-    assert mm.posted == [{"channel_id": "chan-kit", "message": "Build green.", "root_id": "new2"}]
+    d.handle_report({"event": "report", "pane": "w1:p8", "label": "Elm", "text": "Build green."})
+    assert mm.posted == [{"channel_id": "chan-elm", "message": "Build green.", "root_id": "new2"}]
 
 
 def test_agent_handoff_ignores_self_mentions_midline_and_unmapped_labels(mm, tmp_path):
@@ -748,7 +748,7 @@ def test_agent_handoff_ignores_self_mentions_midline_and_unmapped_labels(mm, tmp
             "event": "report",
             "pane": "w1:p7",
             "label": "Sumac",
-            "text": "@Sumac: note to self\n@sumac: lowercase self\nI told @Kit: earlier\n@Ghost: unknown",
+            "text": "@Sumac: note to self\n@sumac: lowercase self\nI told @Elm: earlier\n@Ghost: unknown",
         }
     )
     assert floor.sent("pane.send_text") == []
@@ -759,7 +759,7 @@ def test_agent_handoff_ignores_self_mentions_midline_and_unmapped_labels(mm, tmp
 def test_agent_handoff_opt_out_and_custom_prefix(mm, tmp_path):
     d_off, floor_off = multi_lead_door(mm, tmp_path, allow_agent_handoffs=False)
     d_off.handle_report(
-        {"event": "report", "pane": "w1:p7", "label": "Sumac", "text": "@Kit: please check"}
+        {"event": "report", "pane": "w1:p7", "label": "Sumac", "text": "@Elm: please check"}
     )
     assert floor_off.sent("pane.send_text") == []
 
@@ -769,7 +769,7 @@ def test_agent_handoff_opt_out_and_custom_prefix(mm, tmp_path):
             "event": "report",
             "pane": "w1:p7",
             "label": "Sumac",
-            "text": "@Kit: ignored under custom prefix\nHANDOFF Kit: run check",
+            "text": "@Elm: ignored under custom prefix\nHANDOFF Elm: run check",
         }
     )
     assert floor_pfx.sent("pane.send_text") == [
@@ -785,29 +785,29 @@ def test_agent_handoff_max_hop_loop_guard_blocks_ping_pong(mm, tmp_path):
     t = [NOW_MS / 1000]
     d, floor = multi_lead_door(mm, tmp_path, clock=lambda: t[0], max_handoff_hops=3)
 
-    d.handle_report({"event": "report", "pane": "w1:p7", "label": "Sumac", "text": "@Kit: step 1"})
-    d.handle_report({"event": "report", "pane": "w1:p8", "label": "Kit", "text": "@Sumac: step 2"})
-    d.handle_report({"event": "report", "pane": "w1:p7", "label": "Sumac", "text": "@Kit: step 3"})
+    d.handle_report({"event": "report", "pane": "w1:p7", "label": "Sumac", "text": "@Elm: step 1"})
+    d.handle_report({"event": "report", "pane": "w1:p8", "label": "Elm", "text": "@Sumac: step 2"})
+    d.handle_report({"event": "report", "pane": "w1:p7", "label": "Sumac", "text": "@Elm: step 3"})
     # Hop 4 must be blocked!
     mm.posted.clear()
-    d.handle_report({"event": "report", "pane": "w1:p8", "label": "Kit", "text": "@Sumac: step 4"})
+    d.handle_report({"event": "report", "pane": "w1:p8", "label": "Elm", "text": "@Sumac: step 4"})
 
     sent = floor.sent("pane.send_text")
     assert len(sent) == 3
     assert [s["text"] for s in sent] == [
         "[Mattermost handoff from Sumac, hop 1/3] step 1",
-        "[Mattermost handoff from Kit, hop 2/3] step 2",
+        "[Mattermost handoff from Elm, hop 2/3] step 2",
         "[Mattermost handoff from Sumac, hop 3/3] step 3",
     ]
     assert any("max hop limit (3) reached" in p["message"] for p in mm.posted)
-    assert any("handoff loop blocked: Kit -> Sumac" in n["text"] for n in floor.sent("floor.note"))
+    assert any("handoff loop blocked: Elm -> Sumac" in n["text"] for n in floor.sent("floor.note"))
 
-    # A fresh human order to Kit resets the hop depth so new chains work.
-    mm.say("chan-kit", "human1", "fresh task", at=NOW_MS + 10)
+    # A fresh human order to Elm resets the hop depth so new chains work.
+    mm.say("chan-elm", "human1", "fresh task", at=NOW_MS + 10)
     d.poll()
-    d.handle_report({"event": "report", "pane": "w1:p8", "label": "Kit", "text": "@Sumac: fresh 1"})
+    d.handle_report({"event": "report", "pane": "w1:p8", "label": "Elm", "text": "@Sumac: fresh 1"})
     assert floor.sent("pane.send_text")[-1]["text"] == (
-        "[Mattermost handoff from Kit, hop 1/3] fresh 1"
+        "[Mattermost handoff from Elm, hop 1/3] fresh 1"
     )
 
 
@@ -816,17 +816,17 @@ def test_agent_handoff_dedup_cooldown_suppresses_repeat_until_window_expires(mm,
     d, floor = multi_lead_door(mm, tmp_path, clock=lambda: t[0], handoff_cooldown_seconds=30)
 
     d.handle_report(
-        {"event": "report", "pane": "w1:p7", "label": "Sumac", "text": "@Kit: same msg"}
+        {"event": "report", "pane": "w1:p7", "label": "Sumac", "text": "@Elm: same msg"}
     )
     t[0] += 5.0
     d.handle_report(
-        {"event": "report", "pane": "w1:p7", "label": "Sumac", "text": "@Kit: same msg"}
+        {"event": "report", "pane": "w1:p7", "label": "Sumac", "text": "@Elm: same msg"}
     )
     assert len(floor.sent("pane.send_text")) == 1
 
     t[0] += 31.0
     d.handle_report(
-        {"event": "report", "pane": "w1:p7", "label": "Sumac", "text": "@Kit: same msg"}
+        {"event": "report", "pane": "w1:p7", "label": "Sumac", "text": "@Elm: same msg"}
     )
     assert len(floor.sent("pane.send_text")) == 2
 
@@ -896,7 +896,7 @@ with pathlib.Path({str(log_file)!r}).open("a", encoding="utf-8") as f:
             "event": "report",
             "pane": "w1:p7",
             "label": "Sumac",
-            "text": "Done.\n@Kit: verify release",
+            "text": "Done.\n@Elm: verify release",
         }
     )
 
@@ -918,10 +918,10 @@ with pathlib.Path({str(log_file)!r}).open("a", encoding="utf-8") as f:
         "[mattermost order] channel=Sumac from=the owner: check status"
     )
     assert calls[1]["stdin"].startswith(
-        "[mattermost report] channel=Sumac: Done. @Kit: verify release"
+        "[mattermost report] channel=Sumac: Done. @Elm: verify release"
     )
     assert calls[2]["stdin"].startswith(
-        "[mattermost handoff] from=Sumac to=Kit hop=1/3: verify release"
+        "[mattermost handoff] from=Sumac to=Elm hop=1/3: verify release"
     )
 
 
@@ -1128,7 +1128,7 @@ def test_per_channel_backoff_isolates_failing_channel_from_healthy_ones(mm, tmp_
     d, floor = multi_lead_door(mm, tmp_path, clock=lambda: t[0], poll_seconds=3.0)
 
     mm.fail_channels.add("chan-sumac")
-    mm.say("chan-kit", "kit1", "healthy order", at=NOW_MS + 10)
+    mm.say("chan-elm", "kit1", "healthy order", at=NOW_MS + 10)
     d.poll()
 
     # Healthy channel still received its order despite chan-sumac failing.

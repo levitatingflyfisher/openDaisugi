@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// The Go twin of tests/test_warden_spellings.py (Jack's review, 1 Dec
+// The Go twin of tests/test_warden_spellings.py (the security review, 1 Dec
 // 2026): a brace list, a glob or a $'...' word that names a guarded path.
 
 func TestARewrittenSpellingOfAGuardedPathIsRefused(t *testing.T) {
@@ -19,12 +19,12 @@ func TestARewrittenSpellingOfAGuardedPathIsRefused(t *testing.T) {
 		"rm -rf ~/.opendaisug[i]/warden",
 		"rm -rf ~/.opendaisugi/ward[!x]n",
 		"rm -rf ~/.opendaisugi/{warden,x}",
-		// Jack's second round, 1 Dec: a cd to a rewritten word, and dotglob.
+		// Security review second round, 1 Dec: a cd to a rewritten word, and dotglob.
 		"cd ~/.c*fig && rm -rf coppice",
 		"cd ~/.{config,x} && rm -rf coppice",
 		"shopt -s dotglob; rm -rf ~/*/coppice",
 		"GLOBIGNORE=x; rm -rf ~/*/coppice",
-		// Jack's round two: a dotglob variable behind quotes.
+		// Security review round two: a dotglob variable behind quotes.
 		"printf -v GLOB''IGNORE x; rm -rf ~/*/coppice",
 		"export GLOB''IGNORE=x; rm -rf ~/*/coppice",
 	}

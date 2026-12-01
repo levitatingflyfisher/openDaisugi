@@ -7,7 +7,7 @@ import (
 	"daisugi-verify/internal/shell"
 )
 
-// A HOME the reader cannot follow (Jack's review, 1 Dec 2026). The rules
+// A HOME the reader cannot follow (the security review, 1 Dec 2026). The rules
 // read ~ and $HOME through a literal HOME binding, but bash can set HOME in
 // ways the reader does not see. A line that may write HOME so, and uses ~
 // or $HOME after it, names every guarded path as far as the rules can

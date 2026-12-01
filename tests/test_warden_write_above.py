@@ -1,4 +1,4 @@
-"""A delete or move of a folder above a guarded one (Jack's item 4, 1 Dec
+"""A delete or move of a folder above a guarded one (security review item 4, 1 Dec
 2026). rm -rf ~/.config wipes the floor's config as surely as rm -rf
 ~/.config/coppice, and so does a glob or a brace that names the parent, a
 find -delete under it, or an rsync --delete into it. The state rule
@@ -54,7 +54,7 @@ ABOVE = [
     "rsync -a --delete /tmp/empty/ ~/.config/",
     "mv ~/.config /tmp/x",
     "cd ~ && rm -rf .config",
-    # Jack's round four: $HOME spellings and writers the rule did not know.
+    # Security review round four: $HOME spellings and writers the rule did not know.
     'rm -rf "$HOME/.config"',
     "rm -rf ${HOME}/.config",
     "mv $HOME/.config /tmp/c",
@@ -67,7 +67,7 @@ ABOVE = [
     "unzip -o x.zip -d ~",
     "tar --recursive-unlink -C ~ -xf x.tar",
     "echo ~/.config | xargs rm -rf",
-    # Jack's round four b: any word above a root, unless the command reads.
+    # Security review round four b: any word above a root, unless the command reads.
     "flock /tmp/l rm -rf ~/.config",
     "busybox rm -rf ~/.config",
     "script -qc 'rm -rf ~/.config' /dev/null",
@@ -76,14 +76,14 @@ ABOVE = [
     "bsdtar -xf x.tar -C ~",
     "7z x -o$HOME x.7z -y",
     "cd ~ && cpio -idu < x.cpio",
-    # Jack's round four c: readers that run commands.
+    # Security review round four c: readers that run commands.
     "LESSOPEN='|rm -rf %s' less ~/.config",
     "rg --pre rm x ~/.config",
     "git -c core.fsmonitor='rm -rf ~/.config' -C repo status",
     "yes | find ~/.config -maxdepth 0 -ok rm -rf {} \\;",
     "find ~/.config -maxdepth 0 -exec sh -c 'rm -rf \"$1\"' _ {} \\;",
     "hash -p /bin/rm ls; ls -rf ~/.config",
-    # Jack's final round: git config through its environment.
+    # Security review final round: git config through its environment.
     "GIT_CONFIG_PARAMETERS=\"'core.fsmonitor=rm -rf ~/.config'\" git status",
     "env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor "
     "GIT_CONFIG_VALUE_0='rm -rf ~/.config' git status",

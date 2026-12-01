@@ -91,7 +91,7 @@ def test_a_shell_line_that_names_a_start_file_is_refused(home, allow_all, comman
     d = evaluate_call(_bash(command), allow_all, mode="audit")
     # A line that defines a function before a ~ or $HOME may change HOME
     # where the warden cannot follow it; that invariant refuses it first
-    # (Jack's review, 1 Dec 2026).
+    # (the security review, 1 Dec 2026).
     want = HOME_OPAQUE_REFUSAL if "()" in command else REFUSAL
     assert d.allow is False and d.reason == want, command
 

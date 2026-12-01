@@ -167,8 +167,8 @@ func TestAReportOnTheRamCardInALedgerFileIsIgnored(t *testing.T) {
 }
 
 // Backfill (Steward's ruling, 1 Dec 2026). A memory head that waits for
-// the machine, not for a lease, froze the queue for days: Inkling's
-// 16 GB claim sat at the head while every 3 GB test run waited behind
+// the machine, not for a lease, froze the queue for days: one agent's
+// large claim sat at the head while every small test run waited behind
 // it. Nobody can yield for memory the allotment does not hold, so a
 // later claim that fits the machine now runs ahead. It stops as soon as
 // the head would fit with the backfilled grants gone, so the head is

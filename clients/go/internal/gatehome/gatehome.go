@@ -1,6 +1,6 @@
 // Package gatehome is the home every transcript gate, the public view's ~
 // rewrite and the capture context trust: the password database's, never
-// $HOME, which any process can set (Jack's O42 and distill-pointers
+// $HOME, which any process can set (security review O42 and distill-pointers
 // reviews). It is pando.GateHome, in a package small enough for the
 // warden to link.
 package gatehome
@@ -29,7 +29,7 @@ func Swap(f func() string) (restore func()) {
 // lookup is the home of the user this process runs as, from the password
 // database by its uid. user.LookupId, not user.Current: Current may fall
 // back to $HOME when the uid has no entry, and LookupId fails closed
-// (Jack's Low on O42).
+// (security review Low on O42).
 func lookup() string {
 	u, err := user.LookupId(strconv.Itoa(os.Getuid()))
 	if err != nil || !filepath.IsAbs(u.HomeDir) {

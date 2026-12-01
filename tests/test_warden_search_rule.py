@@ -114,7 +114,7 @@ def test_a_search_that_reaches_the_secrets_is_refused(allow_all, command, cwd):
 
 
 # A glob that may reach the warden's state dir (~/.*, a bare * from home) is
-# refused by the state rule first (Jack's review, 1 Dec 2026): that refusal
+# refused by the state rule first (the security review, 1 Dec 2026): that refusal
 # is as good.
 STATE_GLOB_REFUSAL = "the warden's own state is under"
 

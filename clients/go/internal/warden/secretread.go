@@ -297,7 +297,7 @@ func (r *runner) wardenReadBody(cwd string, rec *record) bool {
 // normalized from cwd and resolved through its links, names a secret file
 // by the rules the warden applies to a Read (namesSecret and the
 // pane_rule._SECRET_FILE search). Run by id never returns such a file's
-// text (Jack's recall-by-id review). A path that cannot be resolved counts
+// text (the recall-by-id security review). A path that cannot be resolved counts
 // as a secret: fail closed.
 func NamesSecretFile(raw, cwd string) bool {
 	p := raw

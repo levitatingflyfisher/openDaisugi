@@ -346,7 +346,7 @@ def test_a_write_to_a_directory_above_the_state_is_denied(allow_all, root, line)
     d = _bash(line.format(root=root, data=root.parent), root, allow_all)
     assert d.allow is False, line
     # The data dir holds daisugi's config.yaml too, and that invariant runs
-    # first: a delete or move of the data dir is a write above it (Jack's
+    # first: a delete or move of the data dir is a write above it (security review
     # item 4, 1 Dec 2026).
     assert d.reason.startswith("the warden's own state is under ") or (
         d.reason == DAISUGI_CONFIG_REFUSAL and "{data}" in line

@@ -118,7 +118,7 @@ def test_the_warden_lets_a_read_of_the_tree_through(root):
     assert out.exit_code == 0
 
 
-# Jack's finding 6, 1 Dec 2026: an agent may not start children with less
+# Security review finding 6, 1 Dec 2026: an agent may not start children with less
 # warden than it has, through daisugi or by starting a harness directly.
 WEAK_WARDEN = [
     "daisugi run plan.json --warden-mode off",
@@ -172,7 +172,7 @@ def test_a_child_with_the_warden_on_is_not_refused_for_it(line):
     assert tree_reason(line, "s1") not in (WARDEN_MODE_REFUSAL, LAUNCH_REFUSAL), line
 
 
-# Jack's round four, 1 Dec 2026: more ways to start a child with less warden.
+# Security review round four, 1 Dec 2026: more ways to start a child with less warden.
 HOOKS_OFF = [
     "claude -p --bare hi",
     "claude --setting-sources project -p hi",
@@ -224,7 +224,7 @@ def test_a_child_with_its_checks_on_is_not_refused_for_it(line):
     ), line
 
 
-# Jack's round four b: moving where a harness reads its config turns its
+# Security review round four b: moving where a harness reads its config turns its
 # hooks off.
 CONFIG_MOVED = [
     "CLAUDE_CONFIG_DIR=/tmp/c claude -p hi",
@@ -238,7 +238,7 @@ CONFIG_MOVED = [
     "omp --config /tmp/x.json hi",
     "bash -c 'HOME=/tmp/h claude -p hi'",
     "env CLAUDE_CONF''IG_DIR=/tmp/c claude -p hi",
-    # Jack's round four c: writers the word reading does not see.
+    # Security review round four c: writers the word reading does not see.
     "printf -v HOME /tmp/h; claude -p hi",
     "export $'CLAUDE_CONFIG_\\x44IR'=/tmp/c; claude -p hi",
     "source /tmp/f; claude -p hi",

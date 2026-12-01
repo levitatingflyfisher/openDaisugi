@@ -1297,7 +1297,7 @@ func (r *runner) nextCwd(tokens []string, cwd *string) *string {
 		return nil
 	}
 	// A glob, a brace list or $'...' lands where bash's rewrite puts it,
-	// which the warden does not follow (Jack's review, 1 Dec 2026).
+	// which the warden does not follow (the security review, 1 Dec 2026).
 	if pySearch("effects._REWRITTEN", target) {
 		return nil
 	}

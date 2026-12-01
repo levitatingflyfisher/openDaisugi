@@ -303,7 +303,7 @@ func TestMCPRunByIDRefusesABodyThePublicViewRefuses(t *testing.T) {
 	}
 }
 
-// Jack's Medium on recall-by-id: the warden refuses a Read of a secret
+// Security review Medium on recall-by-id: the warden refuses a Read of a secret
 // file, so run by id never returns one's text. link.txt is a plain name
 // that resolves to a .env.
 func TestMCPRunByIDSecretFileInsideTheWorkspaceGivesNoOutput(t *testing.T) {

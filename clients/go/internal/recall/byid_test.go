@@ -22,7 +22,7 @@ func TestWithNoHomeThereIsNoWorkspace(t *testing.T) {
 	}
 }
 
-// Jack's nit: Clip replaces an invalid byte as Python's text does (U+FFFD),
+// Security review nit: Clip replaces an invalid byte as Python's text does (U+FFFD),
 // and never cuts inside a character.
 func TestClipReplacesInvalidBytesAndCutsOnACharacter(t *testing.T) {
 	if got, cut := Clip("a\xffb"); got != "a�b" || cut {

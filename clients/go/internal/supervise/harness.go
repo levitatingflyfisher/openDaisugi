@@ -442,7 +442,7 @@ func (a *agyAdapter) Capabilities() HarnessCapabilities {
 		JSONOutput:   true,
 		SystemPrompt: false,
 		// No live test has shown agy run a warden hook from --settings,
-		// and agy exits on a settings key it does not know (Jack's review,
+		// and agy exits on a settings key it does not know (the security review,
 		// 1 Dec 2026). Until one does, enforce refuses agy, as it does
 		// codex, pi and opencode, and no hooks are passed.
 		WardenSettings: false,

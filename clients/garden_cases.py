@@ -2510,7 +2510,7 @@ def build_autotend_cases() -> list[dict[str, Any]]:
     # The record is the user's own, mode 0600 (_owned). The journal holds
     # three named traces laid out ahead, so every id is fixed; the captured
     # session converts whole, to a placeholder task the tend leaves out. No
-    # model names a cluster (Jack's round 3): the one model call is the
+    # model names a cluster (security review round 3): the one model call is the
     # improvement pass, shown the failing plans by a local model only. The
     # first trace the journal lists (the newest) is the one train run; it
     # allows pytest only, so both test runs fail its envelope and the
