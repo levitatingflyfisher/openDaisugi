@@ -16,7 +16,8 @@ For plan-level quantifiers without quantified variables (``DependsOn``,
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import Literal
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
 
 import z3
 
@@ -24,7 +25,24 @@ from opendaisugi import z3_checks
 from opendaisugi.predicate import ExistsStep, Expression, ForallOutputs, ForallSteps
 from opendaisugi.predicate_z3 import _compile_scalar, _Scope
 
+if TYPE_CHECKING:
+    from opendaisugi.models import ActionStep, Envelope
+
 Verdict = Literal["tautology", "contradiction", "non_trivial"]
+WitnessKind = Literal["shell", "file_read", "file_write", "network", "mcp"]
+
+
+@dataclass(frozen=True)
+class EnvelopeWitness:
+    """One concrete action that an envelope admits, verified by ``verify()``."""
+
+    kind: WitnessKind
+    example: str
+    step: ActionStep
+    summary: str
+
+    def __str__(self) -> str:
+        return self.summary
 
 
 # v0.28.6: bounded LRU cache. A typical envelope has 3-5 invariants and every
@@ -140,3 +158,349 @@ def _compute_vacuity(expr: Expression, timeout_ms: int) -> Verdict:
             return "tautology"
 
         return "non_trivial"
+
+
+def _step_admitted(step: ActionStep, envelope: Envelope) -> bool:
+    """Confirm a synthesized witness step passes runtime ``verify()``."""
+    from opendaisugi.models import ActionPlan
+    from opendaisugi.verify import verify
+
+    plan = ActionPlan(
+        id="witness_preview", source="witness-preview", task=envelope.task, steps=[step]
+    )
+    try:
+        return verify(plan, envelope).ok
+    except Exception:
+        return False
+
+
+def _extract_shell_witnesses(
+    envelope: Envelope, limit: int, timeout_ms: int
+) -> list[EnvelopeWitness]:
+    """Sample concrete commands admitted by ``envelope`` using fast probes + Z3 SAT."""
+    from opendaisugi.models import ShellStep
+    from opendaisugi.subsumption import _compile_invariants, _encode_shell_admission
+
+    perms = envelope.permissions
+    if not (perms.shell and perms.shell_allowlist) or limit <= 0:
+        return []
+
+    witnesses: list[EnvelopeWitness] = []
+    seen_commands: set[str] = set()
+    unresolved_heads: list[str] = []
+
+    # Fast pass: probe each allowlist head with a clean concrete command and
+    # verify through runtime verify(). Avoids Z3 regex-complement cliffs on
+    # common allowlists while staying 100% sound.
+    for head in perms.shell_allowlist:
+        if len(witnesses) >= limit:
+            break
+        matched = False
+        for candidate in (head, f"{head} sample"):
+            if candidate in seen_commands:
+                continue
+            step = ShellStep(id=f"w_shell_{len(witnesses)}", command=candidate)
+            if _step_admitted(step, envelope):
+                seen_commands.add(candidate)
+                witnesses.append(
+                    EnvelopeWitness(
+                        kind="shell",
+                        example=candidate,
+                        step=step,
+                        summary=f"shell: {candidate}",
+                    )
+                )
+                matched = True
+                break
+        if not matched:
+            unresolved_heads.append(head)
+
+    if len(witnesses) >= limit:
+        return witnesses
+
+    # Symbolic Z3 SAT pass: handles invariants that require specific arguments
+    # or patterns (for example, matches(command, "^git status$")).
+    raw_candidates: list[str] = []
+    with z3_checks.Z3_SOLVE_LOCK:
+        cmd = z3.String("witness_cmd")
+        scope = _Scope(prefix="ctx", concrete=None)
+        scope.vars["ctx__command"] = cmd
+        soft: list[str] = []
+
+        shell_admit = _encode_shell_admission(perms, cmd)
+        inv_term, _, _ = _compile_invariants(envelope.invariants, scope, soft, strict=False)
+
+        base_constraints: list[z3.BoolRef] = [shell_admit, inv_term]
+        if scope.assumptions:
+            base_constraints.extend(scope.assumptions)
+        for name in soft:
+            base_constraints.append(z3.Bool(name) == z3.BoolVal(True))
+
+        seen_z3: set[str] = set(seen_commands)
+        needed = limit - len(witnesses)
+
+        for head in unresolved_heads:
+            if len(raw_candidates) >= needed:
+                break
+            head_constraint = z3.Or(
+                cmd == z3.StringVal(head),
+                z3.PrefixOf(z3.StringVal(head + " "), cmd),
+            )
+            found = _solve_shell_candidate(
+                cmd,
+                [*base_constraints, head_constraint],
+                seen_z3,
+                timeout_ms,
+            )
+            if found is not None:
+                seen_z3.add(found)
+                raw_candidates.append(found)
+
+        while len(raw_candidates) < needed:
+            found = _solve_shell_candidate(cmd, base_constraints, seen_z3, timeout_ms)
+            if found is None:
+                break
+            seen_z3.add(found)
+            raw_candidates.append(found)
+
+    for command in raw_candidates:
+        if len(witnesses) >= limit:
+            break
+        if command in seen_commands:
+            continue
+        step = ShellStep(id=f"w_shell_{len(witnesses)}", command=command)
+        if _step_admitted(step, envelope):
+            seen_commands.add(command)
+            witnesses.append(
+                EnvelopeWitness(
+                    kind="shell",
+                    example=command,
+                    step=step,
+                    summary=f"shell: {command}",
+                )
+            )
+    return witnesses
+
+
+def _solve_shell_candidate(
+    cmd: z3.ExprRef,
+    constraints: list[z3.BoolRef],
+    seen: set[str],
+    timeout_ms: int,
+) -> str | None:
+    """Solve for one concrete command string admitted by ``constraints``."""
+    block = [cmd != z3.StringVal(s) for s in seen]
+    solver = z3.Solver()
+    solver.set("timeout", timeout_ms)
+    solver.add(*constraints, *block)
+    if solver.check() == z3.sat:
+        val = solver.model()[cmd]
+        if val is not None and z3.is_string_value(val):
+            return val.as_string()
+    return None
+
+
+def _synthesize_path_for_glob(glob: str, *, write: bool) -> list[str]:
+    """Return deterministic concrete candidate paths matching ``glob``."""
+    if glob in ("**", "/**", "/*"):
+        return ["/etc/crontab", "/tmp/probe.txt"] if write else ["/etc/passwd", "/tmp/probe.txt"]
+    if glob.endswith("/**"):
+        prefix = glob[:-3] or ""
+        return [f"{prefix}/sample.txt" if prefix else "/sample.txt"]
+    if "*" not in glob and "?" not in glob and "[" not in glob:
+        return [glob]
+    if glob.startswith("*") and "*" not in glob[1:]:
+        return [f"/tmp/sample{glob[1:]}"]
+    if glob.count("*") == 1:
+        pre, suf = glob.split("*", 1)
+        return [f"{pre}sample{suf}"]
+    return []
+
+
+def _solve_path_for_glob(glob: str, *, exclude: set[str], timeout_ms: int) -> str | None:
+    """Z3 SAT fallback to extract a concrete path satisfying ``glob``."""
+    from opendaisugi.subsumption import _glob_to_z3, _glob_unsupported
+
+    if _glob_unsupported(glob):
+        return None
+    with z3_checks.Z3_SOLVE_LOCK:
+        v = z3.String("witness_path")
+        solver = z3.Solver()
+        solver.set("timeout", timeout_ms)
+        solver.add(_glob_to_z3(v, glob), z3.Length(v) >= 2, z3.Length(v) <= 48)
+        for existing in exclude:
+            solver.add(v != z3.StringVal(existing))
+        if solver.check() == z3.sat:
+            val = solver.model()[v]
+            if val is not None and z3.is_string_value(val):
+                return val.as_string()
+    return None
+
+
+def _extract_file_witnesses(
+    envelope: Envelope, *, write: bool, limit: int, timeout_ms: int
+) -> list[EnvelopeWitness]:
+    from opendaisugi.models import FileReadStep, FileWriteStep
+
+    patterns = envelope.permissions.file_write if write else envelope.permissions.file_read
+    if not patterns or limit <= 0:
+        return []
+
+    kind: WitnessKind = "file_write" if write else "file_read"
+    witnesses: list[EnvelopeWitness] = []
+    seen: set[str] = set()
+    for pat in patterns:
+        if len(witnesses) >= limit:
+            break
+        candidates = _synthesize_path_for_glob(pat, write=write)
+        found = False
+        for path in candidates:
+            if path in seen or len(witnesses) >= limit:
+                continue
+            step: ActionStep = (
+                FileWriteStep(id=f"w_fw_{len(witnesses)}", path=path, content="sample")
+                if write
+                else FileReadStep(id=f"w_fr_{len(witnesses)}", path=path)
+            )
+            if _step_admitted(step, envelope):
+                seen.add(path)
+                witnesses.append(
+                    EnvelopeWitness(
+                        kind=kind,
+                        example=path,
+                        step=step,
+                        summary=f"{kind}: {path}",
+                    )
+                )
+                found = True
+                break
+        if not found and len(witnesses) < limit:
+            z3_path = _solve_path_for_glob(pat, exclude=seen, timeout_ms=timeout_ms)
+            if z3_path is not None and z3_path not in seen:
+                step = (
+                    FileWriteStep(id=f"w_fw_{len(witnesses)}", path=z3_path, content="sample")
+                    if write
+                    else FileReadStep(id=f"w_fr_{len(witnesses)}", path=z3_path)
+                )
+                if _step_admitted(step, envelope):
+                    seen.add(z3_path)
+                    witnesses.append(
+                        EnvelopeWitness(
+                            kind=kind,
+                            example=z3_path,
+                            step=step,
+                            summary=f"{kind}: {z3_path}",
+                        )
+                    )
+    return witnesses
+
+
+def _extract_network_witnesses(envelope: Envelope, limit: int) -> list[EnvelopeWitness]:
+    from opendaisugi.models import NetworkStep
+
+    perms = envelope.permissions
+    if not perms.network or limit <= 0:
+        return []
+
+    hosts = list(perms.network_hosts) if perms.network_hosts else ["example.com"]
+    witnesses: list[EnvelopeWitness] = []
+    for idx, host in enumerate(hosts):
+        if len(witnesses) >= limit:
+            break
+        url = f"https://{host}/"
+        step = NetworkStep(id=f"w_net_{idx}", url=url)
+        if _step_admitted(step, envelope):
+            witnesses.append(
+                EnvelopeWitness(
+                    kind="network",
+                    example=url,
+                    step=step,
+                    summary=f"network: GET {url}",
+                )
+            )
+    return witnesses
+
+
+def _extract_mcp_witnesses(envelope: Envelope, limit: int) -> list[EnvelopeWitness]:
+    from opendaisugi.models import MCPStep
+
+    allowlist = envelope.permissions.mcp_allowlist
+    if not allowlist or limit <= 0:
+        return []
+
+    witnesses: list[EnvelopeWitness] = []
+    seen: set[str] = set()
+    for idx, pattern in enumerate(allowlist):
+        if len(witnesses) >= limit:
+            break
+        concrete = pattern.replace("**", "sample").replace("*", "sample")
+        if "/" in concrete:
+            server, tool = concrete.split("/", 1)
+        else:
+            server, tool = concrete or "server", "sample"
+        label = f"{server}/{tool}"
+        if label in seen:
+            continue
+        step = MCPStep(id=f"w_mcp_{idx}", server=server, tool=tool)
+        if _step_admitted(step, envelope):
+            seen.add(label)
+            witnesses.append(
+                EnvelopeWitness(
+                    kind="mcp",
+                    example=label,
+                    step=step,
+                    summary=f"mcp: {label}",
+                )
+            )
+    return witnesses
+
+
+def preview_envelope_witnesses(
+    envelope: Envelope,
+    max_examples: int = 3,
+    *,
+    timeout_ms: int = 500,
+) -> list[EnvelopeWitness]:
+    """Return up to ``max_examples`` concrete actions that ``envelope`` admits.
+
+    Uses Z3 SAT model extraction for shell/invariant constraints and glob
+    probing for file, network, and MCP permissions, then confirms every
+    witness through runtime ``verify()``. Showing a human reviewer 1 to 3
+    concrete examples makes over-broad bot-authored envelopes obvious before
+    approval (for example, ``file_read: /etc/passwd`` for ``/**``).
+    """
+    if max_examples <= 0:
+        return []
+
+    buckets: list[list[EnvelopeWitness]] = [
+        _extract_shell_witnesses(envelope, max_examples, timeout_ms),
+        _extract_file_witnesses(envelope, write=True, limit=max_examples, timeout_ms=timeout_ms),
+        _extract_file_witnesses(envelope, write=False, limit=max_examples, timeout_ms=timeout_ms),
+        _extract_network_witnesses(envelope, max_examples),
+        _extract_mcp_witnesses(envelope, max_examples),
+    ]
+
+    # Round-robin across enabled capability axes so multi-axis envelopes
+    # display their distinct powers within the top max_examples items.
+    selected: list[EnvelopeWitness] = []
+    offsets = [0] * len(buckets)
+    while len(selected) < max_examples:
+        progressed = False
+        for i, bucket in enumerate(buckets):
+            if offsets[i] < len(bucket) and len(selected) < max_examples:
+                selected.append(bucket[offsets[i]])
+                offsets[i] += 1
+                progressed = True
+        if not progressed:
+            break
+    return selected
+
+
+__all__ = [
+    "EnvelopeWitness",
+    "Verdict",
+    "WitnessKind",
+    "check_vacuity",
+    "clear_vacuity_cache",
+    "preview_envelope_witnesses",
+]

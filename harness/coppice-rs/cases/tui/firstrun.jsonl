@@ -3,7 +3,7 @@
 # shell that prints the floor's exit code and stays, so the screen can be
 # read after the floor ends. The fake claude and codex on PATH are never
 # run; the question only finds them. Floors on the alt server: w1:p1 no
-# harness, w1:p2 two harnesses, w1:p3 one harness.
+# harness, w1:p2 two harnesses, w1:p3 one harness, w1:p4 mise wrapper.
 {"id": "a1", "cli": ["server", "start"], "alt": true, "autostart": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
 # No harness on PATH: the app-only note, no file, exit 1.
@@ -22,22 +22,22 @@
 {"id": "$id", "ok": true, "result": {"code": 0}}
 {"id": "f2e", "cli": ["pane", "send-keys", "w1:p2", "enter"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "picked", "screen": "w1:p2", "alt": true, "until": "Nothing running. Enter opens codex."}
+{"id": "picked", "screen": "w1:p2", "alt": true, "until": "No active conversation. Press ^N to start codex, or ^K for commands."}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
 {"id": "f2c", "file": "{WORK}/fr2/coppice/coppice.toml"}
 {"id": "$id", "ok": true, "result": {"mode": "0o600"}}
-{"id": "f2q", "cli": ["pane", "send-keys", "w1:p2", "ctrl+c"], "alt": true}
+{"id": "f2q", "cli": ["pane", "send-keys", "w1:p2", "ctrl+q"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
 {"id": "vocabulary", "screen": "w1:p2", "alt": true, "until": "EXIT=0"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
 # One harness: no question; it is the default.
 {"id": "f3", "cli": ["pane", "create", "--json", "--kind", "pty", "--cols", "80", "--rows", "30", "--cwd", "{START}", "--", "/bin/sh", "-c", "env -u COPPICE_PANE XDG_CONFIG_HOME=\"$1\" PATH=\"$2\" \"$3\" --socket \"$4\" --data-dir \"$5\"; echo EXIT=$?; exec sleep 600", "floor", "{WORK}/fr3", "{FIXTURES}/cli/bin:/usr/bin:/bin", "{BIN}", "{SOCK}", "{DATA}"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "one", "screen": "w1:p3", "alt": true, "until": "Nothing running. Enter opens pi."}
+{"id": "one", "screen": "w1:p3", "alt": true, "until": "No active conversation. Press ^N to start pi, or ^K for commands."}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
 {"id": "f3c", "file": "{WORK}/fr3/coppice/coppice.toml"}
 {"id": "$id", "ok": true, "result": {"mode": "0o600"}}
-{"id": "f3q", "cli": ["pane", "send-keys", "w1:p3", "ctrl+c"], "alt": true}
+{"id": "f3q", "cli": ["pane", "send-keys", "w1:p3", "ctrl+q"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
 {"id": "one-vocabulary", "screen": "w1:p3", "alt": true, "until": "EXIT=0"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
@@ -45,11 +45,11 @@
 # file names the real binary, which mise which answers. The wrapper is never run.
 {"id": "f4", "cli": ["pane", "create", "--json", "--kind", "pty", "--cols", "80", "--rows", "30", "--cwd", "{START}", "--", "/bin/sh", "-c", "env -u COPPICE_PANE XDG_CONFIG_HOME=\"$1\" PATH=\"$2\" \"$3\" --socket \"$4\" --data-dir \"$5\"; echo EXIT=$?; exec sleep 600", "floor", "{WORK}/fr4", "{FIXTURES}/tui/mise/bin:/usr/bin:/bin", "{BIN}", "{SOCK}", "{DATA}"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "wrapped", "screen": "w1:p4", "alt": true, "until": "Nothing running. Enter opens claude."}
+{"id": "wrapped", "screen": "w1:p4", "alt": true, "until": "No active conversation. Press ^N to start claude, or ^K for commands."}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
 {"id": "f4c", "file": "{WORK}/fr4/coppice/coppice.toml"}
 {"id": "$id", "ok": true, "result": {"mode": "0o600"}}
-{"id": "f4q", "cli": ["pane", "send-keys", "w1:p4", "ctrl+c"], "alt": true}
+{"id": "f4q", "cli": ["pane", "send-keys", "w1:p4", "ctrl+q"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
 {"id": "wrapped-vocabulary", "screen": "w1:p4", "alt": true, "until": "EXIT=0"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}

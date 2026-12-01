@@ -78,3 +78,34 @@ phrase /.opendaisugi/gate from before the rename # warden status names the old d
 phrase config: unknown key gate # warden status names an old key (fixtures)
 phrase .opendaisugi/gate/ # the old dir in a stale-state case (fixtures)
 phrase gate                 (hidden)  Refused: this verb is now warden. # the old verb refuses in help --all
+# The frozen Rust ports keep the words they were frozen with (docs/feature-status.md).
+path clients/rust/
+path harness/coppice-rs/
+# Every ADR is a dated record, not only 1 to 26.
+path docs/adr/
+# ADR-0026 keeps the steward's old store name, foreman/, for the one-time move and old backups.
+phrase foreman/ # the old store directory, read once by the move
+phrase "foreman" # the old store directory or backup area, as a string
+phrase foreman.moved # the name the move gives the old directory
+phrase `foreman` # the old log kind, read as steward
+phrase ``foreman`` store # the fence keeps the old store shut
+phrase foreman store # the fence keeps the old store shut
+phrase gate became warden # the history page tells of the rename
+phrase data/foreman # the old store directory in the move's error text
+phrase /foreman` # the old store directory in prose
+phrase -C ` + h + ` foreman # a test that tars the old store directory
+# Claude Code's own term and its docs, quoted where the allotment fronts it.
+phrase LLM gateway # Claude Code's product term and guide titles
+phrase llm-gateway # Claude Code docs URLs
+phrase subscriptions-and-gateways # an anchor in a Claude Code docs URL
+phrase Claude Code gateway compatibility guide # the title of Claude Code's guide
+phrase no gateway # Claude Code's term, wrapped before "credential"
+phrase route through the gateway # quoted from Claude Code's docs
+phrase the gateway must forward # Claude Code's LLM gateway, from its docs
+phrase Bifrost-style gateway # an outside product the record door stands in front of
+phrase the retired `gate` verb # the frozen Rust binary still answers the old verb by that name
+phrase design-foreman.md # the archived plan keeps its file name; SEED.md links it
+phrase "gateway": true # Hermes's own CLI subcommand name, read by coppice's Hermes session parser
+phrase owner_gates # a key in the workshop's pulse.json, written outside this repo; the cockpit reads it
+phrase torii # a real gate: the Kyoto garden's torii picture, its asset names and scene comments
+phrase StatusGatewayTimeout # HTTP 504, Go's net/http constant

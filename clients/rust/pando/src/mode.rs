@@ -233,7 +233,7 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        let (_, err) = c.append(KIND_NOTE, &"Chapter 1 defines Reverse Trellis. ".repeat(30));
+        let (_, err) = c.append(KIND_NOTE, &"Chapter 1 defines Reverse Payments. ".repeat(30));
         assert!(err.is_none());
         c.close();
         set_store_mode(&store, MODE_CORPUS).unwrap();

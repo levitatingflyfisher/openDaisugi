@@ -3,6 +3,7 @@
 //! it is off unless SPRIG_BACKEND=api. The warden is unchanged: every call
 //! still goes through the executor.
 
+use crate::provider_key::provider_key;
 use crate::agent::{Message, Model};
 use crate::warden::ToolCall;
 use crate::json::{jmap, Map, J};
@@ -143,15 +144,11 @@ pub fn new_api_model() -> Result<ApiModel, Vec<u8>> {
 pub const DEFAULT_ANTHROPIC_BASE: &str = "https://api.anthropic.com";
 
 /// new_api_model with the key and the base given. With key_set, key is
-/// the key and no key is read from the environment. base is --base-url;
+/// the key and no key is read from the environment; else ANTHROPIC_API_KEY
+/// is read for Anthropic's own host (provider_key). base is --base-url;
 /// "" falls back to ANTHROPIC_BASE_URL, then the default. A key is
 /// required only for the default base.
 pub fn new_api_model_for(key: &[u8], key_set: bool, base: &str) -> Result<ApiModel, Vec<u8>> {
-    let key = if key_set {
-        key.to_vec()
-    } else {
-        env("ANTHROPIC_API_KEY")
-    };
     let mut base = base.to_string();
     if base.is_empty() {
         base = String::from_utf8_lossy(&env("ANTHROPIC_BASE_URL")).into_owned();
@@ -160,6 +157,11 @@ pub fn new_api_model_for(key: &[u8], key_set: bool, base: &str) -> Result<ApiMod
     if base.is_empty() {
         base = DEFAULT_ANTHROPIC_BASE.to_string();
     }
+    let key = if key_set {
+        key.to_vec()
+    } else {
+        provider_key(&base, DEFAULT_ANTHROPIC_BASE, "ANTHROPIC_API_KEY")
+    };
     if key.is_empty() && base == DEFAULT_ANTHROPIC_BASE {
         return Err("the api backend needs ANTHROPIC_API_KEY \u{2014} E talks the raw API and breaks the exposure freeze, so set a key to opt in"
             .as_bytes()

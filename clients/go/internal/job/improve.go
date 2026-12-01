@@ -54,7 +54,7 @@ const (
 	promotedDir = "scripts/promoted"
 )
 
-var llmKeys = []string{"prompt", "schema", "model", "tools", "captured"}
+var llmKeys = []string{"prompt", "schema", "model", "profiles", "tools", "captured"}
 
 //go:embed meta
 var metaAssets embed.FS

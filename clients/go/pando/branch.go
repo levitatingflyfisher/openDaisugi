@@ -67,7 +67,7 @@ var labelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 func ValidLabel(label string) bool { return labelRe.MatchString(label) && label != ".." }
 
 // nestedWhy is why a branch name with a "/" is refused.
-const nestedWhy = "branches are one level deep: give one label, such as trellis or trellis.ui"
+const nestedWhy = "branches are one level deep: give one label, such as payments or payments.ui"
 
 // ParseBranch checks a branch name and returns it as its one label. It
 // refuses an empty name, a path with a "/" (branches are one level deep)
@@ -340,7 +340,7 @@ func SessionBranch(storeDir, marker, cwd string) string {
 // ---- the stores tend builds ----
 
 // SubStore is a branch of a store. Rel is how a command names it:
-// "branches/trellis/".
+// "branches/payments/".
 type SubStore struct {
 	Rel string
 	Dir string

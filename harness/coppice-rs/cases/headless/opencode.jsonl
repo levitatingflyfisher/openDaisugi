@@ -23,6 +23,10 @@
 #!retry 10000
 {"id":"4","cmd":"pane.read","pane":"$oc"}
 {"id":"$id","ok":true,"result":{"source":"visible","text":"[idle]\n[working]\nyou said: hi\nbash call_1 {\"command\":\"ls\",\"z\":1}\n[idle]"}}
+{"id":"4a","cmd":"pane.attach","pane":"$oc"}
+{"id":"$id","ok":true,"result":{"pane":"$oc","attached":true}}
+{"id":"4b","sleep":100}
+{"id":"$id","ok":true,"result":"*"}
 {"id":"5","cmd":"agent.prompt","pane":"$oc","text":"perm","wait":true,"until":"blocked","timeout_ms":10000}
 {"id":"$id","ok":true,"result":{"pane":"$oc","state":"blocked","source":"headless","ask":{"id":"per_1","tool":"bash","summary":"rm -rf build, ls","holder":"harness"}}}
 {"id":"6","cmd":"agent.prompt","pane":"$oc","text":"go on"}
@@ -45,6 +49,8 @@
 {"id":"$id","ok":true,"result":{"pane":"$oc","ask":"que_1","decision":"deny"}}
 {"id":"15","cmd":"agent.wait","pane":"$oc","until":"idle","timeout_ms":10000}
 {"id":"$id","ok":true,"result":{"pane":"$oc","state":"idle"}}
+{"id":"15d","cmd":"pane.detach","pane":"$oc"}
+{"id":"$id","ok":true,"result":{"pane":"$oc","attached":false}}
 {"id":"16","cmd":"agent.prompt","pane":"$oc","text":"fail"}
 {"id":"$id","ok":false,"error":{"code":"adapter_error","message":"opencode: send a prompt: 500 Internal Server Error: boom"}}
 {"id":"17","cmd":"pane.send_text","pane":"$oc","text":"x"}

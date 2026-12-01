@@ -133,7 +133,7 @@ async def test_adapt_plan_returns_adapted_or_falls_back(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_adapt_plan_works_from_the_local_body_and_without_one_gives_no_plan(tmp_path):
-    """Jack's Low (distill-pointers follow-up): a match from find() holds the
+    """Security review Low (distill-pointers follow-up): a match from find() holds the
     store's public row. The facade adapts the pathway's local body; a
     pathway with no local body gives no plan, never the view's template."""
     from opendaisugi.pathway import PathwayMatch

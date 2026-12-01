@@ -265,7 +265,7 @@ func FollowOnce(ctx context.Context, o *FollowOpts) (added int, built, more bool
 	if o.Now().Before(o.retryAt) {
 		return added, false, true, nil
 	}
-	// Let go of the store before the gate and the model: a call can wait
+	// Let go of the store before the admission and the model: a call can wait
 	// minutes for the shared card, and a hook waits 3 s.
 	c.Close()
 	run := &tendRun{}
@@ -287,7 +287,7 @@ func FollowOnce(ctx context.Context, o *FollowOpts) (added int, built, more bool
 	if target != o.Dir && !more {
 		more = anyPendingSub(o.Dir)
 	}
-	if run.gated {
+	if run.held {
 		more = false // wait the interval: the card is someone else's for now
 	}
 	return added, run.built > 0, more, nil

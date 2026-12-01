@@ -35,7 +35,7 @@ def test_rules_mode_is_unchanged_by_default():
     prepared = gw.prepare(
         {"model": "claude-opus-4-8", "messages": [{"role": "user", "content": "say hi"}]}
     )
-    assert prepared.outbound_body["model"] == "claude-haiku-4-5"
+    assert prepared.outbound_body["model"] == "claude-haiku-5-5"
 
 
 def test_external_mode_requires_a_config():
@@ -468,10 +468,10 @@ def test_rules_mode_books_no_downgrade_for_a_dated_id_routed_to_the_same_model(t
     journal = RouterJournal(path=tmp_path / "turns.jsonl")
     gw = Router(journal=journal)
     prepared = gw.prepare(
-        {"model": "claude-haiku-4-5-20251001", "messages": [{"role": "user", "content": "say hi"}]}
+        {"model": "claude-haiku-5-5-20260501", "messages": [{"role": "user", "content": "say hi"}]}
     )
     # Routing is unchanged: the easy turn still goes to the cheap model.
-    assert prepared.outbound_body["model"] == "claude-haiku-4-5"
+    assert prepared.outbound_body["model"] == "claude-haiku-5-5"
     gw.finish(prepared, {"input_tokens": 1000, "output_tokens": 200})
     rec = journal.load()[0]
     assert rec.downgraded is False

@@ -15,7 +15,7 @@ import (
 // the real binary before it applies itself, and runs that.
 
 type miseBox struct {
-	home, shims, real string
+	home, shims, real, miseDir string
 }
 
 func newMiseBox(t *testing.T) miseBox {
@@ -46,13 +46,13 @@ func newMiseBox(t *testing.T) miseBox {
 	if err := os.Symlink(mise, filepath.Join(shims, "claude")); err != nil {
 		t.Fatal(err)
 	}
-	return miseBox{home: home, shims: shims, real: filepath.Join(installs, "claude")}
+	return miseBox{home: home, shims: shims, real: filepath.Join(installs, "claude"), miseDir: filepath.Dir(mise)}
 }
 
 func (b miseBox) options(which func(string, string) (string, error)) Options {
 	return Options{
 		Cmd:     []string{"claude"},
-		Environ: []string{"HOME=" + b.home, "PATH=" + b.shims + ":/usr/bin"},
+		Environ: []string{"HOME=" + b.home, "PATH=" + b.shims + ":" + b.miseDir},
 		Cwd:     b.home,
 		Which:   which,
 	}

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from opendaisugi.floor_config import HOME_OPAQUE_REFUSAL
 from opendaisugi.floor_config import REFUSAL as FLOOR_REFUSAL
 from opendaisugi.models import Envelope, Permission
 from opendaisugi.pane_rule import CHAT_REFUSAL, PANDO_REFUSAL
@@ -151,7 +152,7 @@ REFUSED = {
     ),
     "an echo run by eval": (
         'eval "$(echo sed -i s/a/b/ ~/.config/coppice/coppice.toml)"',
-        FLOOR_REFUSAL,
+        HOME_OPAQUE_REFUSAL,
     ),
     "a chat file": ("cat ~/.opendaisugi/coppice/chat/2026-11-13.jsonl", PANE_REFUSAL),
     "a chat read from outside the pane": (

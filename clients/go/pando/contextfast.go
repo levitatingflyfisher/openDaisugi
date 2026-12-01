@@ -28,10 +28,27 @@ func ViewContextOf(dir string) (string, error) {
 	return c.ViewContext(), nil
 }
 
+// ViewDataOf is Chat.ViewData for the store in dir (view + unbuilt tail +
+// branch lines, without prompt instructions such as LineAsk).
+func ViewDataOf(dir string) (string, error) {
+	if text, ok := viewContextFastMode(dir, false); ok {
+		return text, nil
+	}
+	c, err := OpenReadOnly(dir)
+	if err != nil {
+		return "", err
+	}
+	return c.ViewData(), nil
+}
+
 // contextTail is how many of the newest messages the view text can name.
 const contextTail = 20
 
 func viewContextFast(dir string) (string, bool) {
+	return viewContextFastMode(dir, true)
+}
+
+func viewContextFastMode(dir string, includeLineAsk bool) (string, bool) {
 	cfg := Config{Dir: dir}
 	cfg.fill()
 	if _, err := os.Stat(dir); err != nil || storeLinks(dir) != nil {
@@ -153,7 +170,10 @@ func viewContextFast(dir string) (string, bool) {
 	if err := c.applyView(vf); err != nil {
 		return "", false
 	}
-	return c.ViewContext(), true
+	if includeLineAsk {
+		return c.ViewContext(), true
+	}
+	return c.ViewData(), true
 }
 
 // countLines is the number of whole lines (ending in a newline) in a file.

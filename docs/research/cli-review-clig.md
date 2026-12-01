@@ -3,7 +3,7 @@
 *2026-08-24. Reviewed the Typer CLI (`daisugi`, 19 top-level commands + sub-apps) against the
 Command Line Interface Guidelines. Verdict: **solid, above average for a tool this size.** Good
 stream discipline, wide machine-output coverage, mapped exit codes, help-on-no-args. A handful of
-real gaps; one fixed here, the rest recommended. Checklist source: `iss-skills/skills/
+real gaps; one fixed here, the rest recommended. Checklist source: `skills/
 tool-interface-design/references/clig-cli-checklist.md`.*
 
 ## Scorecard

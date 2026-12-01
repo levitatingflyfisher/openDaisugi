@@ -72,6 +72,36 @@ def data_home(env: Mapping[str, str] | None = None, home: Path | str | None = No
     return dot
 
 
+def data_home_with_alias(
+    env: Mapping[str, str] | None = None,
+    home: Path | str | None = None,
+    *,
+    alias_var: str = "DAISUGI_DATA_DIR",
+) -> Path:
+    """Canonical data directory with a secondary legacy env alias.
+
+    Precedence: ``$OPENDAISUGI_HOME`` > ``$<alias_var>`` > ``data_home()``.
+    """
+    env = os.environ if env is None else env
+    h = _home(home)
+    if usable(env.get("OPENDAISUGI_HOME"), h) is not None:
+        return data_home(env=env, home=h)
+    alias = usable(env.get(alias_var), h)
+    if alias is not None:
+        return alias
+    return data_home(env=env, home=h)
+
+
+def state_home(env: Mapping[str, str] | None = None, home: Path | str | None = None) -> Path:
+    """The XDG state directory: ``$XDG_STATE_HOME`` when usable, else ``~/.local/state``."""
+    env = os.environ if env is None else env
+    h = _home(home)
+    x = usable(env.get("XDG_STATE_HOME"), h)
+    if x is not None:
+        return x
+    return h / ".local" / "state"
+
+
 def guarded_data_dirs(
     env: Mapping[str, str] | None = None, home: Path | str | None = None
 ) -> list[Path]:

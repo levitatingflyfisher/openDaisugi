@@ -220,6 +220,8 @@ pub enum StepKind {
     },
     Network {
         url: String,
+        is_web_search: bool,
+        allowed_domains: Option<Value>,
     },
     JointMove {
         /// In the step's own order, which the robotics checks walk.
@@ -320,7 +322,11 @@ fn parse_step(v: &Value) -> Result<Step, String> {
         "shell" => StepKind::Shell { command: require_str(v, "command", &step_type)? },
         "file_read" => StepKind::FileRead { path: require_str(v, "path", &step_type)? },
         "file_write" => StepKind::FileWrite { path: require_str(v, "path", &step_type)? },
-        "network" => StepKind::Network { url: require_str(v, "url", &step_type)? },
+        "network" => StepKind::Network {
+            url: require_str(v, "url", &step_type)?,
+            is_web_search: v.get("is_web_search").and_then(|x| x.as_bool()).unwrap_or(false),
+            allowed_domains: v.get("allowed_domains").filter(|x| !x.is_null()).cloned(),
+        },
         "joint_move" => StepKind::JointMove {
             joint_targets: get_f64_map(v, "joint_targets"),
             duration_s: get_f64(v, "duration_s", 1.0),

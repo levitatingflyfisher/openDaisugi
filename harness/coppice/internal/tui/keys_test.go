@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// bind decodes seq through readKey and returns the one action it binds
-// to, or None.
+// bind decodes seq through readKey and returns the one action it binds to, or None.
 func bind(t *testing.T, seq string) Action {
 	t.Helper()
 	ks, closed := readKey(feed(seq), seq[0])
@@ -22,19 +21,30 @@ func bind(t *testing.T, seq string) Action {
 	return got
 }
 
-func TestTheRailKeysMapAndNothingElseDoes(t *testing.T) {
+func TestTheCalm2StateKeysMapAndPrintableCharsStayText(t *testing.T) {
 	cases := map[string]Action{
-		"\x14": Talk, "\x1b[Z": NextNeed, "\x17": Stop, " ": Peek, "\r": GoIn, "\n": GoIn,
-		"n": New, "N": NewIn, "r": Rename, "1": Window, "9": Window,
+		"\x0b":   ActPalette,
+		"\x02":   ActSidebar,
+		"\x0e":   ActNew,
+		"\x07":   ActApprovals,
+		"\x1b[Z": ActApprovals,
+		"\x19":   ActApproveOnce,
+		"\x14":   ActRawTerminal,
+		"\x11":   ActDetach,
+		"\x0c":   ActRedraw,
+		"\x03":   ActInterrupt,
+		"\x1b1":  ActQuickSwitch,
+		"\x1b9":  ActQuickSwitch,
 	}
 	for seq, want := range cases {
 		if got := bind(t, seq); got != want {
 			t.Fatalf("%q -> %v, want %v", seq, got, want)
 		}
 	}
-	for _, b := range []byte("qpcdxt?o0\x01\x03\x7f") {
+	// Every printable character goes straight to the active conversation composer.
+	for _, b := range []byte("nNrjms 123456789qpcdxt?o0") {
 		if a := bind(t, string(b)); a != None {
-			t.Fatalf("%q must be text, got %v", b, a)
+			t.Fatalf("%q must be composer text, got %v", b, a)
 		}
 	}
 	for _, seq := range []string{"\x1b[A", "\x1b[B", "\x1b[<0;3;4M"} {
@@ -45,23 +55,20 @@ func TestTheRailKeysMapAndNothingElseDoes(t *testing.T) {
 }
 
 func TestLoneEscIsUpAfterTheWait(t *testing.T) {
-	if a := bind(t, "\x1b"); a != Up {
-		t.Fatalf("a lone esc gave %v, want Up", a)
+	if a := bind(t, "\x1b"); a != ActUp {
+		t.Fatalf("a lone esc gave %v, want ActUp", a)
 	}
 }
 
 func TestFooterComesFromTheTable(t *testing.T) {
 	f := Keys()
-	for _, b := range withoutMode(Table()) {
+	for _, b := range Table() {
 		if !strings.Contains(f, b.Keys+" "+b.Help) {
 			t.Fatalf("footer %q lacks %q", f, b.Keys+" "+b.Help)
 		}
 	}
-	if len(Table()) != 11 {
-		t.Fatalf("%d bindings, want 11", len(Table()))
-	}
-	if strings.Contains(f, "q quit") || strings.Contains(f, "t open") {
-		t.Fatalf("footer names a key that is text now: %q", f)
+	if len(Table()) != 6 {
+		t.Fatalf("%d bindings, want 6", len(Table()))
 	}
 }
 

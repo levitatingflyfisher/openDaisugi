@@ -1,10 +1,13 @@
 """DAISUGI_PORT (ruling PK-R-15): which port's daisugi writes the hooks.
 
-A package installs the three ports beside each other as ``daisugi`` (Go),
-``daisugi-rs`` and ``daisugi-py``. ``install`` in any of them hands the
+A package installs the ports beside each other as ``daisugi`` (Go) and
+``daisugi-py``. ``install`` in either hands the
 whole command to the one the variable names, once, at install time. The
 hook it writes then runs that port's program directly, so the warden's hot
 path has no extra exec.
+
+``rust`` is refused: the Rust daisugi is frozen on older warden rules and
+is not installed (ruling RX-1).
 """
 
 from __future__ import annotations
@@ -18,7 +21,11 @@ PORT_ENV = "DAISUGI_PORT"
 # Set on the one hand-over, so a program that turns out to be another
 # port stops instead of handing over again.
 PORT_HOP_ENV = "DAISUGI_PORT_HOP"
-PORT_BINARIES = {"go": "daisugi", "rust": "daisugi-rs", "python": "daisugi-py"}
+PORT_BINARIES = {"go": "daisugi", "python": "daisugi-py"}
+RUST_REFUSAL = (
+    "DAISUGI_PORT=rust is no longer offered: the Rust warden is frozen on older rules "
+    "(clients/rust/README.md). Use go or python. Nothing was changed."
+)
 OWN_PORT = "python"
 _ROOT_FLAGS = ("--plain", "-q", "--quiet", "-v", "--verbose", "--no-color")
 
@@ -41,9 +48,11 @@ def port_hop(own: str, self: str, env: Mapping[str, str]) -> str | None:
     want = env.get(PORT_ENV, "")
     if not want or want == own:
         return None
+    if want == "rust":
+        raise PortError(RUST_REFUSAL)
     name = PORT_BINARIES.get(want)
     if name is None:
-        raise PortError(f"{PORT_ENV} must be go, rust or python, not {want}. Nothing was changed.")
+        raise PortError(f"{PORT_ENV} must be go or python, not {want}. Nothing was changed.")
     if env.get(PORT_HOP_ENV, ""):
         raise PortError(
             f"{PORT_ENV} is {want}, but the daisugi it ran is the {own} port. Nothing was changed."

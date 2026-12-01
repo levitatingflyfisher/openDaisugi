@@ -130,7 +130,7 @@ def main() -> int:
     need(shutil.which("node"), "node is not on PATH. Install Node 22.")
     need(
         (HARNESS_HOME / "node_modules" / "playwright").exists(),
-        "playwright is not installed. Run bash iss-skills/skills/visual-loop/scripts/web-setup.sh",
+        "playwright is not installed. Run npx playwright install chromium",
     )
 
     # A previous failed run may have kept WORK behind on purpose, so a

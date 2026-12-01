@@ -39,10 +39,10 @@ const (
 
 // Sniffer is any wire's SSE usage sniffer.
 type Sniffer struct {
-	wire   wireKind
-	buf    string
-	Usage  Usage
-	Text   strings.Builder
+	wire  wireKind
+	buf   string
+	Usage Usage
+	Text  strings.Builder
 	// Model is message_start's message.model (or Gemini modelVersion), nil when none was a str.
 	Model *string
 	// StopReason is message_delta's delta.stop_reason, empty when none was a str.

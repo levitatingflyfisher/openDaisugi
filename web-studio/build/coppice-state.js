@@ -64,9 +64,9 @@ export function resolvePaneState(pane) {
 }
 
 /**
- * Deterministic local Z3-style structural check for Warden 'Edit & Re-verify' actions.
- * Fail-closed: rejects path traversal, secret files, network commands when network=false,
- * and writes outside declared workspace scope.
+ * Local UI pre-check for Warden 'Edit & Re-verify' drafts.
+ * Advisory only: real enforcement and Z3 proofs always run in the backend
+ * daisugi-warden process, never in browser regexes.
  */
 export function verifyEditedAction(commandText, envelope = {}) {
   const cmd = String(commandText || '').trim();
@@ -126,8 +126,9 @@ export function verifyEditedAction(commandText, envelope = {}) {
 
   return {
     allowed: true,
-    clause: 'verify(plan ⊆ envelope) == SAT',
-    reason: 'Edited command stays inside declared file, network, and shell bounds.',
+    verified: false,
+    clause: 'ui-precheck: ok (pending backend daisugi-warden Z3 check)',
+    reason: 'Draft passed local UI pre-check; backend daisugi-warden must still verify before execution.',
   };
 }
 
@@ -179,7 +180,7 @@ export function createInitialCoppiceState() {
       {
         id: 'pane-budget',
         name: 'budget-auditor',
-        workspace: 'glean-ledger',
+        workspace: 'finance-ledger',
         harness: 'codex',
         model: 'gpt-5.3-codex',
         rawState: 'waiting',

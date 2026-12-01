@@ -127,3 +127,11 @@ def test_h2_non_ascii_subsumption_unsoundness_closed():
     assert res != z3.unsat, (
         "subsumption must NOT approve `.+` ⊆ `[ -~]+`; reality has non-ASCII counterexamples"
     )
+
+
+def test_supplementary_unicode_codepoints_fail_closed():
+    """Codepoints above U+FFFF fall outside Z3's BMP sort and must raise
+    UnsupportedRegexError rather than silently disappearing."""
+    for pat in ("\U0001f600", "[\U0001f600-\U0001f64f]", "[^\U0001f600]"):
+        with pytest.raises(UnsupportedRegexError, match="BMP"):
+            translate(pat)

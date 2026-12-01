@@ -46,7 +46,7 @@ func TestURLs(t *testing.T) {
 		{"ollama/m", "http://h:11434/", "http://h:11434/v1/chat/completions"},
 		{"ollama/m", "http://h:11434/v1", "http://h:11434/v1/chat/completions"},
 	} {
-		w, e := ResolveWire(c[0], c[1], "", env(map[string]string{"ANTHROPIC_API_KEY": "k"}))
+		w, e := ResolveWire(c[0], c[1], "k", env(nil))
 		if e != nil || w.URL != c[2] {
 			t.Errorf("%v: %v %v", c, w, e)
 		}

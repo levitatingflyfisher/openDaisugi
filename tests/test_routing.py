@@ -139,3 +139,15 @@ def test_advisor_tool_available_for_harness_anthropic_only():
     assert advisor_tool_available_for_harness("hermes") is False
     assert advisor_tool_available_for_harness("openclaw") is False
     assert advisor_tool_available_for_harness("unknown-thing") is False
+
+
+def test_default_models_use_claude5():
+    adv = RouteAdvisor(pathway_store=None)
+    easy = adv.advise("print the current date")
+    hard = adv.advise(
+        "architect a distributed consensus algorithm and prove its safety under partition"
+    )
+    assert easy.tier == "tier1-cheap"
+    assert easy.model == "claude-haiku-5-5"
+    assert hard.tier == "tier2-frontier"
+    assert hard.model == "claude-opus-5"

@@ -298,7 +298,7 @@ func (e *Env) autoTend(args []string) error {
 				redo = true
 			}
 		}
-		c, err := prepareConversion(s, s.Root, pando.GateHome(), decompose, redo)
+		c, err := prepareConversion(s, s.Root, pando.WardenHome(), decompose, redo)
 		if err != nil {
 			return e.autoTendErr(cmd, err)
 		}

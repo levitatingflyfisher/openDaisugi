@@ -29,7 +29,7 @@ func TestAHoldRuleYieldRecordsTheWaiterAndTheLimit(t *testing.T) {
 
 func TestAPreemptionRecordsTheHigherBand(t *testing.T) {
 	r, victim := settled(t, Scavenger)
-	r.queue(Claim{Owner: "local:trellis", Holder: "tts", Band: Lead})
+	r.queue(Claim{Owner: "local:payments", Holder: "tts", Band: Lead})
 	got := r.s.Yields
 	if len(got) != 1 {
 		t.Fatalf("yields = %+v", got)

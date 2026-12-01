@@ -17,7 +17,14 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"daisugi-verify/pando"
 )
+
+// agyHeld is pando.AgyHeld; a test of the turn itself clears it. The
+// cockpit's steward and the Willow responder answer with nobody at the
+// keyboard, and a synced room carries words from remote peers.
+var agyHeld = pando.AgyHeld
 
 const (
 	defaultStewardTimeout = 120 * time.Second
@@ -33,10 +40,11 @@ var allowedStewardBackends = []string{"auto", "agy", "opencode", "local"}
 
 // StewardRunRequest is passed to a StewardRunner implementation.
 type StewardRunRequest struct {
-	Message string
-	Backend string // "auto" | "agy" | "opencode" | "local"
-	Repo    string
-	Context string
+	Message     string
+	Backend     string // "auto" | "agy" | "opencode" | "local"
+	Repo        string
+	Context     string
+	Attachments []string
 }
 
 // StewardRunResult holds the result of a live Steward turn.
@@ -223,12 +231,12 @@ func BuildStewardContext(snap Snapshot, recentHistory string, repo string) strin
 		s := snap.Pulse.Summary
 		b.WriteString(fmt.Sprintf("Workshop Pulse (%s): %d entities across %d pillars, %d%% avg progress, %d ready, %d owner calls, %d/%d repos touched today (%d dirty)\n",
 			snap.Pulse.GeneratedAt, s.Entities, s.Pillars, s.AvgProgress, s.Ready, s.OwnerCalls, s.ReposTouchedToday, s.ReposScanned, s.ReposDirty))
-		gates := 0
+		calls := 0
 		for _, ent := range snap.Pulse.Entities {
 			if strings.TrimSpace(ent.OwnerCall) != "" {
 				b.WriteString(fmt.Sprintf("  - Owner Call [%s]: %s\n", ent.Name, truncateRunes(ent.OwnerCall, 140)))
-				gates++
-				if gates >= 6 {
+				calls++
+				if calls >= 6 {
 					break
 				}
 			}
@@ -321,17 +329,8 @@ func (r *ExecStewardRunner) Run(ctx context.Context, req StewardRunRequest, onCh
 	case "local":
 		return r.runLocal(ctx, req.Context, req.Message, onChunk)
 	default: // "auto"
+		// agy is not tried: nothing may land on agy by default.
 		var errs []string
-		if _, err := exec.LookPath(r.AgyBin); err == nil {
-			res, err := r.runAgy(ctx, fullPrompt, onChunk)
-			if err == nil {
-				return res, nil
-			}
-			if ctx.Err() != nil {
-				return StewardRunResult{}, fmt.Errorf("agy: %w", ctx.Err())
-			}
-			errs = append(errs, "agy: "+err.Error())
-		}
 		if _, err := exec.LookPath(r.OpencodeBin); err == nil {
 			res, err := r.runOpencode(ctx, fullPrompt, onChunk)
 			if err == nil {
@@ -406,6 +405,9 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 func (c *cappedBuffer) String() string { return c.b.String() }
 
 func (r *ExecStewardRunner) runAgy(ctx context.Context, prompt string, onChunk func(delta string)) (StewardRunResult, error) {
+	if agyHeld {
+		return StewardRunResult{}, errors.New(pando.AgyHeldReason)
+	}
 	start := time.Now()
 	args := []string{
 		"--output-format", "json",
@@ -592,7 +594,7 @@ func (m MockStewardRunner) Run(ctx context.Context, req StewardRunRequest, onChu
 	chunks := []string{
 		fmt.Sprintf("Steward copy (%s%s): ", backend, repoNote),
 		fmt.Sprintf("received \"%s\". ", truncateRunes(strings.TrimSpace(req.Message), 120)),
-		"Workshop telemetry is live and all priority gates are tracked in the Triage Deck.",
+		"Workshop telemetry is live and all pending approvals are tracked in the Triage Deck.",
 	}
 	var full strings.Builder
 	for _, c := range chunks {

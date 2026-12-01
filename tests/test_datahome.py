@@ -139,3 +139,26 @@ def test_xdg_store_data_wins_over_legacy(tmp_path):
     (xdg / "opendaisugi" / STORE / "main").mkdir(parents=True)
     (xdg / "opendaisugi" / STORE / "main" / "b").write_text("x")
     assert coppice_data_home({"XDG_DATA_HOME": str(xdg)}, home) == xdg / "opendaisugi"
+
+
+def test_state_home_follows_xdg_and_ignores_relative(tmp_path):
+    from opendaisugi.datahome import state_home
+
+    assert state_home({}, tmp_path) == tmp_path / ".local" / "state"
+    assert state_home({"XDG_STATE_HOME": str(tmp_path / "st")}, tmp_path) == tmp_path / "st"
+    assert state_home({"XDG_STATE_HOME": "~/st"}, tmp_path) == tmp_path / "st"
+    assert state_home({"XDG_STATE_HOME": "relative/st"}, tmp_path) == tmp_path / ".local" / "state"
+
+
+def test_data_home_with_alias_honors_opendaisugi_home_first(tmp_path):
+    from opendaisugi.datahome import data_home_with_alias
+
+    env = {
+        "OPENDAISUGI_HOME": str(tmp_path / "od"),
+        "DAISUGI_DATA_DIR": str(tmp_path / "legacy"),
+    }
+    assert data_home_with_alias(env, tmp_path) == tmp_path / "od"
+    assert (
+        data_home_with_alias({"DAISUGI_DATA_DIR": str(tmp_path / "legacy")}, tmp_path)
+        == tmp_path / "legacy"
+    )

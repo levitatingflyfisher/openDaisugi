@@ -101,7 +101,7 @@ func TestModelEnvPinsALocalRun(t *testing.T) {
 		t.Fatalf("ollama: %v", got)
 	}
 	if got := modelEnv(tendModel{"openai/m", "http://h:8080/v1", true, "x"}); !reflect.DeepEqual(got,
-		map[string]string{"OPENDAISUGI_LLM_BACKEND": "api", "OPENAI_API_BASE": "http://h:8080/v1"}) {
+		map[string]string{"OPENDAISUGI_LLM_BACKEND": "api", "OPENAI_API_BASE": "http://h:8080/v1", "OPENDAISUGI_OPENAI_BASE_FROM_CONFIG": "1"}) {
 		t.Fatalf("openai: %v", got)
 	}
 	if got := modelEnv(tendModel{"anthropic/x", "", false, "paid"}); len(got) != 0 {
@@ -138,9 +138,9 @@ func fakeStages(t *testing.T, candidates, kept int) *stages {
 func autoTendHome(t *testing.T, cfg string) (home, dd string) {
 	t.Helper()
 	home = t.TempDir()
-	// The transcript gate's home is the password database's; the test's
+	// The warden's home is the password database's; the test's
 	// home stands in for it.
-	t.Cleanup(pando.SwapGateHome(func() string { return home }))
+	t.Cleanup(pando.SwapWardenHome(func() string { return home }))
 	dd = filepath.Join(home, ".opendaisugi")
 	if err := os.MkdirAll(dd, 0o700); err != nil {
 		t.Fatal(err)

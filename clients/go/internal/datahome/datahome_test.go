@@ -125,3 +125,16 @@ func TestCoppiceDirKeepsOldCoppiceData(t *testing.T) {
 		t.Fatalf("CoppiceDir = %q, want the old dir", got)
 	}
 }
+
+func TestStateDirFollowsXDG(t *testing.T) {
+	home := t.TempDir()
+	if got := StateDir(envOf(nil), home); got != home+"/.local/state" {
+		t.Fatalf("StateDir default = %q", got)
+	}
+	if got := StateDir(envOf(map[string]string{"XDG_STATE_HOME": home + "/st"}), home); got != home+"/st" {
+		t.Fatalf("StateDir xdg = %q", got)
+	}
+	if got := StateDir(envOf(map[string]string{"XDG_STATE_HOME": "rel"}), home); got != home+"/.local/state" {
+		t.Fatalf("StateDir relative = %q", got)
+	}
+}

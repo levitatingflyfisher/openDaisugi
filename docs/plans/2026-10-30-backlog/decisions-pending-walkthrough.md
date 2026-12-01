@@ -2,11 +2,11 @@
 
 Paths in this file: `$WORK` is the folder that holds the clones, and `$SCRATCH` is a scratch folder on real disk. Set both before you run a step.
 
-> **Answered 2026-10-30.** Every item below (A1 to A22, B1 to B15, C1 to C10, D1 to D5) is ruled. The owner answered in a decision dialog; the controller decided B13, B14, B15, C2 to C6 and C9 as written, because the owner said those were too in-the-weeds. The rulings are recorded in the backlog ledger (`.superpowers/sdd/backlog/progress.md`, section "Owner rulings 2026-10-30"), in the plans of this directory (each changed item names its ruling), and in the "Retires when" cells of `docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md`. Changed: A1, A3, A7, A14, A15, B2, B10, C7, C8, D3, D4, D5. Every other item is confirmed as written. The items below are left as they were asked.
+> **Answered 2026-10-30.** Every item below (A1 to A22, B1 to B15, C1 to C10, D1 to D5) is ruled. The owner answered in a decision dialog; the controller decided B13, B14, B15, C2 to C6 and C9 as written, because the owner said those were too in-the-weeds. The rulings are recorded in the backlog ledger (`.superpowers/sdd/backlog/progress.md`, section "Owner rulings 2026-10-30"), in the plans of this directory (each changed item names its ruling), and in the "Retires when" cells of `archived design notes: DECISIONS-PENDING.md`. Changed: A1, A3, A7, A14, A15, B2, B10, C7, C8, D3, D4, D5. Every other item is confirmed as written. The items below are left as they were asked.
 
 How to answer: reply with the item number and one of `confirm` or `change: <what you want instead>`. You can answer a whole group at once: `A: confirm all`, `B: confirm all except B2`. A row you do not answer stays provisional and keeps its current status (work on it continues where the row says it may).
 
-Each item has three lines: what was decided, what it costs if it is wrong, and the reply line. Sources: `docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md` (group A), the backlog ledger and the W3 plans in this directory (groups B, C, D).
+Each item has three lines: what was decided, what it costs if it is wrong, and the reply line. Sources: `archived design notes: DECISIONS-PENDING.md` (group A), the backlog ledger and the W3 plans in this directory (groups B, C, D).
 
 ## Group A: rows in DECISIONS-PENDING.md that are not retired
 

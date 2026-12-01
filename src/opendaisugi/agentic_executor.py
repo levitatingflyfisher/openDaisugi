@@ -444,6 +444,7 @@ def sprig_start(
     max_turns: int | None,
     max_tokens: int | None,
     session_dir: Path | None = None,
+    narrow: str | None = None,
 ) -> tuple[list[str], dict[int, bytes], dict[str, str] | None]:
     """The argv, descriptors and environment of a sprig child: one builder
     for every starter, so a child starts the same whoever starts it. The
@@ -466,11 +467,12 @@ def sprig_start(
         "--warden",
         "--warden-cmd",
         " ".join(warden_words),
-        "--tools",
-        ",".join(wall),
-        "--model",
-        model,
     ]
+    if narrow:
+        # Its own argv element: the warden command is split at white space,
+        # a path is not. The child is narrowed as its parent was.
+        argv += ["--warden-narrow", narrow]
+    argv += ["--tools", ",".join(wall), "--model", model]
     fds: dict[int, bytes] = {}
     spawn = "spawn" in wall
     if profiled:

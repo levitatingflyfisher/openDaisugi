@@ -1,76 +1,66 @@
-//! The rail keys, one table that also prints the footer; the decoder that
-//! turns bytes into keystrokes; and mouse reports.
+//! The 2-state Calm TUI keymap, one table that also prints the footer;
+//! the decoder that turns bytes into keystrokes; and mouse reports.
 
 use std::time::Duration;
 
-use super::model::Model;
+use super::model::{Model, Row};
 use super::speak::{parse_kitty_csi, KittyKey};
 
-/// What one rail key does.
+/// One global binding in the 2-state Calm TUI keymap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[allow(dead_code)]
 pub enum Action {
-    GoIn,
-    Window,
+    Palette,
+    Sidebar,
     New,
-    NewIn,
-    Rename,
-    Stop,
-    NextNeed,
-    Peek,
-    Talk,
+    Approvals,
+    ApproveOnce,
+    Deny,
+    RawTerminal,
+    Detach,
+    Redraw,
+    QuickSwitch,
+    Interrupt,
     Up,
-    Journal,
-    Mode,
-    Swap,
     None,
 }
 
-/// One rail key: its name as the footer shows it, what it does, and the
-/// word the footer prints beside it.
+/// One key in the 1-line scaffolding footer.
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct Binding {
     pub keys: &'static str,
     pub action: Action,
     pub help: &'static str,
 }
 
-/// The rail keys, in the order the footer shows them. The talk key and j,
-/// which opens the journal, join the footer's end only when that costs no
-/// line; see footer_lines.
+/// Primary Conversation Focus bindings shown in the 1-line scaffolding footer.
+#[allow(dead_code)]
 pub fn table() -> Vec<Binding> {
     let b = |keys, action, help| Binding { keys, action, help };
     vec![
-        b("Enter", Action::GoIn, "go in"),
-        b("1-9", Action::Window, "to window"),
-        b("n", Action::New, "new"),
-        b("N", Action::NewIn, "new in project"),
-        b("r", Action::Rename, "rename"),
-        b("ctrl-w", Action::Stop, "stop"),
-        b("m", Action::Mode, "mode"),
-        b("shift-tab", Action::NextNeed, "next need"),
-        b("Space", Action::Peek, "peek or fill"),
-        b("ctrl-t", Action::Talk, "talk"),
-        b("Esc", Action::Up, "up"),
+        b("^K", Action::Palette, "switch/cmd"),
+        b("^B", Action::Sidebar, "list"),
+        b("^N", Action::New, "new"),
+        b("^G", Action::Approvals, "approvals"),
+        b("^T", Action::RawTerminal, "raw terminal"),
+        b("^Q", Action::Detach, "detach"),
     ]
 }
 
-/// The footer text on a row with no daisugi mode to set: every binding
-/// but m. On an agent a warden hook reports for, the footer adds m mode.
-#[cfg(test)]
+/// Canonical 1-line footer string for Conversation Focus.
+#[allow(dead_code)]
 pub fn keys_text() -> String {
-    join_keys(&without_mode(table()))
+    join_keys(&table())
 }
 
-/// The table without the m binding.
-pub fn without_mode(t: Vec<Binding>) -> Vec<Binding> {
-    t.into_iter().filter(|b| b.action != Action::Mode).collect()
-}
-
+/// Prints bindings with generous spacing matching the 1-line scaffolding footer.
+#[allow(dead_code)]
 pub fn join_keys(t: &[Binding]) -> String {
     t.iter()
         .map(|b| format!("{} {}", b.keys, b.help))
         .collect::<Vec<_>>()
-        .join("  ")
+        .join("   ")
 }
 
 /// One decoded keystroke.
@@ -88,29 +78,38 @@ pub enum Key {
     Device,
     Left,
     Right,
+    /// alt-1..9 quick conversation switch.
+    AltNum(u8),
 }
 
-/// The action one keystroke binds to on the rail.
+/// Maps a decoded keystroke in Conversation Focus to a global Action.
+/// Printable characters always return Action::None so they go directly into
+/// the active conversation composer (zero single-letter rail traps).
 pub fn bind(k: &Key) -> Action {
     match k {
-        Key::ShiftTab => Action::NextNeed,
         Key::Esc => Action::Up,
+        Key::AltNum(_) => Action::QuickSwitch,
+        Key::ShiftTab => Action::Approvals,
         Key::Byte(b) => match *b {
-            0x14 => Action::Talk,
-            0x17 => Action::Stop,
-            b' ' => Action::Peek,
-            b'\r' | b'\n' => Action::GoIn,
-            b'n' => Action::New,
-            b'N' => Action::NewIn,
-            b'r' => Action::Rename,
-            b'j' => Action::Journal,
-            b'm' => Action::Mode,
-            b's' => Action::Swap,
-            b'1'..=b'9' => Action::Window,
+            0x0b => Action::Palette,     // ctrl-k
+            0x02 => Action::Sidebar,     // ctrl-b
+            0x0e => Action::New,         // ctrl-n
+            0x07 => Action::Approvals,   // ctrl-g
+            0x19 => Action::ApproveOnce, // ctrl-y
+            0x14 => Action::RawTerminal, // ctrl-t
+            0x11 => Action::Detach,      // ctrl-q
+            0x0c => Action::Redraw,      // ctrl-l
+            0x03 => Action::Interrupt,   // ctrl-c
             _ => Action::None,
         },
         _ => Action::None,
     }
+}
+
+/// True for a live agent row a warden hook reports a mode for.
+#[allow(dead_code)]
+pub fn mode_settable(r: &Row) -> bool {
+    r.parent.is_empty() && (r.mode == "enforcing" || r.marker == "watching")
 }
 
 /// One mouse report in SGR 1006 form.
@@ -208,6 +207,9 @@ pub fn read_key_from(get: &mut dyn GetByte, b: u8) -> (Vec<Key>, bool) {
         Some(None) => return (vec![Key::Esc], true),
         Some(Some(c)) => c,
     };
+    if (b'1'..=b'9').contains(&c) {
+        return (vec![Key::AltNum(c)], false);
+    }
     if c != b'[' && c != b'O' {
         return (vec![Key::Esc, Key::Byte(c)], false);
     }
@@ -222,7 +224,7 @@ pub fn read_key_from(get: &mut dyn GetByte, b: u8) -> (Vec<Key>, bool) {
         if seq.len() == 3 && d == b'<' {
             continue;
         }
-        if &seq[..3] == SGR_MOUSE_PREFIX {
+        if seq.len() >= 3 && &seq[..3] == SGR_MOUSE_PREFIX {
             if seq.len() > MOUSE_SEQ_MAX {
                 return (vec![], false);
             }
@@ -246,7 +248,7 @@ pub fn read_key_from(get: &mut dyn GetByte, b: u8) -> (Vec<Key>, bool) {
                         return (vec![Key::Kitty(k)], false);
                     }
                 }
-                b'c' if seq[2] == b'?' => return (vec![Key::Device], false),
+                b'c' if seq.len() >= 3 && seq[2] == b'?' => return (vec![Key::Device], false),
                 _ => {}
             }
             return (vec![], false);
@@ -287,26 +289,31 @@ pub mod tests {
     }
 
     #[test]
-    fn the_rail_keys_map_and_nothing_else_does() {
+    fn calm_tui_keys_map_and_printable_characters_go_to_composer() {
         let cases: &[(&[u8], Action)] = &[
-            (b"\x14", Action::Talk),
-            (b"\x1b[Z", Action::NextNeed),
-            (b"\x17", Action::Stop),
-            (b" ", Action::Peek),
-            (b"\r", Action::GoIn),
-            (b"\n", Action::GoIn),
-            (b"n", Action::New),
-            (b"N", Action::NewIn),
-            (b"r", Action::Rename),
-            (b"j", Action::Journal),
-            (b"1", Action::Window),
-            (b"9", Action::Window),
+            (b"\x0b", Action::Palette),
+            (b"\x02", Action::Sidebar),
+            (b"\x0e", Action::New),
+            (b"\x07", Action::Approvals),
+            (b"\x19", Action::ApproveOnce),
+            (b"\x14", Action::RawTerminal),
+            (b"\x11", Action::Detach),
+            (b"\x0c", Action::Redraw),
+            (b"\x03", Action::Interrupt),
+            (b"\x1b[Z", Action::Approvals),
+            (b"\x1b1", Action::QuickSwitch),
+            (b"\x1b9", Action::QuickSwitch),
         ];
         for (seq, want) in cases {
             assert_eq!(bind_seq(seq), *want, "{seq:?}");
         }
-        for b in b"qpcdxt?o0\x01\x03\x7f" {
-            assert_eq!(bind_seq(&[*b]), Action::None, "{b} must be text");
+        for b in b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 /?!" {
+            assert_eq!(
+                bind_seq(&[*b]),
+                Action::None,
+                "{:?} must go to composer",
+                *b as char
+            );
         }
         for seq in [&b"\x1b[A"[..], b"\x1b[B", b"\x1b[<0;3;4M"] {
             assert_eq!(bind_seq(seq), Action::None, "{seq:?}");
@@ -321,11 +328,11 @@ pub mod tests {
     #[test]
     fn footer_comes_from_the_table() {
         let f = keys_text();
-        for b in without_mode(table()) {
+        for b in table() {
             assert!(f.contains(&format!("{} {}", b.keys, b.help)));
         }
-        assert_eq!(table().len(), 11);
-        assert!(!f.contains("q quit") && !f.contains("t open"));
+        assert_eq!(table().len(), 6);
+        assert!(f.contains("^K switch/cmd") && f.contains("^Q detach"));
     }
 
     #[test]

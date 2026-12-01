@@ -6,7 +6,7 @@ in the file name. Envelope paths are absolute, so the intersection tend
 makes over two leads' runs keeps no path at all. Before that intersection,
 a local tend replaces each run's own recorded context values in its paths
 with named parameters: ``{workspace}/reports/{lead}-night-{date}.md``.
-(Kitayama's context-parameters plan, step 2.)
+(Context-parameters design, step 2.)
 
 Only exact values the run itself recorded are lifted, and nothing is
 guessed from what a path looks like:

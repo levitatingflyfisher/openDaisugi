@@ -98,6 +98,9 @@ pub fn model_env(choice: &TendModel) -> Vec<(String, String)> {
     if let Some(b) = choice.base_url.as_deref().filter(|b| !b.is_empty()) {
         let key = if choice.model.starts_with("openai/") { "OPENAI_API_BASE" } else { "OLLAMA_API_BASE" };
         env.push((key.to_string(), b.to_string()));
+        if key == "OPENAI_API_BASE" {
+            env.push((crate::llm::wire::CONFIG_BASE_ENV.to_string(), "1".to_string()));
+        }
     }
     env
 }
@@ -225,7 +228,7 @@ mod tests {
         );
         assert_eq!(
             model_env(&tm("openai/m", Some("http://h:8080/v1"), true, "x")),
-            s(&[("OPENDAISUGI_LLM_BACKEND", "api"), ("OPENAI_API_BASE", "http://h:8080/v1")])
+            s(&[("OPENDAISUGI_LLM_BACKEND", "api"), ("OPENAI_API_BASE", "http://h:8080/v1"), ("OPENDAISUGI_OPENAI_BASE_FROM_CONFIG", "1")])
         );
         assert!(model_env(&tm("anthropic/x", None, false, "paid")).is_empty());
     }

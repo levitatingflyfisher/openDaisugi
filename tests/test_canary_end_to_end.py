@@ -96,7 +96,7 @@ def floor(tmp_path, monkeypatch) -> dict[str, Any]:
     from opendaisugi.distiller import Distiller
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    # The gate and the view take the home from the password database.
+    # The transcript check and the view take the home from the password database.
     monkeypatch.setattr("opendaisugi.userhome._lookup", lambda: str(tmp_path))
     monkeypatch.setattr(_search, "_get_model", lambda: _Model())
     dd = tmp_path / "data"

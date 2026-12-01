@@ -16,8 +16,8 @@ import (
 
 // DefaultCheapModel and DefaultFrontierModel are routing's defaults.
 const (
-	DefaultCheapModel    = "claude-haiku-4-5"
-	DefaultFrontierModel = "claude-opus-4-8"
+	DefaultCheapModel    = "claude-haiku-5-5"
+	DefaultFrontierModel = "claude-opus-5"
 	hardThreshold        = 0.5
 	// StickyPrefixThreshold is STICKY_PREFIX_THRESHOLD_TOKENS (ADR-0015).
 	StickyPrefixThreshold = 4096

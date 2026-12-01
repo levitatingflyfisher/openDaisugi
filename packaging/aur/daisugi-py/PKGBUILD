@@ -1,6 +1,6 @@
 # The Python daisugi, the oracle the Go and Rust ports are checked
 # against, installed as daisugi-py beside the opendaisugi package's daisugi
-# (Go) and daisugi-rs (ruling PK-R-15). Built from the wheel of one pinned
+# (Go) (ruling PK-R-15). Built from the wheel of one pinned
 # commit with the Arch Python packages; it builds no virtual environment
 # and runs no pip. Not published.
 #
@@ -31,7 +31,7 @@ optdepends=('python-httpx: model calls over HTTP (envelope generation, orchestra
             'python-mcp: daisugi-py mcp serve'
             'python-cryptography: signed pathway bundles and releases'
             'python-sounddevice: push-to-talk (daisugi-py voice ptt), in the AUR'
-            'opendaisugi: the Go daisugi and daisugi-rs, to check this one against')
+            'opendaisugi: the Go daisugi, to check this one against')
 makedepends=('git' 'python-build' 'python-installer' 'python-hatchling')
 source=("openDaisugi::git+${url}.git#commit=${_commit}")
 sha256sums=('SKIP')

@@ -21,7 +21,7 @@ pane_high = "4G"
 pane_max = "6G"
 pane_swap_max = "2G"
 
-[memory.label.Rowan]
+[memory.label.Cedar]
 max = "12G"
 ```
 
@@ -48,7 +48,7 @@ in that pane, and no other pane is touched.
 ```toml
 [recover]
 auto = true
-order = ["Steward", "Rowan"]
+order = ["Steward", "Cedar"]
 mem_floor_mb = 8000
 sleep_after_minutes = 120
 ```
@@ -182,6 +182,13 @@ its size. Several heavy jobs hold it together while their grants fit. A job wait
 its grant does not fit, when the machine would have less than `ram_reserve_mb` free after
 it, and while the early warning is on. The order of waiting is the ledger's own, so an
 owner's `share` applies.
+
+**Backfill.** When the job at the head of the queue waits for the machine, not for
+another job's grant, a later job that fits the budget and the machine's free memory runs
+ahead of it. Nobody can give back memory the allotment doesn't hold, so without this one
+large claim held every job behind it for days. Backfill stops once the head would fit if
+the backfilled jobs ended, so the head waits only for those to end. A head that waits for
+other jobs' grants keeps strict order.
 
 - `--ram` alone claims memory and no graphics card. With `--vram-mb`, `--model` or `--gpu`
   as well, `run` claims both, memory first and the card last, and starts the command only

@@ -145,7 +145,7 @@ impl Server {
 
 /// A lead's worktree (and git branch) name: lead- and the branch label, a-z
 /// and 0-9 kept, any other byte as a dash and two hex digits, so
-/// trellis.ui, trellis-ui and Trellis-ui get three names (G3).
+/// webapp.ui, webapp-ui and Webapp-ui get three names (G3).
 pub(super) fn lead_worktree_name(branch: &str) -> String {
     let mut s = String::from("lead-");
     for c in branch.bytes() {
@@ -168,7 +168,7 @@ impl Server {
         let Ok(top) = crate::worktree::toplevel(dir) else {
             return Ok((
                 dir.to_string(),
-                format!("in {dir} (not a git repo: no worktree of its own, so the owner's chats in this project share its Claude project dir)"),
+                format!("in {dir} (not a git repo: no worktree of its own, so the owner's chats in this project share its project dir)"),
             ));
         };
         let path = crate::worktree::ensure(&top, &lead_worktree_name(branch))

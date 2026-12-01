@@ -16,8 +16,8 @@ from opendaisugi.config import Config, save_config
 from opendaisugi.modules import ACTIVE, AVAILABLE, detect_stages
 
 runner = CliRunner()
-OPUS = "claude-opus-4-8"
-HAIKU = "claude-haiku-4-5"
+OPUS = "claude-opus-5"
+HAIKU = "claude-haiku-5-5"
 ID = "lexical-hash-v1"
 TASK = "rename the helper function in the parser module"
 
@@ -56,9 +56,9 @@ def test_route_knn_shows_the_choice_and_its_neighbours(tmp_path) -> None:
     _seed(tmp_path, HAIKU, rk.GOOD, 4)
     res = runner.invoke(app, ["route", TASK, "--data-dir", str(tmp_path), "--knn"])
     assert res.exit_code == 0, res.output
-    assert "knn:        claude-haiku-4-5; 4 neighbours, 4 known;" in res.output
+    assert "knn:        claude-haiku-5-5; 4 neighbours, 4 known;" in res.output
     assert "threshold:  0.25" in res.output
-    assert "    t1  1.00  claude-haiku-4-5  good" in res.output
+    assert "    t1  1.00  claude-haiku-5-5  good" in res.output
 
 
 def test_route_knn_json_adds_a_knn_key(tmp_path) -> None:
@@ -121,7 +121,7 @@ def test_router_status_names_knn_and_lists_booked_turns(tmp_path) -> None:
     assert res.exit_code == 0, res.output
     assert "configured routing mode: knn" in res.output
     assert "knn outcomes: 3 booked (good 2, bad 1, unknown 0)" in res.output
-    assert "    t3  claude-opus-4-8  bad" in res.output
+    assert "    t3  claude-opus-5  bad" in res.output
     data = json.loads(
         runner.invoke(app, ["router", "status", "--data-dir", str(tmp_path), "--json"]).output
     )

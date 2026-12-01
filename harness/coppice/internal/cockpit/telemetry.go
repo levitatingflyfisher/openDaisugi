@@ -21,7 +21,6 @@ import (
 type CollectorConfig struct {
 	PulsePath       string
 	SiteCheckinPath string
-	TrellisDir      string
 	ReposDir        string
 	UserHome        string
 	Workspace       string
@@ -188,61 +187,6 @@ func (c *Collector) ReadSiteCheckin() *SiteCheckinSummary {
 	return out
 }
 
-// ReadTrellisFeed scans the optional Trellis directory for study primers and courses.
-func (c *Collector) ReadTrellisFeed() []TrellisItem {
-	dir := strings.TrimSpace(c.cfg.TrellisDir)
-	if dir == "" {
-		return nil
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	items := make([]TrellisItem, 0, len(entries))
-	for _, ent := range entries {
-		name := ent.Name()
-		if strings.HasPrefix(name, ".") {
-			continue
-		}
-		info, err := ent.Info()
-		if err != nil {
-			continue
-		}
-		ext := strings.ToLower(filepath.Ext(name))
-		if ent.IsDir() {
-			// Include sub-courses that contain index.html or .ohcourse files.
-			subPath := filepath.Join(dir, name, "index.html")
-			if subInfo, serr := os.Stat(subPath); serr == nil {
-				items = append(items, TrellisItem{
-					Name:    humanizeName(name),
-					File:    filepath.Join(name, "index.html"),
-					SizeKB:  max(1, subInfo.Size()/1024),
-					Updated: subInfo.ModTime().UTC().Format("2006-01-02 15:04"),
-				})
-			}
-			continue
-		}
-		if ext == ".ohcourse" || ext == ".html" || ext == ".md" || ext == ".json" {
-			items = append(items, TrellisItem{
-				Name:    humanizeName(strings.TrimSuffix(name, ext)),
-				File:    name,
-				SizeKB:  max(1, info.Size()/1024),
-				Updated: info.ModTime().UTC().Format("2006-01-02 15:04"),
-			})
-		}
-	}
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].Updated != items[j].Updated {
-			return items[i].Updated > items[j].Updated
-		}
-		return items[i].Name < items[j].Name
-	})
-	if len(items) > 16 {
-		items = items[:16]
-	}
-	return items
-}
-
 // InspectRepo reads safe pure-Go git metadata for a named repository under ReposDir
 // or from the latest pulse snapshot. No shell commands are executed.
 func (c *Collector) InspectRepo(repoName string, pulse *PulseSnapshot) (string, error) {
@@ -295,12 +239,6 @@ func (c *Collector) InspectRepo(repoName string, pulse *PulseSnapshot) (string, 
 		b.WriteString(fmt.Sprintf("- %s [%s @ %s, %s]: %s\n", cm.Repo, cm.Branch, cm.SHA, dirtyTag, truncateRunes(cm.Subject, 80)))
 	}
 	return strings.TrimSpace(b.String()), nil
-}
-
-func humanizeName(s string) string {
-	s = strings.ReplaceAll(s, "-", " ")
-	s = strings.ReplaceAll(s, "_", " ")
-	return strings.TrimSpace(s)
 }
 
 func (c *Collector) collectObservers() []ObserverStatus {

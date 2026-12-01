@@ -15,7 +15,7 @@
 {"id": "$id", "ok": true, "result": {"code": 1}}
 {"id": "l0", "ls": "{DATA}"}
 {"id": "$id", "ok": true, "result": "*"}
-{"id": "c4", "cli": ["web", "cert", "init", "--name", "coppice.test", "--name", "box.test", "--ip", "127.0.0.1", "--ip", "::1", "--qr", "off"]}
+{"id": "c4", "cli": ["web", "cert", "init", "--name", "coppice.test", "--name", "box.test", "--name", "only.test", "--name", "peer.test", "--name", "mine.test", "--ip", "127.0.0.1", "--ip", "::1", "--qr", "off"]}
 {"id": "$id", "ok": true, "result": {"code": 0}}
 {"id": "l1", "ls": "{DATA}/web"}
 {"id": "$id", "ok": true, "result": "*"}
@@ -30,6 +30,9 @@
 {"id": "$id", "ok": true, "result": "*"}
 {"id": "c7", "cli": ["web", "cert", "init", "--name", "only.test", "--ca-listen", "nope", "--qr", "url"]}
 {"id": "$id", "ok": true, "result": {"code": 0}}
+# A name outside the CA's name constraints is refused.
+{"id": "c7b", "cli": ["web", "cert", "init", "--name", "outside.test", "--qr", "off"]}
+{"id": "$id", "ok": true, "result": {"code": 1}}
 # The other port reads this CA, and issues a leaf from it.
 {"id": "p1", "cli": ["web", "cert", "show"], "peer": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}

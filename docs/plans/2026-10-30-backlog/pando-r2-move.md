@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go 1.26 (`clients/go`, module `daisugi-verify`), Rust (`clients/rust`), Python 3.12 (`src/opendaisugi`), SQLite only in the Python reader's tests, no new third-party packages.
 
-**Spec:** `docs/adr/0023-pando-r2-in-daisugi.md`. Design background: `docs/plans/2026-09-24-omarchy/design-foreman.md`, `docs/how-to/import-old-chats.md`.
+**Spec:** `docs/adr/0023-pando-r2-in-daisugi.md`. Design background: `archived design notes: design-foreman.md`, `docs/how-to/import-old-chats.md`.
 
 ## Global Constraints
 
@@ -871,7 +871,7 @@ git commit -m "opendaisugi.pando: a read-only Python client and MCP server over 
 - Create: `docs/how-to/pando.md` (the store, two stores, the verbs, `serve` in `~/.claude.json`, `tend` from cron, `migrate`)
 - Modify: `docs/how-to/bring-your-own-foreman.md` (a harness with no memory of its own can mount `daisugi pando serve --store work` and get `zoom`, `date`, `recall`)
 - Modify: `AGENTS.md` (the parts table: `pando` rows for Go, Rust and Python; the binaries table; the `src/opendaisugi/` concern table: "Memory and reuse" gains `pando/`)
-- Modify: `docs/adr/README.md` (rows 0023 and 0024), `docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md` (a row: PD, the parity exception, owner to confirm), `docs/plans/2026-09-24-omarchy/design-foreman.md` (one line under M1: moved to daisugi, ADR-0023)
+- Modify: `docs/adr/README.md` (rows 0023 and 0024), `archived design notes: DECISIONS-PENDING.md` (a row: PD, the parity exception, owner to confirm), `archived design notes: design-foreman.md` (one line under M1: moved to daisugi, ADR-0023)
 - Test: `uv run --no-sync pytest tests/test_docs*.py -q` (the doc tests that check command names exist)
 
 - [ ] **Step 1: Write the pages**
@@ -886,7 +886,7 @@ Expected: no `missing` lines.
 - [ ] **Step 3: Commit**
 
 ```bash
-git add docs/how-to/import-old-chats.md docs/how-to/pando.md docs/how-to/bring-your-own-foreman.md AGENTS.md docs/adr/README.md docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md docs/plans/2026-09-24-omarchy/design-foreman.md
+git add docs/how-to/import-old-chats.md docs/how-to/pando.md docs/how-to/bring-your-own-foreman.md AGENTS.md docs/adr/README.md archived design notes: DECISIONS-PENDING.md archived design notes: design-foreman.md
 git commit -m "docs: pando how-to, import how-to on daisugi pando import, AGENTS and ADR index rows"
 ```
 

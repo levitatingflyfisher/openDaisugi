@@ -89,14 +89,19 @@ func (c *CLI) webOpenCommand(args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	willowResp := c.newWillowResponder()
+	if willowResp != nil {
+		defer willowResp.Close()
+	}
 	err = serve(ctx, cfg, web.Options{
 		Dial:   web.UnixDialer{Path: c.Socket},
 		Tokens: store,
 		Warden: web.AskChannel{Root: cfg.WardenRoot},
 		// The steward's branching spawns open their cards in its work dir.
-		ExtraDataDirs: []string{filepath.Join(steward.LogDir(c.DataDir), "work")},
-		Views:         plugins.ViewsOf(c.loadPlugins()),
-		ViewLib:       plugins.SharedLib(),
+		ExtraDataDirs:   []string{filepath.Join(steward.LogDir(c.DataDir), "work")},
+		Views:           plugins.ViewsOf(c.loadPlugins()),
+		ViewLib:         plugins.SharedLib(),
+		WillowResponder: willowResp,
 	})
 	if err != nil {
 		fmt.Fprintf(c.Err, "%v\n", err)

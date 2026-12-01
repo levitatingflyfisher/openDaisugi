@@ -59,7 +59,7 @@ func scavengerLease() allotment.LeaseReply {
 func TestTheDefaultProfileTakesNoLease(t *testing.T) {
 	stub := modelStub(t)
 	m := pandoSumm(t, pandoAllotEnv(t, stub.URL, stub.URL, "", ""), "")
-	if m.Gate != nil {
+	if m.Admit != nil {
 		t.Fatal("the default profile runs claude -p and holds no GPU")
 	}
 }
@@ -67,7 +67,7 @@ func TestTheDefaultProfileTakesNoLease(t *testing.T) {
 func TestAProfileOnAnotherServerTakesNoLease(t *testing.T) {
 	stub := modelStub(t)
 	m := pandoSumm(t, pandoAllotEnv(t, stub.URL, "http://127.0.0.1:1", "", ""), "local")
-	if m.Gate != nil {
+	if m.Admit != nil {
 		t.Fatal("a profile that is not on the card took a lease")
 	}
 }
@@ -85,8 +85,8 @@ func TestAProfileOnTheEndpointTakesOneScavengerLease(t *testing.T) {
 		return allotment.ReleaseReply{}
 	})
 	m := pandoSumm(t, pandoAllotEnv(t, stub.URL, stub.URL, "", a.path), "local")
-	if m.Gate == nil || !m.Gate(context.Background()) {
-		t.Fatal("the gate is not open on a free card")
+	if m.Admit == nil || !m.Admit(context.Background()) {
+		t.Fatal("the call is not admitted on a free card")
 	}
 	text, _, err := m.Call(context.Background(), "s", "p")
 	if err != nil || text != "a line" {
@@ -97,7 +97,7 @@ func TestAProfileOnTheEndpointTakesOneScavengerLease(t *testing.T) {
 		t.Fatalf("claim = %v", got)
 	}
 	if n := a.count("allotment.claim"); n != 1 {
-		t.Fatalf("the gate and the call made %d claims, want 1: the call must not claim as a lead", n)
+		t.Fatalf("the admission and the call made %d claims, want 1: the call must not claim as a lead", n)
 	}
 	if h := a.last("hello"); h == nil || h["name"] != "pando" {
 		t.Fatalf("hello = %v, want the name that makes the owner local:pando", h)
@@ -107,7 +107,7 @@ func TestAProfileOnTheEndpointTakesOneScavengerLease(t *testing.T) {
 func TestNoLedgerWithModeOnStopsTheSummarizer(t *testing.T) {
 	stub := modelStub(t)
 	m := pandoSumm(t, pandoAllotEnv(t, stub.URL, stub.URL, "  mode: on\n", ""), "local")
-	if m.Gate(context.Background()) {
+	if m.Admit(context.Background()) {
 		t.Fatal("a scavenger went on with no ledger")
 	}
 }
@@ -115,8 +115,8 @@ func TestNoLedgerWithModeOnStopsTheSummarizer(t *testing.T) {
 func TestNoArbiterInAutoRunsAsToday(t *testing.T) {
 	stub := modelStub(t)
 	m := pandoSumm(t, pandoAllotEnv(t, stub.URL, stub.URL, "", ""), "local")
-	if !m.Gate(context.Background()) {
-		t.Fatal("with no arbiter the gate must be open")
+	if !m.Admit(context.Background()) {
+		t.Fatal("with no arbiter the call must be admitted")
 	}
 	if text, _, err := m.Call(context.Background(), "s", "p"); err != nil || text != "a line" {
 		t.Fatalf("text %q, err %v", text, err)
@@ -145,7 +145,7 @@ func TestAYieldCancelsTheCallAndDoesNotCountTowardAClip(t *testing.T) {
 		return allotment.ReleaseReply{}
 	})
 	m := pandoSumm(t, pandoAllotEnv(t, blocked.URL, blocked.URL, "", a.path), "local")
-	m.Gate(context.Background())
+	m.Admit(context.Background())
 	done := make(chan error, 1)
 	go func() {
 		_, _, err := m.Call(context.Background(), "s", "p")
@@ -163,7 +163,7 @@ func TestAYieldCancelsTheCallAndDoesNotCountTowardAClip(t *testing.T) {
 	if a.count("allotment.release") != 1 {
 		t.Fatalf("%d releases", a.count("allotment.release"))
 	}
-	if m.Gate(context.Background()) && a.count("allotment.claim") < 2 {
-		t.Fatal("the gate opened on the lease that was asked to yield")
+	if m.Admit(context.Background()) && a.count("allotment.claim") < 2 {
+		t.Fatal("a call was admitted on the lease that was asked to yield")
 	}
 }

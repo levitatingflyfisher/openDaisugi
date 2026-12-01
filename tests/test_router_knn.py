@@ -15,7 +15,7 @@ from opendaisugi.router_journal import RouterJournal
 from opendaisugi.router_pipeline import ROUTING_MODES, Router
 
 OPUS = "claude-opus-4-8"
-HAIKU = "claude-haiku-4-5"
+HAIKU = "claude-haiku-5-5"
 USAGE = {"input_tokens": 1000, "output_tokens": 100}
 
 VECS = {
@@ -74,7 +74,7 @@ def test_a_cheaper_model_that_did_well_on_similar_tasks_is_used(tmp_path) -> Non
     assert prepared.decision.model == HAIKU
     assert prepared.decision.downgraded is True
     assert prepared.outbound_body["model"] == HAIKU
-    assert prepared.decision.reason.startswith("knn: claude-haiku-4-5; 5 neighbours, 5 known;")
+    assert prepared.decision.reason.startswith("knn: claude-haiku-5-5; 5 neighbours, 5 known;")
 
 
 def test_a_task_far_from_every_past_row_uses_the_rules_router(tmp_path) -> None:
@@ -107,7 +107,7 @@ def test_cache_stickiness_holds_a_big_conversation_on_the_requested_model(tmp_pa
     assert prepared.decision.model == OPUS
     assert prepared.decision.downgraded is False
     assert "sticky" in prepared.decision.reason
-    assert prepared.decision.reason.startswith("knn: claude-haiku-4-5;")
+    assert prepared.decision.reason.startswith("knn: claude-haiku-5-5;")
 
 
 def test_the_local_rung_is_not_held_back_by_stickiness(tmp_path) -> None:

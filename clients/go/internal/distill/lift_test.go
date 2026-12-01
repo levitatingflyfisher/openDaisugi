@@ -41,8 +41,8 @@ func (f *tendFloor) report(t *testing.T, i int, venture, lead, date string) {
 
 func (f *tendFloor) twoLeads(t *testing.T) {
 	t.Helper()
-	for i, r := range [][3]string{{"alpha", "tenjin", "2026-11-11"}, {"beta", "kataribe", "2026-11-12"},
-		{"alpha", "tenjin", "2026-11-13"}, {"beta", "kataribe", "2026-11-14"}, {"alpha", "tenjin", "2026-11-15"}} {
+	for i, r := range [][3]string{{"alpha", "planner", "2026-11-11"}, {"beta", "archivist", "2026-11-12"},
+		{"alpha", "planner", "2026-11-13"}, {"beta", "archivist", "2026-11-14"}, {"alpha", "planner", "2026-11-15"}} {
 		f.report(t, i+1, r[0], r[1], r[2])
 	}
 }
@@ -68,7 +68,7 @@ func TestTwoLeadsReportsGiveOnePathwayThatKeepsThePath(t *testing.T) {
 	}
 	row := all[0]
 	rec, _ := f.j.LoadTrace("trace_1")
-	if rec.Context["lead"] != "tenjin" {
+	if rec.Context["lead"] != "planner" {
 		t.Fatalf("the context did not round-trip: %v", rec.Context)
 	}
 	// The local body: what LocalPathway would give, read from its table.
@@ -100,7 +100,7 @@ func TestTwoLeadsReportsGiveOnePathwayThatKeepsThePath(t *testing.T) {
 	}
 	// The public view of a lifted pathway holds no real path.
 	public := pathways.DumpJSON(row.Obj)
-	for _, bad := range []string{liftHome, "alpha", "tenjin"} {
+	for _, bad := range []string{liftHome, "alpha", "planner"} {
 		if strings.Contains(public, bad) {
 			t.Fatalf("%q in the public row", bad)
 		}
@@ -126,7 +126,7 @@ func TestExplainFillsTheWithLiftingColumn(t *testing.T) {
 
 func TestLiftingChangesPathsAndCommandsOnly(t *testing.T) {
 	f := newTendFloor(t)
-	f.report(t, 1, "alpha", "tenjin", "2026-11-14")
+	f.report(t, 1, "alpha", "planner", "2026-11-14")
 	rec, err := f.j.LoadTrace("trace_1")
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestOriginAndFencedOnlySurviveLiftingAndBinding(t *testing.T) {
 	f.twoLeads(t)
 	// One more run of the same job, made for a fenced pane.
 	ws := liftHome + "/code/beta"
-	out := ws + "/reports/kataribe-night-2026-11-16.md"
+	out := ws + "/reports/archivist-night-2026-11-16.md"
 	env := obj(t, pmodel.Envelope, `{"id":"env_6","generated_by":"t","task":"write today's report 6",`+
 		`"permissions":{"file_read":["`+ws+`/AGENTS.md"],"file_write":["`+out+`"]}}`)
 	plan := obj(t, pmodel.ActionPlan, `{"id":"plan_6","source":"hook-capture","task":"write today's report 6","steps":[`+
@@ -160,7 +160,7 @@ func TestOriginAndFencedOnlySurviveLiftingAndBinding(t *testing.T) {
 		`{"id":"s2","type":"file_write","path":"`+out+`","content":"","depends_on":["s1"]}]}`)
 	res := pyjson.NewObject().Set("ok", true).Set("violations", []any{}).Set("warnings", []any{}).
 		Set("envelope_id", "env_6").Set("plan_id", "plan_6").Set("duration_ms", 0.1)
-	ctx := pyjson.NewObject().Set("date", "2026-11-16").Set("home", liftHome).Set("lead", "kataribe").
+	ctx := pyjson.NewObject().Set("date", "2026-11-16").Set("home", liftHome).Set("lead", "archivist").
 		Set("venture", "beta").Set("workspace", ws)
 	origin := pyjson.NewObject().Set("fenced", true).Set("pane", "lead-1")
 	if err := f.j.LogTrace("write today's report 6", env, plan, res, "trace_6", "2026-11-16T10:00:00Z", origin, ctx); err != nil {
@@ -187,7 +187,7 @@ func TestOriginAndFencedOnlySurviveLiftingAndBinding(t *testing.T) {
 	if body.Obj.Value("fenced_only") != true || !pathways.NeedsBinding(body) {
 		t.Fatal("the lifted pathway is not fenced_only")
 	}
-	bound := pathways.BindPathway(body, map[string]string{"workspace": ws, "lead": "kataribe",
+	bound := pathways.BindPathway(body, map[string]string{"workspace": ws, "lead": "archivist",
 		"date": "2026-11-17", "home": liftHome})
 	if bound == nil || bound.Obj.Value("fenced_only") != true {
 		t.Fatal("binding lost the fenced_only mark")

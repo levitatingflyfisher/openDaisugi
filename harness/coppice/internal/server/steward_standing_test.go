@@ -407,9 +407,12 @@ func TestAHarnessWithNoMCPGetsTheSocketAndNoMount(t *testing.T) {
 	t.Setenv("FAKE_STANDING", "1")
 	s := paneServer(t, e)
 	for _, h := range []string{"pi", "fake"} {
-		args, env, note := s.stewardMount(h)
-		if len(args) != 0 || len(env) != 0 {
-			t.Fatalf("%s got a mount: %v %v", h, args, env)
+		args, env, mounted, note := s.stewardMount(h)
+		if len(args) != 0 || mounted {
+			t.Fatalf("%s got an automatic mount: args=%v env=%v mounted=%v", h, args, env, mounted)
+		}
+		if len(env) != 1 || env[StewardSockVar] != s.standingSockPath() {
+			t.Fatalf("%s env = %v, want only %s=%s", h, env, StewardSockVar, s.standingSockPath())
 		}
 		if h == "pi" && !strings.Contains(note, "coppice steward tools --standing") {
 			t.Fatalf("the pi note = %q", note)
@@ -430,6 +433,134 @@ func TestAHarnessWithNoMCPGetsTheSocketAndNoMount(t *testing.T) {
 	}
 	if s.toolsMounted.Load() {
 		t.Fatal("pi was said to have the tools")
+	}
+}
+
+func TestStewardMountAcrossHarnesses(t *testing.T) {
+	e := newFakeEnv(t)
+	if err := config.Save(config.Config{
+		Default: "codex",
+		Harness: map[string]config.Harness{
+			"claude":   {Command: "/usr/bin/claude"},
+			"opencode": {Command: "/usr/bin/opencode"},
+			"codex":    {Command: "/usr/bin/codex"},
+			"sprig":    {Command: "/usr/bin/sprig"},
+			"gemini":   {Command: "/usr/bin/gemini"},
+			"agy":      {Command: "/usr/bin/agy"},
+			"hermes":   {Command: "/usr/bin/hermes"},
+			"pi":       {Command: "/usr/bin/pi"},
+			"custom":   {Command: "/usr/bin/my-agent"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := paneServer(t, e)
+	sock := s.standingSockPath()
+
+	// claude and sprig get --mcp-config JSON + COPPICE_STEWARD_SOCK.
+	for _, h := range []string{"claude", "sprig"} {
+		args, env, mounted, note := s.stewardMount(h)
+		if !mounted || note != "" {
+			t.Fatalf("%s: mounted=%v note=%q", h, mounted, note)
+		}
+		if env[StewardSockVar] != sock {
+			t.Fatalf("%s: env[%s]=%q, want %q", h, StewardSockVar, env[StewardSockVar], sock)
+		}
+		if len(args) != 2 || args[0] != "--mcp-config" || !strings.Contains(args[1], sock) {
+			t.Fatalf("%s: args=%v, want --mcp-config containing %q", h, args, sock)
+		}
+		if cmd := mcpCommand(args[1]); len(cmd) == 0 {
+			t.Fatalf("%s: invalid mcp-config JSON: %s", h, args[1])
+		}
+	}
+
+	// opencode gets OPENCODE_CONFIG_CONTENT + COPPICE_STEWARD_SOCK.
+	args, env, mounted, note := s.stewardMount("opencode")
+	if !mounted || note != "" || len(args) != 0 {
+		t.Fatalf("opencode: args=%v mounted=%v note=%q", args, mounted, note)
+	}
+	if env[StewardSockVar] != sock || !strings.Contains(env["OPENCODE_CONFIG_CONTENT"], sock) {
+		t.Fatalf("opencode env = %v", env)
+	}
+
+	// codex gets -c mcp_servers.steward.command=... -c mcp_servers.steward.args=[...] + COPPICE_STEWARD_SOCK.
+	args, env, mounted, note = s.stewardMount("codex")
+	if !mounted || note != "" {
+		t.Fatalf("codex: mounted=%v note=%q", mounted, note)
+	}
+	if env[StewardSockVar] != sock {
+		t.Fatalf("codex env = %v", env)
+	}
+	if len(args) != 4 || args[0] != "-c" || !strings.HasPrefix(args[1], "mcp_servers.steward.command=") ||
+		args[2] != "-c" || !strings.HasPrefix(args[3], "mcp_servers.steward.args=") || !strings.Contains(args[3], sock) {
+		t.Fatalf("codex args = %v", args)
+	}
+
+	// gemini, agy, hermes, pi get COPPICE_STEWARD_SOCK, mounted=false, and an actionable note.
+	for _, h := range []string{"gemini", "agy", "hermes", "pi"} {
+		args, env, mounted, note := s.stewardMount(h)
+		if mounted || len(args) != 0 {
+			t.Fatalf("%s: args=%v mounted=%v", h, args, mounted)
+		}
+		if env[StewardSockVar] != sock {
+			t.Fatalf("%s: env = %v", h, env)
+		}
+		if !strings.Contains(note, "coppice steward tools --standing") {
+			t.Fatalf("%s: note = %q", h, note)
+		}
+	}
+
+	// custom harness gets COPPICE_STEWARD_SOCK, mounted=false, empty note.
+	args, env, mounted, note = s.stewardMount("custom")
+	if mounted || len(args) != 0 || note != "" || env[StewardSockVar] != sock {
+		t.Fatalf("custom: args=%v env=%v mounted=%v note=%q", args, env, mounted, note)
+	}
+}
+
+func TestStewardHonorsConfiguredStewardHarness(t *testing.T) {
+	e := newFakeEnv(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(e.dir, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nexec '" + exe + "' -test.run=TestHelperFakeHarness -- \"$@\"\n"
+	codexBin := filepath.Join(bin, "codex")
+	if err := os.WriteFile(codexBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Save(config.Config{
+		Default: "claude",
+		Steward: config.Steward{Harness: "codex"},
+		Harness: map[string]config.Harness{
+			"codex": {Command: codexBin},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COPPICE_HELPER_HARNESS", "1")
+	t.Setenv("COPPICE_HELPER_RELAY", "1")
+	t.Setenv("FAKE_DATA_DIR", filepath.Join(e.dir, "data"))
+	t.Setenv("FAKE_OUT", filepath.Join(e.dir, "harness.out"))
+	t.Setenv("FAKE_IN", filepath.Join(e.dir, "harness.in"))
+
+	s := paneServer(t, e)
+	id := startStewardWith(t, s, "")
+	rec, ok := s.tree.Pane(id)
+	if !ok {
+		t.Fatalf("pane %s missing", id)
+	}
+	if rec.Harness != "codex" {
+		t.Fatalf("steward harness = %q, want codex", rec.Harness)
+	}
+	if rec.Env[StewardSockVar] != s.standingSockPath() {
+		t.Fatalf("steward env[%s] = %q, want %q", StewardSockVar, rec.Env[StewardSockVar], s.standingSockPath())
+	}
+	if !s.toolsMounted.Load() {
+		t.Fatal("codex steward should have toolsMounted=true")
 	}
 }
 

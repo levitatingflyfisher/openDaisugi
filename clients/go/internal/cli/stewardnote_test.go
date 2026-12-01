@@ -175,7 +175,7 @@ func noteEnvelope(ws, state string) string {
 func TestStewardLiveCallCanRunNoteOpenAndNothingElse(t *testing.T) {
 	h := newStewardHome(t)
 	st := "--state=" + h.state
-	h.run(t, "", "send", st, "--from", "tenjin", "Shipped 1a2b3c4.")
+	h.run(t, "", "send", st, "--from", "planner", "Shipped 1a2b3c4.")
 	block := "```json\n" + `{"replies": [], "ledger": [], "notes": [], "summary": "s"}` + "\n```"
 	result, _ := json.Marshal(map[string]any{"type": "result", "is_error": false, "result": "Done.\n" + block,
 		"usage": map[string]int{"input_tokens": 30, "output_tokens": 10}})

@@ -1,8 +1,8 @@
-//! Unified self-compiling DAG engine (ADR-0037): `dag.v1` schema parser,
+//! Unified self-compiling DAG engine (ADR-0039): `dag.v1` schema parser,
 //! validator, 5-tier JIT ladder, cycle detector, Z3 envelope ceiling hook,
 //! reversible Tier 4 fusion/unfold, and Simplex runtime supervisor.
 //!
-//! Matches Go's `clients/go/internal/dagcompile` and the ADR-0037 `dag.v1`
+//! Matches Go's `clients/go/internal/dagcompile` and the ADR-0039 `dag.v1`
 //! wire contract shared with Interactive DAG Studio.
 
 use crate::models::{resolve_strict, Envelope, Permission};
@@ -91,7 +91,7 @@ impl CompileTier {
         }
     }
 
-    /// Concise studio badge label matching ADR-0037.
+    /// Concise studio badge label matching ADR-0039.
     pub fn tier_badge(self) -> &'static str {
         match self {
             CompileTier::Frontier => "L0:Frontier",
@@ -716,7 +716,7 @@ impl Dag {
         self.metrics = m;
     }
 
-    /// Renders the DAG in Graphviz DOT format matching ADR-0037.
+    /// Renders the DAG in Graphviz DOT format matching ADR-0039.
     pub fn export_dot(&mut self) -> String {
         self.rebuild_edges();
         self.refresh_metrics();
@@ -1239,7 +1239,7 @@ impl Default for SupervisorConfig {
     }
 }
 
-/// Simplex runtime supervisor state machine (ADR-0037 section 4).
+/// Simplex runtime supervisor state machine (ADR-0039 section 4).
 pub struct Supervisor {
     cfg: SupervisorConfig,
     events: Vec<DeoptimizationEvent>,

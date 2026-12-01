@@ -33,7 +33,7 @@ func TestWithNoMemoryTablePanesStartBareAndTheCapsAreTheDefaults(t *testing.T) {
 }
 
 func TestTheMemoryTableIsRead(t *testing.T) {
-	c, err := loadText(t, "[memory]\npane_scope = \"on\"\nslice = \"\"\npane_max = \"8G\"\n\n[memory.label.Rowan]\nmax = \"12G\"\n")
+	c, err := loadText(t, "[memory]\npane_scope = \"on\"\nslice = \"\"\npane_max = \"8G\"\n\n[memory.label.Cedar]\nmax = \"12G\"\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestTheMemoryTableIsRead(t *testing.T) {
 	if got := c.Memory.PaneCaps(); got != (MemoryCaps{High: "4G", Max: "8G", SwapMax: "2G"}) {
 		t.Errorf("caps = %+v", got)
 	}
-	if c.Memory.Label["Rowan"].Max != "12G" {
+	if c.Memory.Label["Cedar"].Max != "12G" {
 		t.Errorf("label caps = %+v", c.Memory.Label)
 	}
 }
@@ -70,7 +70,7 @@ func TestTheRecoverTableIsReadAndIsOffByDefault(t *testing.T) {
 	if err != nil || c.Recover.Auto || c.Recover.MemFloor() != 8000 {
 		t.Fatalf("no table: auto = %v, floor = %d, err = %v", c.Recover.Auto, c.Recover.MemFloor(), err)
 	}
-	c, err = loadText(t, "[recover]\nauto = true\norder = [\"Rowan\", \"Larch\"]\nmem_floor_mb = 0\n")
+	c, err = loadText(t, "[recover]\nauto = true\norder = [\"Cedar\", \"Larch\"]\nmem_floor_mb = 0\n")
 	if err != nil || !c.Recover.Auto || len(c.Recover.Order) != 2 || c.Recover.MemFloor() != 0 {
 		t.Fatalf("table: %+v, err = %v", c.Recover, err)
 	}
@@ -82,14 +82,14 @@ func TestTheRecoverTableIsReadAndIsOffByDefault(t *testing.T) {
 // The order of loss is one list in the config, and its
 // default is the reverse of recover.order.
 func TestTheShedOrderIsTheReverseOfTheRecoverOrderUnlessItIsGiven(t *testing.T) {
-	c, err := loadText(t, "[recover]\norder = [\"Rowan\", \"Larch\", \"Alder\"]\n")
+	c, err := loadText(t, "[recover]\norder = [\"Cedar\", \"Larch\", \"Alder\"]\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(c.Memory.ShedOrderOr(c.Recover.Order), " "); got != "Alder Larch Rowan" {
+	if got := strings.Join(c.Memory.ShedOrderOr(c.Recover.Order), " "); got != "Alder Larch Cedar" {
 		t.Errorf("default shed order = %q", got)
 	}
-	c, err = loadText(t, "[memory]\nshed_order = [\"Ash\", \"Yew\"]\n[recover]\norder = [\"Rowan\"]\n")
+	c, err = loadText(t, "[memory]\nshed_order = [\"Ash\", \"Yew\"]\n[recover]\norder = [\"Cedar\"]\n")
 	if err != nil {
 		t.Fatal(err)
 	}

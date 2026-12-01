@@ -150,7 +150,7 @@ else:
 
 	wb, _ := os.ReadFile(wlog)
 	if !strings.Contains(string(wb), `"tool_name":"Read"`) {
-		t.Fatalf("warden did not gate Read: %s", wb)
+		t.Fatalf("warden did not see Read: %s", wb)
 	}
 
 	var doc map[string]any

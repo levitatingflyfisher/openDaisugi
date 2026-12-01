@@ -22,7 +22,7 @@ Written from `VISION.md`, `harness/coppice/PROTOCOL.md`, `coppice-jank.md` (18 N
    > - Web tile showed terminal key hints ("ctrl-space leaves").
    > - Phone page froze or jumped scroll after answering a card.
 
-4. From Action-DAG Studio (`#64` / `ADR-0037`):
+4. From Action-DAG Studio (`#64` / `ADR-0039`):
    > Pair the zero-jank Operator Console with an interactive Action-DAG Studio where the operator can inspect, wire, validate acyclicity, simulate 5-tier CPU-ARC promotion/fusion/deoptimization, and round-trip `dag.v1` JSON and YAML graphs, completely offline under strict CSP with zero CDN URLs.
 
 ## Distilled

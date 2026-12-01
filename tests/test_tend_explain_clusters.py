@@ -32,7 +32,7 @@ CANARY = "zebra-quokka-7731"
 
 @pytest.fixture(autouse=True)
 def _home(tmp_path, monkeypatch):
-    # The gate takes the home from the password database, never $HOME.
+    # The transcript check takes the home from the password database, never $HOME.
     monkeypatch.setenv("HOME", str(tmp_path / "not-the-home"))
     monkeypatch.setattr("opendaisugi.userhome._lookup", lambda: str(tmp_path))
 
@@ -194,7 +194,7 @@ def test_explain_with_no_shape_weight_has_no_shape(tmp_path, local):
     assert c.shape is None
 
 
-def test_explain_with_no_local_model_stops_at_the_gate(tmp_path):
+def test_explain_with_no_local_model_stops_at_the_trace_check(tmp_path):
     dd = tmp_path / "data"
     _two_projects(tmp_path, dd)
     exp = _distiller(dd).explain_clusters()
@@ -266,7 +266,7 @@ def test_cli_explain_json(tmp_path, monkeypatch, local):
     assert '"min": 1.0,' in res.output
 
 
-def test_cli_explain_stops_at_the_trace_gate(tmp_path, monkeypatch):
+def test_cli_explain_stops_at_the_trace_check(tmp_path, monkeypatch):
     dd = _cli_floor(tmp_path, monkeypatch)
     res = runner.invoke(app, ["tend", "--data-dir", str(dd), "--explain-clusters"])
     assert res.exit_code == 0, res.output

@@ -212,7 +212,7 @@ def _inside(path: str, ws: str) -> bool:
 
 def names_secret_file(path: str, ws: str) -> bool:
     """Whether ``path`` names a secret file by the rule the warden applies
-    to a Read: as typed, normalized and resolved from ``ws`` (Jack's Medium
+    to a Read: as typed, normalized and resolved from ``ws`` (security review Medium
     on recall-by-id). Run by id never returns such a file's text."""
     from opendaisugi.pane_rule import path_names_secret
     from opendaisugi.secret_rule import names_secret

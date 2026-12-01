@@ -855,7 +855,7 @@ def build_cases() -> list[dict[str, Any]]:
             ],
         )
     )
-    add(wv("agent flag bad value", [ag], shell_rw, flags=("--yes", "--agent", "pi")))
+    add(wv("agent flag bad value", [ag], shell_rw, flags=("--yes", "--agent", "bogus")))
 
     # Agent profiles (mixed trees). A step names a profile; a profile on
     # another wire runs on sprig whatever --agent says, its key on

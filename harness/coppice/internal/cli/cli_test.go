@@ -133,7 +133,7 @@ func TestPaneListNamesAsleepPanesByLabel(t *testing.T) {
 	c := &CLI{Out: &out}
 	at := time.Date(2026, 11, 13, 9, 5, 0, 0, time.Local).Unix()
 	c.printHuman("pane", "list", map[string]any{
-		"panes":  []any{map[string]any{"id": "w1:p62", "kind": "pty", "state": "idle", "source": "manifest", "label": "Rowan"}},
+		"panes":  []any{map[string]any{"id": "w1:p62", "kind": "pty", "state": "idle", "source": "manifest", "label": "Cedar"}},
 		"asleep": []any{map[string]any{"id": "w1:p40", "label": "Larch", "since": float64(at)}},
 	})
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")

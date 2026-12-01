@@ -350,13 +350,13 @@ Extracted from fetched sources but never voted on. Leads for follow-up.
   machine-readable header so a frontend discovers the protocol from the
   running server. Source:
   https://github.com/neovim/neovim/wiki/Remote-UI-architecture
-- Omarchy shell plugins: one long-lived host process, nearly every element a
+- Linux desktop shell plugins: one long-lived host process, nearly every element a
   plugin. First-party and third-party plugins discovered by the same
   mechanism. Enabled state is a plain JSON file: a third-party plugin is on
   when its id appears in `shell.json`; first-party ones are on unless listed
   in `disabledPlugins`. Each plugin has a `manifest.json` with id, kinds, and
-  entry points. The `omarchy.` id namespace is reserved. Source:
-  https://omarchy.org/manual/shell-plugins/
+  entry points. The `shell.` id namespace is reserved. Source:
+  https://wiki.archlinux.org/
 - Git plumbing and porcelain: plumbing has stable, script-chainable output;
   porcelains (git's own, lazygit, magit) are thin clients over it. Source:
   https://git-scm.com/book/en/v2/Git-Internals-Plumbing-and-Porcelain
@@ -402,7 +402,7 @@ No design-quality "worst" is supportable from verified evidence alone.
 - One verb vocabulary for humans and frontends plus an async notification
   stream (tmux control mode).
 - Plugins enabled by listing an id in one JSON file, reserved namespace for
-  built-ins (Omarchy).
+  built-ins (desktop shell).
 
 ## Avoid
 
@@ -499,7 +499,7 @@ phone PWA, the voice bridge, a third party's weekend project. A harness joins
 as one config entry of command plus args (ACP's registration shape). A
 plugin is a manifest with an id, a kind, and an entry point, enabled by
 listing the id in one config file, with the `coppice.` namespace reserved
-(Omarchy's shape). Automation policies such as merge-on-green are plugins,
+(a host-plugin shape). Automation policies such as merge-on-green are plugins,
 not built-ins.
 
 ## Refuted claims

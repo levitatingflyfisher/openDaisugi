@@ -174,26 +174,34 @@ func TestEventOnAnUnknownPaneChangesNothing(t *testing.T) {
 	}
 }
 
-func TestApplyClosesThePeekWhenItsPaneIsGone(t *testing.T) {
+func TestApplyClearsInlineApprovalWhenConversationLeaves(t *testing.T) {
 	var m Model
-	m.Apply([]map[string]any{{"id": "a", "state": "working"}, {"id": "b", "state": "working"}}, 0)
-	m.OpenPeek("text", nil)
-	if m.Peek == nil || m.Peek.Pane != "a" {
-		t.Fatalf("peek = %+v, want a", m.Peek)
+	m.Apply([]map[string]any{
+		{"id": "a", "state": "blocked", "ask": map[string]any{"id": "k1", "tool": "bash", "summary": "rm -rf"}},
+		{"id": "b", "state": "working"},
+	}, 0)
+	m.SelectConversation("a")
+	if m.InlineApproval == nil || m.InlineApproval.Pane != "a" {
+		t.Fatalf("InlineApproval = %+v, want a", m.InlineApproval)
 	}
 	m.Apply([]map[string]any{{"id": "b", "state": "working"}}, 0)
-	if m.Peek != nil {
-		t.Fatalf("peek still open on a pane that is gone: %+v", m.Peek)
+	if m.InlineApproval != nil {
+		t.Fatalf("InlineApproval still set after pane left: %+v", m.InlineApproval)
 	}
 }
 
-func TestApplyKeepsThePeekWhileItsPaneStays(t *testing.T) {
+func TestApplyKeepsInlineApprovalWhileBlockedConversationStays(t *testing.T) {
 	var m Model
-	m.Apply([]map[string]any{{"id": "a", "state": "working"}}, 0)
-	m.OpenPeek("text", nil)
-	m.Apply([]map[string]any{{"id": "a", "state": "blocked"}, {"id": "b", "state": "working"}}, 0)
-	if m.Peek == nil || m.Peek.Pane != "a" {
-		t.Fatalf("peek = %+v, want a", m.Peek)
+	m.Apply([]map[string]any{
+		{"id": "a", "state": "blocked", "ask": map[string]any{"id": "k1", "tool": "bash", "summary": "ls"}},
+	}, 0)
+	m.SelectConversation("a")
+	m.Apply([]map[string]any{
+		{"id": "a", "state": "blocked", "ask": map[string]any{"id": "k1", "tool": "bash", "summary": "ls"}},
+		{"id": "b", "state": "working"},
+	}, 0)
+	if m.InlineApproval == nil || m.InlineApproval.Pane != "a" {
+		t.Fatalf("InlineApproval = %+v, want a", m.InlineApproval)
 	}
 }
 

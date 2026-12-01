@@ -49,10 +49,10 @@ func writeExec(t *testing.T, path, body string) {
 func TestStewardSendInboxAndLedger(t *testing.T) {
 	h := newStewardHome(t)
 	st := "--state=" + h.state
-	if code, out, errs := h.run(t, "", "send", st, "--from", "rowan", "--request-id", "r-1", "Shipped", "1a2b3c4."); code != 0 || out != "queued 1\n" {
+	if code, out, errs := h.run(t, "", "send", st, "--from", "worker", "--request-id", "r-1", "Shipped", "1a2b3c4."); code != 0 || out != "queued 1\n" {
 		t.Fatalf("send: %d %q %q", code, out, errs)
 	}
-	if code, out, _ := h.run(t, "", "send", st, "--from", "rowan", "--request-id", "r-1", "again"); code != 0 || out != "duplicate 1\n" {
+	if code, out, _ := h.run(t, "", "send", st, "--from", "worker", "--request-id", "r-1", "again"); code != 0 || out != "duplicate 1\n" {
 		t.Fatalf("resend: %d %q", code, out)
 	}
 	file := filepath.Join(h.home, "report.md")
@@ -62,7 +62,7 @@ func TestStewardSendInboxAndLedger(t *testing.T) {
 	}
 	for _, bad := range [][]string{
 		{"send", st, "hello"},                                   // no --from
-		{"send", st, "--from", "Rowan", "hello"},                // not a name
+		{"send", st, "--from", "Worker", "hello"},               // not a name
 		{"send", st, "--from", "alder"},                         // no text
 		{"send", st, "--from", "alder", "--file", file, "text"}, // both
 		{"send", st, "--from", "alder", "--source", "steward", "x"},
@@ -73,7 +73,7 @@ func TestStewardSendInboxAndLedger(t *testing.T) {
 		}
 	}
 	code, out, _ := h.run(t, "", "inbox", st)
-	if code != 0 || !strings.Contains(out, "1  queued   lead   rowan") || !strings.Contains(out, "2  queued   timer  alder") ||
+	if code != 0 || !strings.Contains(out, "1  queued   lead   worker") || !strings.Contains(out, "2  queued   timer  alder") ||
 		!strings.Contains(out, "a long report") {
 		t.Fatalf("inbox: %d\n%s", code, out)
 	}
@@ -99,11 +99,11 @@ func TestStewardRunOnceEndToEnd(t *testing.T) {
 	h := newStewardHome(t)
 	st := "--state=" + h.state
 	// A real call needs a workspace and an envelope.
-	h.run(t, "", "send", st, "--from", "rowan", "Shipped 1a2b3c4.")
+	h.run(t, "", "send", st, "--from", "worker", "Shipped 1a2b3c4.")
 	if code, _, errs := h.run(t, "", "run-once", st); code != 2 || !strings.Contains(errs, "workspace") {
 		t.Fatalf("no workspace: %d %q", code, errs)
 	}
-	block := "```json\n" + `{"replies": [{"to": "rowan", "text": "Thanks; logged."}], "ledger": [{"op": "open", "title": "epub fix", "lead": "rowan", "refs": ["1a2b3c4"]}], "notes": ["rowan shipped the epub fix"], "summary": "logged rowan's epub fix 1a2b3c4"}` + "\n```"
+	block := "```json\n" + `{"replies": [{"to": "worker", "text": "Thanks; logged."}], "ledger": [{"op": "open", "title": "epub fix", "lead": "worker", "refs": ["1a2b3c4"]}], "notes": ["worker shipped the epub fix"], "summary": "logged worker's epub fix 1a2b3c4"}` + "\n```"
 	result, _ := json.Marshal(map[string]any{"type": "result", "is_error": false, "result": "Done.\n" + block,
 		"usage": map[string]int{"input_tokens": 30, "output_tokens": 10}})
 	os.WriteFile(filepath.Join(h.home, "result.json"), result, 0o600)
@@ -113,11 +113,11 @@ func TestStewardRunOnceEndToEnd(t *testing.T) {
 	os.WriteFile(env, []byte("id: steward\ngenerated_by: test\ntask: the steward\npermissions:\n  shell: false\n  file_read:\n  - "+h.ws+"/**\n"+
 		"  mcp_allowlist: [pando/zoom, pando/date]\n"), 0o600)
 	cfg, _ := json.Marshal(map[string]any{"workspace": h.ws, "envelope": env, "tools": []string{"Read"},
-		"panes": map[string]string{"rowan": "Rowan (Trefoil)"}})
+		"panes": map[string]string{"worker": "Worker (Trefoil)"}})
 	os.WriteFile(filepath.Join(h.state, "config.json"), cfg, 0o600)
 
 	code, out, errs := h.run(t, "", "run-once", st)
-	if code != 0 || !strings.Contains(out, "event 1 from rowan: done") {
+	if code != 0 || !strings.Contains(out, "event 1 from worker: done") {
 		t.Fatalf("run-once: %d %q %q", code, out, errs)
 	}
 	prompt, _ := os.ReadFile(filepath.Join(h.home, "prompt"))
@@ -125,13 +125,13 @@ func TestStewardRunOnceEndToEnd(t *testing.T) {
 		t.Fatalf("prompt:\n%s", prompt)
 	}
 	args, _ := os.ReadFile(filepath.Join(h.home, "coppice.args"))
-	if string(args) != "pane\nsend-text\nRowan (Trefoil)\nFrom the steward (event 1): Thanks; logged.\n" {
+	if string(args) != "pane\nsend-text\nWorker (Trefoil)\nFrom the steward (event 1): Thanks; logged.\n" {
 		t.Fatalf("coppice args %q", args)
 	}
-	if code, out, _ = h.run(t, "", "ledger", st); code != 0 || !strings.Contains(out, "th-1 [open] lead=rowan") || !strings.Contains(out, "refs: 1a2b3c4") {
+	if code, out, _ = h.run(t, "", "ledger", st); code != 0 || !strings.Contains(out, "th-1 [open] lead=worker") || !strings.Contains(out, "refs: 1a2b3c4") {
 		t.Fatalf("ledger: %q", out)
 	}
-	if _, err := os.Stat(filepath.Join(h.state, "outbox", "rowan", "1-0.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(h.state, "outbox", "worker", "1-0.md")); err != nil {
 		t.Fatal(err)
 	}
 	c, err := pando.OpenReadOnly(filepath.Join(h.data, "pando", "work"))
@@ -139,7 +139,7 @@ func TestStewardRunOnceEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if m, err := c.Message(0); err != nil || m.Line != "logged rowan's epub fix 1a2b3c4" {
+	if m, err := c.Message(0); err != nil || m.Line != "logged worker's epub fix 1a2b3c4" {
 		t.Fatalf("pando: %+v %v", m, err)
 	}
 	// The inbox is empty now: run-once says so and exits 0.
@@ -219,34 +219,51 @@ func TestStewardShadowDraftsWithNoTools(t *testing.T) {
 
 // Harness-agnostic + WardenOff: run-once with --harness agy --warden-mode off
 // works without claude on PATH, without an envelope, and without Warden hooks.
-func TestStewardRunOnceAgyWardenOffWithoutEnvelope(t *testing.T) {
+// agy is switched off for the steward: nobody watches its turn. The event
+// stays queued and agy is not started.
+func TestStewardRunOnceDoesNotStartAgy(t *testing.T) {
 	h := newStewardHome(t)
 	st := "--state=" + h.state
-	if code, _, errs := h.run(t, "", "send", st, "--from", "rowan", "Shipped 9a8b7c6."); code != 0 {
+	if code, _, errs := h.run(t, "", "send", st, "--from", "worker", "Shipped 9a8b7c6."); code != 0 {
 		t.Fatalf("send: %d %q", code, errs)
 	}
-	block := "```json\n" + `{"replies": [{"to": "rowan", "text": "Logged."}], "ledger": [{"op": "open", "title": "harness upgrade", "lead": "rowan", "refs": ["9a8b7c6"]}], "notes": ["agy ran with warden off"], "summary": "logged rowan's 9a8b7c6 via agy"}` + "\n```"
-	result, _ := json.Marshal(map[string]any{"result": "Done.\n" + block,
-		"usage": map[string]int{"input_tokens": 20, "output_tokens": 9}})
-	os.WriteFile(filepath.Join(h.home, "agy.json"), result, 0o600)
-	writeExec(t, filepath.Join(h.bin, "agy"), "printf '%s\\n' \"$@\" > "+filepath.Join(h.home, "agy.args")+
-		"\ncat "+filepath.Join(h.home, "agy.json")+"\n")
+	started := filepath.Join(h.home, "agy.started")
+	writeExec(t, filepath.Join(h.bin, "agy"), ": > "+started+"\n")
+	code, out, errs := h.run(t, "", "run-once", st, "--harness", "agy", "--warden-mode", "off")
+	if code == 0 || !strings.Contains(out+errs, pando.AgyHeldReason) {
+		t.Fatalf("run-once agy: %d %q %q", code, out, errs)
+	}
+	if _, err := os.Stat(started); !os.IsNotExist(err) {
+		t.Fatalf("agy was started: %v", err)
+	}
+}
+
+func TestStewardRunOnceCodexWardenOffWithoutEnvelope(t *testing.T) {
+	h := newStewardHome(t)
+	st := "--state=" + h.state
+	if code, _, errs := h.run(t, "", "send", st, "--from", "worker", "Shipped 9a8b7c6."); code != 0 {
+		t.Fatalf("send: %d %q", code, errs)
+	}
+	block := "```json\n" + `{"replies": [{"to": "worker", "text": "Logged."}], "ledger": [{"op": "open", "title": "harness upgrade", "lead": "worker", "refs": ["9a8b7c6"]}], "notes": ["codex ran with warden off"], "summary": "logged worker's 9a8b7c6 via codex"}` + "\n```"
+	os.WriteFile(filepath.Join(h.home, "codex.txt"), []byte("Done.\n"+block), 0o600)
+	writeExec(t, filepath.Join(h.bin, "codex"), "printf '%s\\n' \"$@\" > "+filepath.Join(h.home, "codex.args")+
+		"\ncat "+filepath.Join(h.home, "codex.txt")+"\n")
 	writeExec(t, filepath.Join(h.bin, "coppice"), "printf '%s\\n' \"$@\" > "+filepath.Join(h.home, "coppice.args")+"\n")
 
 	// No config.json, no envelope, no claude binary on PATH.
-	code, out, errs := h.run(t, "", "run-once", st, "--harness", "agy", "--warden-mode", "off")
-	if code != 0 || !strings.Contains(out, "event 1 from rowan: done") {
-		t.Fatalf("run-once agy off: %d %q %q", code, out, errs)
+	code, out, errs := h.run(t, "", "run-once", st, "--harness", "codex", "--warden-mode", "off")
+	if code != 0 || !strings.Contains(out, "event 1 from worker: done") {
+		t.Fatalf("run-once codex off: %d %q %q", code, out, errs)
 	}
-	rawArgs, _ := os.ReadFile(filepath.Join(h.home, "agy.args"))
+	rawArgs, _ := os.ReadFile(filepath.Join(h.home, "codex.args"))
 	args := string(rawArgs)
-	if !strings.Contains(args, "--mode\nauto\n--output-format\njson\n--print=") {
-		t.Fatalf("unexpected agy argv:\n%s", args)
+	if !strings.HasPrefix(args, "exec\n--skip-git-repo-check\n") {
+		t.Fatalf("unexpected codex argv:\n%s", args)
 	}
 	if strings.Contains(args, "--settings") || strings.Contains(args, "--model") {
-		t.Fatalf("agy warden-mode=off leaked --settings or --model:\n%s", args)
+		t.Fatalf("codex warden-mode=off leaked --settings or --model:\n%s", args)
 	}
-	if code, out, _ = h.run(t, "", "ledger", st); code != 0 || !strings.Contains(out, "th-1 [open] lead=rowan") {
+	if code, out, _ = h.run(t, "", "ledger", st); code != 0 || !strings.Contains(out, "th-1 [open] lead=worker") {
 		t.Fatalf("ledger: %q", out)
 	}
 }
@@ -306,30 +323,28 @@ func TestStewardBranchFlagAndConfigIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Fake agy harness that returns a valid write-back block.
-	block := "```json\n" + `{"replies": [], "ledger": [], "notes": [], "summary": "omi-cli-summary-42"}` + "\n```"
-	result, _ := json.Marshal(map[string]any{"result": "Done.\n" + block,
-		"usage": map[string]int{"input_tokens": 15, "output_tokens": 8}})
-	os.WriteFile(filepath.Join(h.home, "agy.json"), result, 0o600)
-	writeExec(t, filepath.Join(h.bin, "agy"), "printf '%s\\n' \"$@\" > "+filepath.Join(h.home, "agy.args")+
-		"\ncat "+filepath.Join(h.home, "agy.json")+"\n")
+	// Fake codex harness that returns a valid write-back block.
+	block := "```json\n" + `{"replies": [], "ledger": [], "notes": [], "summary": "buyer-cli-summary-42"}` + "\n```"
+	os.WriteFile(filepath.Join(h.home, "codex.txt"), []byte("Done.\n"+block), 0o600)
+	writeExec(t, filepath.Join(h.bin, "codex"), "printf '%s\\n' \"$@\" > "+filepath.Join(h.home, "codex.args")+
+		"\ncat "+filepath.Join(h.home, "codex.txt")+"\n")
 
 	// Invalid --branch is refused.
-	if code, _, errs = h.run(t, "", "run-once", st, "--harness", "agy", "--warden-mode", "off", "--branch", "../escape"); code != 2 || !strings.Contains(errs, "--branch") {
+	if code, _, errs = h.run(t, "", "run-once", st, "--harness", "codex", "--warden-mode", "off", "--branch", "../escape"); code != 2 || !strings.Contains(errs, "--branch") {
 		t.Fatalf("invalid --branch: %d %q", code, errs)
 	}
 
-	// Queue one event and run with --branch omi.
-	if code, _, errs = h.run(t, "", "send", st, "--from", "omi", "Sync branch state."); code != 0 {
+	// Queue one event and run with --branch buyer.
+	if code, _, errs = h.run(t, "", "send", st, "--from", "buyer", "Sync branch state."); code != 0 {
 		t.Fatalf("send: %d %q", code, errs)
 	}
-	code, out, errs = h.run(t, "", "run-once", st, "--harness", "agy", "--warden-mode", "off", "--branch", "omi")
-	if code != 0 || !strings.Contains(out, "event 1 from omi: done") {
-		t.Fatalf("run-once --branch omi: %d %q %q", code, out, errs)
+	code, out, errs = h.run(t, "", "run-once", st, "--harness", "codex", "--warden-mode", "off", "--branch", "buyer")
+	if code != 0 || !strings.Contains(out, "event 1 from buyer: done") {
+		t.Fatalf("run-once --branch buyer: %d %q %q", code, out, errs)
 	}
 
-	// Verify branches/omi got the summary and root work stayed untouched.
-	omiDir := filepath.Join(rootDir, pando.BranchesDir, "omi")
+	// Verify branches/buyer got the summary and root work stayed untouched.
+	omiDir := filepath.Join(rootDir, pando.BranchesDir, "buyer")
 	if !pando.IsBranch(omiDir) {
 		t.Fatalf("expected valid branch at %s", omiDir)
 	}
@@ -338,8 +353,8 @@ func TestStewardBranchFlagAndConfigIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer omiChat.Close()
-	if m, err := omiChat.Message(0); err != nil || !strings.Contains(m.Line, "omi-cli-summary-42") {
-		t.Fatalf("omi branch msg 0: %+v %v", m, err)
+	if m, err := omiChat.Message(0); err != nil || !strings.Contains(m.Line, "buyer-cli-summary-42") {
+		t.Fatalf("buyer branch msg 0: %+v %v", m, err)
 	}
 	rootChat, err := pando.OpenReadOnly(rootDir)
 	if err != nil {

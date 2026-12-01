@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "name": "daisugi-kaggle-hooks",
+  "fail_closed": true,
+  "hooks": {
+    "pre_tool": [
+      {
+        "id": "kaggle_frozen_eval_guard",
+        "match_tools": ["write", "edit", "Write", "Edit", "bash", "Bash", "patch"],
+        "command": [
+          "python3",
+          "scripts/kaggle_hook.py",
+          "verify-freeze",
+          "--from-stdin"
+        ],
+        "timeout_ms": 2500,
+        "deny_exit_code": 2
+      }
+    ]
+  }
+}

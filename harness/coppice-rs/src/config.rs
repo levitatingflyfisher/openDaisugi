@@ -165,7 +165,17 @@ pub struct Steward {
     /// start with ~/, and sit outside the coppice config, state and data
     /// dirs, which the fence treats as secrets.
     pub dir: String,
+    /// Harness table for the floor's steward when floor.steward passes none.
+    pub harness: String,
+    /// Harness table for long-running leads when spawn passes none.
+    pub lead_harness: String,
 }
+
+/// Deterministic fallback order when [harness.*] tables are configured without
+/// a default or [steward] harness.
+pub const PREFERRED_HARNESSES: [&str; 7] = [
+    "sprig", "claude", "codex", "opencode", "gemini", "hermes", "pi",
+];
 
 /// The steward's one mode.
 pub const STEWARD_PANE: &str = "pane";
@@ -177,9 +187,64 @@ pub struct StewardSettings {
     pub store: String,
     /// The steward's working dir, ~ expanded; empty means the default.
     pub dir: String,
+    /// [steward] harness when set.
+    pub harness: String,
+    /// [steward] lead_harness when set.
+    pub lead_harness: String,
 }
 
 impl Config {
+    /// First configured harness with a non-empty command, checking
+    /// PREFERRED_HARNESSES first and then remaining keys in sorted order. It
+    /// never returns agy, under any name: agy is switched off wherever nobody
+    /// named it for the job. An explicit setting may still name it.
+    pub fn first_configured_harness(&self) -> Option<String> {
+        let usable = |name: &str, command: &str| {
+            !command.is_empty() && name != "agy" && command.trim().rsplit('/').next() != Some("agy")
+        };
+        for name in PREFERRED_HARNESSES {
+            if self.harness.get(name).is_some_and(|h| usable(name, &h.command)) {
+                return Some(name.to_string());
+            }
+        }
+        self.harness
+            .iter()
+            .find(|(k, h)| usable(k, &h.command))
+            .map(|(k, _)| k.clone())
+    }
+
+    /// Resolves the steward harness: override -> [steward] harness -> default ->
+    /// first configured harness.
+    pub fn steward_harness(&self, override_h: &str) -> Option<String> {
+        let o = override_h.trim();
+        if !o.is_empty() {
+            return Some(o.to_string());
+        }
+        let sh = self.steward.harness.trim();
+        if !sh.is_empty() {
+            return Some(sh.to_string());
+        }
+        let d = self.default.trim();
+        if !d.is_empty() {
+            return Some(d.to_string());
+        }
+        self.first_configured_harness()
+    }
+
+    /// Resolves the lead harness: override -> [steward] lead_harness ->
+    /// [steward] harness -> default -> first configured harness.
+    pub fn lead_harness(&self, override_h: &str) -> Option<String> {
+        let o = override_h.trim();
+        if !o.is_empty() {
+            return Some(o.to_string());
+        }
+        let lh = self.steward.lead_harness.trim();
+        if !lh.is_empty() {
+            return Some(lh.to_string());
+        }
+        self.steward_harness("")
+    }
+
     /// Reads the [steward] table. A value that is not allowed is an error
     /// that names the key and the file.
     pub fn steward_settings(&self) -> Result<StewardSettings, String> {
@@ -188,6 +253,8 @@ impl Config {
         let mut s = StewardSettings {
             store: pando::store::DEFAULT_STORE.into(),
             dir: String::new(),
+            harness: f.harness.trim().to_string(),
+            lead_harness: f.lead_harness.trim().to_string(),
         };
         if !f.dir.is_empty() {
             let mut d = f.dir.clone();
@@ -948,6 +1015,12 @@ pub fn encode(c: &Config) -> String {
         if !f.dir.is_empty() {
             e.key_eq(key.len(), "dir", &Elem::Str(&f.dir));
         }
+        if !f.harness.is_empty() {
+            e.key_eq(key.len(), "harness", &Elem::Str(&f.harness));
+        }
+        if !f.lead_harness.is_empty() {
+            e.key_eq(key.len(), "lead_harness", &Elem::Str(&f.lead_harness));
+        }
     }
     e.out
 }
@@ -1238,6 +1311,7 @@ mod tests {
             StewardSettings {
                 store: "work".into(),
                 dir: String::new(),
+                ..Default::default()
             }
         );
     }
@@ -1342,6 +1416,7 @@ mod tests {
             StewardSettings {
                 store: "work".into(),
                 dir: "/srv/steward".into(),
+                ..Default::default()
             }
         );
         // A save keeps the table, in the layout Go writes.
@@ -1349,6 +1424,44 @@ mod tests {
             encode(&c),
             "default = \"\"\n\n[steward]\n  mode = \"pane\"\n  dir = \"/srv/steward\"\n"
         );
+    }
+
+    #[test]
+    fn steward_and_lead_harness_resolution() {
+        let c = parse(concat!(
+            "default = \"codex\"\n",
+            "[steward]\n",
+            "harness = \"opencode\"\n",
+            "lead_harness = \"sprig\"\n",
+            "[harness.codex]\ncommand = \"codex\"\n",
+            "[harness.opencode]\ncommand = \"opencode\"\n",
+            "[harness.sprig]\ncommand = \"sprig\"\n",
+        ))
+        .unwrap();
+        let st = c.steward_settings().unwrap();
+        assert_eq!(st.harness, "opencode");
+        assert_eq!(st.lead_harness, "sprig");
+        assert_eq!(c.steward_harness("").as_deref(), Some("opencode"));
+        assert_eq!(c.steward_harness("gemini").as_deref(), Some("gemini"));
+        assert_eq!(c.lead_harness("").as_deref(), Some("sprig"));
+        assert_eq!(c.lead_harness("agy").as_deref(), Some("agy"));
+
+        let c_fallback = parse(concat!(
+            "[harness.pi]\ncommand = \"pi\"\n",
+            "[harness.codex]\ncommand = \"codex\"\n",
+            "[harness.hermes]\ncommand = \"hermes\"\n",
+        ))
+        .unwrap();
+        assert_eq!(c_fallback.first_configured_harness().as_deref(), Some("codex"));
+        assert_eq!(c_fallback.lead_harness("").as_deref(), Some("codex"));
+
+        // agy is never picked for a job nobody named it for.
+        let agys = "[harness.agy]\ncommand = \"agy\"\n[harness.codex]\ncommand = \"/opt/bin/agy\"\n";
+        assert_eq!(parse(agys).unwrap().lead_harness(""), None);
+        let with_zeta = format!("{agys}[harness.zeta]\ncommand = \"zeta\"\n");
+        assert_eq!(parse(&with_zeta).unwrap().steward_harness("").as_deref(), Some("zeta"));
+        let named = format!("default = \"agy\"\n{with_zeta}");
+        assert_eq!(parse(&named).unwrap().lead_harness("").as_deref(), Some("agy"));
     }
 
     #[test]
@@ -1371,6 +1484,7 @@ mod tests {
             StewardSettings {
                 store: "work".into(),
                 dir: String::new(),
+                ..Default::default()
             }
         );
     }

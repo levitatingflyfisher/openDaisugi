@@ -69,6 +69,18 @@ const helpAll = "" +
 	"    pathways scrub-prompts    Take prompt text out of an old journal and...\n" +
 	"    pathways show             Show a compiled pathway in detail.\n" +
 	"    pathways stats            Summarize stored pathways (count, total hits).\n" +
+	"  willow                Willow BFT hash-graph CRDT rooms for multi-human and...\n" +
+	"    willow init             Create a local Willow CRDT room directory...\n" +
+	"    willow invite           Build a copy-pasteable willow:// invite URI and...\n" +
+	"    willow join             Join a Willow room from an invite URI, save its...\n" +
+	"    willow log              Print room events in deterministic causal order.\n" +
+	"    willow mcp              Run an opt-in stdio JSON-RPC 2.0 MCP server...\n" +
+	"    willow post             Append an immutable content-addressed event to a...\n" +
+	"    willow serve            Run a zero-dependency in-memory persistent HTTP...\n" +
+	"    willow show             Print the complete verbatim text (or full JSON)...\n" +
+	"    willow status           Show Willow room digest, heads, event counts, and...\n" +
+	"    willow sync             Sync a Willow room over Git, SSH, a shared...\n" +
+	"    willow view             Render a bounded room view (default <= 32 KiB)...\n" +
 	"\n" +
 	"Settings:\n" +
 	"  config                Show every setting as daisugi will use it, and where each...\n" +
@@ -156,6 +168,18 @@ const helpAll = "" +
 	"    release keygen           Generate an ed25519 release-signing keypair.\n" +
 	"    release sign             Build a SHA-256 manifest over ARTIFACTS and sign it.\n" +
 	"    release verify           Verify a release: trusted signature AND intact...\n" +
+	"  room                 (hidden)  Willow BFT hash-graph CRDT rooms for multi-human and...\n" +
+	"    room init             Create a local Willow CRDT room directory...\n" +
+	"    room invite           Build a copy-pasteable willow:// invite URI and...\n" +
+	"    room join             Join a Willow room from an invite URI, save its...\n" +
+	"    room log              Print room events in deterministic causal order.\n" +
+	"    room mcp              Run an opt-in stdio JSON-RPC 2.0 MCP server...\n" +
+	"    room post             Append an immutable content-addressed event to a...\n" +
+	"    room serve            Run a zero-dependency in-memory persistent HTTP...\n" +
+	"    room show             Print the complete verbatim text (or full JSON)...\n" +
+	"    room status           Show Willow room digest, heads, event counts, and...\n" +
+	"    room sync             Sync a Willow room over Git, SSH, a shared...\n" +
+	"    room view             Render a bounded room view (default <= 32 KiB)...\n" +
 	"  route                (hidden)  Recommend the cheapest viable model/tier for a task.\n" +
 	"  run                  (hidden)  Execute PLAN against ENVELOPE under runtime supervision.\n" +
 	"  setup                (hidden)  Moved: `daisugi setup` is now `daisugi tiers setup` (same...\n" +

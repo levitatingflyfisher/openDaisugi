@@ -363,8 +363,8 @@ func TestAMissingEnvelopeRefusesTheSpawnWithOneLine(t *testing.T) {
 
 func TestAnUnknownProjectIsRefusedWithTheList(t *testing.T) {
 	w := newWorkServer(t)
-	_, err := w.toolSpawn("glean", "job", "", "")
-	if err == nil || !strings.Contains(err.Error(), `"glean" is not one of the operator's projects. They are: trefoil`) {
+	_, err := w.toolSpawn("billing", "job", "", "")
+	if err == nil || !strings.Contains(err.Error(), `"billing" is not one of the operator's projects. They are: trefoil`) {
 		t.Fatalf("err = %v", err)
 	}
 	if _, err := w.toolSpawn("trefoil", "  ", "", ""); err == nil {
@@ -636,7 +636,7 @@ func TestAProjectUnderCodeIsKnown(t *testing.T) {
 	w := newWorkServer(t)
 	armWarden(t, w.Server)
 	home, _ := os.UserHomeDir()
-	dir := filepath.Join(home, "code", "lilt")
+	dir := filepath.Join(home, "code", "notes")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -644,10 +644,10 @@ func TestAProjectUnderCodeIsKnown(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("FAKE_TREE_STATUS", `{"status":"ran","session":"s1","answer":"ok","reasons":[]}`)
-	if _, err := w.toolSpawn("lilt", "job", "", ""); err != nil {
+	if _, err := w.toolSpawn("notes", "job", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(envelopeDir(), "lilt.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(envelopeDir(), "notes.json")); err != nil {
 		t.Fatal(err)
 	}
 }

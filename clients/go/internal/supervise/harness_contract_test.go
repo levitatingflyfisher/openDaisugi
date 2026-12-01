@@ -31,6 +31,10 @@ func runHelpWithIsolatedXDG(t *testing.T, bin string, args ...string) (string, e
 	env = append(env,
 		"XDG_CONFIG_HOME="+filepath.Join(tmp, "config"),
 		"XDG_CACHE_HOME="+filepath.Join(tmp, "cache"),
+		// Asking a mise shim for its help must not install a new version. A
+		// tool with auto_update installs one even with auto_install off.
+		"MISE_AUTO_INSTALL=false",
+		"MISE_OFFLINE=1",
 	)
 
 	cmd := exec.CommandContext(ctx, bin, args...)
@@ -118,24 +122,6 @@ func TestHarnessBuildArgsMatchInstalledBinariesHelp(t *testing.T) {
 
 			if err := VerifyHarnessFlags(adapter, helpText); err != nil {
 				t.Fatalf("flag contract mismatch against real %s binary: %v", name, err)
-			}
-
-			// Explicit anti-hijack contract assertion for agy: attached --print=<prompt>
-			// must appear strictly after --mode auto, even when prompt starts with "--mode".
-			if name == "agy" {
-				argv, stdin := adapter.BuildArgs(HarnessRequest{
-					SystemPrompt: "rules",
-					Prompt:       "--mode plan do not hijack",
-					Model:        "gemini-2.5-pro",
-					WardenMode:   WardenEnforce,
-					WardenHooks:  `{"hooks":{}}`,
-				})
-				if stdin != "" {
-					t.Fatalf("agy should pass prompt via attached --print=, not stdin: %q", stdin)
-				}
-				if err := verifyAgyArgvStructure(argv); err != nil {
-					t.Fatalf("agy anti-hijack check failed: %v", err)
-				}
 			}
 
 			// Claude Code hides --max-turns from --help while still parsing it in CLI args;

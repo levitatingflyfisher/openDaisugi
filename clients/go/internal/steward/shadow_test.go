@@ -29,7 +29,7 @@ func syntheticTranscript(t *testing.T) string {
 				"usage":   map[string]int{"input_tokens": in, "output_tokens": out, "cache_read_input_tokens": 1000}}})
 	}
 	lines := []string{
-		user("u1", "<cross-session-message from=\"uds:/run/x.sock\" from-name=\"Rowan (Trefoil)\">\nShipped 1a2b3c4, the epub fix.\n</cross-session-message>\n\nThis came from another Claude session"),
+		user("u1", "<cross-session-message from=\"uds:/run/x.sock\" from-name=\"Worker (Trefoil)\">\nShipped 1a2b3c4, the epub fix.\n</cross-session-message>\n\nThis came from another Claude session"),
 		asst("a1", "m1", "Checking the ledger.", 10, 5),
 		user("u2", []any{map[string]any{"type": "tool_result", "content": "ok"}}),
 		asst("a2", "m1", "Noted 1a2b3c4. Next: the audio.", 10, 5), // same message id: usage counted once
@@ -61,7 +61,7 @@ func TestParseTranscriptFindsCrossSessionMessages(t *testing.T) {
 		t.Fatalf("%d messages: %+v", len(msgs), msgs)
 	}
 	m := msgs[0]
-	if m.Sender != "rowan-trefoil" || m.Body != "Shipped 1a2b3c4, the epub fix." || m.RequestID != "shadow:u1:0" ||
+	if m.Sender != "worker-trefoil" || m.Body != "Shipped 1a2b3c4, the epub fix." || m.RequestID != "shadow:u1:0" ||
 		m.Reply != "Checking the ledger.\nNoted 1a2b3c4. Next: the audio." || m.ReplyTokens != 1015 {
 		t.Fatalf("message 0: %+v", m)
 	}
@@ -95,7 +95,7 @@ func TestL13ShadowSendsNothing(t *testing.T) {
 	}
 	// Again, for real, with a limit of 2: two calls, drafts, nothing sent or added.
 	m.answers = []fakeAnswer{
-		{text: block(`{"replies": [{"to": "rowan-trefoil", "text": "Thanks."}, {"to": "owner", "text": "Epub shipped."}], "ledger": [], "notes": [], "summary": "epub"}`)},
+		{text: block(`{"replies": [{"to": "worker-trefoil", "text": "Thanks."}, {"to": "owner", "text": "Epub shipped."}], "ledger": [], "notes": [], "summary": "epub"}`)},
 		{text: block(`{"replies": [{"to": "uds-run-y-sock", "text": "No."}], "ledger": [], "notes": [], "summary": "card"}`)},
 	}
 	o.Dry, o.Limit = false, 2

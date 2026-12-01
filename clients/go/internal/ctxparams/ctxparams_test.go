@@ -24,7 +24,7 @@ func ctxFor(ws, lead string) map[string]string {
 }
 
 func TestWholeSegmentsLongestFirst(t *testing.T) {
-	ctx := ctxFor(home+"/code/alpha", "tenjin")
+	ctx := ctxFor(home+"/code/alpha", "planner")
 	for in, want := range map[string]string{
 		home + "/code/alpha/reports/x.md":                   "{workspace}/reports/x.md",
 		home + "/notes/x.md":                                "{home}/notes/x.md",
@@ -39,18 +39,18 @@ func TestWholeSegmentsLongestFirst(t *testing.T) {
 }
 
 func TestAValueThatIsNotAWholeSegmentIsNeverLifted(t *testing.T) {
-	ctx := ctxFor(home+"/code/alpha", "tenjin")
+	ctx := ctxFor(home+"/code/alpha", "planner")
 	for _, c := range []struct{ text, name string }{
 		{home + "/code/alphabet/x.md", "{workspace}"},
 		{"/srv" + home + "/code/alpha/x", "{workspace}"},
 		{home + "x/y", "{home}"},
 		{home + "/code/alpha.bak/x", "{workspace}"},
-		{"reports/tenjinx-night.md", "{lead}"},
-		{"reports/xtenjin.md", "{lead}"},
+		{"reports/plannerx-night.md", "{lead}"},
+		{"reports/xplanner.md", "{lead}"},
 		{"reports/night-2026-11-145.md", "{date}"},
 		{"reports/night-2026-11-13.md", "{date}"},
-		{"echo tenjin 2026-11-14", "{lead}"},
-		{"echo tenjin 2026-11-14", "{date}"},
+		{"echo planner 2026-11-14", "{lead}"},
+		{"echo planner 2026-11-14", "{date}"},
 	} {
 		if got := LiftText(c.text, ctx); strings.Contains(got, c.name) {
 			t.Errorf("%q lifted %s: %q", c.text, c.name, got)
@@ -69,11 +69,11 @@ func TestAValueThatIsNotAWholeSegmentIsNeverLifted(t *testing.T) {
 }
 
 func TestANamePartIsLiftedAndTheRestLeftAlone(t *testing.T) {
-	ctx := ctxFor(home+"/code/alpha", "tenjin")
+	ctx := ctxFor(home+"/code/alpha", "planner")
 	for in, want := range map[string]string{
-		home + "/code/alpha/reports/tenjin-night-2026-11-14.md": "{workspace}/reports/{lead}-night-{date}.md",
-		"scratch/reports/tenjin_2026-11-14.md":                  "scratch/reports/{lead}_{date}.md",
-		"notes/alpha/tenjin/x.md":                               "notes/{venture}/{lead}/x.md",
+		home + "/code/alpha/reports/planner-night-2026-11-14.md": "{workspace}/reports/{lead}-night-{date}.md",
+		"scratch/reports/planner_2026-11-14.md":                  "scratch/reports/{lead}_{date}.md",
+		"notes/alpha/planner/x.md":                               "notes/{venture}/{lead}/x.md",
 	} {
 		if got := LiftText(in, ctx); got != want {
 			t.Errorf("%q: got %q want %q", in, got, want)
@@ -94,13 +94,13 @@ func TestTheSessionContext(t *testing.T) {
 	if err := os.Symlink(ws, link); err != nil {
 		t.Fatal(err)
 	}
-	got := SessionContext(link, home+"/.claude/projects/-home-u-code-trellis/s1.jsonl", home, "tenjin")
-	want := map[string]string{"home": home, "workspace": ws, "lead": "tenjin",
-		"lead_memory_dir": home + "/.claude/projects/-home-u-code-trellis"}
+	got := SessionContext(link, home+"/.claude/projects/-home-u-code-payments/s1.jsonl", home, "planner")
+	want := map[string]string{"home": home, "workspace": ws, "lead": "planner",
+		"lead_memory_dir": home + "/.claude/projects/-home-u-code-payments"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%v", got)
 	}
-	if v := SessionContext(home+"/code/Trellis/lib/x", nil, home, "")["venture"]; v != "Trellis" {
+	if v := SessionContext(home+"/code/Payments/lib/x", nil, home, "")["venture"]; v != "Payments" {
 		t.Fatalf("venture %q", v)
 	}
 	odd := SessionContext("/", "/elsewhere/s1.jsonl", home, "two words/../x")

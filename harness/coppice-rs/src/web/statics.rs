@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn the_page_is_carried_and_the_tests_are_not() {
         assert!(file("index.html").is_some());
-        assert!(file("app.js").is_some());
+        assert!(file("core/shell.js").is_some());
         assert!(file("icons/icon-192.png").is_some());
         assert!(files().iter().all(|(p, _)| !p
             .split('/')

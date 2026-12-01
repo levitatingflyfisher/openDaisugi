@@ -173,7 +173,7 @@ func (m *fakeMemory) Add(act, line string) error {
 
 func block(body string) string { return "Done.\n\n```json\n" + body + "\n```\n" }
 
-const okBlock = `{"replies": [{"to": "rowan", "text": "Go ahead."}], "ledger": [], "notes": [], "summary": "told rowan to go ahead"}`
+const okBlock = `{"replies": [{"to": "worker", "text": "Go ahead."}], "ledger": [], "notes": [], "summary": "told worker to go ahead"}`
 
 func newRunner(s *Store, m *fakeModel) (*Runner, *fakeDeliverer, *fakeMemory) {
 	d := &fakeDeliverer{}

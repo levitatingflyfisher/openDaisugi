@@ -52,7 +52,7 @@ func ParsePointer(task string) (sessionID string, n int, ok bool) {
 
 // TranscriptOK is hook.transcript_ok: the transcript at path with its
 // links resolved, when it may be read for sessionID: a plain session id,
-// and O42's gate (pando.ClaudeTranscript: under <home>/.claude/projects,
+// and O42's check (pando.ClaudeTranscript: under <home>/.claude/projects,
 // named <sessionID>.jsonl, a regular file within the size cap).
 func TranscriptOK(home, path, sessionID string) (string, bool) {
 	if !sessionIDRe.MatchString(sessionID) || sessionID == "." || sessionID == ".." {
@@ -64,7 +64,7 @@ func TranscriptOK(home, path, sessionID string) (string, bool) {
 // ResolvePointer is hook.resolve_pointer: the prompt a pointer names, read
 // from its session's transcript under <home>/.claude/projects; ok is false
 // when it does not resolve. Only a local tend calls it, and keeps the text
-// in memory. The first transcript of the session that passes the gate
+// in memory. The first transcript of the session that passes the check
 // decides, in path order.
 func ResolvePointer(home, task string) (string, bool) {
 	text, _, ok := ResolvePointerProject(home, task)

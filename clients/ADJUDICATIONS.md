@@ -218,7 +218,7 @@ while the chain is intact:
 
 **HONEST LIMIT — this rule is still a leaky over-approximation, proven
 irreducible with real evidence, not merely imprecise at the margins.**
-Direct oracle probing found a case (`e30a93242e2d8867`, a Porch-APK-unzip
+Direct oracle probing found a case (`e30a93242e2d8867`, a Clientapp-APK-unzip
 transcript) where a letter-substituted MINIMAL REPRO of its exact T/(gap)/R
 shape reliably fires under the live oracle, while the real, longer script
 with the identical abstracted structure does NOT fire. This means
@@ -513,7 +513,7 @@ separator and reported the fuller, correct head list — it never
 newly agree with. Spot-checked three commands recognizable from the old
 bucket by content, re-fetched fresh from the regenerated corpus's parsed
 JSON (not hand-retyped, to rule out transcription error) —
-`310f48f3073fdbac` (the same Sundial flutter-test transcript this entry's
+`310f48f3073fdbac` (the same Clockapp flutter-test transcript this entry's
 original write-up bisected as `03410d0fc920f364`), `5be4aea55225f77b`,
 and `73fbafb2360b80a9` — and all three are **still mismatches** against
 the current client build: client `ok=true` with the fuller head list,
@@ -1956,8 +1956,8 @@ stand-in `mise`.
 Status: in force.
 Retires when: does not retire.
 
-**IN-5 (ruling, no oracle case): on Omarchy the hook names the stub.**
-Omarchy runs agents through a stub in `~/.local/bin` that execs `mise x
+**IN-5 (ruling, no oracle case): with a mise wrapper the hook names the stub.**
+Some setups run agents through a stub in `~/.local/bin` that execs `mise x
 <tool> -- <bin>`, not through mise's shims. So the order is: mise's shim
 as in IN-1; else a script named `daisugi` in `$XDG_BIN_HOME` (first) or
 `~/.local/bin`, in a directory on PATH, holding a `mise x <tool> --
@@ -3757,6 +3757,19 @@ ANTHROPIC_AUTH_TOKEN is set`. An empty `ANTHROPIC_API_KEY` counts as unset
 (litellm sent no header for it). Chat completions: the call's key, else,
 for `openai/` only, a non-empty `OPENAI_API_KEY`, sent as `authorization:
 Bearer <key>`; else no credential header. Ollama gets only the call's key.
+
+A key from the environment goes only where it was meant to go. With a base
+URL from the call (a profile or a config), it goes to the provider's own
+host over https and to no other. With a base URL from the environment, the
+same provider's key goes along, over https or to a loopback host. The host
+is compared whole, and an address with a user name or an odd character
+gets no key. A held key stops a Messages call with `<NAME> is not sent to
+<host>: set key_env or api_key for that host`. A chat or Gemini call goes
+out with no key, since a local server may need none, and a 401 or 403 then
+carries that sentence. `ANTHROPIC_AUTH_TOKEN` follows the same rule.
+auto-tend puts a config's address in `OPENAI_API_BASE` for its own run and
+sets `OPENDAISUGI_OPENAI_BASE_FROM_CONFIG` beside it: that address is treated
+as one from the call.
 
 Status: in force.
 Retires when: does not retire.
@@ -6089,7 +6102,7 @@ Retires when: does not retire.
 
 ## 2026-09-30: `daisugi rank` and the review queue (RK-10)
 
-The design is `docs/plans/2026-09-24-omarchy/design-ranking.md`. These rulings
+The design is `docs/plans/archive/design-ranking.md`. These rulings
 fix what the oracle (`src/opendaisugi/rank.py`) does, so Go and Rust can
 follow them as a spec.
 
@@ -6440,7 +6453,7 @@ Retires when: the case disagrees again with the full output kept (the compare pr
 
 ## 2026-09-30: the delegation tree, steps 1 to 3 (edge_ok, the deadline, the tree ledger)
 
-The design is `docs/plans/2026-09-24-omarchy/design-delegation-tree.md`.
+The design is `docs/plans/archive/design-delegation-tree.md`.
 The owner adopted every recommendation in its open questions (AT-1 to
 AT-7 below). These rulings fix what the oracle (`src/opendaisugi/tree.py`,
 `tree_rule.py`) does, so Go (`internal/tree`) and Rust (`src/tree.rs`)
@@ -7563,7 +7576,7 @@ shape the voice bridge runs it (overtaken by VO-16).
 ## 2026-10-01: stage I, coppice in Rust, slice 1 (the server core)
 
 `harness/coppice-rs` is the Rust coppice; the map and its six slices are
-in `docs/plans/2026-09-24-omarchy/plan-coppice-rust.md`. Slice 1 is the
+in `docs/plans/archive/plan-coppice-rust.md`. Slice 1 is the
 wire codec in both framings, the socket, the start lock and the uid
 check, roles by SO_PEERCRED and the process tree, hello, the guard,
 notes, `agent.allow` and `agent.deny` over the gate's ask files, the
@@ -8829,7 +8842,7 @@ Retires when: does not retire.
 ## 2026-10-02: full parity, the model-asking checks and named definitions
 
 The inventory of what a Go or Rust user still needed Python for is in
-`docs/plans/2026-09-24-omarchy/plan-part2-ports.md` ("Full parity").
+`docs/plans/archive/plan-part2-ports.md` ("Full parity").
 New cases: 32 k2 (`run llm_check *`, `run alias *`, `run postcondition
 expr *`, `orch llm_check *`, `orch alias *`; two cases the ports refused
 before now answered), 10 k3 (`mcp step llm_check
@@ -10029,7 +10042,7 @@ names that differ in case`, `port not a number`, `no_proxy bad port`.
 Status: in force.
 Retires when: httpx's URL parser changes.
 
-## 2026-10-08: the Omarchy and AUR packages (prepared, not published)
+## 2026-10-08: the Arch and AUR packages (prepared, not published)
 
 **PK-R-15 (ruling): `daisugi` is the Go build, and DAISUGI_PORT hands
 `install` to another port.** The owner's ruling of 2026-10-07: the
@@ -16356,3 +16369,157 @@ adds `SPRIG_CLAUDE_TIMEOUT_S` and `SPRIG_AGY_TIMEOUT_S` (`0` removes the per-tur
 cap), and accepts `mcp__*` tool names inside `json` fences and bare JSON calls.
 Rust sprig is frozen and lists only `claude-code, anthropic, openai` on an
 unknown `--wire` flag.
+
+## 2026-12-01: the awk and environment gaps (EA-1)
+
+**EA-1 (ruling, Python and Go; debt, Rust): a name set with no `=` word, and
+awk scripts that run code.** The af79c651 security review found two gaps
+that Python and Go now close. A dangerous name counts when it is set with no
+`=` word: a bare name after `export` or `declare`, an operand of `read`,
+`mapfile`, `readarray` or `getopts`, `printf -v NAME`, and `${NAME:=value}`
+or `${NAME=value}`. `GIT_DIR`, `GIT_COMMON_DIR` and `GIT_CONFIG` join the
+list. awk refuses a `-f` or `-i` script that is missing or not a regular
+file, and any `@name` in a program (`@include`, gawk's indirect call
+`@f()`). The 22 cases tagged `env-awk-gap` in `warden_cases.py` (19 hostile,
+3 benign) hold the verdicts. Rust is frozen and has none of this:
+`clients/rust/src/verify.rs` still admits these lines, so a Rust compare
+disagrees on the hostile cases. The debt is open until the Rust port is
+built and compared again, which waits for the box's free disk.
+
+Status: in force; the Rust half is open debt.
+Retires when: the Rust verify.rs takes the same rules and its compare shows
+no disagreement on the `env-awk-gap` cases, or the Rust port is retired.
+
+## 2026-12-01: a persona narrows the warden (PE-1)
+
+**PE-1 (ruling, Python and Go; debt, Rust): `warden check --narrow PATH`.**
+The steward's ruling: a persona's `warden-envelope.json` is enforced, and a
+persona can only narrow the run's envelope, never widen it. After the full
+decision, a call that is not already denied is checked again with
+`evaluate_call` against the envelope at PATH; a deny there replaces the
+first decision, and its reason starts `persona envelope: `. A file at PATH
+that is missing, not a regular file (a symlink or a folder), over 1 MiB,
+not JSON or not an envelope denies every call, with fixed words, so the
+twins agree. A persona deny is hard in every mode, as a standing rule
+is: `sprig --persona` runs under the installed mode, audit by default,
+and a persona that only logged would narrow nothing. The decision keeps
+the warden's mode, so the logs say which mode ran. No private-file check
+applies to PATH, since changing the file can only deny more, but the
+folder that holds it is protected as the warden's own state is, wherever
+it lives: a run cannot write, move or delete the envelope that narrows
+it. A disarmed warden skips the narrowing with everything else; disarm is
+the operator's kill switch, and the security review accepted this.
+sprig passes `--narrow` for `--persona` with an envelope, and
+`--warden-narrow` for a child, which `tree run --narrow` hands down at
+every depth. A narrowed run refuses
+`--warden=off`. The cases tagged `narrow` in `warden_cases.py` hold the
+verdicts. Rust is frozen and has no `--narrow` flag, so a Rust compare
+fails those cases on usage. The debt is open until the Rust port is built
+and compared again.
+
+Status: in force; the Rust half is open debt.
+
+## December 2026: Wave 5 Go sprig additions and frozen Rust sprig-rs parity rulings (SP-R-8, SP-R-9)
+
+**SP-R-8 (ruling, Go; frozen gap, Rust): Wave 5 native Gemini wire, multimodal attachments, lazy skills, deterministic hooks, dry-run, and wire-aware context ceiling in `harness/sprig`.**
+Go `harness/sprig` adds the Wave 5 post-`agy` native Gemini stack:
+- `--wire gemini` and `--route gemini` (`model_gemini.go`, targeting `v1beta/models/{model}:generateContent` and `:streamGenerateContent?alt=sse`, default model `gemini-4-neon`).
+- `--thinking-level low|medium|high|xhigh` (default `high`, scrubbing `thought:true` parts and accounting `thought_tokens` in usage).
+- `--cached-content REF` and `--stream` (SSE streaming).
+- `--dry-run` (`dryrun_gemini.go`: deterministic in-process fake Gemini wire, zero API key and zero network, default `context_ceiling = 1000000`).
+- `--attach` / `--attach-b64 <mime>:<b64>` inline multimodal attachments with fail-closed validation.
+- `--skill-dir` / `--skills-dir` (`skills_lazy.go`: frontmatter-only index with on-demand `load_skill` tool).
+- `--hooks-config PATH` (`hooks_runner.go`: deterministic `pre_tool` and `post_tool` hook runner failing closed with exit 2 on schema error or hook denial).
+- Wire/model-aware `--max-context-tokens` (`context_ceiling.go`: `1,000,000` on `gemini-4-neon`, `180,000` on 200k Anthropic) and optional `--soft-compact-tokens` advisory rotation threshold.
+- Expanded `--json` output carrying integer `turns` and `model_turns`, plus `wire`, `thinking_level`, `dry_run`, `warden`, `trace`, and optional `hook_receipts` / `soft_compact_tokens`.
+- Both `sprig` (`cli.go:458`) and `sprig-mcp` (`cmd/sprig-mcp/main.go:24`) default the warden ON (`enforce` / `DaisugiWarden`, fail-closed; `--warden=off` or `--warden=false` opts out and is refused under `--warden-narrow` or a persona envelope).
+
+`harness/sprig-rs` is frozen at commit `7ee916b8` (2026-11-23) per `AGENTS.md` and carries none of these flags or wires: passing any Wave 5 flag to `sprig-rs` exits `2` (`unknown wire "gemini"` or unknown flag). `clients/sprig_compare.py` Go-vs-Rust comparisons apply only to the shared pre-Wave-5 baseline unless `sprig-rs` is explicitly unfrozen.
+
+Status: in force; the Rust half is a frozen gap.
+Retires when: `harness/sprig-rs` is unfrozen and implements the Wave 5 Gemini wire, flags, and `--json` schema, or `harness/sprig-rs` is retired.
+
+**SP-R-9 (ruling, Go; frozen gap, Rust): Pre-Wave-5 Dec 2026 Go sprig defaults vs frozen `harness/sprig-rs` (`7ee916b8`).**
+Between 2026-11-23 (`7ee916b8`) and Wave 5, Go `harness/sprig` landed several behavioral updates that frozen `harness/sprig-rs` does not carry, producing known baseline disagreements in `clients/sprig_compare.py` (228 non-security diffs across 354 cases audited December 2026):
+- Default backend routing: Go defaults to `--route auto`, while frozen `sprig-rs` defaults to `claude-code`.
+- Help and usage exit codes: Go `--help` exits `0` with grouped help (`sprig help advanced`), and missing-task invocations exit `2`; frozen `sprig-rs` exits `2` on `--help` and `1` on missing task.
+- Session hygiene and safety: Go defaults `--resume` to `~/.local/state/sprig/sessions`, validates session IDs fail-closed against traversal/raw bytes, enforces OriginGuard, passes `--strict-mcp-config` with a neutral working directory on `claude -p`, and records `backend`, `baseUrl`, and `model` in session headers.
+- Note: Any API-key redaction leak on custom `--base-url` is a Go security bug (never an excused divergence) and must hold 0 leaks in `clients/sprig_compare.py`.
+
+Status: in force; the Rust half is a frozen gap.
+Retires when: `harness/sprig-rs` is unfrozen and updated to match Go `harness/sprig`, or `harness/sprig-rs` is retired.
+
+## December 2026: a line one program hands to another (HL-1)
+
+**HL-1 (ruling, Python and Go; debt, Rust): the rules read a handed line by
+position.** The rules that look for an owner's verb, a harness started with
+its checks off, or a search above a secret opened a payload only for the
+programs on a list. Behind any other program, our own `allotment run` and
+`fence` among them, the line after `bash -c` was data. Now:
+
+- a shell is found wherever it stands among the words of a command, and the
+  line after its `-c` is read as a line (`owner_rule.handed`);
+- the words after `allotment run` and `fence` are read as a command by the
+  search rule (`owner_rule.wrapped_lines`), and the words of `coppice pane
+  run` as a line;
+- a heredoc, a here-string and what `echo` or `printf` prints are read as
+  lines when a command here runs its input (`shell_decompose.shell_feeds`).
+  The secret-file rule reads them too.
+
+Two readings that refused plain work are gone. `allotment run` with a word
+known only when the line runs is no longer taken for `daisugi run`. The
+harness rule reads the line with the data it writes cut out, as the standing
+rules do, a `.` counts only where it starts a command, and a harness named
+only in text that no command runs is no launch.
+
+Not read, by ruling: a program given to an interpreter on its input
+(`python3 - <<EOF`), a file the line writes and then runs, an alias, a
+variable that holds a line, and a tool's own command option (`git rebase
+--exec`). The sandbox is the answer to those. A heredoc that writes a script
+which moves a harness's config folder, beside a line that runs the script,
+was refused before and is not now; the same script made by a Write call
+never was.
+
+The cases tagged `handed` in `warden_cases.py` hold the verdicts. Rust is
+frozen and has none of this, so a Rust compare disagrees on them.
+
+Status: in force; the Rust half is open debt.
+
+## December 2026: the Rust daisugi is not offered (RX-1)
+
+**RX-1 (ruling, the board): the Rust `daisugi` is not installed, released
+or packaged.** Rust is frozen, and its warden checks an older set of rules.
+On the 4,443 shared warden cases it allows 184 calls that Python denies
+(HL-1, EA-1, PE-1 and the awk and policy rules are not in it). A port must
+never be looser than the oracle, so until the Rust warden is brought level,
+nobody is offered it:
+
+- `scripts/install.sh` with `DAISUGI_PORT=rust` stops with the cargo
+  command to build it by hand, as `COPPICE_PORT=rust` and `SPRIG_PORT=rust`
+  do;
+- `scripts/release.sh` has no `--rust` and builds no Rust tarball;
+- the AUR packages install no `daisugi-rs` or `daisugi-warden-rs`;
+- `daisugi install` with `DAISUGI_PORT=rust` refuses in Python and Go, with
+  exit 2, even when a `daisugi-rs` is beside it, and changes nothing.
+
+The Rust source stays, and every compare script still runs it. Its own
+`DAISUGI_PORT` code is frozen and still names `rust`; it is never installed,
+so no install reaches it. Bringing the Rust warden level (porting every
+missing rule) is a later choice for the owner.
+
+The cases: `tests/test_install_sh.py`, `tests/test_aur_packages.py`,
+`tests/test_port.py`, and `TestPortHop` and `TestInstallHandsOverToDaisugiPort`
+in Go.
+
+Status: in force.
+
+## December 2026: multi-harness `--agent` list in Go (WV-R-12)
+
+**WV-R-12 (ruling, Go): Go `weave`/`run`/`orchestrate` accept pluggable
+harnesses (`supervise.SupportedHarnesses`), while Python accepts `claude`
+and `sprig`.** Both reject unknown agent names (`--agent bogus`) with exit 2
+and zero tree changes. The `weave agent flag bad value` case tests `bogus`,
+and `k2_cases.normalize` normalizes the `choose from [...]` list in that
+error line so both ports agree on the refusal.
+
+Status: in force.

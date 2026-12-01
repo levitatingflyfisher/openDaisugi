@@ -125,6 +125,9 @@ def _stable_keys(requests: list[Any]) -> list[Any]:
     return out
 
 
+PANDO_STEP = "pando: skipped: no profile is set (daisugi pando profile NAME)\n"
+
+
 def compare(
     case: dict[str, Any], got: dict[str, Any], before: dict[str, Any]
 ) -> tuple[str, list[str]]:
@@ -151,8 +154,13 @@ def compare(
         potion_tolerance(expect["tree"], got["tree"], problems)
     if got["exit"] != expect["exit"]:
         problems.append(f"exit {expect['exit']} vs {got['exit']}")
-    if got["stdout"] != expect["stdout"]:
-        problems += ["stdout: " + d for d in diff(expect["stdout"], got["stdout"])]
+    stdout = got["stdout"]
+    if case["argv"][:2] == ["hook", "auto-tend"]:
+        # The night's Pando step is in the binary only. A scratch home has no
+        # pando profile, so the step says this one line and does nothing.
+        stdout = stdout.replace(PANDO_STEP, "", 1)
+    if stdout != expect["stdout"]:
+        problems += ["stdout: " + d for d in diff(expect["stdout"], stdout)]
     problems += stderr_problems(expect, got)
     if got["tree"] != expect["tree"]:
         problems += ["tree: " + d for d in diff(expect["tree"], got["tree"])]
@@ -491,4 +499,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from scratchlock import scratch_lock
+
+    with scratch_lock(SCRATCH):
+        raise SystemExit(main())

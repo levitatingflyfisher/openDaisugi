@@ -128,6 +128,18 @@ pub fn main(args: Vec<OsString>, prefix: &[&str]) -> ! {
             return fenced_with_watch(&args, &stdin);
         }
         let trace = std::env::var_os("DAISUGI_WARDEN_TRACE").filter(|t| !t.is_empty());
+        let allow_rx1 = std::env::var("DAISUGI_RUST_ALLOW_RX1")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        if trace.is_none() && !allow_rx1 {
+            // RX-1 fail-closed guard: frozen Rust warden lacks HL-1, EA-1, PE-1,
+            // awk, and policy rules. Refuse live hook execution instead of
+            // silently failing open unless explicitly run for offline comparison.
+            return warden::backstop_deny(
+                &args,
+                "Rust daisugi-warden is frozen under RX-1 and refuses live hooks to prevent fail-open verdicts; use Go or Python daisugi-warden, or set DAISUGI_RUST_ALLOW_RX1=1 for offline comparison",
+            );
+        }
         let (res, how) = run_child(&args, prefix, &stdin);
         if let Some(t) = &trace {
             write_trace(t, how, &res.why, res.exit);

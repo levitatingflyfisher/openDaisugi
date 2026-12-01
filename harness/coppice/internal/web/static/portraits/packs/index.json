@@ -1,0 +1,27 @@
+{
+  "version": 2,
+  "default_pack": "software-factory",
+  "packs": [
+    {
+      "id": "software-factory",
+      "name": "Software Factory",
+      "description": "Autonomous engineering pack inspired by modern software factories: planning, implementation, verification, systems performance, security auditing, and release operations.",
+      "count": 6,
+      "manifest": "portraits/packs/software-factory/manifest.json"
+    },
+    {
+      "id": "research-lab",
+      "name": "Research Lab",
+      "description": "First-principles autonomous research pack inspired by autoresearch loops: hypothesis design, bench testing, quantitative analysis, primary-source scouting, and adversarial review.",
+      "count": 5,
+      "manifest": "portraits/packs/research-lab/manifest.json"
+    },
+    {
+      "id": "craft-studio",
+      "name": "Craft Studio",
+      "description": "Independent calm-craft workshop pack: visual design direction, plain-prose editing, product strategy, honest growth economics, and daily operations stewardship.",
+      "count": 5,
+      "manifest": "portraits/packs/craft-studio/manifest.json"
+    }
+  ]
+}

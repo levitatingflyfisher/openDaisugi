@@ -665,6 +665,7 @@ def normalize(seen: dict, root: Path, port: int, other: int = 0) -> dict:
         lambda m: m.group(0) if "{PORT}" in m.group(0) else "127.0.0.1:{DEAD}",
         text,
     )
+    text = re.sub(r"cmd-[0-9a-f]{16}", "cmd-{CMD}", text)
     data = json.loads(text)
     ids: dict[str, str] = {}
 

@@ -339,3 +339,172 @@ def test_both_opted_in_still_subsumes_on_a_narrower_allowlist():
     outer = _decomp_env(["git", "ls"], decompose=True)
     inner = _decomp_env(["git"], decompose=True)
     assert envelope_subsumes(outer, inner).holds
+
+
+def test_non_shell_envelopes_still_enforce_outer_invariants():
+    """Regression for KINK-03 (C42): shell=False must not vacuously satisfy outer invariants."""
+    no_secret = Invariant(
+        type="no_secret_token",
+        description="Must never reference secret paths",
+        expr={"op": "not_matches", "path": "command", "regex": "secret"},
+        enforce=True,
+    )
+    outer = Envelope(
+        generated_by="t",
+        task="outer non-shell with invariant",
+        permissions=Permission(file_read=["/work/**"], file_write=["/work/**"], shell=False),
+        invariants=[no_secret],
+    )
+    inner_missing = Envelope(
+        generated_by="t",
+        task="inner non-shell missing invariant",
+        permissions=Permission(file_read=["/work/**"], file_write=["/work/**"], shell=False),
+        invariants=[],
+    )
+    res_missing = envelope_subsumes(outer, inner_missing, strict=True)
+    assert res_missing.holds is False
+    assert res_missing.counterexample is not None
+    assert res_missing.counterexample.outer_violation == "invariant"
+
+    # Metadata invariant on non-shell envelopes must also be enforced.
+    meta_guard = Invariant(
+        type="wan_egress_denied",
+        description="Deny WAN egress via metadata",
+        expr={"op": "equals", "path": "metadata.wan_egress", "value": "deny"},
+        enforce=True,
+    )
+    outer_meta = Envelope(
+        generated_by="t",
+        task="outer metadata invariant",
+        permissions=Permission(file_read=["/work/**"], file_write=["/work/**"], shell=False),
+        invariants=[meta_guard],
+    )
+    res_meta = envelope_subsumes(outer_meta, inner_missing, strict=True)
+    assert res_meta.holds is False
+    assert res_meta.counterexample is not None
+    assert res_meta.counterexample.outer_violation == "invariant"
+
+    # Carrying the same enforced invariant still holds.
+    inner_same = Envelope(
+        generated_by="t",
+        task="inner non-shell matching invariant",
+        permissions=Permission(file_read=["/work/**"], file_write=["/work/**"], shell=False),
+        invariants=[no_secret],
+    )
+    assert envelope_subsumes(outer, inner_same, strict=True).holds is True
+
+
+def test_patterns_subsume_multi_inner_paths_avoids_z3_disjunction_cliff():
+    """Regression for KINK-01: splitting per inner pattern avoids the Z3 string-disjunction
+    latency cliff (>1,300 ms) while preserving exact soundness and witness reporting."""
+    import time
+
+    from opendaisugi.subsumption import _patterns_subsume
+
+    inner_paths = [
+        "/workspace/papers/qa/power.json",
+        "/workspace/papers/qa/recalc.json",
+    ]
+    for outer_globs in (
+        ["/workspace/papers/qa/**"],
+        ["/workspace/papers/qa/**", "/workspace/data/**"],
+    ):
+        t0 = time.perf_counter()
+        res = _patterns_subsume(inner_paths, outer_globs, label="file_write", timeout_ms=500)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        assert res is None, f"expected subsumption to hold for {outer_globs}, got: {res}"
+        assert elapsed_ms < 200.0, f"expected fast solve (<200 ms), took {elapsed_ms:.1f} ms"
+
+    # Must still reject when any inner path escapes outer globs.
+    bad = _patterns_subsume(
+        [*inner_paths, "/etc/passwd"],
+        ["/workspace/papers/qa/**"],
+        label="file_write",
+        timeout_ms=500,
+    )
+    assert bad is not None and "/etc/passwd" in bad
+
+
+# --- Anti-vacuity guard: UNSAT(inner_admits) must never vacuously subsume ---
+
+
+def test_vacuous_contradictory_inner_invariants_do_not_subsume_shell():
+    """An inner envelope whose invariants contradict its own shell allowlist
+    produces UNSAT(inner_admits). Without an anti-vacuity guard,
+    inner_admits => outer_admits would pass vacuously even when outer has a
+    strict invariant the inner omitted."""
+    outer_guard = Invariant(
+        type="require_prod_tag",
+        description="Require metadata.env == prod",
+        expr={"op": "equals", "path": "metadata.env", "value": "prod"},
+        enforce=True,
+    )
+    inner_contradiction = Invariant(
+        type="impossible_shell_match",
+        description="Requires command to start with git while allowlist only allows echo",
+        expr={"op": "matches", "path": "command", "regex": r"^git "},
+        enforce=True,
+    )
+    outer = _env(["echo"], invariants=[outer_guard])
+    inner = _env(["echo"], invariants=[inner_contradiction])
+    res = envelope_subsumes(outer, inner)
+    assert res.holds is False
+    assert any("vacuous" in r.lower() or "unsatisfiable" in r.lower() for r in res.reasons), (
+        res.reasons
+    )
+
+
+def test_vacuous_contradictory_inner_invariants_do_not_subsume_non_shell():
+    """Contradictory inner invariants on a non-shell envelope must also fail
+    closed rather than vacuously satisfying unrelated outer invariants."""
+    outer_guard = Invariant(
+        type="require_audit_tag",
+        description="Require metadata.audit == on",
+        expr={"op": "equals", "path": "metadata.audit", "value": "on"},
+        enforce=True,
+    )
+    contradiction = Invariant(
+        type="contradictory_meta",
+        description="Impossible metadata value",
+        expr={
+            "op": "and",
+            "children": [
+                {"op": "equals", "path": "metadata.mode", "value": "a"},
+                {"op": "equals", "path": "metadata.mode", "value": "b"},
+            ],
+        },
+        enforce=True,
+    )
+    outer = Envelope(
+        generated_by="t",
+        task="outer non-shell",
+        permissions=Permission(file_read=["/work/**"], shell=False),
+        invariants=[outer_guard],
+    )
+    inner = Envelope(
+        generated_by="t",
+        task="inner non-shell contradictory",
+        permissions=Permission(file_read=["/work/**"], shell=False),
+        invariants=[contradiction],
+    )
+    res = envelope_subsumes(outer, inner)
+    assert res.holds is False
+    assert any("vacuous" in r.lower() or "unsatisfiable" in r.lower() for r in res.reasons), (
+        res.reasons
+    )
+
+
+def test_non_shell_without_invariants_still_subsumes_validly():
+    """Valid shell=False envelopes without contradictions must continue to subsume."""
+    outer = Envelope(
+        generated_by="t",
+        task="outer",
+        permissions=Permission(file_read=["/work/**"], shell=False),
+    )
+    inner = Envelope(
+        generated_by="t",
+        task="inner",
+        permissions=Permission(file_read=["/work/src/**"], shell=False),
+    )
+    res = envelope_subsumes(outer, inner)
+    assert res.holds is True

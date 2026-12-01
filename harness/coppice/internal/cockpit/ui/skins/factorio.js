@@ -6,11 +6,12 @@
    ========================================================================== */
 
 import { escapeHtml } from '../core/bus.js';
+import { renderWillowPavilionStrip } from './rooms.js';
 
 const STAGES = [
   { id: 'backlog', label: 'BACKLOG', sub: 'Input Buffer' },
   { id: 'active', label: 'ACTIVE', sub: 'Assembler Mk.3' },
-  { id: 'qa', label: 'QA / GATES', sub: 'Verify & Sign-Off' },
+  { id: 'qa', label: 'QA / APPROVALS', sub: 'Verify & Sign-Off' },
   { id: 'shipped', label: 'SHIPPED', sub: 'Logistics Silo' },
 ];
 
@@ -48,7 +49,7 @@ export default {
   icon: '⚙',
   description: 'Interactive conveyor belt graph: Backlog -> Active -> QA -> Shipped with bottleneck alerts',
 
-  mount(root, bus) {
+  mount(root, bus, host) {
     let rafId = null;
     let beltPhase = 0;
     let zoom = 1.0;
@@ -70,13 +71,14 @@ export default {
         </div>
 
         <div class="fac-lane-strip" id="fac-lane-strip"></div>
+        <div class="fac-pavilion-dock" id="fac-pavilion-dock"></div>
 
         <div class="fac-main">
           <div class="fac-canvas-col" id="fac-canvas-col">
             <canvas class="fac-canvas" id="fac-canvas"></canvas>
             <div class="fac-legend">
               <span><i class="fac-dot ok"></i>Flowing</span>
-              <span><i class="fac-dot warn"></i>Bottleneck / Gate</span>
+              <span><i class="fac-dot warn"></i>Bottleneck / Approval</span>
               <span><i class="fac-dot paused"></i>Paused Belt</span>
             </div>
           </div>
@@ -87,6 +89,7 @@ export default {
 
     const metricsEl = root.querySelector('#fac-metrics');
     const laneStripEl = root.querySelector('#fac-lane-strip');
+    const pavilionDockEl = root.querySelector('#fac-pavilion-dock');
     const canvasCol = root.querySelector('#fac-canvas-col');
     const canvas = root.querySelector('#fac-canvas');
     const inspectorEl = root.querySelector('#fac-inspector');
@@ -371,11 +374,11 @@ export default {
         drawBeltSegment(colPositions[0] + nodeHalfW, colPositions[1] - asmHalfW, cy, laneH, status, speedMul, isDark);
         drawBeltItems(colPositions[0] + nodeHalfW, colPositions[1] - asmHalfW, cy, (p.stages?.backlog || 1) + 1, accent, status, idx, pinnedSet, p.entities);
 
-        // Belt 2: Active Assembler -> QA Gate
+        // Belt 2: Active Assembler -> QA Approval
         drawBeltSegment(colPositions[1] + asmHalfW, colPositions[2] - nodeHalfW, cy, laneH, status, speedMul, isDark);
         drawBeltItems(colPositions[1] + asmHalfW, colPositions[2] - nodeHalfW, cy, (p.stages?.active || 2), accent, status, idx, pinnedSet, p.entities);
 
-        // Belt 3: QA Gate -> Shipped Silo
+        // Belt 3: QA Approval -> Shipped Silo
         drawBeltSegment(colPositions[2] + nodeHalfW, colPositions[3] - nodeHalfW, cy, laneH, status === 'paused' ? 'paused' : 'flowing', speedMul, isDark);
         drawBeltItems(colPositions[2] + nodeHalfW, colPositions[3] - nodeHalfW, cy, (p.stages?.shipped || 2), '#10b981', status === 'paused' ? 'paused' : 'flowing', idx, pinnedSet, p.entities);
 
@@ -439,7 +442,7 @@ export default {
         ctx.fillStyle = status === 'paused' ? '#f43f5e' : status === 'bottleneck' ? '#f59e0b' : '#22c55e';
         ctx.fill();
 
-        // Stage 3: QA / Owner Gate Inserter
+        // Stage 3: QA / Owner Approval Inserter
         ctx.fillStyle =
           status === 'bottleneck'
             ? isDark
@@ -457,7 +460,7 @@ export default {
         ctx.fillStyle = status === 'bottleneck' ? (isDark ? '#fde68a' : '#92400e') : isDark ? '#cbd5e1' : '#292524';
         ctx.font = `800 ${compact ? 9.5 : 10.5}px ui-monospace, monospace`;
         ctx.textAlign = 'center';
-        ctx.fillText(status === 'bottleneck' ? `GATE:${p.stages?.qa ?? 1}` : `QA:${p.stages?.qa ?? 1}`, colPositions[2], cy + 4);
+        ctx.fillText(status === 'bottleneck' ? `HOLD:${p.stages?.qa ?? 1}` : `QA:${p.stages?.qa ?? 1}`, colPositions[2], cy + 4);
 
         // Stage 4: Shipped Output Silo
         ctx.fillStyle = isDark ? '#122620' : '#dcfce7';
@@ -488,11 +491,18 @@ export default {
       );
       const hermes = (st.observers || []).find((o) => o.name === 'hermes');
       const host = st.host || {};
+      const rooms = st.willowRooms || [];
+      const branchedRooms = rooms.filter((rm) => Array.isArray(rm.heads) && rm.heads.length > 1).length;
 
       metricsEl.innerHTML = `
         <span class="fac-chip"><strong>BELT ITEMS</strong> ${totalItems}</span>
         <span class="fac-chip"><strong>ASSEMBLERS</strong> ${running}/${pillars.length}</span>
         <span class="fac-chip ${bottlenecks > 0 ? 'warn' : 'ok'}"><strong>BOTTLENECKS</strong> ${bottlenecks}</span>
+        ${
+          rooms.length > 0
+            ? `<span class="fac-chip ${branchedRooms > 0 ? 'warn' : 'ok'}"><strong>PAVILIONS</strong> ${rooms.length}${branchedRooms > 0 ? ` (${branchedRooms} branched)` : ''}</span>`
+            : ''
+        }
         <span class="fac-chip hide-sm"><strong>${st.transportMode === 'live' ? 'HOST' : 'REPOS'}</strong> ${
           st.transportMode === 'live'
             ? `ld ${Number(host.load_1 || 0).toFixed(2)} | RAM ${host.mem_used_pct || 0}%`
@@ -572,7 +582,7 @@ export default {
           <div class="fac-stage-kpis">
             <div><small>Backlog</small><strong>${p.stages?.backlog ?? 0}</strong></div>
             <div><small>Active</small><strong>${p.stages?.active ?? 0}</strong></div>
-            <div><small>QA/Gate</small><strong>${p.stages?.qa ?? 0}</strong></div>
+            <div><small>QA/Approval</small><strong>${p.stages?.qa ?? 0}</strong></div>
             <div><small>Shipped</small><strong>${p.stages?.shipped ?? 0}</strong></div>
           </div>
           <div class="fac-actions-row">
@@ -678,6 +688,11 @@ export default {
 
     resize();
     renderMetricsAndStrip();
+    renderWillowPavilionStrip(pavilionDockEl, bus, {
+      compact: true,
+      skin: 'factorio',
+      onOpenConsole: () => host?.activate('rooms'),
+    });
     renderInspector();
 
     const loop = () => {
@@ -689,6 +704,11 @@ export default {
     const unsub = bus.subscribe((_state, kind) => {
       if (kind !== 'tick') {
         renderMetricsAndStrip();
+        renderWillowPavilionStrip(pavilionDockEl, bus, {
+          compact: true,
+          skin: 'factorio',
+          onOpenConsole: () => host?.activate('rooms'),
+        });
         renderInspector();
       }
     });

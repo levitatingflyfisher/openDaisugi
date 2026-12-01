@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+
+  <defs>
+    <linearGradient id="goldTop" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#FFF8E8"/>
+      <stop offset="100%" stop-color="#F2DFB6"/>
+    </linearGradient>
+    <linearGradient id="goldMid" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#F1BE5E"/>
+      <stop offset="100%" stop-color="#CE8C2C"/>
+    </linearGradient>
+    <linearGradient id="goldLow" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#E09F3B"/>
+      <stop offset="100%" stop-color="#B56E1C"/>
+    </linearGradient>
+    <linearGradient id="trunkGrad" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#FFF6E2"/>
+      <stop offset="100%" stop-color="#D99E40"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="44%" r="44%">
+      <stop offset="0%" stop-color="#EBB756" stop-opacity="0.24"/>
+      <stop offset="62%" stop-color="#2B674B" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#10241B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+
+  <g transform="translate(512 516) scale(0.89) translate(-512 -512)">
+    <!-- Subtle warm lantern halo behind eaves -->
+    <circle cx="512" cy="462" r="330" fill="url(#halo)"/>
+
+    <!-- Crown finial (Kyoto spire diamond) -->
+    <path d="M512 222 L534 254 L512 272 L490 254 Z" fill="#FFF8E8"/>
+
+    <!-- TIER 1: Upper Cedar Canopy / Pavilion Crown (Warm Cream) -->
+    <path d="
+      M512 268
+      C568 304, 624 324, 686 332
+      C666 368, 622 386, 576 390
+      L512 380
+      L448 390
+      C402 386, 358 368, 338 332
+      C400 324, 456 304, 512 268
+      Z" fill="url(#goldTop)"/>
+
+    <!-- TIER 2: Middle Sweeping Daisugi Eave (Warm Cedar Gold) -->
+    <path d="
+      M512 396
+      C588 422, 662 434, 738 436
+      C718 480, 670 502, 612 506
+      L512 495
+      L412 506
+      C354 502, 306 480, 286 436
+      C362 434, 436 422, 512 396
+      Z" fill="url(#goldMid)"/>
+    <!-- Sunlit cream ridge highlight on Tier 2 -->
+    <path d="
+      M512 396
+      C588 422, 662 434, 738 436
+      C732 448, 722 456, 710 460
+      C642 456, 574 442, 512 418
+      C450 442, 382 456, 314 460
+      C302 456, 292 448, 286 436
+      C362 434, 436 422, 512 396
+      Z" fill="#FFF8E8" fill-opacity="0.32"/>
+
+    <!-- TIER 3: Broad Sheltering Canopy / Pavilion Eave (Deep Amber Cedar) -->
+    <path d="
+      M512 514
+      C600 536, 686 546, 772 544
+      C750 594, 696 618, 628 622
+      L512 610
+      L396 622
+      C328 618, 274 594, 252 544
+      C338 546, 424 536, 512 514
+      Z" fill="url(#goldLow)"/>
+    <!-- Sunlit cream ridge highlight on Tier 3 -->
+    <path d="
+      M512 514
+      C600 536, 686 546, 772 544
+      C766 556, 756 564, 744 568
+      C664 566, 586 554, 512 534
+      C438 554, 360 566, 280 568
+      C268 564, 258 556, 252 544
+      C338 546, 424 536, 512 514
+      Z" fill="#FFF8E8" fill-opacity="0.26"/>
+
+    <!-- DAISUGI VERTICAL SHOOTS / PAVILION PILLARS -->
+    <rect x="488" y="630" width="48" height="106" rx="14" fill="url(#trunkGrad)"/>
+    <rect x="398" y="640" width="36" height="94" rx="12" fill="url(#goldMid)"/>
+    <rect x="590" y="640" width="36" height="94" rx="12" fill="url(#goldMid)"/>
+
+    <!-- SCULPTED DAISUGI MOTHER-BASE / KYOTO TERRACE PLINTH -->
+    <path d="
+      M326 742
+      C386 724, 448 716, 512 716
+      C576 716, 638 724, 698 742
+      C688 766, 662 778, 624 778
+      L400 778
+      C362 778, 336 766, 326 742
+      Z" fill="url(#goldTop)"/>
+    <!-- Subtle warm cedar base bevel -->
+    <path d="
+      M348 760
+      C400 748, 456 744, 512 744
+      C568 744, 624 748, 676 760
+      C664 772, 646 778, 624 778
+      L400 778
+      C378 778, 360 772, 348 760
+      Z" fill="#D59A3D"/>
+  </g>
+
+</svg>

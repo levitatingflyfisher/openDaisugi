@@ -17,7 +17,7 @@ var ctx = context.Background()
 // connection that opens the file after Send returns sees the event.
 func TestL1ASendIsStoredBeforeItIsAcknowledged(t *testing.T) {
 	s, dir := newStore(t)
-	id, dup, err := s.Send(SourceLead, "rowan", "r-1", "ship the epub")
+	id, dup, err := s.Send(SourceLead, "worker", "r-1", "ship the epub")
 	if err != nil || dup {
 		t.Fatalf("send: %v %v", err, dup)
 	}
@@ -27,7 +27,7 @@ func TestL1ASendIsStoredBeforeItIsAcknowledged(t *testing.T) {
 	}
 	defer other.Close()
 	ev, err := other.Event(id)
-	if err != nil || ev.Body != "ship the epub" || ev.Status != StatusQueued || ev.Sender != "rowan" {
+	if err != nil || ev.Body != "ship the epub" || ev.Status != StatusQueued || ev.Sender != "worker" {
 		t.Fatalf("the second connection reads %+v, %v", ev, err)
 	}
 }
@@ -35,11 +35,11 @@ func TestL1ASendIsStoredBeforeItIsAcknowledged(t *testing.T) {
 // L2 (S5): the same request id is never stored twice.
 func TestL2TheSameRequestIDIsStoredOnce(t *testing.T) {
 	s, _ := newStore(t)
-	a, dup, err := s.Send(SourceLead, "rowan", "r-7", "first")
+	a, dup, err := s.Send(SourceLead, "worker", "r-7", "first")
 	if err != nil || dup {
 		t.Fatal(err, dup)
 	}
-	b, dup, err := s.Send(SourceLead, "rowan", "r-7", "first, sent again")
+	b, dup, err := s.Send(SourceLead, "worker", "r-7", "first, sent again")
 	if err != nil || !dup || b != a {
 		t.Fatalf("second send: id %d dup %v err %v, want %d true nil", b, dup, err, a)
 	}
@@ -59,7 +59,7 @@ func TestL2TheSameRequestIDIsStoredOnce(t *testing.T) {
 func TestL3EventsRunOldestFirstOneAtATime(t *testing.T) {
 	s, dir := newStore(t)
 	for _, b := range []string{"alpha body", "beta body", "gamma body"} {
-		send(t, s, "rowan", b)
+		send(t, s, "worker", b)
 	}
 	m := &fakeModel{answers: []fakeAnswer{{text: block(okBlock)}, {text: block(okBlock)}, {text: block(okBlock)}}}
 	r, _, _ := newRunner(s, m)
@@ -91,7 +91,7 @@ func TestL3EventsRunOldestFirstOneAtATime(t *testing.T) {
 // reply sent twice.
 func TestL4ACrashedEventIsPickedUpAgain(t *testing.T) {
 	s, _ := newStore(t)
-	id := send(t, s, "rowan", "crash on me")
+	id := send(t, s, "worker", "crash on me")
 	ev, _ := s.Claim()
 	if ev == nil || ev.ID != id {
 		t.Fatal("no claim")
@@ -144,20 +144,20 @@ func TestL4ACrashedEventIsPickedUpAgain(t *testing.T) {
 func TestL5OneCallAndOneRetryThenTheOwnerIsTold(t *testing.T) {
 	s, _ := newStore(t)
 	// Good at once: one call.
-	send(t, s, "rowan", "good")
+	send(t, s, "worker", "good")
 	m := &fakeModel{answers: []fakeAnswer{{text: block(okBlock)}}}
 	r, _, _ := newRunner(s, m)
 	if out, _ := r.RunOnce(ctx); out.Status != StatusDone || m.calls() != 1 {
 		t.Fatalf("good: %+v, %d calls", out, m.calls())
 	}
 	// Bad, then good: two calls, done.
-	send(t, s, "rowan", "flaky")
+	send(t, s, "worker", "flaky")
 	m.answers = []fakeAnswer{{err: errors.New("timeout")}, {text: block(okBlock)}}
 	if out, _ := r.RunOnce(ctx); out.Status != StatusDone || m.calls() != 3 {
 		t.Fatalf("flaky: %+v, %d calls", out, m.calls())
 	}
 	// Bad twice: failed, and a notice for the owner.
-	bad := send(t, s, "rowan", "doomed")
+	bad := send(t, s, "worker", "doomed")
 	m.answers = []fakeAnswer{{err: errors.New("timeout")}, {err: errors.New("timeout again")}}
 	out, _ := r.RunOnce(ctx)
 	if out.Status != StatusFailed || m.calls() != 5 || !has(out.Reason, "timeout again") {
@@ -249,8 +249,8 @@ func TestL6TheTurnIsNeverOverBudget(t *testing.T) {
 	}
 	// Small: everything fits, nothing is cut.
 	s, _ := newStore(t)
-	seed(t, s, `{"replies": [], "ledger": [{"op": "open", "title": "small", "lead": "rowan", "refs": []}], "notes": ["the epub build is a small note"], "summary": "s"}`)
-	send(t, s, "rowan", "is the epub build done?")
+	seed(t, s, `{"replies": [], "ledger": [{"op": "open", "title": "small", "lead": "worker", "refs": []}], "notes": ["the epub build is a small note"], "summary": "s"}`)
+	send(t, s, "worker", "is the epub build done?")
 	ev, _ := s.Claim()
 	threads, _ := s.Threads(true)
 	notes, _ := s.Notes()
@@ -266,7 +266,7 @@ func TestL6TheTurnIsNeverOverBudget(t *testing.T) {
 func TestL7TheEventAndTheRulesAreNeverCut(t *testing.T) {
 	s, dir := newStore(t)
 	caps := DefaultCaps()
-	if _, _, err := s.Send(SourceLead, "rowan", "", strings.Repeat("b", MaxBody(caps)+1)); !errors.Is(err, ErrTooLong) {
+	if _, _, err := s.Send(SourceLead, "worker", "", strings.Repeat("b", MaxBody(caps)+1)); !errors.Is(err, ErrTooLong) {
 		t.Fatalf("an over-cap body: %v", err)
 	}
 	rules := filepath.Join(dir, "rules.md")
@@ -281,7 +281,7 @@ func TestL7TheEventAndTheRulesAreNeverCut(t *testing.T) {
 		t.Fatalf("an over-cap rules file: %v", err)
 	}
 	body := strings.Repeat("word ", MaxBody(caps)/5)
-	send(t, s, "rowan", body)
+	send(t, s, "worker", body)
 	ev, _ := s.Claim()
 	myRules := strings.Repeat("rule line\n", MaxRules(caps)/10)
 	turn, err := BuildTurn(*ev, myRules, nil, nil, &fakeMemory{view: strings.Repeat("v\n", 1e5)}, 8, caps)
@@ -299,7 +299,7 @@ func TestL8EveryHeldIDReachesTheTurn(t *testing.T) {
 	seed(t, s, fmt.Sprintf(`{"replies": [], "ledger": [{"op": "open", "title": "the old fix", "lead": "larch", "refs": [%q, "cmd-00ff00ff00ff00ff", "board-9238", "\"no card claims at night\""]}],
 		"notes": ["the ruling on drones is in cmd-abcdefabcdef0123"], "summary": "held"}`, full))
 	fill(t, s, rng, 300) // the held rows are the oldest: only their ids bring them in
-	send(t, s, "rowan", `was 4f1c2a9 the fix? see cmd-00ff00ff00ff00ff, board-9238, cmd-abcdefabcdef0123 and the "No card claims at night" rule`)
+	send(t, s, "worker", `was 4f1c2a9 the fix? see cmd-00ff00ff00ff00ff, board-9238, cmd-abcdefabcdef0123 and the "No card claims at night" rule`)
 	ev, _ := s.Claim()
 	threads, _ := s.Threads(true)
 	notes, _ := s.Notes()
@@ -336,7 +336,7 @@ func TestL8EveryHeldIDReachesTheTurn(t *testing.T) {
 		seed(t, s, fmt.Sprintf(`{"replies": [], "ledger": [{"op": "open", "title": "fat", "lead": "larch", "refs": ["c0ffee1", %s]}], "notes": [], "summary": "fat"}`,
 			strings.Join(fat[1:], ", ")))
 	}
-	send(t, s, "rowan", "what is c0ffee1?")
+	send(t, s, "worker", "what is c0ffee1?")
 	ev, _ = s.Claim()
 	threads, _ = s.Threads(true)
 	if _, err := BuildTurn(*ev, DefaultRules, threads, notes, &fakeMemory{}, 8, DefaultCaps()); !errors.Is(err, ErrHeldOverCap) {
@@ -348,13 +348,13 @@ func TestL8EveryHeldIDReachesTheTurn(t *testing.T) {
 // logged with its event id; a failed event changes nothing.
 func TestL9OnlyTheWriteBackChangesTheLedger(t *testing.T) {
 	s, _ := newStore(t)
-	id := send(t, s, "rowan", "open a thread")
-	m := &fakeModel{answers: []fakeAnswer{{text: block(`{"replies": [], "ledger": [{"op": "open", "title": "epub", "lead": "rowan", "next": "build", "refs": ["abc1234"]}], "notes": [], "summary": "opened"}`)}}}
+	id := send(t, s, "worker", "open a thread")
+	m := &fakeModel{answers: []fakeAnswer{{text: block(`{"replies": [], "ledger": [{"op": "open", "title": "epub", "lead": "worker", "next": "build", "refs": ["abc1234"]}], "notes": [], "summary": "opened"}`)}}}
 	r, _, _ := newRunner(s, m)
 	if out, _ := r.RunOnce(ctx); out.Status != StatusDone {
 		t.Fatalf("%+v", out)
 	}
-	id2 := send(t, s, "rowan", "move it on")
+	id2 := send(t, s, "worker", "move it on")
 	m.answers = []fakeAnswer{{text: block(`{"replies": [], "ledger": [{"op": "update", "id": "th-1", "state": "waiting-owner", "refs": ["cmd-0123456789abcdef"]}, {"op": "close", "id": "th-1"}], "notes": [], "summary": "closed"}`)}}
 	if out, _ := r.RunOnce(ctx); out.Status != StatusDone {
 		t.Fatalf("%+v", out)
@@ -368,7 +368,7 @@ func TestL9OnlyTheWriteBackChangesTheLedger(t *testing.T) {
 		t.Fatalf("thread %+v", th[0])
 	}
 	// A block that names a missing thread is invalid twice: nothing changes.
-	send(t, s, "rowan", "bad update")
+	send(t, s, "worker", "bad update")
 	bad := block(`{"replies": [], "ledger": [{"op": "update", "id": "th-9", "next": "x"}], "notes": [], "summary": "x"}`)
 	m.answers = []fakeAnswer{{text: bad}, {text: bad}}
 	if out, _ := r.RunOnce(ctx); out.Status != StatusFailed || !has(out.Reason, "th-9") {
@@ -384,13 +384,13 @@ func TestL9OnlyTheWriteBackChangesTheLedger(t *testing.T) {
 // sent on the first try.
 func TestL10NothingIsSentBeforeTheBlockIsValid(t *testing.T) {
 	s, _ := newStore(t)
-	send(t, s, "rowan", "please answer")
+	send(t, s, "worker", "please answer")
 	m := &fakeModel{answers: []fakeAnswer{
-		{text: "I think we should ship. " + block(`{"replies": [{"to": "rowan", "text": "early"}], "notes": [], "summary": "x"}`)},
+		{text: "I think we should ship. " + block(`{"replies": [{"to": "worker", "text": "early"}], "notes": [], "summary": "x"}`)},
 		{text: block(okBlock)},
 	}}
 	r, d, _ := newRunner(s, m)
-	r.Known = []string{"rowan"} // the third run answers the owner notice of the second, to rowan (L16)
+	r.Known = []string{"worker"} // the third run answers the owner notice of the second, to worker (L16)
 	out, _ := r.RunOnce(ctx)
 	if out.Status != StatusDone || len(d.sent) != 1 || !has(d.sent[0], "Go ahead.") {
 		t.Fatalf("%+v sent %v", out, d.sent)
@@ -399,13 +399,13 @@ func TestL10NothingIsSentBeforeTheBlockIsValid(t *testing.T) {
 		t.Fatalf("the retry did not carry the reason:\n%s", m.prompts[1][len(m.prompts[1])-400:])
 	}
 	// Prose only, twice: nothing sent.
-	send(t, s, "rowan", "again")
+	send(t, s, "worker", "again")
 	m.answers = []fakeAnswer{{text: "no block"}, {text: "still no block"}}
 	if out, _ = r.RunOnce(ctx); out.Status != StatusFailed || len(d.sent) != 1 {
 		t.Fatalf("%+v sent %v", out, d.sent)
 	}
 	// Valid on the first try: one call, sent.
-	send(t, s, "rowan", "third")
+	send(t, s, "worker", "third")
 	m.answers = []fakeAnswer{{text: block(okBlock)}}
 	before := m.calls()
 	if out, _ = r.RunOnce(ctx); out.Status != StatusDone || m.calls() != before+1 || len(d.sent) != 2 {
@@ -424,7 +424,7 @@ func TestL11ANoteOver280BytesIsRefused(t *testing.T) {
 	if _, why := ParseWriteback(block(fmt.Sprintf(`{"replies": [], "ledger": [], "notes": [%q], "summary": "s"}`, long)), s.threadExists); !has(why, "280") {
 		t.Fatalf("281 bytes: %q", why)
 	}
-	send(t, s, "rowan", "note it")
+	send(t, s, "worker", "note it")
 	m := &fakeModel{answers: []fakeAnswer{
 		{text: block(fmt.Sprintf(`{"replies": [], "ledger": [], "notes": [%q], "summary": "s"}`, long))},
 		{text: block(fmt.Sprintf(`{"replies": [], "ledger": [], "notes": [%q], "summary": "s"}`, ok))},
@@ -443,7 +443,7 @@ func TestL11ANoteOver280BytesIsRefused(t *testing.T) {
 // event's request id.
 func TestL12TheSummaryGoesToPandoOnce(t *testing.T) {
 	s, _ := newStore(t)
-	if _, _, err := s.Send(SourceLead, "rowan", "req-12", "x"); err != nil {
+	if _, _, err := s.Send(SourceLead, "worker", "req-12", "x"); err != nil {
 		t.Fatal(err)
 	}
 	m := &fakeModel{answers: []fakeAnswer{{text: block(okBlock)}}}
@@ -451,7 +451,7 @@ func TestL12TheSummaryGoesToPandoOnce(t *testing.T) {
 	if out, _ := r.RunOnce(ctx); out.Status != StatusDone {
 		t.Fatalf("%+v", out)
 	}
-	if mem.nAdds != 1 || mem.adds["steward:req-12"] != "told rowan to go ahead" {
+	if mem.nAdds != 1 || mem.adds["steward:req-12"] != "told worker to go ahead" {
 		t.Fatalf("adds %v", mem.adds)
 	}
 	// A finished event is never finished again.
@@ -496,10 +496,10 @@ func TestL14TheTurnIsTheSameEveryTime(t *testing.T) {
 // written to.
 func TestL16ARepliesGoesOnlyToTheSenderTheOwnerOrAKnownPane(t *testing.T) {
 	s, _ := newStore(t)
-	send(t, s, "rowan", "done with the epub")
+	send(t, s, "worker", "done with the epub")
 	m := &fakeModel{answers: []fakeAnswer{
 		{text: block(`{"replies": [{"to": "fir", "text": "noted"}], "ledger": [], "notes": [], "summary": "x"}`)},
-		{text: block(`{"replies": [{"to": "rowan", "text": "noted"}, {"to": "owner", "text": "rowan is done"}, {"to": "larch", "text": "fyi"}], "ledger": [], "notes": [], "summary": "x"}`)},
+		{text: block(`{"replies": [{"to": "worker", "text": "noted"}, {"to": "owner", "text": "worker is done"}, {"to": "larch", "text": "fyi"}], "ledger": [], "notes": [], "summary": "x"}`)},
 	}}
 	r, d, _ := newRunner(s, m)
 	r.Known = []string{"larch"}
@@ -507,7 +507,7 @@ func TestL16ARepliesGoesOnlyToTheSenderTheOwnerOrAKnownPane(t *testing.T) {
 	if out.Status != StatusDone || len(d.sent) != 3 {
 		t.Fatalf("%+v sent %v", out, d.sent)
 	}
-	if !has(m.prompts[1], `$.replies[0].to: "fir" is not the sender (rowan), the owner, or a known pane`) {
+	if !has(m.prompts[1], `$.replies[0].to: "fir" is not the sender (worker), the owner, or a known pane`) {
 		t.Fatalf("the retry did not carry the reason:\n%s", m.prompts[1][len(m.prompts[1])-400:])
 	}
 }
@@ -519,13 +519,13 @@ func TestL16TheTurnNamesWhoARepliesMayGoTo(t *testing.T) {
 	s, _ := newStore(t)
 	send(t, s, "lead-cedar-f2", "page is up")
 	r, _, _ := newRunner(s, &fakeModel{})
-	r.Known = []string{"larch", "rowan"}
+	r.Known = []string{"larch", "worker"}
 	evs, _ := s.Events(false)
 	turn, err := r.Build(evs[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !has(turn.Text, "Write replies only to: lead-cedar-f2 (the sender), owner, larch, rowan.") {
+	if !has(turn.Text, "Write replies only to: lead-cedar-f2 (the sender), owner, larch, worker.") {
 		t.Fatalf("turn:\n%s", turn.Text)
 	}
 }
@@ -822,7 +822,7 @@ func TestL18AnEventOverItsTokenBudgetIsMarkedAndTheOwnerTold(t *testing.T) {
 // the prompt.
 func TestTheCallCarriesTheSharedPartAsItsSystem(t *testing.T) {
 	s, _ := newStore(t)
-	send(t, s, "rowan", "please answer")
+	send(t, s, "worker", "please answer")
 	m := &fakeModel{answers: []fakeAnswer{{text: "no block"}, {text: block(okBlock)}}}
 	r, _, _ := newRunner(s, m)
 	if out, _ := r.RunOnce(ctx); out.Status != StatusDone {

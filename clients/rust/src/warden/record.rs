@@ -93,6 +93,8 @@ pub struct Record {
     pub command: String,
     pub path: String,
     pub url: String,
+    pub is_web_search: bool,
+    pub allowed_domains: Option<Value>,
     pub mcp_server: String,
     pub mcp_tool: String,
     pub arguments: Object,
@@ -309,20 +311,47 @@ impl Runner {
             }
             "network" => {
                 let d = as_dict(&inp)?;
-                // inp.get("url") or urls[0] or inp.get("query") or ""
-                let mut v = d.value("url").clone();
-                if !v.truthy() {
+                let mut explicit = d.value("url").clone();
+                if !explicit.truthy() {
                     if let Value::List(urls) = d.value("urls") {
                         if let Some(first) = urls.first() {
-                            v = first.clone();
+                            explicit = first.clone();
                         }
                     }
                 }
-                if !v.truthy() {
-                    v = first_truthy(d, &["query"]);
+                if explicit.truthy() {
+                    rec.url = py_str_or_empty(&explicit)?;
+                    rec.obj.set("url", explicit);
+                } else if name == "WebSearch" {
+                    let query = match d.value("query") {
+                        Value::Str(s) => s.trim(),
+                        _ => "",
+                    };
+                    if query.is_empty() {
+                        rec.url = String::new();
+                        rec.obj.set("url", "");
+                    } else if has_explicit_scheme(query) {
+                        rec.url = query.to_string();
+                        rec.obj.set("url", query);
+                    } else {
+                        let synthetic =
+                            format!("https://web-search.invalid/?q={}", percent_encode_query(query));
+                        rec.url = synthetic.clone();
+                        rec.is_web_search = true;
+                        rec.obj.set("url", synthetic);
+                        rec.obj.set("is_web_search", true);
+                        if let Some(ad) = d.get("allowed_domains") {
+                            if !matches!(ad, Value::Null) {
+                                rec.allowed_domains = Some(ad.clone());
+                                rec.obj.set("allowed_domains", ad.clone());
+                            }
+                        }
+                    }
+                } else {
+                    let v = first_truthy(d, &["query"]);
+                    rec.url = py_str_or_empty(&v)?;
+                    rec.obj.set("url", v);
                 }
-                rec.url = py_str_or_empty(&v)?;
-                rec.obj.set("url", v);
             }
             _ => {
                 if name == APPLY_PATCH_TOOL {
@@ -389,6 +418,39 @@ pub fn py_strings(v: &Value, depth: usize, out: &mut Vec<String>) {
         }
         _ => {}
     }
+}
+
+fn has_explicit_scheme(query: &str) -> bool {
+    if let Some((prefix, _)) = query.split_once("://") {
+        let bytes = prefix.as_bytes();
+        if !bytes.is_empty()
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1..]
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+        {
+            return true;
+        }
+    }
+    let lower = query.to_ascii_lowercase();
+    ["file:", "data:", "javascript:", "ftp:", "gopher:", "mailto:"]
+        .iter()
+        .any(|p| lower.starts_with(p))
+}
+
+fn percent_encode_query(s: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(s.len());
+    for &b in s.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0f) as usize] as char);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

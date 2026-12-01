@@ -176,7 +176,7 @@ payload's cwd, and the heredoc body as data. A predicate over <code>writes</code
 about them. §4.2 places the operands of the commands in its tables; it does not place
 these either.</p>
 <h3 id="2-4-dialects-proposed-stage-0-built">2.4 Dialects (Proposed; stage 0 Built)</h3>
-<p><strong>Status.</strong> Proposed (<a href="https://github.com/levitatingflyfisher/openDaisugi/blob/master/docs/plans/2026-09-24-omarchy/design-dialects.md">design-dialects.md</a>).
+<p><strong>Status.</strong> Proposed (design-dialects.md (archived plan)).
 What exists today is the definition store (<code>src/opendaisugi/aliases.py</code>): named,
 parameterized predicates unfolded by <code>resolve()</code> before a check, and the <strong>system
 dialect</strong> of stage 0 below. Permission words, population dialects, envelope-level pins,
@@ -391,7 +391,7 @@ a delegation bounded by <code>E_in</code> cannot exceed <code>E_out</code>.</p>
 </blockquote>
 <h3 id="5-5-delegation-edges-built-for-daisugi-coppice-and-sprig-proposed">5.5 Delegation edges (Built for daisugi; coppice and sprig Proposed)</h3>
 <p>A parent that starts a child agent delegates authority to a second model. The edge
-rule (<a href="https://github.com/levitatingflyfisher/openDaisugi/blob/master/docs/plans/2026-09-24-omarchy/design-delegation-tree.md">design-delegation-tree.md</a>) is:</p>
+rule (design-delegation-tree.md (archived plan)) is:</p>
 <blockquote>
 <p><strong>(Edge rule.)</strong> A child with envelope <code>E_child</code> may start under a parent with
 envelope <code>E_parent</code> only if <code>edge_ok(E_parent, E_child)</code>. A failure, a timeout, or a
@@ -628,7 +628,7 @@ not a file changed by an interpreter, an unknown command or an MCP tool.</li>
 <li><strong>An edge proves containment, not quality</strong> (§5.5).</li>
 <li><strong>Actions, not understanding.</strong> <code>⟦E⟧</code> bounds what a step <em>does</em>, never whether the
 model <em>understood the task</em>. An envelope proves the arm stayed under 5N; it cannot
-prove the model meant the fork and not the knife. Every guarantee here is
+prove the model meant the fork and not the spoon. Every guarantee here is
 additionally conditional on the honesty of the evidence a step reports and on the
 envelope's <code>parent</code>/provenance being independent of the plan's author (§VISION
 invariant 4).</li>

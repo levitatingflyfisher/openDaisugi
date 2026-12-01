@@ -8,6 +8,7 @@ package sprig
 
 import (
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -52,11 +53,18 @@ type Tool interface {
 	Run(input map[string]any) (string, error)
 }
 
+// PartsTool is an optional interface implemented by tools (such as MCP tools)
+// that return multimodal ContentParts alongside text output.
+type PartsTool interface {
+	RunParts(input map[string]any) (string, []ContentPart, error)
+}
+
 // Result is the outcome of attempting a ToolCall through the warden.
 type Result struct {
 	ID      string // echoes the ToolCall's tool_use id
 	Allowed bool
 	Output  string
+	Parts   []ContentPart
 	Reason  string // why it was refused (when !Allowed)
 	Err     error  // a tool that ran but errored
 }
@@ -68,10 +76,25 @@ type Executor struct {
 	warden Warden
 
 	// SessionObserver is a DISTINCT field from Agent.Observer (loop.go's
-	// fleet-supervision OnState interface) — a different interface entirely,
+	// fleet-supervision OnState interface) - a different interface entirely,
 	// SessionObserver, not Observer. Optional: nil means no session tree is
 	// being written, checked before every call.
 	SessionObserver SessionObserver
+
+	// Hooks optionally runs deterministic pre_tool and post_tool hooks
+	// (--hooks-config) in addition to the external Warden.
+	Hooks *HooksRunner
+
+	// WardenDenied records whether the warden (or a fail-closed pre_tool hook)
+	// explicitly denied at least one tool call during this run (distinct from
+	// unknown-tool rejections).
+	WardenDenied     bool
+	WardenDenyReason string
+	WardenChecks     int
+	WardenDenies     int
+	HookReceipts     []HookReceipt
+
+	mu sync.Mutex
 }
 
 func NewExecutor(tools map[string]Tool, warden Warden) *Executor {
@@ -98,8 +121,34 @@ func (e *Executor) Execute(call ToolCall) Result {
 	// A tool with no effect in the world (help) is not the warden's to
 	// judge; it still reaches the session tree below.
 	if u, free := tool.(interface{ Unwardened() bool }); !free || !u.Unwardened() {
+		e.mu.Lock()
+		e.WardenChecks++
+		e.mu.Unlock()
 		if v := e.warden.Check(call); !v.Allow {
+			e.mu.Lock()
+			e.WardenDenied = true
+			e.WardenDenies++
+			e.WardenDenyReason = v.Reason
+			e.mu.Unlock()
 			res := Result{ID: call.ID, Allowed: false, Reason: v.Reason}
+			e.reportVerdictAndResult(call.ID, res, t0)
+			return res
+		}
+	}
+	if e.Hooks != nil {
+		allow, hookReason, recs := e.Hooks.RunPreTool(call)
+		if len(recs) > 0 {
+			e.mu.Lock()
+			e.HookReceipts = append(e.HookReceipts, recs...)
+			e.mu.Unlock()
+		}
+		if !allow {
+			e.mu.Lock()
+			e.WardenDenied = true
+			e.WardenDenies++
+			e.WardenDenyReason = hookReason
+			e.mu.Unlock()
+			res := Result{ID: call.ID, Allowed: false, Reason: hookReason}
 			e.reportVerdictAndResult(call.ID, res, t0)
 			return res
 		}
@@ -107,8 +156,22 @@ func (e *Executor) Execute(call ToolCall) Result {
 	if e.SessionObserver != nil {
 		e.SessionObserver.OnVerdict(call.ID, true, "", time.Since(t0))
 	}
-	out, err := tool.Run(call.Input)
-	res := Result{ID: call.ID, Allowed: true, Output: out, Err: err}
+	var out string
+	var parts []ContentPart
+	var err error
+	if pt, ok := tool.(PartsTool); ok {
+		out, parts, err = pt.RunParts(call.Input)
+	} else {
+		out, err = tool.Run(call.Input)
+	}
+	res := Result{ID: call.ID, Allowed: true, Output: out, Parts: parts, Err: err}
+	if e.Hooks != nil {
+		if recs := e.Hooks.RunPostTool(call, res); len(recs) > 0 {
+			e.mu.Lock()
+			e.HookReceipts = append(e.HookReceipts, recs...)
+			e.mu.Unlock()
+		}
+	}
 	if e.SessionObserver != nil {
 		e.SessionObserver.OnToolResult(call.ID, err == nil, resultText(res))
 	}

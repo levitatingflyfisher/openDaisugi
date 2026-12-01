@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"daisugi-verify/internal/agentprof"
 	"daisugi-verify/internal/pathways"
 	"daisugi-verify/internal/pmodel"
 	"daisugi-verify/internal/pyjson"
@@ -46,7 +47,7 @@ var (
 		"promoted_from", "on_fail"}
 	kindKeys = map[string][]string{
 		"script": {"run", "dry_run", "network"},
-		"llm":    {"prompt", "schema", "model", "tools", "captured"},
+		"llm":    {"prompt", "schema", "model", "profiles", "tools", "captured"},
 		"human":  {"question"},
 	}
 
@@ -78,6 +79,7 @@ type Step struct {
 	Prompt   string
 	Schema   string
 	Model    string
+	Profiles []string
 	Tools    []string
 	Captured bool
 	// human
@@ -116,6 +118,22 @@ func ValidDate(text string) bool {
 	}
 	_, err := time.Parse("2006-01-02", text[:10])
 	return err == nil
+}
+
+// ProfileList is profiles.profile_list: why a list of profile names is
+// not one, or "".
+func ProfileList(names []string) string {
+	seen := map[string]bool{}
+	for _, n := range names {
+		if !agentprof.ValidName(n) {
+			return fmt.Sprintf("profile name %s is not valid (use 1 to 64 of A-Z a-z 0-9 . _ -)", pystr.Repr(n))
+		}
+		if seen[n] {
+			return fmt.Sprintf("profile %s is named twice", n)
+		}
+		seen[n] = true
+	}
+	return ""
 }
 
 // strList is _str_list: nil for a value that is no list of names.
@@ -304,7 +322,7 @@ func readStep(item any, n int, seen map[string]bool) (*Step, []string) {
 		key string
 		dst *[]string
 	}{{"depends_on", &step.DependsOn}, {"inputs", &step.Inputs}, {"outputs", &step.Outputs},
-		{"days", &step.Days}, {"tools", &step.Tools}} {
+		{"days", &step.Days}, {"tools", &step.Tools}, {"profiles", &step.Profiles}} {
 		v, has := o.Get(f.key)
 		if !has {
 			continue
@@ -376,6 +394,19 @@ func readStep(item any, n int, seen map[string]bool) (*Step, []string) {
 		}
 		if step.Schema == "" {
 			add("an llm step needs `schema`")
+		}
+		if v, has := o.Get("profiles"); has && len(step.Profiles) == 0 {
+			if _, ok := strList(v); ok {
+				add("`profiles` names no profile")
+			}
+		}
+		if step.Model != "" && len(step.Profiles) > 0 {
+			add("name a `model` or `profiles`, not both")
+		}
+		if len(step.Profiles) > 0 {
+			if bad := ProfileList(step.Profiles); bad != "" {
+				add("%s", bad)
+			}
 		}
 	}
 	if kind == "human" && step.Question == "" {

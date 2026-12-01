@@ -10,13 +10,15 @@ import (
 	"strings"
 	"testing"
 
+	"daisugi-verify/internal/agentprof"
 	"daisugi-verify/internal/callimprove"
 )
 
 func cliTestSandbox(t *testing.T) {
 	t.Helper()
 	sb := callimprove.DefaultSandbox()
-	if _, err := sb.RunScript(t.Context(), "def solve(p):\n    return 'ok'\n", "", nil); err != nil {
+	// Only a host that cannot make a user namespace falls back.
+	if !callimprove.HostCanSandbox() {
 		sb.RequireBwrap = false
 	}
 	old := improveSandbox
@@ -56,10 +58,13 @@ func TestImproveScriptLaneProposeApplyListAndRevert(t *testing.T) {
 	cliTestSandbox(t)
 	builderSrv := fakeBuilderServer(t)
 	home := improveHome(t, builderSrv.URL, true)
-	// Point the builder profile ("big") at our fake OpenAI-wire server.
+	// A builder profile on our fake OpenAI-wire server; big-m (fakeBig)
+	// labels the variants.
 	cfgPath := filepath.Join(home, "config.yaml")
 	rawCfg, _ := os.ReadFile(cfgPath)
-	os.WriteFile(cfgPath, []byte(strings.Replace(string(rawCfg), "http://127.0.0.1:9/v1", builderSrv.URL+"/v1", 1)), 0o600)
+	cfg := strings.Replace(string(rawCfg), "agent_profiles:\n", "agent_profiles:\n  builder:\n    wire: openai\n    base_url: "+builderSrv.URL+"/v1\n    model: builder-m\n", 1)
+	cfg = strings.Replace(cfg, "improve:\n", "improve:\n  builder: builder\n", 1)
+	os.WriteFile(cfgPath, []byte(cfg), 0o600)
 
 	code, out, errs := runImprove(t, home, "--kind", "script", "--propose", "--json")
 	if code != 0 {
@@ -129,5 +134,43 @@ func TestImproveScriptLaneProposeApplyListAndRevert(t *testing.T) {
 	// Bad --kind value gives usage error (exit 2).
 	if code, _, _ := runImprove(t, home, "--kind", "bogus"); code != 2 {
 		t.Fatalf("bad --kind exit %d, want 2", code)
+	}
+}
+
+// The group's own model is reached by the ladder rung that names it, else
+// by the first openai-wire profile, by name, with that model; never by a
+// profile on another wire.
+func TestTheOracleIsTheProfileThatNamesTheGroupsModel(t *testing.T) {
+	home := t.TempDir()
+	cfg := `agent_profiles:
+  zed:
+    wire: openai
+    base_url: http://127.0.0.1:9/v1
+    model: off-ladder-m
+  alpha:
+    wire: openai
+    base_url: http://127.0.0.1:9/v1
+    model: off-ladder-m
+  claude:
+    wire: anthropic
+    model: only-anthropic-m
+  rung:
+    wire: openai
+    base_url: http://127.0.0.1:9/v1
+    model: ladder-m
+`
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := &Env{Environ: []string{"HOME=" + home, "OPENDAISUGI_HOME=" + home}}
+	profiles := agentprof.Resolve(agentprof.ConfiguredTable(home), e.lookup)
+	for model, want := range map[string]string{"ladder-m": "rung", "off-ladder-m": "alpha", "only-anthropic-m": "", "nobody-m": "", "": ""} {
+		got := ""
+		if p := oracleProfile(profiles, []string{"rung"}, model); p != nil {
+			got = p.Name
+		}
+		if got != want {
+			t.Errorf("model %q: profile %q, want %q", model, got, want)
+		}
 	}
 }

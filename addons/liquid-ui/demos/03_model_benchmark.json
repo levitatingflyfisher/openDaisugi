@@ -1,0 +1,149 @@
+{
+  "schema_version": "liquid.v1",
+  "surface_id": "model-benchmark-workbench",
+  "title": "Model Benchmark and Context-Cost Workbench",
+  "problem_statement": "Pick the cheapest routing ladder that keeps code-review pass rate above 92 percent across 48K context windows.",
+  "provenance": {
+    "source": "router-eval-suite",
+    "generated_by": "openDaisugi Liquid Compiler",
+    "mode": "dryrun",
+    "updated_label": "48K context run"
+  },
+  "warden_envelopes": [
+    {
+      "capability": "router:set-policy",
+      "allowed_tools": ["router.apply_ladder"],
+      "clause": "min_pass_pct >= 90 && max_cost_per_run_usd <= 0.10",
+      "mode": "dryrun",
+      "max_calls": 4
+    }
+  ],
+  "actions": [
+    {
+      "action_id": "apply_routing_ladder",
+      "label": "Apply routing preset",
+      "tool": "router.apply_ladder",
+      "warden_envelope": "router:set-policy",
+      "risk": "low",
+      "reversible": true,
+      "args_schema": {
+        "type": "object",
+        "required": ["default_tier", "cache_lock", "soft_compact_k"],
+        "properties": {
+          "default_tier": { "type": "string", "enum": ["pathway-first", "flash-first", "neon-direct"] },
+          "cache_lock": { "type": "string", "enum": ["strict", "off"] },
+          "soft_compact_k": { "type": "integer", "minimum": 32, "maximum": 240 }
+        }
+      }
+    }
+  ],
+  "blocks": [
+    {
+      "type": "masthead",
+      "kicker": "Routing Workbench",
+      "headline": "Compare pass rate against cached run cost",
+      "summary": "Routing repeated tasks to compiled pathways first and keeping prefix caches locked cuts average session spend by 79 percent with zero drop in verification score.",
+      "meta_line": "60 frozen tasks"
+    },
+    {
+      "type": "kpi_strip",
+      "items": [
+        { "label": "Top Pass Rate", "value": "96.7%", "delta": "Neon high", "tone": "good" },
+        { "label": "Blended Pass Rate", "value": "95.0%", "delta": "Pathway + Neon", "tone": "good" },
+        { "label": "Blended Run Cost", "value": "$0.014", "delta": "-79% vs direct", "tone": "good" },
+        { "label": "Cache Hit Rate", "value": "87.5%", "delta": "Prefix locked", "tone": "neutral" }
+      ]
+    },
+    {
+      "type": "dual_chart",
+      "heading": "Pass Rate and Cost Sawtooth by Routing Tier",
+      "caption": "Left: verification pass rate across tiers. Right: per-turn token cost with prefix cache lock enabled.",
+      "left_chart": {
+        "kind": "bar",
+        "title": "Verification pass rate",
+        "unit": "%",
+        "points": [
+          { "label": "Compiled DAG", "value": 100.0, "highlight": true },
+          { "label": "Gemini Neon", "value": 96.7, "highlight": true },
+          { "label": "Gemini Flash", "value": 91.2 },
+          { "label": "Local 8B CPU", "value": 78.5 }
+        ]
+      },
+      "right_chart": {
+        "kind": "sawtooth",
+        "title": "Uncached vs cached turn cost",
+        "unit": "cents",
+        "points": [
+          { "label": "T1", "value": 4.2, "highlight": true },
+          { "label": "T2", "value": 0.45 },
+          { "label": "T3", "value": 0.48 },
+          { "label": "T4", "value": 0.51 },
+          { "label": "Fold", "value": 3.1, "highlight": true },
+          { "label": "T6", "value": 0.42 },
+          { "label": "T7", "value": 0.44 }
+        ]
+      }
+    },
+    {
+      "type": "ledger_table",
+      "heading": "Model and Tier Benchmark Ledger",
+      "caption": "Click any column header to sort the ledger.",
+      "filter_placeholder": "Filter tiers...",
+      "columns": [
+        { "key": "tier", "label": "Tier", "align": "left", "numeric": false },
+        { "key": "pass_pct", "label": "Pass %", "align": "right", "numeric": true },
+        { "key": "p50_sec", "label": "p50 (s)", "align": "right", "numeric": true },
+        { "key": "cost_usd", "label": "Cost / Run ($)", "align": "right", "numeric": true },
+        { "key": "role", "label": "Recommended Role", "align": "left", "numeric": false }
+      ],
+      "rows": [
+        { "tier": "Compiled DAG (Tier 4)", "pass_pct": 100.0, "p50_sec": 0.04, "cost_usd": 0.0, "role": "Repeated verified scripts" },
+        { "tier": "Gemini 4 Neon", "pass_pct": 96.7, "p50_sec": 6.4, "cost_usd": 0.068, "role": "Architecture and planning" },
+        { "tier": "Gemini 4 Flash", "pass_pct": 91.2, "p50_sec": 1.9, "cost_usd": 0.011, "role": "Bounded leaf edits" },
+        { "tier": "Local 8B Quantized", "pass_pct": 78.5, "p50_sec": 4.8, "cost_usd": 0.0, "role": "Offline classification" },
+        { "tier": "Blended Ladder", "pass_pct": 95.0, "p50_sec": 1.4, "cost_usd": 0.014, "role": "Default daily policy" }
+      ]
+    },
+    {
+      "type": "form_bar",
+      "heading": "Apply Routing Policy to Local Config",
+      "action_id": "apply_routing_ladder",
+      "submit_label": "Apply policy",
+      "fields": [
+        {
+          "name": "default_tier",
+          "label": "Default ladder",
+          "input_type": "select",
+          "default": "pathway-first",
+          "options": ["pathway-first", "flash-first", "neon-direct"]
+        },
+        {
+          "name": "cache_lock",
+          "label": "Prefix cache lock",
+          "input_type": "select",
+          "default": "strict",
+          "options": ["strict", "off"]
+        },
+        {
+          "name": "soft_compact_k",
+          "label": "Zoom fold (K tokens)",
+          "input_type": "number",
+          "default": 160
+        }
+      ]
+    },
+    {
+      "type": "artifact_preview",
+      "heading": "Generated Router Policy Snippet",
+      "filename": "router_policy.yaml",
+      "format": "yaml",
+      "content": "ladder: pathway-first\nfrontier_model: gemini-4-neon\nfast_model: gemini-4-flash\nprefix_cache_lock: strict\nsoft_compact_tokens: 160000\nmin_pass_guard_pct: 90\n"
+    },
+    {
+      "type": "callout_note",
+      "tone": "info",
+      "label": "Measurement note",
+      "body": "Cache hit figures come from the prefix-locked 60-task benchmark harness. Uncached first turns remain visible in the sawtooth plot."
+    }
+  ]
+}

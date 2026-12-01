@@ -3,6 +3,7 @@ package sprig
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -194,7 +195,138 @@ func parseResponseAllowed(text string, allowed map[string]bool) Message {
 	if call, ok := decodeCall(text, true, allowed); ok {
 		return Message{Role: "assistant", Calls: []ToolCall{call}}
 	}
+	// Forgiving fallback for models (such as Haiku on claude-code) that emit
+	// XML <invoke:Read><parameter name="file_path">... blocks instead of a
+	// sprig-tool fence. Strictly restricted to allowed tools and routed through
+	// the executor and warden.
+	if call, ok := parseXMLToolCall(text, allowed); ok {
+		return Message{Role: "assistant", Calls: []ToolCall{call}}
+	}
 	return Message{Role: "assistant", Text: strings.TrimSpace(text)}
+}
+
+var (
+	codeFenceStripRe  = regexp.MustCompile("(?s)```.*?```")
+	xmlToolCallTagRe  = regexp.MustCompile(`(?is)<tool_call(?:\s[^>]*)?>(.*?)</tool_call>`)
+	xmlInvokeColonRe  = regexp.MustCompile(`(?is)<(?:[a-z0-9_-]+:)?invoke:([A-Za-z0-9_.-]+)(?:\s[^>]*)?>(.*?)</(?:[a-z0-9_-]+:)?invoke(?::[A-Za-z0-9_.-]+)?>`)
+	xmlInvokeAttrRe   = regexp.MustCompile(`(?is)<(?:[a-z0-9_-]+:)?invoke\s+[^>]*\bname\s*=\s*["']([A-Za-z0-9_.-]+)["'][^>]*>(.*?)</(?:[a-z0-9_-]+:)?invoke>`)
+	xmlParameterRe    = regexp.MustCompile(`(?is)<(?:[a-z0-9_-]+:)?parameter\s+[^>]*\bname\s*=\s*["']([^"']+)["'][^>]*>(.*?)</(?:[a-z0-9_-]+:)?parameter>`)
+	xmlToolAliasNames = map[string]string{
+		"read":  "read",
+		"write": "write",
+		"edit":  "edit",
+		"bash":  "bash",
+		"spawn": "spawn",
+		"help":  "help",
+	}
+)
+
+func normalizeToolAliases(rawName string, input map[string]any, allowed map[string]bool) (ToolCall, bool) {
+	name := strings.TrimSpace(rawName)
+	if mapped, ok := xmlToolAliasNames[strings.ToLower(name)]; ok {
+		name = mapped
+	}
+	if !allowed[name] {
+		return ToolCall{}, false
+	}
+	if input == nil {
+		input = map[string]any{}
+	}
+	switch name {
+	case "read", "write":
+		if _, ok := input["path"]; !ok {
+			if fp, ok := input["file_path"]; ok {
+				input["path"] = fp
+				delete(input, "file_path")
+			}
+		}
+	case "edit":
+		if _, ok := input["path"]; !ok {
+			if fp, ok := input["file_path"]; ok {
+				input["path"] = fp
+				delete(input, "file_path")
+			}
+		}
+		if _, ok := input["old"]; !ok {
+			if v, ok := input["old_string"]; ok {
+				input["old"] = v
+				delete(input, "old_string")
+			}
+		}
+		if _, ok := input["new"]; !ok {
+			if v, ok := input["new_string"]; ok {
+				input["new"] = v
+				delete(input, "new_string")
+			}
+		}
+	case "bash":
+		if _, ok := input["cmd"]; !ok {
+			if v, ok := input["command"]; ok {
+				input["cmd"] = v
+				delete(input, "command")
+			}
+		}
+	}
+	return ToolCall{Name: name, Input: input}, true
+}
+
+// parseXMLToolCall recovers a single XML tool invocation (<tool_call>{...}</tool_call>,
+// <invoke:Read>..., or <invoke name="Read">...) emitted outside markdown code fences
+// when the normalized tool name is in allowed.
+func parseXMLToolCall(text string, allowed map[string]bool) (ToolCall, bool) {
+	lower := strings.ToLower(text)
+	if len(allowed) == 0 || (!strings.Contains(lower, "invoke") && !strings.Contains(lower, "<tool_call")) {
+		return ToolCall{}, false
+	}
+	scan := text
+	if strings.Contains(scan, "```") {
+		scan = codeFenceStripRe.ReplaceAllString(scan, "")
+	}
+	if tm := xmlToolCallTagRe.FindStringSubmatch(scan); tm != nil {
+		var raw struct {
+			Tool      string         `json:"tool"`
+			Name      string         `json:"name"`
+			Input     map[string]any `json:"input"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimSpace(tm[1])), &raw); err == nil {
+			n := raw.Name
+			if n == "" {
+				n = raw.Tool
+			}
+			in := raw.Input
+			if in == nil {
+				in = raw.Arguments
+			}
+			if call, ok := normalizeToolAliases(n, in, allowed); ok {
+				return call, true
+			}
+		}
+	}
+	var m []string
+	if mm := xmlInvokeColonRe.FindStringSubmatch(scan); mm != nil {
+		m = mm
+	} else if mm := xmlInvokeAttrRe.FindStringSubmatch(scan); mm != nil {
+		m = mm
+	}
+	if m == nil {
+		return ToolCall{}, false
+	}
+	rawName := strings.TrimSpace(m[1])
+	body := m[2]
+	input := map[string]any{}
+	for _, pm := range xmlParameterRe.FindAllStringSubmatch(body, -1) {
+		k := strings.TrimSpace(pm[1])
+		v := pm[2]
+		switch k {
+		case "path", "file_path", "cmd", "command", "kind", "query":
+			v = strings.TrimSpace(v)
+		}
+		if k != "" {
+			input[k] = v
+		}
+	}
+	return normalizeToolAliases(rawName, input, allowed)
 }
 
 // parseFencedCall scans for the first fenced block that decodes to a valid call.

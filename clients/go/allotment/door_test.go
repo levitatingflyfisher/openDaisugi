@@ -238,11 +238,11 @@ func TestDoorRefusesWhatItCannotRead(t *testing.T) {
 
 func TestDoorKeepsTheLeaseUntilAStreamHasEnded(t *testing.T) {
 	ledger := &fakeDoorLedger{runs: map[string]bool{}}
-	gate := make(chan struct{})
+	release := make(chan struct{})
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		io.WriteString(w, "one\n")
 		w.(http.Flusher).Flush()
-		<-gate
+		<-release
 		io.WriteString(w, "two\n")
 	}))
 	defer up.Close()
@@ -264,7 +264,7 @@ func TestDoorKeepsTheLeaseUntilAStreamHasEnded(t *testing.T) {
 	if _, rel := ledger.counts(); rel != 0 {
 		t.Fatal("the lease was given back while the stream ran")
 	}
-	close(gate)
+	close(release)
 	io.ReadAll(resp.Body)
 	ledger.waitReleased(t, 1)
 }

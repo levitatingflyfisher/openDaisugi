@@ -64,6 +64,23 @@ from __future__ import annotations
 import posixpath
 from typing import Any
 
+from opendaisugi.shell_decompose import (
+    DANGEROUS_ENV_VARS,
+    is_dangerous_env_var,
+)
+
+# Minimal safe environment variables preserved when clear_env=True is requested.
+SAFE_ENV_ALLOWLIST: tuple[str, ...] = (
+    "PATH",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "TERM",
+    "TMPDIR",
+    "USER",
+    "TZ",
+)
+
 # Paths under HOME that hold keys and tokens. One list for the fence.
 SECRETS = (
     ".ssh",
@@ -649,9 +666,9 @@ def plan(inp: dict[str, Any]) -> dict[str, Any]:
         # sits beside its socket, and the pane must not reach it.
         put(norm(sock), "unix")
 
-    env_in = inp.get("envelope") or {}
+    env_in = inp.get("envelope")
     for key, mode in (("file_read", "ro"), ("file_write", "rw")):
-        for pat in env_in.get(key) or []:
+        for pat in _envelope_paths(env_in, key):
             pre = resolved(glob_prefix(pat, home, workspace))
             if covers(workspace, pre):
                 continue
@@ -794,7 +811,108 @@ def sandbox_read_only(rules: list[dict[str, str]], inp: dict[str, Any]) -> list[
     return out
 
 
-def sandbox(plan_out: dict[str, Any], inp: dict[str, Any]) -> list[str]:
+def _envelope_paths(env_obj: Any, key: str) -> list[str]:
+    """Extract ``file_read`` or ``file_write`` patterns from an Envelope or dict."""
+    if env_obj is None:
+        return []
+    perms = getattr(env_obj, "permissions", None)
+    if perms is not None:
+        return list(getattr(perms, key, None) or [])
+    if isinstance(env_obj, dict):
+        if key in env_obj:
+            return list(env_obj.get(key) or [])
+        perms_dict = env_obj.get("permissions")
+        if isinstance(perms_dict, dict):
+            return list(perms_dict.get(key) or [])
+    return []
+
+
+def _envelope_forbids_network(env_obj: Any) -> bool:
+    """True only when an envelope explicitly sets network=False and no network_hosts.
+
+    Legacy file-only fence dicts omit ``network`` and return False so existing
+    harnesses and networked or loopback workloads never suffer false denials.
+    """
+    if env_obj is None:
+        return False
+    perms = getattr(env_obj, "permissions", None)
+    if perms is not None:
+        network = getattr(perms, "network", None)
+        hosts = getattr(perms, "network_hosts", None) or []
+        return network is False and not hosts
+    if isinstance(env_obj, dict):
+        perms_dict = env_obj.get("permissions")
+        if isinstance(perms_dict, dict):
+            network = perms_dict.get("network")
+            hosts = perms_dict.get("network_hosts") or []
+            return network is False and not hosts
+        network = env_obj.get("network")
+        hosts = env_obj.get("network_hosts") or []
+        return network is False and not hosts
+    return False
+
+
+def _has_full_envelope(env_obj: Any) -> bool:
+    """True when ``env_obj`` carries a real Envelope or full permissions dict."""
+    if env_obj is None:
+        return False
+    if getattr(env_obj, "permissions", None) is not None:
+        return True
+    if isinstance(env_obj, dict):
+        return "permissions" in env_obj or "network" in env_obj
+    return False
+
+
+def sandbox_env_args(
+    env: dict[str, str] | None = None,
+    *,
+    clear_env: bool = False,
+) -> list[str]:
+    """Build bubblewrap environment-scrubbing arguments.
+
+    With ``clear_env=False`` (default), emits ``--unsetenv VAR`` for every
+    dangerous smuggling variable in ``DANGEROUS_ENV_VARS`` plus any key in
+    ``env`` matching ``DANGEROUS_ENV_PREFIXES`` (such as ``GIT_CONFIG_KEY_*``,
+    ``GIT_CONFIG_VALUE_*``, and ``BASH_FUNC_*``).
+
+    With ``clear_env=True``, emits ``--clearenv`` followed by ``--setenv``
+    for keys in ``SAFE_ENV_ALLOWLIST`` and any explicit non-dangerous keys
+    present in ``env``.
+    """
+    src = env or {}
+    if clear_env:
+        out = ["--clearenv"]
+        emitted: set[str] = set()
+        for key in SAFE_ENV_ALLOWLIST:
+            if key in src and not is_dangerous_env_var(key):
+                out += ["--setenv", key, str(src[key])]
+                emitted.add(key)
+        for key in sorted(src):
+            if key in emitted or is_dangerous_env_var(key):
+                continue
+            out += ["--setenv", key, str(src[key])]
+        return out
+
+    names = list(DANGEROUS_ENV_VARS)
+    seen = set(names)
+    for key in sorted(src):
+        if is_dangerous_env_var(key) and key not in seen:
+            names.append(key)
+            seen.add(key)
+    out: list[str] = []
+    for name in names:
+        out += ["--unsetenv", name]
+    return out
+
+
+def sandbox(
+    plan_out: dict[str, Any],
+    inp: dict[str, Any],
+    *,
+    envelope: Any = None,
+    scrub_env: bool | None = None,
+    clear_env: bool = False,
+) -> list[str]:
     """bwrap's arguments for a plan, before the command: [] when the plan
     has a refusal (nothing starts). Rules are bound parents first (by
     depth, then path), each at its own path: ``rw`` modes read-write, every
@@ -802,11 +920,38 @@ def sandbox(plan_out: dict[str, Any], inp: dict[str, Any]) -> list[str]:
     hidden under an empty tmpfs (``coppice_hidden``) and each private dir,
     an empty tmpfs only the owner may enter; at the same path a tmpfs goes
     after the bind, on top of it. Last go the session socket tmpfs mounts
-    and the workspace config folders, read-only (``sandbox_read_only``)."""
+    and the workspace config folders, read-only (``sandbox_read_only``).
+
+    When the effective envelope (``envelope`` argument or ``inp["envelope"]``)
+    explicitly sets ``network=False`` and declares no ``network_hosts``,
+    ``--unshare-net`` is added so the Linux kernel blocks network egress on
+    pure offline envelopes without affecting networked or loopback workloads.
+
+    Dangerous environment-smuggling variables are scrubbed via ``--unsetenv``
+    (or ``--clearenv`` + allowlist when ``clear_env=True``) whenever a full
+    envelope is supplied, ``scrub_env=True`` is requested, or ``inp["env"]``
+    carries any dangerous variable."""
     if plan_out.get("refusals"):
         return []
     args = list(SANDBOX_HEAD)
-    socks = session_socket_dirs(inp.get("env") or {})
+    effective_env = envelope if envelope is not None else inp.get("envelope")
+    if _envelope_forbids_network(effective_env):
+        # Place --unshare-net alongside the other --unshare-* namespace flags.
+        insert_at = args.index("--unshare-uts") + 1
+        args.insert(insert_at, "--unshare-net")
+    inp_env = inp.get("env") or {}
+    if clear_env:
+        args += sandbox_env_args(inp_env, clear_env=True)
+    elif scrub_env is True or (
+        scrub_env is None
+        and (
+            envelope is not None
+            or _has_full_envelope(inp.get("envelope"))
+            or any(is_dangerous_env_var(k) for k in inp_env)
+        )
+    ):
+        args += sandbox_env_args(inp_env, clear_env=False)
+    socks = session_socket_dirs(inp_env)
     rules = [
         r
         for r in plan_out["rules"]

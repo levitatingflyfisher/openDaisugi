@@ -15,7 +15,7 @@ import (
 //	pane_max = "6G"
 //	pane_swap_max = "2G"
 //
-//	[memory.label.Rowan]
+//	[memory.label.Cedar]
 //	max = "12G"
 type Memory struct {
 	// PaneScope says whether each pane starts in a systemd scope of its

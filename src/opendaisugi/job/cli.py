@@ -138,6 +138,16 @@ def run_cmd(
         help="Run the scripts in their dry form and make no model call.",
     ),
     from_step: str | None = typer.Option(None, "--from", help="Start at this step."),
+    profile: str | None = typer.Option(
+        None,
+        "--profile",
+        help="The agent profile an llm step that names no model or profiles runs on.",
+    ),
+    fallback_profiles: str | None = typer.Option(
+        None,
+        "--fallback-profiles",
+        help="Profiles to try in order, comma-separated, when the --profile call fails.",
+    ),
     data_dir: Path | None = _DATA,
     json_output: bool = _JSON,
 ) -> None:
@@ -145,14 +155,27 @@ def run_cmd(
 
     Exit codes: 0 succeeded or waiting for an answer, 1 failed, 2 refused.
     """
+    import dataclasses
+
+    from opendaisugi.job.profiles import profile_list
     from opendaisugi.job.run import run_job
 
+    names = [profile] if profile is not None else []
+    if fallback_profiles is not None:
+        if profile is None:
+            typer.echo("--fallback-profiles needs --profile")
+            raise typer.Exit(code=2)
+        names += [n.strip() for n in fallback_profiles.split(",")]
+    bad = profile_list(names)
+    if bad:
+        typer.echo(bad)
+        raise typer.Exit(code=2)
     result = run_job(
         job_dir,
         date=date,
         dry_run=dry_run,
         from_step=from_step,
-        options=_options(data_dir),
+        options=dataclasses.replace(_options(data_dir), profiles=names),
     )
     _print_run(job_dir, result, json_output)
 

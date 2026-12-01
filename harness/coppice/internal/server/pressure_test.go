@@ -18,7 +18,7 @@ import (
 )
 
 // An order of loss, first to last.
-var ownersOrder = []string{"Ash", "the security review", "Birch", "Pine", "Maple", "Hermes", "Alder", "Hazel", "Sumac", "Larch", "Rowan", "Yew"}
+var ownersOrder = []string{"Ash", "the security review", "Birch", "Pine", "Maple", "Hermes", "Alder", "Hazel", "Sumac", "Larch", "Cedar", "Yew"}
 
 func TestTheNewestHeavyJobGoesFirstAndNeverItsPane(t *testing.T) {
 	t0 := time.Unix(1000, 0)
@@ -39,7 +39,7 @@ func TestTheNewestHeavyJobGoesFirstAndNeverItsPane(t *testing.T) {
 func TestWithNoJobThePaneOverItsOwnCapGoesBeforeTheOrder(t *testing.T) {
 	panes := []shedPane{
 		{id: "w1:p1", label: "Ash", curMB: 300, highMB: 4000, cgroup: "/cg/ash.scope"},
-		{id: "w1:p2", label: "Rowan", curMB: 4500, highMB: 4000, cgroup: "/cg/rowan.scope"},
+		{id: "w1:p2", label: "Cedar", curMB: 4500, highMB: 4000, cgroup: "/cg/cedar.scope"},
 		{id: "w1:p3", label: "Larch", curMB: 5200, highMB: 4000, cgroup: "/cg/larch.scope"},
 	}
 	v, _ := pickVictim(nil, panes, ownersOrder)

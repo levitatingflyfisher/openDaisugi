@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -63,7 +64,7 @@ func TestOpenAIModelSendsBearerOnlyWithAKey(t *testing.T) {
 	for _, key := range []string{"", "sk-x"} {
 		var seen *http.Request
 		var body []byte
-		m := &OpenAIModel{APIKey: key, Model: "qwen3-coder", BaseURL: "http://local/v1", Tools: []string{"read"},
+		m := &OpenAIModel{APIKey: key, Model: "gemma-4-e4b-it", BaseURL: "http://local/v1", Tools: []string{"read"},
 			httpDo: func(r *http.Request) (*http.Response, error) {
 				seen = r
 				body, _ = io.ReadAll(r.Body)
@@ -118,7 +119,7 @@ func TestCLIWireFlag(t *testing.T) {
 	}
 	errb.Reset()
 	if code := cli.Run([]string{"--wire", "grpc", "x"}, strings.NewReader(""), &out, &errb); code != 2 ||
-		errb.String() != "sprig: --wire: unknown wire \"grpc\"; the wires are claude-code, anthropic, openai, agy, opencode\n" {
+		errb.String() != "sprig: --wire: unknown wire \"grpc\"; the wires are claude-code, anthropic, openai, gemini, agy, opencode\n" {
 		t.Fatalf("exit %d %q", code, errb.String())
 	}
 	errb.Reset()
@@ -146,11 +147,11 @@ func TestOpenAIAndAnthropicWireModelNormalization(t *testing.T) {
 		{"google/gemini-2.5-flash", "google/gemini-2.5-flash"},
 		{"anthropic/claude-sonnet-4", "anthropic/claude-sonnet-4"},
 		{"meta-llama/llama-3.3-70b-instruct", "meta-llama/llama-3.3-70b-instruct"},
-		{"Qwen/Qwen3-Coder-30B-A3B-Instruct", "Qwen/Qwen3-Coder-30B-A3B-Instruct"},
+		{"mistralai/Pixtral-12B-2409", "mistralai/Pixtral-12B-2409"},
 		{"openai/openai/gpt-4o", "openai/gpt-4o"},
 		{"ollama/gemma", "gemma"},
-		{"ollama_chat/qwen3:8b", "qwen3:8b"},
-		{"qwen3-coder", "qwen3-coder"},
+		{"ollama_chat/gemma4:e4b", "gemma4:e4b"},
+		{"gemma-4-e4b-it", "gemma-4-e4b-it"},
 	} {
 		var body []byte
 		m, err := NewOpenAIModel("sk-x", true, "http://local/v1", tc.in)
@@ -181,5 +182,34 @@ func TestOpenAIAndAnthropicWireModelNormalization(t *testing.T) {
 		if got := anthropicWireModel(tc.in); got != tc.want {
 			t.Errorf("anthropic %q: got %q want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestOpenAIModelCustomBaseURLHoldsAndRedactsEnvKeyOn401(t *testing.T) {
+	const sentinel = "sk-SENTINEL-openai-env-key-redacted-error"
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("authorization")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("echo " + sentinel))
+	}))
+	defer srv.Close()
+
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	cli := &CLI{Version: "test", NewModel: DefaultNewModel}
+	var out, errb bytes.Buffer
+	code := cli.Run([]string{"--warden=off", "--wire", "openai", "--base-url", srv.URL, "--key-fd", keyPipe(t, sentinel), "--model", "m", "say hi"}, strings.NewReader(""), &out, &errb)
+	if code == 0 {
+		t.Fatalf("expected non-zero exit on 401, got 0")
+	}
+	if gotAuth != "Bearer "+sentinel {
+		t.Fatalf("custom base URL dropped the key it was given: got %q, want %q", gotAuth, "Bearer "+sentinel)
+	}
+	if strings.Contains(errb.String(), sentinel) || strings.Contains(out.String(), sentinel) {
+		t.Fatalf("sentinel API key leaked on HTTP 401: stdout=%q stderr=%q", out.String(), errb.String())
+	}
+	if !strings.Contains(errb.String(), "echo [key]") {
+		t.Fatalf("expected [key] redaction in stderr, got %q", errb.String())
 	}
 }

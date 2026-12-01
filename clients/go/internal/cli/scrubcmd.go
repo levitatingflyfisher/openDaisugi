@@ -95,7 +95,7 @@ func (e *Env) pathwaysScrubPrompts(args []string) error {
 	var todo []scrubTrace
 	var index *sql.DB
 	if _, err := os.Stat(indexDB); err == nil {
-		prompts := capture.PromptIndex(pando.GateHome()) // the password database's home, never $HOME
+		prompts := capture.PromptIndex(pando.WardenHome()) // the password database's home, never $HOME
 		dsn, err := sqlpath.DSN(indexDB, "")
 		if err != nil {
 			return e.failPy(cmd, err)

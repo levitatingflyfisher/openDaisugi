@@ -18,6 +18,8 @@ import (
 // this test exists to catch.
 func TestEveryAPIPathRefusesAMissingToken(t *testing.T) {
 	routes := []struct{ Method, Path string }{
+		{"GET", "/api/state"},
+		{"GET", "/api/qr.svg"},
 		{"GET", "/api/token/check"},
 		{"GET", "/api/panes"},
 		{"GET", "/api/tasks"},
@@ -36,6 +38,12 @@ func TestEveryAPIPathRefusesAMissingToken(t *testing.T) {
 		{"POST", "/api/allotment/release"},
 		{"GET", "/api/allotment/status"},
 		{"GET", "/api/allotment/ads"},
+		{"GET", "/api/willow/rooms"},
+		{"POST", "/api/willow/rooms"},
+		{"GET", "/api/willow/rooms/demo/view"},
+		{"POST", "/api/willow/rooms/demo/post"},
+		{"GET", "/api/willow/rooms/demo/show/abcd"},
+		{"POST", "/api/willow/rooms/demo/sync"},
 	}
 	// Each route gets its own server. Three bad tokens from one address bans
 	// it, and this test is about the guard on each route, not the ban.

@@ -92,7 +92,7 @@ impl PromptState {
         self.trusted.retain(|_, (at, _)| at.elapsed() < TRUST_GRACE);
     }
 
-    fn queue_idle(&self, id: &str) -> bool {
+    pub(super) fn queue_idle(&self, id: &str) -> bool {
         let idle = match self.prompts.get(id) {
             None => true,
             Some(q) => q.items.is_empty() && !q.running,

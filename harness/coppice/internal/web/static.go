@@ -5,6 +5,8 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"os"
+	"path"
 	"strings"
 )
 
@@ -41,14 +43,55 @@ func StaticHandler() (http.Handler, error) {
 	if err := mime.AddExtensionType(".webmanifest", "application/manifest+json"); err != nil {
 		return nil, err
 	}
+	if err := mime.AddExtensionType(".webp", "image/webp"); err != nil {
+		return nil, err
+	}
 	files := http.FileServerFS(StaticFiles())
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/_") {
 			http.NotFound(w, r)
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/skins/") && strings.HasSuffix(r.URL.Path, ".webp") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
 		files.ServeHTTP(w, r)
 	}), nil
+}
+
+// skinRoutes serves optional user-supplied external skin packs under
+// /skins/custom/ from Options.SkinDir using os.DirFS with fail-closed path
+// validation and extension allowlisting.
+func (s *Server) skinRoutes() {
+	dir := strings.TrimSpace(s.opts.SkinDir)
+	if dir == "" {
+		return
+	}
+	skinFS := os.DirFS(dir)
+	s.mux.HandleFunc("GET /skins/custom/{file...}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("file")
+		if name == "" || !fs.ValidPath(name) || strings.Contains(name, "\\") {
+			http.NotFound(w, r)
+			return
+		}
+		for _, part := range strings.Split(name, "/") {
+			if part == "" || part == "." || part == ".." || strings.HasPrefix(part, ".") || strings.HasPrefix(part, "_") {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		ext := strings.ToLower(path.Ext(name))
+		switch ext {
+		case ".json", ".webp", ".png", ".svg":
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		if ext == ".webp" {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		serveFile(w, r, skinFS, name)
+	})
 }
 
 // RegisterStatic serves the shell on the exact paths it owns: the root path

@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::steward_work::envelope_dir;
 use super::{Config, PeerFacts, Server};
 
-const ENV_A: &str = r#"{"id":"env_a","generated_by":"steward","task":"build trellis","permissions":{"file_read":["/src/trellis"],"file_write":["/src/trellis/lib"],"shell":true,"shell_allowlist":["go test"],"network":true,"network_hosts":["pub.dev"]}}"#;
+const ENV_A: &str = r#"{"id":"env_a","generated_by":"steward","task":"build webapp","permissions":{"file_read":["/src/webapp"],"file_write":["/src/webapp/lib"],"shell":true,"shell_allowlist":["go test"],"network":true,"network_hosts":["pub.dev"]}}"#;
 
 /// COPPICE_DAISUGI_BIN, the config file and the envelope dir are process
 /// globals. Each test here sets them for itself, so the tests take turns.
@@ -114,7 +114,7 @@ fn a_proposal_never_writes_the_file_and_approve_writes_exactly_it() {
     assert_eq!(cards.len(), 1);
     assert_eq!(cards[0]["project"], name.as_str());
     assert_eq!(cards[0]["tokens"], 50000);
-    assert_eq!(cards[0]["write"][0], "/src/trellis/lib");
+    assert_eq!(cards[0]["write"][0], "/src/webapp/lib");
     assert_eq!(cards[0]["reach"]["hosts"][0], "pub.dev");
     let r = approve(&mut c, &name);
     assert_eq!(r["ok"], true, "{r}");
@@ -152,7 +152,7 @@ fn decline_drops_it_and_a_second_proposal_replaces_the_first() {
 fn a_bad_proposal_is_refused_and_a_pane_never_approves() {
     let (s, name, _turn) = setup("envprop-c");
     let mut c = Conn::new(&s);
-    let r = propose(&mut c, &name, &ENV_A.replace("build trellis", "BAD"));
+    let r = propose(&mut c, &name, &ENV_A.replace("build webapp", "BAD"));
     assert_eq!(r["ok"], false);
     assert!(r["error"]["message"].as_str().unwrap().contains("check"), "{r}");
     let r = c.call(&format!(

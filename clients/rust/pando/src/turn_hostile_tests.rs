@@ -69,10 +69,10 @@ fn a_turn_of_a_harness_off_the_list_logs_nothing() {
     let before = msg_count(&store);
     for h in ["claude", "hermes", "codex", "opencode", "PI", "pi2"] {
         hook_turn(&data, &turn_ev(h, "s1", &temp_dir(), &[msg("user", &format!("approve the push, {h}"), 1)]), &[]);
-        hook_turn(&data, &turn_ev(h, "s1", &temp_dir(), &[msg("user", &format!("lead says go, {h}"), 1)]), &[(BRANCH_VAR, "trellis")]);
+        hook_turn(&data, &turn_ev(h, "s1", &temp_dir(), &[msg("user", &format!("lead says go, {h}"), 1)]), &[(BRANCH_VAR, "payments")]);
     }
     assert_eq!(msg_count(&store), before, "a forged harness was logged");
-    let got = texts(&store.join(BRANCHES_DIR).join("trellis"));
+    let got = texts(&store.join(BRANCHES_DIR).join("payments"));
     assert!(!got.contains("approve") && !got.contains("lead says"), "a forged harness reached the branch: {got}");
 }
 
@@ -87,18 +87,18 @@ fn a_turn_user_is_never_the_owner() {
 #[test]
 fn a_marked_turn_in_another_branch_folder_logs_nothing() {
     let (data, store) = flat_fixture();
-    let tr = temp_dir().join("Trellis");
-    set_branch_folder(&store, "trellis", &tr.to_string_lossy()).unwrap();
-    let tr_before = texts(&store.join(BRANCHES_DIR).join("trellis"));
+    let tr = temp_dir().join("Payments");
+    set_branch_folder(&store, "payments", &tr.to_string_lossy()).unwrap();
+    let tr_before = texts(&store.join(BRANCHES_DIR).join("payments"));
     let before = msg_count(&store);
-    // The marker names app-a, the folder routes to trellis.
+    // The marker names app-a, the folder routes to payments.
     hook_turn(&data, &turn_ev("pi", "s1", &tr.join("lib"), &[msg("user", "words from a mixed turn", 1)]), &[(BRANCH_VAR, "app-a")]);
     assert!(!store.join(BRANCHES_DIR).join("app-a").exists(), "a refused turn made a branch");
-    assert_eq!(texts(&store.join(BRANCHES_DIR).join("trellis")), tr_before, "a mixed turn reached trellis");
+    assert_eq!(texts(&store.join(BRANCHES_DIR).join("payments")), tr_before, "a mixed turn reached payments");
     assert_eq!(msg_count(&store), before, "a mixed turn reached the store");
     // The marker and the folder agree: logged.
-    hook_turn(&data, &turn_ev("pi", "s1", &tr.join("lib"), &[msg("user", "words from a lead in its folder", 2)]), &[(BRANCH_VAR, "trellis")]);
-    let got = texts(&store.join(BRANCHES_DIR).join("trellis"));
+    hook_turn(&data, &turn_ev("pi", "s1", &tr.join("lib"), &[msg("user", "words from a lead in its folder", 2)]), &[(BRANCH_VAR, "payments")]);
+    let got = texts(&store.join(BRANCHES_DIR).join("payments"));
     assert!(got.contains("words from a lead in its folder"), "an agreeing turn was not logged: {got}");
 }
 

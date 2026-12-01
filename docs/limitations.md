@@ -54,6 +54,43 @@ does not find the mistake. What helps: a conservative base envelope, a second ch
 generated envelope by a rule library or another model, human approval for task classes the
 system has not seen, and denial records that feed tighter envelopes. None of these is a proof.
 
+## Formal methods limits: specification, lifting, and verifier assurance
+
+Formal verification on the action boundary does not eliminate three structural gaps documented in
+recent formal-methods and agent-security critiques (notably Max von Hippel's 2026 essays on
+specification bottlenecks, LangSec weird machines, and verifier soundness):
+
+- **Specification-to-world gap on bot-authored envelopes.** Z3 proves that an action plan obeys an
+  envelope, not that an LLM wrote the right envelope for the user's goal. A bot-authored envelope
+  can pass consistency and vacuity checks while still granting overly broad scope (for example,
+  `file_read: ["/**"]` or an unneeded command). Mitigations: start from reviewed copy-paste ceiling
+  templates ([envelope templates](reference/envelope-templates.md)), preview concrete admitted
+  actions with `preview_envelope_witnesses(envelope, max_examples=3)` before approving any envelope,
+  and pin human-reviewed outer ceilings so bots only propose narrower child envelopes proven by
+  `envelope_subsumes(parent, child)`.
+- **POSIX bash and weird-machine lifting gap.** Translating a POSIX shell command into a Z3 string
+  model is a lossy semantic lifting. Everyday tools (`git` with config env variables, `less` with
+  `LESSOPEN`, `rg --pre`, `find -ok`, `python`, `node`, `make`) act as LangSec gadgets that can
+  read files or run commands invisible to a user-space string parser. Chasing complete POSIX
+  emulation in user space does not close this gap. Mitigation: pair the warden (structured JSON and
+  MCP rules, delegation subsumption, and fast diagnostics) with Linux kernel isolation
+  (`daisugi fence` using Landlock, `bwrap`, seccomp, and automatic `bwrap --unshare-net` when an
+  envelope explicitly sets `network=false` with an empty `network_hosts` list).
+- **Assuring the assurer.** A verifier can carry its own soundness bugs, including vacuous proofs
+  where an unsatisfiable inner constraint satisfies `inner => outer` without checking outer rules,
+  lifting drift between the symbolic prover and the runtime checker, or bugs inside the SMT solver
+  itself. Mitigations: fail-closed anti-vacuity checks in `envelope_subsumes` (rejecting
+  unsatisfiable inner admission constraints instead of returning a vacuous pass), seeded
+  differential fuzzing between `envelope_subsumes` and runtime `verify()`
+  (`tests/test_subsumption_fuzz.py`), 4,443 golden warden cases checked between Python and
+  Go, and the zero-`sorry` Lean 4 core oracle (`clients/lean/DaisugiVerify/`).
+
+## The Rust warden is behind
+
+The Rust port is frozen. Its warden checks an older set of rules than Python and Go, and allows
+184 of the 4,443 golden warden cases that Python denies. Guard an agent with the Go build (the
+default) or the Python one ([clients/rust](../clients/rust/README.md)).
+
 ## No temporal properties
 
 The envelope is checked per step, and Z3 checks each constraint at one point in time. A rule such as "never above this speed
@@ -66,8 +103,8 @@ The predicate algebra (see [concepts.md](concepts.md)) can express a lot,
 but not everything:
 
 - **No recursion or fixpoint.** You cannot express "for all states
-  reachable by executing this plan…" — only "for all steps in the
-  written plan."
+  reachable by executing this plan..." (only "for all steps in the
+  written plan").
 - **No unbounded quantification.** `ForallSteps` unrolls over the
   plan's concrete steps. If your plan has 5 steps, the quantifier
   becomes a conjunction of 5 clauses. Reasoning about "any plan the
@@ -99,7 +136,7 @@ What raises `UnsupportedRegexError`:
 - Word boundaries (`\b`, `\B`)
 
 When a regex fails to translate, the caller may choose to treat that
-invariant as a soft node (see below) — but static verification cannot
+invariant as a soft node (see below), though static verification cannot
 prove anything about that step symbolically.
 
 ## Soft nodes
@@ -114,8 +151,8 @@ become free Z3 `Bool` variables. That has three consequences:
    the step actually runs. If your pipeline skips Stage 2, a soft
    constraint is effectively unchecked.
 3. **Subsumption is optimistic for soft nodes.** In
-   `envelope_subsumes`, soft-node Bools are assumed true — the most
-   permissive interpretation. This is the right stance for proving
+   `envelope_subsumes`, soft-node Bools are assumed true (the most
+   permissive interpretation). This is the right stance for proving
    "outer ⊨ inner" (we want to find counterexamples that don't depend
    on soft behavior), but it means soft nodes cannot block a
    delegation that would otherwise succeed.
@@ -142,14 +179,14 @@ verifies embedded commands against the same allowlist:
 
 - ``sh -c "rm -rf /home"`` → extracts ``rm -rf /home`` → ``rm`` is
   checked against the allowlist (fails if not present).
-- ``xargs rm``, ``find -exec rm {} +``, ``env PATH=/bin rm`` —
-  equivalent: inner command verified at depth 1.
+- ``xargs rm``, ``find -exec rm {} +``, ``env PATH=/bin rm``:
+  equivalent, inner command verified at depth 1.
 - Nested: ``bash -c "sh -c 'rm'"`` verified at depth 2.
 - Recursion depth capped at 4 to bound pathological nesting.
 
 **What remains under policy.** Opaque interpreters (``python``,
 ``perl``, ``ruby``, ``node``, ``awk``, ``sed``, ``make``) interpret a
-different language than shell — their payloads cannot be parsed as
+different language than shell, so their payloads cannot be parsed as
 shell commands. ``Envelope.shell_interpreter_policy`` governs how
 verify handles them:
 
@@ -162,12 +199,12 @@ verify handles them:
   when the inner allowlist admits any interpreter, tractable or not,
   with ``outer_violation == "shell_interpreter_policy"``.
 - **`"allow"`.** Opaque interpreters pass both verify and
-  subsumption without surfacing — the user has considered them and
-  accepts residual risk.
+  subsumption without surfacing (the user has considered them and
+  accepts residual risk).
 
 **Subsumption still uses the surface model.** Recursion happens at
 verify time against concrete plans. Subsumption (envelope-vs-envelope)
-can't recurse because the command strings are symbolic — Z3 can't
+can't recurse because the command strings are symbolic: Z3 can't
 parse an unknown string as a shell command. Subsumption continues to
 flag interpreter presence in either allowlist per the v0.13 policy.
 
@@ -274,7 +311,7 @@ be complete. The file boundary is the kernel fence (`docs/how-to/fence.md`).
   Basic Multilingual Plane (`0x00-0xFFFF`) minus newline as the
   alphabet for `.` and negated character classes. This matches
   Python's `re` over BMP. Supplementary-plane codepoints
-  (`0x10000-0x10FFFF` — emoji, ancient scripts, CJK extension B+) are
+  (`0x10000-0x10FFFF`: emoji, ancient scripts, CJK extension B+) are
   outside Z3's string sort and silently disappear from membership
   checks. If a regex authored in the envelope or used at runtime
   contains supplementary-plane characters, results may diverge from
@@ -392,15 +429,38 @@ cooperative, and these are its limits:
 - **Nothing is measured on real work.** Every test is against synthetic traces and a stub model
   server. The default timings are estimates.
 
+## Canopy daemon and skill hook boundaries
+
+- **`isometric-canopy/canopy_daemon.py` HTTP/WebSocket surface.** The Canopy v1 daemon serves
+  `/api/v1/*` and `/ws/v1/events` for the browser UI and Flutter companion. Any website open in a
+  browser on the same machine can send requests to a local port, so every request needs a bearer
+  token (`CANOPY_TOKEN`, or a new one each start) and a known `Host` and `Origin`. The start link
+  holds the token: a local process of the same user that can read the terminal or the browser's
+  storage can still reach the daemon. Off this machine, use TLS (Tailscale or a reverse proxy). Live
+  turns run with the warden enforcing unless the operator starts the daemon with `--warden audit` or
+  `off`. In `--dry-run` mode,
+  simulated proofs are explicitly marked `mode: "dryrun"` and perform no real Z3 verification; in
+  live mode, triage `approve`/`deny` actions require a real `coppice` operator socket or
+  `daisugi warden` ask record rather than an in-memory dictionary update.
+- **Shell inspection in `kaggle_hook.py` and `daisugi-swarm` `hooks.json`.** Pre-tool hooks in
+  `skills/daisugi-kaggle/scripts/kaggle_hook.py` and `skills/daisugi-swarm/scripts/swarm_ctl.py`
+  block direct writes to frozen holdouts and unowned paths via tool-argument and shell-command
+  checks, but they are not a full POSIX shell parser. Relative paths, symlink indirection, or
+  opaque interpreters (`python -c`, `node -e`) can bypass string-level shell inspection. For real
+  enforcement, always pair skill `hooks.json` with `daisugi warden` and OS-level kernel fencing
+  (`daisugi fence` Landlock + read-only filesystem permissions on frozen holdouts), treating
+  `verify_manifest` cryptographic checksum verification as the authoritative tamper-detection
+  backstop.
+
 ## Planned, not shipped
 
 These are named in specs and tracked in CHANGELOG but do not work today:
 
-- **Arithmetic-over-paths** — e.g. `sum(step.tokens) < budget`. The
+- **Arithmetic-over-paths** (for example `sum(step.tokens) < budget`). The
   v0.15 `length_range` operator covers the common case (string/list
   length bounds); arbitrary numeric arithmetic across paths is still
   future work.
-- **Real-time plan refinement loops beyond basic CEGAR** — v0.2.0
+- **Real-time plan refinement loops beyond basic CEGAR:** v0.2.0
   shipped a one-shot refinement; multi-round is future work.
 
 If any of the above is a hard requirement, opendaisugi is not ready

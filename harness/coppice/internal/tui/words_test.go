@@ -79,9 +79,9 @@ func TestNoEscapeFromALabelReachesTheScreen(t *testing.T) {
 		}
 	}
 	check(Render(m, 100, 20))
-	m.Renaming = "a"
+	m.Palette = OpenPalette(m)
 	check(Render(m, 100, 20))
-	m.Renaming, m.Confirm = "", "a"
+	m.Palette, m.Confirm = nil, "a"
 	check(Render(m, 100, 20))
 }
 

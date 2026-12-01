@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // AgySrc is the Src tag of an Antigravity CLI (agy) message.
@@ -26,6 +29,87 @@ const SrcAgy = "agy"
 // AgyBrainEnv is the environment variable that overrides the default
 // ~/.gemini/antigravity-cli/brain directory.
 const AgyBrainEnv = "AGY_BRAIN_DIR"
+
+// Subagent ingestion modes for AgySource.
+const (
+	// AgySubagentSummary (default) logs only structured subagent reports
+	// (send_message calls to the parent, or final non-chatter assistant text),
+	// capped at SubagentMaxBytes (default 4096 bytes), dropping intermediate
+	// tool-calling turns and "Waiting for ..." progress chatter.
+	AgySubagentSummary = "summary"
+	// AgySubagentSkip skips subagent conversations altogether.
+	AgySubagentSkip = "skip"
+	// AgySubagentFull logs every non-empty USER_INPUT and PLANNER_RESPONSE of a
+	// subagent conversation (legacy behavior).
+	AgySubagentFull = "full"
+
+	// DefaultSubagentMaxBytes bounds each ingested subagent summary: richer than
+	// a 512-byte binary tree summary line, far shorter than a raw tool-use log.
+	DefaultSubagentMaxBytes = 4096
+)
+
+// NormalizeAgySubagentMode validates and normalizes a subagent ingestion mode.
+// Empty string defaults to AgySubagentSummary.
+func NormalizeAgySubagentMode(mode string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", AgySubagentSummary:
+		return AgySubagentSummary, nil
+	case AgySubagentSkip:
+		return AgySubagentSkip, nil
+	case AgySubagentFull:
+		return AgySubagentFull, nil
+	default:
+		return "", fmt.Errorf("--agy-subagents needs summary, skip or full, not %q", mode)
+	}
+}
+
+// AgyMarkFile is the file in the agy brain dir where a harness that runs agy
+// for its own work (a benchmark, a batch job) lists the requests it sends,
+// one AgyRequestKey per line, before agy starts. The agy source never logs
+// a conversation whose first request is listed: the line is there before
+// the transcript, so no poll can take its first message. A line that is
+// not a key (a comment) is ignored. The file only grows.
+const AgyMarkFile = ".transcript-skip"
+
+// AgyRequestKey is the key of one agy request in AgyMarkFile: "sha256:" and
+// the hex SHA-256 of the request with every run of white space made one
+// space and the ends trimmed. agy wraps the request and may change its line
+// ends; the key does not see that. The text of the request is never kept.
+func AgyRequestKey(request string) string {
+	sum := sha256.Sum256([]byte(strings.Join(strings.Fields(request), " ")))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// agyMarks reads AgyMarkFile under root. A missing file is an empty set.
+func agyMarks(root string) map[string]bool {
+	b, err := os.ReadFile(filepath.Join(root, AgyMarkFile))
+	if err != nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, l := range strings.Split(string(b), "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "sha256:") {
+			out[l] = true
+		}
+	}
+	return out
+}
+
+// marksLocked is the marked requests, read again only when the file
+// changed. The file grows by one line a request; a poll every few seconds
+// must not read it whole each time.
+func (s *AgySource) marksLocked() map[string]bool {
+	fi, err := os.Stat(filepath.Join(s.Root, AgyMarkFile))
+	if err != nil {
+		s.marks, s.marksSig = nil, [2]int64{}
+		return nil
+	}
+	sig := [2]int64{fi.ModTime().UnixNano(), fi.Size()}
+	if s.marks == nil || sig != s.marksSig {
+		s.marks, s.marksSig = agyMarks(s.Root), sig
+	}
+	return s.marks
+}
 
 // AgyBrainDir returns the agy brain directory: AGY_BRAIN_DIR when set,
 // else <home>/.gemini/antigravity-cli/brain.
@@ -51,6 +135,12 @@ type AgySource struct {
 	// IncludeSystem, when true, also logs SYSTEM_MESSAGE steps as KindNote.
 	// By default SYSTEM_MESSAGE and GENERIC steps are skipped.
 	IncludeSystem bool
+	// SubagentMode controls how subagent conversations are ingested:
+	// "" or "summary" (default), "skip", or "full".
+	SubagentMode string
+	// SubagentMaxBytes caps each ingested subagent summary in summary mode.
+	// Values <= 0 default to DefaultSubagentMaxBytes (4096).
+	SubagentMaxBytes int
 	// SkipSessions, when non-nil, overrides LoadSkip(SkipListPath(c.cfg.Dir)).
 	SkipSessions SkipSet
 
@@ -61,6 +151,8 @@ type AgySource struct {
 	compactor   map[string]bool
 	parents     map[string]string
 	parentKnown map[string]bool
+	marks       map[string]bool
+	marksSig    [2]int64
 }
 
 // Name implements Source.
@@ -116,17 +208,23 @@ type agyConv struct {
 	size    int64
 }
 
+type agyToolCall struct {
+	Name string                     `json:"name"`
+	Args map[string]json.RawMessage `json:"args"`
+}
+
 type agyEntry struct {
-	StepIndex  *int64 `json:"step_index"`
-	Source     string `json:"source"`
-	Type       string `json:"type"`
-	Status     string `json:"status"`
-	CreatedAt  string `json:"created_at"`
-	Content    string `json:"content"`
-	Model      string `json:"model"`
-	Parent     string `json:"parent"`
-	ParentID   string `json:"parent_id"`
-	ParentConv string `json:"parent_conversation_id"`
+	StepIndex  *int64        `json:"step_index"`
+	Source     string        `json:"source"`
+	Type       string        `json:"type"`
+	Status     string        `json:"status"`
+	CreatedAt  string        `json:"created_at"`
+	Content    string        `json:"content"`
+	Model      string        `json:"model"`
+	Parent     string        `json:"parent"`
+	ParentID   string        `json:"parent_id"`
+	ParentConv string        `json:"parent_conversation_id"`
+	ToolCalls  []agyToolCall `json:"tool_calls"`
 }
 
 func (e agyEntry) parentHint() string {
@@ -196,6 +294,7 @@ func (s *AgySource) Poll(ctx context.Context, c *Chat, since time.Time) (int, er
 	if skip == nil && c != nil {
 		skip = LoadSkip(SkipListPath(c.cfg.Dir))
 	}
+	marks := s.marksLocked()
 
 	total := 0
 	var firstErr error
@@ -223,12 +322,16 @@ func (s *AgySource) Poll(ctx context.Context, c *Chat, since time.Time) (int, er
 		}
 
 		parent := s.parentOfLocked(conv.dir, conv.id)
+		if parent != "" && s.effectiveSubagentMode() == AgySubagentSkip {
+			s.seen[conv.id] = sig
+			continue
+		}
 		startOff := int64(0)
 		if prevOff := s.offsets[conv.id]; prevOff > 0 && conv.size > prevOff {
 			startOff = prevOff
 		}
 
-		res, perr := s.pollConv(ctx, c, conv, since, cur, hasCursor, startOff, parent)
+		res, perr := s.pollConv(ctx, c, conv, since, cur, hasCursor, startOff, parent, marks)
 		total += res.added
 		if res.parent != "" && parent == "" {
 			s.parents[conv.id] = res.parent
@@ -266,6 +369,7 @@ func (s *AgySource) ScanDry(ctx context.Context, since time.Time, skip SkipSet, 
 	if err != nil {
 		return 0, 0, err
 	}
+	marks := agyMarks(s.Root)
 	for _, conv := range convs {
 		if ctx.Err() != nil {
 			return chats, msgs, ctx.Err()
@@ -277,7 +381,10 @@ func (s *AgySource) ScanDry(ctx context.Context, since time.Time, skip SkipSet, 
 			continue
 		}
 		parent := detectAgyParent(conv.dir, conv.id)
-		res, perr := s.pollConv(ctx, nil, conv, since, 0, false, 0, parent)
+		if parent != "" && s.effectiveSubagentMode() == AgySubagentSkip {
+			continue
+		}
+		res, perr := s.pollConv(ctx, nil, conv, since, 0, false, 0, parent, marks)
 		if perr != nil {
 			continue
 		}
@@ -314,7 +421,7 @@ type convPollResult struct {
 	dryMsgs     []Live
 }
 
-func (s *AgySource) pollConv(ctx context.Context, c *Chat, conv agyConv, since time.Time, cursor int64, hasCursor bool, startOff int64, parent string) (convPollResult, error) {
+func (s *AgySource) pollConv(ctx context.Context, c *Chat, conv agyConv, since time.Time, cursor int64, hasCursor bool, startOff int64, parent string, marks map[string]bool) (convPollResult, error) {
 	var res convPollResult
 	res.goodOffset = startOff
 	res.parent = parent
@@ -371,6 +478,11 @@ func (s *AgySource) pollConv(ctx context.Context, c *Chat, conv agyConv, since t
 				if p := entry.parentHint(); p != "" && p != conv.id && res.parent == "" {
 					res.parent = p
 				}
+				if res.parent == "" && entry.Type == "SYSTEM_MESSAGE" {
+					if p := extractSystemMessageParent(entry.Content, conv.id); p != "" {
+						res.parent = p
+					}
+				}
 				if entry.StepIndex == nil || entry.Type == "" {
 					off += int64(len(line))
 					res.goodOffset = off
@@ -387,6 +499,12 @@ func (s *AgySource) pollConv(ctx context.Context, c *Chat, conv agyConv, since t
 					if strings.Contains(entry.Content, CompactorMarker) {
 						res.isCompactor = true
 					}
+					// A request a harness listed is its own work, not a
+					// chat: the conversation is skipped whole, as the
+					// compactor's own calls are.
+					if len(marks) > 0 && marks[AgyRequestKey(cleanAgyUserContent(entry.Content))] {
+						res.isCompactor = true
+					}
 				}
 
 				if res.isCompactor {
@@ -394,6 +512,16 @@ func (s *AgySource) pollConv(ctx context.Context, c *Chat, conv agyConv, since t
 					res.goodOffset = off
 					res.lastStep = step
 					res.hasLast = true
+					continue
+				}
+
+				if res.parent != "" && s.effectiveSubagentMode() == AgySubagentSkip {
+					off += int64(len(line))
+					res.goodOffset = off
+					if !res.hasLast || step > res.lastStep {
+						res.lastStep = step
+						res.hasLast = true
+					}
 					continue
 				}
 
@@ -407,18 +535,20 @@ func (s *AgySource) pollConv(ctx context.Context, c *Chat, conv agyConv, since t
 					continue
 				}
 
-				live, ok := agyStepToLive(conv.id, res.parent, entry, conv.modTime, s.IncludeSystem)
-				if ok && (hasCursor || since.IsZero() || !live.At.Before(since)) {
-					if c != nil {
-						fresh, aerr := c.AppendLive(ctx, live)
-						if aerr != nil {
-							return res, aerr
+				lives := agyStepToLives(conv.id, res.parent, entry, conv.modTime, s.IncludeSystem, s.effectiveSubagentMode(), s.effectiveSubagentMaxBytes())
+				for _, live := range lives {
+					if hasCursor || since.IsZero() || !live.At.Before(since) {
+						if c != nil {
+							fresh, aerr := c.AppendLive(ctx, live)
+							if aerr != nil {
+								return res, aerr
+							}
+							if fresh {
+								res.added++
+							}
+						} else {
+							res.dryMsgs = append(res.dryMsgs, live)
 						}
-						if fresh {
-							res.added++
-						}
-					} else {
-						res.dryMsgs = append(res.dryMsgs, live)
 					}
 				}
 
@@ -448,18 +578,257 @@ func (s *AgySource) pollConv(ctx context.Context, c *Chat, conv agyConv, since t
 	return res, nil
 }
 
+func (s *AgySource) effectiveSubagentMode() string {
+	m, err := NormalizeAgySubagentMode(s.SubagentMode)
+	if err != nil {
+		return AgySubagentSummary
+	}
+	return m
+}
+
+func (s *AgySource) effectiveSubagentMaxBytes() int {
+	if s.SubagentMaxBytes > 0 {
+		return s.SubagentMaxBytes
+	}
+	return DefaultSubagentMaxBytes
+}
+
+func agyStepToLives(convID, parent string, entry agyEntry, fallbackTS time.Time, includeSystem bool, subMode string, subMaxBytes int) []Live {
+	if entry.StepIndex == nil {
+		return nil
+	}
+	subagent := parent != ""
+	if subagent {
+		switch subMode {
+		case AgySubagentSkip:
+			return nil
+		case "", AgySubagentSummary:
+			return agySubagentSummaryLives(convID, parent, entry, fallbackTS, includeSystem, subMaxBytes)
+		}
+	}
+	live, ok := agyStepToLive(convID, parent, entry, fallbackTS, includeSystem)
+	if !ok {
+		return nil
+	}
+	return []Live{live}
+}
+
+func agySubagentSummaryLives(convID, parent string, entry agyEntry, fallbackTS time.Time, includeSystem bool, subMaxBytes int) []Live {
+	ts := agyStepTime(entry.CreatedAt, fallbackTS)
+	parentSuffix := " (parent " + shortChat(parent) + ")"
+
+	switch entry.Type {
+	case "PLANNER_RESPONSE":
+		// Prefer structured send_message reports addressed to the parent.
+		if reports := extractSubagentSendMessages(entry, parent); len(reports) > 0 {
+			tag := "agy subagent summary" + parentSuffix
+			out := make([]Live, 0, len(reports))
+			for idx, msg := range reports {
+				trimmed := trimSubagentSummary(msg, subMaxBytes)
+				act := fmt.Sprintf("%s:%s:%d:summary", AgySrc, convID, *entry.StepIndex)
+				if idx > 0 {
+					act = fmt.Sprintf("%s:%s:%d:summary:%d", AgySrc, convID, *entry.StepIndex, idx)
+				}
+				out = append(out, Live{
+					Kind: KindSteward,
+					Text: tag + ": " + trimmed,
+					At:   ts,
+					Act:  act,
+					Meta: Meta{
+						Src:  AgySrc,
+						Chat: AgySrc + ":" + convID,
+						Who:  "agy subagent",
+						Tag:  tag,
+						Line: ReplyLine(trimmed),
+					},
+				})
+			}
+			return out
+		}
+		// Skip intermediate tool-use turns (non-send_message tool calls).
+		if len(entry.ToolCalls) > 0 {
+			return nil
+		}
+		text := strings.TrimSpace(entry.Content)
+		if text == "" || isSubagentWaitChatter(text) {
+			return nil
+		}
+		trimmed := trimSubagentSummary(text, subMaxBytes)
+		tag := "agy subagent assistant" + parentSuffix
+		return []Live{{
+			Kind: KindSteward,
+			Text: tag + ": " + trimmed,
+			At:   ts,
+			Act:  fmt.Sprintf("%s:%s:%d", AgySrc, convID, *entry.StepIndex),
+			Meta: Meta{
+				Src:  AgySrc,
+				Chat: AgySrc + ":" + convID,
+				Who:  "agy subagent",
+				Tag:  tag,
+				Line: ReplyLine(trimmed),
+			},
+		}}
+	case "SYSTEM_MESSAGE":
+		if !includeSystem {
+			return nil
+		}
+		live, ok := agyStepToLive(convID, parent, entry, fallbackTS, true)
+		if !ok {
+			return nil
+		}
+		return []Live{live}
+	default:
+		return nil
+	}
+}
+
+func agyStepTime(createdAt string, fallbackTS time.Time) time.Time {
+	if ts, ok := ParseImportTime(createdAt); ok {
+		return ts
+	}
+	if !fallbackTS.IsZero() {
+		return fallbackTS.UTC().Truncate(time.Second)
+	}
+	return time.Now().UTC().Truncate(time.Second)
+}
+
+// decodeAgyArg unwraps an agy tool_calls argument value. In agy transcripts,
+// string arguments are frequently JSON-encoded twice (e.g. "\"hello\"").
+func decodeAgyArg(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return ""
+	}
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		var inner string
+		if err := json.Unmarshal([]byte(s), &inner); err == nil {
+			return inner
+		}
+	}
+	return s
+}
+
+func extractSubagentSendMessages(entry agyEntry, parent string) []string {
+	var out []string
+	for _, tc := range entry.ToolCalls {
+		if tc.Name != "send_message" || len(tc.Args) == 0 {
+			continue
+		}
+		msgRaw, ok := tc.Args["Message"]
+		if !ok {
+			msgRaw = tc.Args["message"]
+		}
+		msg := strings.TrimSpace(decodeAgyArg(msgRaw))
+		if msg == "" {
+			continue
+		}
+		rcptRaw, ok := tc.Args["Recipient"]
+		if !ok {
+			rcptRaw = tc.Args["recipient"]
+		}
+		rcpt := strings.TrimSpace(decodeAgyArg(rcptRaw))
+		if parent != "" && rcpt != "" && rcpt != parent && shortChat(rcpt) != shortChat(parent) {
+			continue
+		}
+		out = append(out, msg)
+	}
+	return out
+}
+
+func isSubagentWaitChatter(text string) bool {
+	norm := strings.ToLower(strings.Join(strings.Fields(text), " "))
+	for _, p := range []string{
+		"waiting for ",
+		"still waiting for ",
+		"i am waiting for ",
+		"i'm waiting for ",
+		"waiting on ",
+		"awaiting ",
+	} {
+		if strings.HasPrefix(norm, p) {
+			return true
+		}
+	}
+	if len(norm) <= 240 {
+		for _, p := range []string{
+			"sent the ",
+			"sent my ",
+			"sent a ",
+			"sent summary",
+			"sent report",
+			"i have sent ",
+			"i've sent ",
+			"reported back",
+			"message sent",
+		} {
+			if strings.HasPrefix(norm, p) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func trimSubagentSummary(text string, maxBytes int) string {
+	if maxBytes <= 0 {
+		maxBytes = DefaultSubagentMaxBytes
+	}
+	if len(text) <= maxBytes {
+		return text
+	}
+	const suffix = "\n...[trimmed]"
+	if maxBytes <= len(suffix) {
+		return clipUTF8Bytes(text, maxBytes)
+	}
+	return strings.TrimRight(clipUTF8Bytes(text, maxBytes-len(suffix)), " \t\n\r") + suffix
+}
+
+func clipUTF8Bytes(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	n := max
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+// extractSystemMessageParent extracts a parent conversation id from an agy
+// subagent's initial SYSTEM_MESSAGE envelope (`[Message] ... sender=<id> ...`).
+// Task notifications use sender=<convID>/task-N and are ignored.
+func extractSystemMessageParent(content, convID string) string {
+	idx := strings.Index(content, "[Message]")
+	if idx < 0 {
+		return ""
+	}
+	rest := content[idx:]
+	if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+		rest = rest[:nl]
+	}
+	sidx := strings.Index(rest, "sender=")
+	if sidx < 0 {
+		return ""
+	}
+	val := rest[sidx+len("sender="):]
+	if sp := strings.IndexAny(val, " \t\r\n"); sp >= 0 {
+		val = val[:sp]
+	}
+	val = strings.TrimSpace(val)
+	if val == "" || val == convID || strings.Contains(val, "/") {
+		return ""
+	}
+	return val
+}
+
 func agyStepToLive(convID, parent string, entry agyEntry, fallbackTS time.Time, includeSystem bool) (Live, bool) {
 	if entry.StepIndex == nil {
 		return Live{}, false
 	}
-	ts, ok := ParseImportTime(entry.CreatedAt)
-	if !ok {
-		if !fallbackTS.IsZero() {
-			ts = fallbackTS.UTC().Truncate(time.Second)
-		} else {
-			ts = time.Now().UTC().Truncate(time.Second)
-		}
-	}
+	ts := agyStepTime(entry.CreatedAt, fallbackTS)
 
 	rolePrefix := AgySrc
 	subagent := parent != ""
@@ -604,7 +973,7 @@ func detectAgyParent(convDir, convID string) string {
 			continue
 		}
 		checked++
-		if checked > 16 {
+		if checked > 512 {
 			break
 		}
 		b, err := os.ReadFile(filepath.Join(msgDir, e.Name()))

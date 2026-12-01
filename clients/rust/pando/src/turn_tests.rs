@@ -81,17 +81,17 @@ fn a_turn_of_a_lead_goes_to_its_branch() {
     let (data, store) = flat_fixture();
     let before = msg_count(&store);
     let ev = turn_ev("pi", "s2", &temp_dir(), &[msg("user", "lead words from pi", 1)]);
-    let (code, _, err) = cli(&data, &[(BRANCH_VAR, "trellis")], &["hook"], &ev);
+    let (code, _, err) = cli(&data, &[(BRANCH_VAR, "payments")], &["hook"], &ev);
     assert_eq!(code, 0, "hook: {err}");
-    let got = texts(&store.join(BRANCHES_DIR).join("trellis"));
+    let got = texts(&store.join(BRANCHES_DIR).join("payments"));
     assert!(got.contains("lead words from pi"), "branch: {got}");
     assert_eq!(msg_count(&store), before, "a lead's turn reached the store above");
     // The folder routes a turn as it routes a Claude chat.
-    let tr = temp_dir().join("Trellis");
-    set_branch_folder(&store, "trellis", &tr.to_string_lossy()).unwrap();
-    cli(&data, &[], &["hook"], &turn_ev("pi", "s3", &tr.join("lib"), &[msg("user", "words in the trellis folder", 1)]));
-    let got = texts(&store.join(BRANCHES_DIR).join("trellis"));
-    assert!(got.contains("words in the trellis folder"), "folder: {got}");
+    let tr = temp_dir().join("Payments");
+    set_branch_folder(&store, "payments", &tr.to_string_lossy()).unwrap();
+    cli(&data, &[], &["hook"], &turn_ev("pi", "s3", &tr.join("lib"), &[msg("user", "words in the payments folder", 1)]));
+    let got = texts(&store.join(BRANCHES_DIR).join("payments"));
+    assert!(got.contains("words in the payments folder"), "folder: {got}");
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn a_worker_turn_writes_nothing() {
     let (code, _, _) = cli(&data, &[(SKIP_VAR, "1")], &["hook"], &ev);
     assert_eq!(code, 0, "a worker's hook failed");
     assert_eq!(msg_count(&store), before, "a worker's turn was logged");
-    assert!(!texts(&store.join(BRANCHES_DIR).join("trellis")).contains("worker words"), "a worker's turn reached the branch");
+    assert!(!texts(&store.join(BRANCHES_DIR).join("payments")).contains("worker words"), "a worker's turn reached the branch");
 }
 
 #[test]

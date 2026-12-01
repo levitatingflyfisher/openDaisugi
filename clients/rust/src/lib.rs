@@ -46,6 +46,8 @@ pub mod rank_pivot;
 pub mod registry;
 #[cfg(feature = "mujoco")]
 pub mod robotics;
+pub mod room;
+pub mod room_mcp;
 pub mod shell_decompose;
 pub mod signing;
 pub mod smolvla;

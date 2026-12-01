@@ -104,12 +104,12 @@ type ExecResult struct {
 
 // DAGRunResult summarizes a whole-DAG supervised execution.
 type DAGRunResult struct {
-	DAGID          string                `json:"dag_id"`
-	Status         string                `json:"status"` // "succeeded", "waiting", "failed"
-	NodeResults    []ExecResult          `json:"node_results"`
-	WaitingNodeIDs []string              `json:"waiting_node_ids,omitempty"`
+	DAGID           string                `json:"dag_id"`
+	Status          string                `json:"status"` // "succeeded", "waiting", "failed"
+	NodeResults     []ExecResult          `json:"node_results"`
+	WaitingNodeIDs  []string              `json:"waiting_node_ids,omitempty"`
 	Deoptimizations []DeoptimizationEvent `json:"deoptimizations,omitempty"`
-	TotalSavingsUSD float64              `json:"total_savings_usd"`
+	TotalSavingsUSD float64               `json:"total_savings_usd"`
 }
 
 // Supervisor wraps DAG execution with Simplex runtime assurance: compiled
@@ -549,7 +549,7 @@ func higherRungTier(t CompileTier) CompileTier {
 
 // ExecuteDAG runs the DAG in topological order under Simplex supervision,
 // passing each node's output downstream along edges and pausing at human
-// approval gates.
+// approval steps.
 func (s *Supervisor) ExecuteDAG(ctx context.Context, dag *DAG, initialInputs map[string]NodeInput) (*DAGRunResult, error) {
 	if err := dag.Validate(); err != nil {
 		return nil, err

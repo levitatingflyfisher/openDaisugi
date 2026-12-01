@@ -94,7 +94,7 @@ func TestContextCeilingResumedOversizedSessionRefusesBeforeFirstModelCall(t *tes
 		},
 	}
 	var out1, err1 bytes.Buffer
-	code := cli1.Run([]string{"--warden=false", "--session-dir", dir, "--session", "s-big", "first"}, strings.NewReader(""), &out1, &err1)
+	code := cli1.Run([]string{"--warden=false", "--context-ceiling", "150000", "--session-dir", dir, "--session", "s-big", "first"}, strings.NewReader(""), &out1, &err1)
 	if code != 0 || strings.TrimSpace(out1.String()) != "finished turn 1" {
 		t.Fatalf("first run: code=%d out=%q err=%q", code, out1.String(), err1.String())
 	}
@@ -111,7 +111,7 @@ func TestContextCeilingResumedOversizedSessionRefusesBeforeFirstModelCall(t *tes
 		},
 	}
 	var out2, err2 bytes.Buffer
-	code = cli2.Run([]string{"--warden=false", "--session-dir", dir, "--resume", "s-big", "second"}, strings.NewReader(""), &out2, &err2)
+	code = cli2.Run([]string{"--warden=false", "--context-ceiling", "150000", "--session-dir", dir, "--resume", "s-big", "second"}, strings.NewReader(""), &out2, &err2)
 	if code == 0 {
 		t.Fatalf("resumed oversized session must refuse, got exit 0 out=%q", out2.String())
 	}
@@ -186,4 +186,43 @@ func containsString(ss []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestContextPolicyForWireModelDefaults(t *testing.T) {
+	cases := []struct {
+		wire        string
+		model       string
+		wantCeiling int
+		wantSoft    int
+		wantLock    string
+	}{
+		{"gemini", "gemini-4-neon", 1_000_000, 160_000, "strict"},
+		{"gemini", "gemini-4-flash", 1_000_000, 120_000, "strict"},
+		{"anthropic", "claude-sonnet-4-6", 180_000, 110_000, "strict"},
+		{"anthropic", "claude-opus-4-6", 950_000, 180_000, "strict"},
+		{"anthropic", "claude-sonnet-5", 950_000, 180_000, "strict"},
+		{"openai", "gpt-5.2", 240_000, 120_000, "strict"},
+		{"agy", "", 1_000_000, 140_000, "subprocess-neutral"},
+		{"claude-code", "", 180_000, 100_000, "subprocess-neutral"},
+		{"opencode", "", 150_000, 90_000, "subprocess-neutral"},
+		{"", "", 150_000, 90_000, "advisory"},
+	}
+	for _, tc := range cases {
+		pol := ContextPolicyFor(tc.wire, tc.model)
+		if pol.HardContextCeiling != tc.wantCeiling {
+			t.Errorf("ContextPolicyFor(%q, %q).HardContextCeiling = %d, want %d", tc.wire, tc.model, pol.HardContextCeiling, tc.wantCeiling)
+		}
+		if pol.PandoZoomFoldTrigger != tc.wantSoft {
+			t.Errorf("ContextPolicyFor(%q, %q).PandoZoomFoldTrigger = %d, want %d", tc.wire, tc.model, pol.PandoZoomFoldTrigger, tc.wantSoft)
+		}
+		if pol.KVPrefixLock != tc.wantLock {
+			t.Errorf("ContextPolicyFor(%q, %q).KVPrefixLock = %q, want %q", tc.wire, tc.model, pol.KVPrefixLock, tc.wantLock)
+		}
+		if got := DefaultContextCeilingFor(tc.wire, tc.model); got != tc.wantCeiling {
+			t.Errorf("DefaultContextCeilingFor(%q, %q) = %d, want %d", tc.wire, tc.model, got, tc.wantCeiling)
+		}
+		if got := DefaultSoftCompactFor(tc.wire, tc.model); got != tc.wantSoft {
+			t.Errorf("DefaultSoftCompactFor(%q, %q) = %d, want %d", tc.wire, tc.model, got, tc.wantSoft)
+		}
+	}
 }

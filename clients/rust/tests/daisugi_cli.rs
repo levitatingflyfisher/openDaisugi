@@ -249,7 +249,7 @@ fn enforce_install_needs_a_policy_first() {
 }
 
 /// Run from mise's versioned install path, install names mise's shim when
-/// the shim runs this binary, else an Omarchy stub that runs it, else the
+/// the shim runs this binary, else a mise wrapper stub that runs it, else the
 /// versioned path with a note; status warns once the named binary is gone.
 #[test]
 fn a_mise_install_hooks_the_shim_and_status_warns_on_a_gone_binary() {
@@ -287,7 +287,7 @@ fn a_mise_install_hooks_the_shim_and_status_warns_on_a_gone_binary() {
     assert!(settings.contains(&format!("{} warden check", shim.display())), "{settings}");
     assert!(!err.contains("versioned mise install"), "{err}");
 
-    // With no shim, an Omarchy stub on PATH in ~/.local/bin is next. This
+    // With no shim, a mise wrapper stub on PATH in ~/.local/bin is next. This
     // mise answers only for the stub's own tool.
     std::fs::remove_file(home.join(".claude/settings.json")).unwrap();
     std::fs::remove_file(&shim).unwrap();

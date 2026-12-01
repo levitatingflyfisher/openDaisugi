@@ -106,7 +106,7 @@ test('L4b: YAML/JSON round-trip preserves multiline script bodies and special ch
         id: 'human-signoff',
         label: 'Owner Sign-Off',
         kind: 'human',
-        tier: 'human_gate',
+        tier: 'human',
         depends_on: ['extract-csv'],
         inputs: ['workspace/out/rows.json'],
         outputs: ['workspace/out/approved.json'],

@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#FAF6EE">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Canopy">
+  <meta name="description" content="Canopy unified Kyoto workshop and Steward conversation desk.">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg">
+  <link rel="apple-touch-icon" href="./assets/icons/icon-192.png">
+  <title>Canopy</title>
+  <link rel="stylesheet" href="./canopy.css">
+</head>
+<body>
+  <div class="canopy-shell" id="canopy-shell" data-detent="half">
+    <!-- LIVING KYOTO VILLAGE (Left 58% desktop, upper village mobile, full-bleed in ?embed=1) -->
+    <section class="kyoto-stage" id="kyoto-stage" aria-label="Kyoto Workshop Village">
+      <canvas id="kyoto-canvas" aria-label="Interactive Kyoto workshop village. Select any pavilion to focus Steward on that project."></canvas>
+      <div class="pavilion-hotspots" id="pavilion-hotspots" aria-label="Workshop pavilions"></div>
+
+      <div class="stage-top-left">
+        <button type="button" class="brand-mark" id="brand-reset-btn" aria-label="Canopy, return to full workshop">
+          <span class="brand-seal" aria-hidden="true"></span>
+          <span class="brand-title">Canopy</span>
+          <span class="status-dot" id="status-dot" title="Connecting"></span>
+        </button>
+      </div>
+
+      <div class="stage-top-right">
+        <button type="button" class="stage-icon-btn recenter-btn" id="recenter-btn" aria-label="Recenter garden view" title="Recenter garden" hidden>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M12 2v4M12 18v4M2 12h4M18 12h4"></path>
+          </svg>
+        </button>
+        <button type="button" class="stage-icon-btn" id="theme-toggle-btn" aria-label="Switch to night lighting" aria-pressed="false" title="Day / Night">
+          <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="auth-banner" id="auth-banner" role="alert" hidden>
+        <span>Daemon token required. Open the tokenized link printed by canopy-daemon.</span>
+        <button type="button" class="icon-close-btn" id="auth-dismiss-btn" aria-label="Dismiss">&times;</button>
+      </div>
+    </section>
+
+    <!-- SINGLE UNIFIED STEWARD CONVERSATION & TRIAGE DESK (Right 42% desktop, 3-detent sheet mobile) -->
+    <main class="steward-desk" id="steward-desk" aria-label="Steward conversation and triage desk">
+      <div class="sheet-drag-zone" id="sheet-drag-zone">
+        <div class="sheet-grabber" aria-hidden="true"></div>
+      </div>
+
+      <header class="desk-header">
+        <div class="scope-breadcrumb">
+          <span class="steward-seal" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2v4"></path>
+              <path d="M8 6h8l2 4H6l2-4z"></path>
+              <rect x="7" y="10" width="10" height="8" rx="2"></rect>
+              <path d="M10 18v3h4v-3"></path>
+            </svg>
+          </span>
+          <button type="button" class="scope-root" id="scope-root-btn">Workshop</button>
+          <span class="scope-sep" id="scope-sep" hidden>/</span>
+          <span class="scope-pill" id="scope-pill" hidden>
+            <span id="scope-repo-name"></span>
+            <button type="button" class="scope-clear-btn" id="scope-clear-btn" aria-label="Clear focused project">&times;</button>
+          </span>
+        </div>
+
+        <div class="desk-header-right">
+          <button type="button" class="quiet-icon-btn" id="talkback-btn" aria-label="Speak replies aloud" aria-pressed="false" title="Speak replies aloud">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+          </button>
+          <button type="button" class="stop-speech-btn" id="stop-speech-btn" hidden>Stop</button>
+          <span class="desk-mode-label" id="desk-mode-label">Live</span>
+          <button type="button" class="quiet-icon-btn sheet-detent-btn" id="sheet-detent-btn" aria-label="Expand sheet">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="18 15 12 9 6 15"></polyline>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Pinned 1-line Triage Ribbon (1 OF N with inline Approve / Later) -->
+      <section class="triage-ribbon" id="triage-ribbon" aria-label="Waiting approval" hidden>
+        <div class="triage-row">
+          <button type="button" class="triage-main" id="triage-toggle-btn" aria-expanded="false">
+            <span class="triage-count" id="triage-count">1 OF 1</span>
+            <span class="triage-summary" id="triage-summary"></span>
+          </button>
+          <div class="triage-actions">
+            <button type="button" class="btn-approve" id="triage-approve-btn">Approve</button>
+            <button type="button" class="btn-later" id="triage-later-btn">Later</button>
+          </div>
+        </div>
+        <div class="triage-detail" id="triage-detail" hidden></div>
+      </section>
+
+      <!-- Reversible Undo Strip -->
+      <div class="undo-bar" id="undo-bar" role="status" aria-live="polite" hidden>
+        <span class="undo-text" id="undo-text">Decision saved.</span>
+        <button type="button" class="undo-btn" id="undo-btn">Undo</button>
+      </div>
+
+      <!-- Focused Repo Scope Strip (Show all reset) -->
+      <div class="scope-strip" id="scope-strip" hidden>
+        <span class="scope-strip-text" id="scope-strip-text"></span>
+        <button type="button" class="show-all-btn" id="show-all-btn">Show all</button>
+      </div>
+
+      <!-- Single Calm Steward Conversation Stream -->
+      <div class="stream-scroll" id="stream-scroll" aria-live="polite">
+        <div class="stream-inner" id="stream-inner"></div>
+      </div>
+
+      <!-- Single Unified Composer + Inline Live-Streaming Voice Caption Bar -->
+      <div class="composer-wrap">
+        <div class="composer-error" id="composer-error" role="alert" hidden>
+          <span id="composer-error-text"></span>
+          <button type="button" class="icon-close-btn" id="composer-error-close" aria-label="Dismiss error">&times;</button>
+        </div>
+
+        <div class="attachments-strip" id="attachments-strip" hidden></div>
+
+        <div class="voice-caption-bar" id="voice-caption-bar" aria-live="polite" hidden>
+          <div class="voice-caption-head">
+            <span class="voice-live-left">
+              <span class="voice-waves" id="voice-waves" aria-hidden="true">
+                <span></span><span></span><span></span><span></span><span></span>
+              </span>
+              <span class="voice-status-label" id="voice-status-label">Listening…</span>
+            </span>
+            <button type="button" class="voice-cancel-btn" id="voice-cancel-btn">Cancel</button>
+          </div>
+          <p class="voice-live-text" id="voice-live-text"></p>
+        </div>
+
+        <form class="composer-box" id="composer-form" aria-label="Talk to Steward">
+          <label for="composer-input" class="sr-only">Message Steward</label>
+          <textarea
+            id="composer-input"
+            class="composer-input"
+            rows="1"
+            placeholder="Talk to Steward…"
+            autocomplete="off"
+          ></textarea>
+
+          <div class="composer-actions">
+            <div class="composer-left-tools">
+              <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,audio/wav,audio/ogg,audio/mp3,audio/m4a" hidden>
+              <button type="button" class="quiet-icon-btn" id="attach-btn" aria-label="Attach image" title="Attach image">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+                </svg>
+              </button>
+              <span class="composer-scope-note" id="composer-scope-note">Steward routes work across the workshop</span>
+            </div>
+
+            <div class="composer-right-btns">
+              <button type="button" class="btn-voice" id="voice-btn" aria-label="Speak" aria-pressed="false">
+                <svg class="mic-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+                  <path d="M5 10v2a7 7 0 0 0 14 0v-2"></path>
+                  <line x1="12" y1="19" x2="12" y2="22"></line>
+                </svg>
+                <span id="voice-btn-label">Speak</span>
+              </button>
+              <button type="submit" class="btn-send" id="send-btn" aria-label="Send">Send</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </main>
+  </div>
+
+  <script src="./canopy-auth.js"></script>
+  <script src="./canopy-app.js"></script>
+</body>
+</html>

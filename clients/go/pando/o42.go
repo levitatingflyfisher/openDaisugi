@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"daisugi-verify/internal/gatehome"
+	"daisugi-verify/internal/wardenhome"
 )
 
 // O42 (security review, 14 Nov 2026): any process of the user could make Pando store a
@@ -96,15 +96,15 @@ func isFormat(r rune) bool {
 // it.
 func keepText(s string) string { return cleanText(strings.ToValidUTF8(s, "\uFFFD")) }
 
-// GateHome is the home every transcript gate and the public view's ~
+// WardenHome is the home the warden, every transcript check and the public view's ~
 // rewrite trust: the password database's, never $HOME (security O42 and
 // distill-pointers reviews). "" when there is none, which passes nothing.
-// It lives in gatehome, which the warden links too.
-func GateHome() string { return gatehome.Home() }
+// It lives in wardenhome, which the warden links too.
+func WardenHome() string { return wardenhome.Home() }
 
-// SwapGateHome points GateHome at f until the returned func restores it.
-// For tests only: no environment variable can change the gate's home.
-func SwapGateHome(f func() string) (restore func()) { return gatehome.Swap(f) }
+// SwapWardenHome points WardenHome at f until the returned func restores it.
+// For tests only: no environment variable can change the warden's home.
+func SwapWardenHome(f func() string) (restore func()) { return wardenhome.Swap(f) }
 
 // ViewDataRule is the sentence of the view's frame that says what the view
 // is (the security ruling on O42): the trust sits with the reader.

@@ -77,7 +77,7 @@ WRITE_STEP = "write-script"
 STATE_FILE = "improve.json"
 PROMOTED_DIR = "scripts/promoted"
 
-_LLM_KEYS = ("prompt", "schema", "model", "tools", "captured")
+_LLM_KEYS = ("prompt", "schema", "model", "profiles", "tools", "captured")
 _ASSETS = Path(__file__).resolve().parent / "meta"
 _ASSET_FILES = (
     "job.yaml",

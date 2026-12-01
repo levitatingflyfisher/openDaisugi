@@ -200,7 +200,9 @@ func TestAgenticSprigLeftoverInTheGroupDies(t *testing.T) {
 // cannot reach that process (setsid).
 func TestAgenticSprigLeftoverPipeIsATimeout(t *testing.T) {
 	for _, body := range []string{
-		`printf '{"answer": "done"}'; setsid sleep 60 & sleep 0.3`,
+		// The shell exits only once the child is out of its group.
+		`printf '{"answer": "done"}'; setsid sh -c ': > "$0"; exec sleep 60' "${0%/*}/out" & ` +
+			`while [ ! -e "${0%/*}/out" ]; do sleep 0.02; done`,
 	} {
 		dir, ws, tmp := t.TempDir(), t.TempDir(), t.TempDir()
 		t0 := time.Now()

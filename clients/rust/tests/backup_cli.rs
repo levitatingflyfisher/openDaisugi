@@ -201,9 +201,9 @@ fn restore_moves_a_stale_wal_aside_and_the_database_opens() {
 }
 
 /// The conversation memory (ADR-0023) is in the backup: every store, its
-/// children, its view and its import queue, never a lock.
+/// branches, its view and its import queue, never a lock.
 #[test]
-fn backup_holds_every_pando_store_and_its_children() {
+fn backup_holds_every_pando_store_and_its_branches() {
     let (home, work, fresh) = (Home::new("hp"), Home::new("wp"), Home::new("fp"));
     seed(&home.0, "config.yaml", "a: 1\n");
     for s in ["work", "notes"] {
@@ -213,8 +213,8 @@ fn backup_holds_every_pando_store_and_its_children() {
         seed(&home.0, &format!("pando/{s}/lock"), "");
     }
     seed(&home.0, "pando/work/import.json", "{\"sessions\":[]}");
-    seed(&home.0, "pando/work/children/w1/main/2026-10-24.jsonl", "{\"id\":0}\n");
-    seed(&home.0, "pando/work/children/w1/lock", "");
+    seed(&home.0, "pando/work/branches/trefoil/main/2026-10-24.jsonl", "{\"id\":0}\n");
+    seed(&home.0, "pando/work/branches/trefoil/lock", "");
     let file = work.0.join("b.tgz");
     let f = file.to_str().unwrap();
     let (code, out, err) = run(&home.0, &work.0, &["backup", f]);
@@ -227,11 +227,11 @@ fn backup_holds_every_pando_store_and_its_children() {
         "pando/notes/main/2026-10-24.jsonl",
         "pando/notes/view.json",
         "pando/work/import.json",
-        "pando/work/children/w1/main/2026-10-24.jsonl",
+        "pando/work/branches/trefoil/main/2026-10-24.jsonl",
     ] {
         assert!(nd.join(p).exists(), "not restored: {p}");
     }
-    for p in ["pando/work/lock", "pando/notes/lock", "pando/work/children/w1/lock"] {
+    for p in ["pando/work/lock", "pando/notes/lock", "pando/work/branches/trefoil/lock"] {
         assert!(!nd.join(p).exists(), "restored a lock: {p}");
     }
 }

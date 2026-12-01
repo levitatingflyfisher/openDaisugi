@@ -36,8 +36,8 @@ if TYPE_CHECKING:
 
 _log = logging.getLogger("opendaisugi.routing")
 
-_DEFAULT_CHEAP_MODEL = "claude-haiku-4-5"
-_DEFAULT_FRONTIER_MODEL = "claude-opus-4-8"
+_DEFAULT_CHEAP_MODEL = "claude-haiku-5-5"
+_DEFAULT_FRONTIER_MODEL = "claude-opus-5"
 
 # Lexical signals that a task involves non-obvious design / failure modes — the
 # regime where a stronger model (or the advisor-tool pairing) earns its cost.

@@ -13,7 +13,10 @@
   regex/JSONPath extraction with optional small-model fallback) or plain (`plain-script`, zero
   model extraction). Before proposing, the script is checked by a fail-closed AST purity gate
   and verified inside an offline bubblewrap + isolated Python (`-I -S -E`) sandbox against both
-  the 10 stored calls and the 10 held-out mutated variants at a 100% pass bar.
+  the 10 stored calls and the 10 held-out mutated variants at a 100% pass bar. Each variant's
+  expected answer is the group's own model's answer to it (2 Dec 2026): the stored answer with
+  its tokens swapped rejected every step that computes and could pass a script that copies by
+  chance.
   `daisugi improve apply` (with `self_improve` on) verifies the script's SHA-256 and purity and
   turns any passed proposal into a rule that every door follows. For 2(a) and 2(c) script rules,
   the door runs the verified script locally on CPU with zero GPU lease and zero token cost,
@@ -65,7 +68,7 @@ Record every model call at one door, and let one improver tend the record for ev
    - **(a) a parameterized script:** the CPU-ARC method, and ADR-0008's diff, applied to llm steps. A large model writes the script, with the changing parts as parameters;
    - **(b) the same step on a smaller model;**
    - **(c) a plain script:** where the outputs are deterministic, as today.
-3. **Verification before use.** A proposal must reproduce the stored calls that fall in its scope, judged by the step's own check: exact match for structured output, and for prose such as a summary line, the ids and dates kept plus content overlap. It must also pass a held-out set of rephrased and renumbered variants of those inputs. A proposal that fails is never applied.
+3. **Verification before use.** A proposal must reproduce the stored calls that fall in its scope, judged by the step's own check: exact match for structured output, and for prose such as a summary line, the ids and dates kept plus content overlap. It must also pass a held-out set of rephrased and renumbered variants of those inputs, each labelled by the step's own model, as CPU-ARC labels its variants. A proposal that fails is never applied.
 4. **Running a proposal.** For (a), a small local model only extracts the parameters and code does the rest. A miss (low similarity, an extraction that fails its schema, or the script refusing the input) goes to the original model, and the call is recorded as a miss.
 
 ## Consequences

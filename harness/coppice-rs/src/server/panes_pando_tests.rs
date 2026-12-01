@@ -189,12 +189,12 @@ fn a_lead_pane_starts_with_no_minted_session() {
     let (g, dir, prog, out) = setup("lead");
     let s = &g.0;
     let mut c = Conn::new(s);
-    let id = lead(&mut c, s, &dir, &prog, "trellis");
+    let id = lead(&mut c, s, &dir, &prog, "webapp");
     let l = lines(&out, 1);
     assert!(!l[0].split_whitespace().any(|a| a == "--session-id"), "{l:?}");
     assert!(!s.branch_store_dir().join("branch.sessions").exists());
     let rec = s.tree.pane(&id).unwrap();
-    assert_eq!(rec.env.get(pando::branch::BRANCH_VAR).map(String::as_str), Some("trellis"));
+    assert_eq!(rec.env.get(pando::branch::BRANCH_VAR).map(String::as_str), Some("webapp"));
     assert!(!rec.env.contains_key(pando::live::SKIP_VAR));
     assert!(listed(&dir).is_empty());
 }
@@ -204,11 +204,11 @@ fn a_pane_a_lead_asks_for_stays_inside_its_branch() {
     let (g, dir, prog, _out) = setup("leadkids");
     let s = &g.0;
     let mut c = Conn::new(s);
-    let lead_id = lead(&mut c, s, &dir, &prog, "trellis");
+    let lead_id = lead(&mut c, s, &dir, &prog, "webapp");
     let r = create_as(s, &lead_id, &dir, &prog, &format!(r#","env":{{"{}":"other","{}":"0"}}"#, pando::branch::BRANCH_VAR, pando::live::SKIP_VAR));
     assert_eq!(r["ok"], true, "{r}");
     let w = s.tree.pane(r["result"]["pane"].as_str().unwrap()).unwrap();
-    assert_eq!(w.env.get(pando::branch::BRANCH_VAR).map(String::as_str), Some("trellis"));
+    assert_eq!(w.env.get(pando::branch::BRANCH_VAR).map(String::as_str), Some("webapp"));
     assert_eq!(w.env.get(pando::live::SKIP_VAR).map(String::as_str), Some("1"));
     // A worker that names a branch of its own is refused.
     let r = create_as(s, &lead_id, &dir, &prog, r#","pando_branch":"ui""#);
@@ -227,7 +227,7 @@ fn a_lead_starts_a_long_running_helper_on_its_own_branch() {
     let (g, dir, prog, _out) = setup("leadhelper");
     let s = &g.0;
     let mut c = Conn::new(s);
-    let lead_id = lead(&mut c, s, &dir, &prog, "trellis");
+    let lead_id = lead(&mut c, s, &dir, &prog, "webapp");
     let extra = format!(
         r#","long_running":true,"env":{{"{}":"other","{}":"1"}}"#,
         pando::branch::BRANCH_VAR,
@@ -236,7 +236,7 @@ fn a_lead_starts_a_long_running_helper_on_its_own_branch() {
     let r = create_as(s, &lead_id, &dir, &prog, &extra);
     assert_eq!(r["ok"], true, "a lead could not start a long-running helper: {r}");
     let h = s.tree.pane(r["result"]["pane"].as_str().unwrap()).unwrap();
-    assert_eq!(h.env.get(pando::branch::BRANCH_VAR).map(String::as_str), Some("trellis"), "{:?}", h.env);
+    assert_eq!(h.env.get(pando::branch::BRANCH_VAR).map(String::as_str), Some("webapp"), "{:?}", h.env);
     assert!(!h.env.contains_key(pando::live::SKIP_VAR), "the helper's chat is skipped: {:?}", h.env);
     assert!(pando::branch::existing_branch(&s.branch_store_dir(), "other").is_err(), "a helper made a branch of its own");
     // A helper on the branch may start one too: it is the same flat branch.
@@ -261,13 +261,13 @@ fn a_lead_spawn_records_its_folder() {
     let proj = dir.join("proj");
     std::fs::create_dir_all(&proj).unwrap();
     let p = proj.to_string_lossy().into_owned();
-    s.start_lead(&p, "trellis", "build the reader", vec![prog.clone()]).unwrap();
-    assert_eq!(pando::branch::branch_folder(&s.branch_store_dir(), "trellis"), p);
-    assert_eq!(pando::branch::branch_for_cwd(&s.branch_store_dir(), &format!("{p}/src")), "trellis");
+    s.start_lead(&p, "webapp", "build the reader", vec![prog.clone()]).unwrap();
+    assert_eq!(pando::branch::branch_folder(&s.branch_store_dir(), "webapp"), p);
+    assert_eq!(pando::branch::branch_for_cwd(&s.branch_store_dir(), &format!("{p}/src")), "webapp");
     for rec in s.tree.panes() {
-        if rec.env.get(pando::branch::BRANCH_VAR).map(String::as_str) == Some("trellis") {
+        if rec.env.get(pando::branch::BRANCH_VAR).map(String::as_str) == Some("webapp") {
             assert_eq!(rec.cwd, p, "the lead runs outside its folder");
-            assert_eq!(rec.label, "trellis-lead");
+            assert_eq!(rec.label, "webapp-lead");
         }
     }
 }
@@ -283,24 +283,24 @@ fn a_lead_spawn_refuses_a_folder_that_nests() {
     let p = proj.to_string_lossy().into_owned();
     pando::branch::set_branch_folder(&s.branch_store_dir(), "other", &p).unwrap();
     for d in [p.clone(), format!("{p}/sub")] {
-        let e = s.start_lead(&d, "trellis", "build the reader", vec![prog.clone()]).unwrap_err();
+        let e = s.start_lead(&d, "webapp", "build the reader", vec![prog.clone()]).unwrap_err();
         for want in ["does not start", "nests with", "branch other"] {
             assert!(e.contains(want), "refusal {e:?} does not say {want:?}");
         }
     }
     for rec in s.tree.panes() {
-        assert_ne!(rec.env.get(pando::branch::BRANCH_VAR).map(String::as_str), Some("trellis"), "a refused lead has a pane");
+        assert_ne!(rec.env.get(pando::branch::BRANCH_VAR).map(String::as_str), Some("webapp"), "a refused lead has a pane");
     }
-    assert_eq!(pando::branch::branch_folder(&s.branch_store_dir(), "trellis"), "");
+    assert_eq!(pando::branch::branch_folder(&s.branch_store_dir(), "webapp"), "");
 }
 
 #[test]
 fn a_fenced_lead_reads_its_branch_only() {
     let (g, _dir, _prog, _out) = setup("fence");
     let s = &g.0;
-    let d = pando::branch::ensure_branch(&s.branch_store_dir(), "trellis", &None).unwrap();
+    let d = pando::branch::ensure_branch(&s.branch_store_dir(), "webapp", &None).unwrap();
     let mut rec = crate::layout::Pane { harness: "claude".into(), cwd: "/work".into(), ..Default::default() };
-    rec.env.insert(pando::branch::BRANCH_VAR.into(), "trellis".into());
+    rec.env.insert(pando::branch::BRANCH_VAR.into(), "webapp".into());
     assert_eq!(s.pane_branch_dir(&rec), Some(d));
     rec.env.insert(pando::branch::BRANCH_VAR.into(), "../work".into());
     assert_eq!(s.pane_branch_dir(&rec), None);
@@ -311,7 +311,7 @@ fn a_fenced_lead_reads_its_branch_only() {
 #[test]
 fn lead_worktree_names_are_distinct_and_a_stray_dir_refuses() {
     let mut seen = std::collections::HashSet::new();
-    for b in ["trellis.ui", "trellis-ui", "Trellis-ui", "trellis_ui"] {
+    for b in ["webapp.ui", "webapp-ui", "Webapp-ui", "webapp_ui"] {
         assert!(seen.insert(super::panes_pando::lead_worktree_name(b)), "{b}");
     }
     let (g, dir, _prog, _out) = setup("leadwt");
@@ -320,12 +320,12 @@ fn lead_worktree_names_are_distinct_and_a_stray_dir_refuses() {
         assert!(std::process::Command::new("git").args(&c).status().unwrap().success());
     }
     let r = repo.to_string_lossy().into_owned();
-    let (wt, _) = g.0.lead_worktree(&r, "trellis").unwrap();
+    let (wt, _) = g.0.lead_worktree(&r, "webapp").unwrap();
     assert!(std::process::Command::new("git").args(["-C", &r, "worktree", "remove", &wt]).status().unwrap().success());
-    let (wt2, _) = g.0.lead_worktree(&r, "trellis").unwrap();
+    let (wt2, _) = g.0.lead_worktree(&r, "webapp").unwrap();
     assert_eq!(wt, wt2);
     assert!(std::process::Command::new("git").args(["-C", &r, "worktree", "remove", &wt]).status().unwrap().success());
     std::fs::create_dir_all(&wt).unwrap();
-    let e = g.0.lead_worktree(&r, "trellis").unwrap_err();
+    let e = g.0.lead_worktree(&r, "webapp").unwrap_err();
     assert!(e.contains("does not start"), "{e}");
 }

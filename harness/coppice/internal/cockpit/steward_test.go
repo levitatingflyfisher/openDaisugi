@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"daisugi-verify/pando"
 )
 
 func TestStewardLoginCookieAuthSSEAndPersistence(t *testing.T) {
@@ -153,7 +155,7 @@ func TestStewardLoginCookieAuthSSEAndPersistence(t *testing.T) {
 	<-pubEvents
 
 	// Send live steward message via cookie auth (no Bearer header needed!).
-	chatResp, err := authedClient.Post(ts.URL+"/api/steward", "application/json", strings.NewReader(`{"message":"Morning roll call","backend":"agy","repo":"openDaisugi"}`))
+	chatResp, err := authedClient.Post(ts.URL+"/api/steward", "application/json", strings.NewReader(`{"message":"Status summary","backend":"agy","repo":"openDaisugi"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +170,7 @@ func TestStewardLoginCookieAuthSSEAndPersistence(t *testing.T) {
 	if !postRes.OK || postRes.Turn.Status != "done" || postRes.Turn.BackendUsed != "agy" || !postRes.Turn.PandoLogged {
 		t.Fatalf("unexpected steward turn response: %+v", postRes)
 	}
-	if !strings.Contains(postRes.Turn.Reply, "Morning roll call") {
+	if !strings.Contains(postRes.Turn.Reply, "Status summary") {
 		t.Fatalf("expected reply to reference prompt, got %q", postRes.Turn.Reply)
 	}
 
@@ -253,14 +255,6 @@ func TestStewardQuickActionsAndFailOpenPando(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trellisDir := filepath.Join(tmp, "trellis")
-	if err := os.MkdirAll(trellisDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(trellisDir, "systems-primer.ohcourse"), []byte(`{"title":"Systems Primer"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
 	reposDir := filepath.Join(tmp, "repos")
 	gitLogs := filepath.Join(reposDir, "openDaisugi", ".git", "logs")
 	gitRefs := filepath.Join(reposDir, "openDaisugi", ".git", "refs", "heads")
@@ -273,12 +267,12 @@ func TestStewardQuickActionsAndFailOpenPando(t *testing.T) {
 	srv := NewServer(ServerConfig{
 		Collector: NewCollector(CollectorConfig{
 			SiteCheckinPath: sitePath,
-			TrellisDir:      trellisDir,
 			ReposDir:        reposDir,
 			UserHome:        tmp,
 			Env:             map[string]string{},
 		}),
-		StewardRunner: MockStewardRunner{},
+		WillowRoomsRoot: filepath.Join(tmp, "rooms"),
+		StewardRunner:   MockStewardRunner{},
 		PandoLogger: func(_ context.Context, _ string) error {
 			return errors.New("pando unavailable")
 		},
@@ -307,16 +301,16 @@ func TestStewardQuickActionsAndFailOpenPando(t *testing.T) {
 		return resp.StatusCode, out
 	}
 
-	// check_sites (and verify Pando error is strictly fail-open!)
-	code, res := postQuick(`{"quick_action":"check_sites"}`)
-	if code != http.StatusOK || !res.OK || res.Turn.PandoLogged || !strings.Contains(res.Turn.Reply, "2/2 domains GREEN") {
-		t.Fatalf("check_sites failed: code=%d res=%+v", code, res)
+	// status_summary (and verify Pando error is strictly fail-open!)
+	code, res := postQuick(`{"quick_action":"status_summary"}`)
+	if code != http.StatusOK || !res.OK || res.Turn.PandoLogged || !strings.Contains(res.Turn.Reply, "telemetry refreshed") {
+		t.Fatalf("status_summary failed: code=%d res=%+v", code, res)
 	}
 
-	// trellis_feed
-	code, res = postQuick(`{"quick_action":"trellis_feed"}`)
-	if code != http.StatusOK || !res.OK || !strings.Contains(res.Turn.Reply, "systems-primer.ohcourse") {
-		t.Fatalf("trellis_feed failed: code=%d res=%+v", code, res)
+	// room_digest
+	code, res = postQuick(`{"quick_action":"room_digest"}`)
+	if code != http.StatusOK || !res.OK || !strings.Contains(res.Turn.Reply, "Willow rooms") {
+		t.Fatalf("room_digest failed: code=%d res=%+v", code, res)
 	}
 
 	// inspect_repo valid
@@ -331,12 +325,6 @@ func TestStewardQuickActionsAndFailOpenPando(t *testing.T) {
 		// Sanitizer strips invalid identifier to empty, listing safe repos; explicit check no /etc leak.
 	}
 
-	// refresh_pulse
-	code, res = postQuick(`{"quick_action":"refresh_pulse"}`)
-	if code != http.StatusOK || !res.OK || !strings.Contains(res.Turn.Reply, "telemetry refreshed") {
-		t.Fatalf("refresh_pulse failed: code=%d res=%+v", code, res)
-	}
-
 	// approve_queue
 	code, res = postQuick(`{"quick_action":"approve_queue","target":"Ship PCM fallback"}`)
 	if code != http.StatusOK || !res.OK || !strings.Contains(res.Turn.Reply, "[approved]") {
@@ -347,7 +335,7 @@ func TestStewardQuickActionsAndFailOpenPando(t *testing.T) {
 func TestExecStewardRunnerLocalEndpointAndReplyExtract(t *testing.T) {
 	mockLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"model":"inkling-qwen","choices":[{"message":{"content":"All 7 domains green and ready."}}]}`))
+		_, _ = w.Write([]byte(`{"model":"inkling-qwen","choices":[{"message":{"content":"All checks green and ready."}}]}`))
 	}))
 	defer mockLLM.Close()
 
@@ -366,7 +354,7 @@ func TestExecStewardRunnerLocalEndpointAndReplyExtract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("local runner failed: %v", err)
 	}
-	if res.BackendUsed != "local" || res.Model != "inkling-qwen" || res.Reply != "All 7 domains green and ready." {
+	if res.BackendUsed != "local" || res.Model != "inkling-qwen" || res.Reply != "All checks green and ready." {
 		t.Fatalf("unexpected local runner result: %+v", res)
 	}
 	if len(chunks) != 1 || chunks[0] != res.Reply {
@@ -461,5 +449,49 @@ func TestScrubStewardEnvRemovesSecretsAndCockpitToken(t *testing.T) {
 	}
 	if !strings.Contains(joined, "PATH=/usr/bin:/bin") || !strings.Contains(joined, "HOME=/tmp/home") {
 		t.Fatalf("scrubStewardEnv dropped non-secret vars: %v", got)
+	}
+}
+
+// agy is switched off here: auto goes past an agy that is on the box, and
+// its name is refused with the reason. Neither starts it.
+func TestAgyIsHeldInTheCockpit(t *testing.T) {
+	mockLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"m","choices":[{"message":{"content":"local reply"}}]}`))
+	}))
+	defer mockLLM.Close()
+
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "started")
+	fake := filepath.Join(dir, "agy")
+	script := "#!/bin/sh\n: > '" + mark + "'\necho '{\"result\":\"agy reply\"}'\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runner := NewExecStewardRunner()
+	runner.AgyBin = fake
+	runner.OpencodeBin = filepath.Join(dir, "no-opencode")
+	runner.LocalURL = mockLLM.URL
+
+	for _, backend := range []string{"auto", ""} {
+		res, err := runner.Run(context.Background(), StewardRunRequest{Message: "hi", Backend: backend}, nil)
+		if err != nil || res.BackendUsed != "local" {
+			t.Errorf("backend %q: %+v %v", backend, res, err)
+		}
+		if _, err := os.Stat(mark); err == nil {
+			t.Fatalf("backend %q started agy", backend)
+		}
+	}
+	if _, err := runner.Run(context.Background(), StewardRunRequest{Message: "hi", Backend: "agy"}, nil); err == nil || err.Error() != pando.AgyHeldReason {
+		t.Errorf("by name: %v", err)
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Fatal("the name started agy")
+	}
+	agyHeld = false
+	t.Cleanup(func() { agyHeld = pando.AgyHeld })
+	res, err := runner.Run(context.Background(), StewardRunRequest{Message: "hi", Backend: "agy"}, nil)
+	if err != nil || res.BackendUsed != "agy" || res.Reply != "agy reply" {
+		t.Errorf("without the hold: %+v %v", res, err)
 	}
 }

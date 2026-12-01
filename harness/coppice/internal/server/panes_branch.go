@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/opendaisugi/coppice/internal/config"
 	"github.com/opendaisugi/coppice/internal/layout"
 	"github.com/opendaisugi/coppice/internal/proto"
 	"github.com/opendaisugi/coppice/internal/worktree"
@@ -144,34 +145,112 @@ func (s *Server) agentPaneEnv(ro role, r *proto.Request, env map[string]string, 
 	return out, cwd, nil
 }
 
-// spawnLead starts a long-running agent for the steward: a claude pane in
-// the project with the brief as its first prompt and the branch in its env.
-// A model, when the spawn names one, goes before the brief as --model. It
-// is in the pane's own args, so a resumed lead runs on it too. The caller
-// has checked it is a model id.
-func (s *Server) spawnLead(dir, branch, brief, model string) (string, error) {
+// leadExtraArgs builds the model and initial prompt arguments for a
+// long-running lead pane according to the target harness CLI contract.
+func leadExtraArgs(harness, command string, baseArgs []string, model, brief string) []string {
+	kind := harnessKind(harness, command)
+	var extra []string
+	switch kind {
+	case "hermes":
+		if len(baseArgs) == 0 || baseArgs[0] != "chat" {
+			extra = append(extra, "chat")
+		}
+		if model != "" {
+			extra = append(extra, "--model", model)
+		}
+		return append(extra, "-q", brief)
+	case "opencode":
+		if model != "" {
+			extra = append(extra, "--model", model)
+		}
+		return append(extra, "--prompt", brief)
+	case "agy":
+		if model != "" {
+			extra = append(extra, "--model", model)
+		}
+		return append(extra, "--prompt-interactive", brief)
+	case "gemini":
+		if model != "" {
+			extra = append(extra, "--model", model)
+		}
+		return append(extra, "-i", brief)
+	default:
+		if model != "" {
+			extra = append(extra, "--model", model)
+		}
+		return append(extra, brief)
+	}
+}
+
+// resolveLeadHarness chooses the configured harness for a long-running lead in
+// priority order: explicit override, [steward] lead_harness, server
+// StewardConfig.LeadHarness, [steward] harness, server StewardConfig.Harness,
+// top-level default, then the first configured harness in [harness.*].
+func (s *Server) resolveLeadHarness(override string) (string, config.Harness, error) {
+	cfg, found, err := config.Load()
+	if err != nil {
+		return "", config.Harness{}, fmt.Errorf("cannot read %s to start a long-running agent: %w", config.Path(), err)
+	}
+	if !found {
+		return "", config.Harness{}, fmt.Errorf("no harness configured in %s for a long-running agent. Run coppice open HARNESS once to set one.", config.Path())
+	}
+	chosen := strings.TrimSpace(override)
+	if chosen == "" {
+		chosen = strings.TrimSpace(cfg.Steward.LeadHarness)
+	}
+	if chosen == "" {
+		chosen = strings.TrimSpace(s.cfg.Steward.LeadHarness)
+	}
+	if chosen == "" {
+		chosen = strings.TrimSpace(cfg.Steward.Harness)
+	}
+	if chosen == "" {
+		chosen = strings.TrimSpace(s.cfg.Steward.Harness)
+	}
+	if chosen == "" {
+		chosen = strings.TrimSpace(cfg.Default)
+	}
+	if chosen == "" {
+		if first, ok := cfg.FirstConfiguredHarness(); ok {
+			chosen = first
+		}
+	}
+	if chosen == "" {
+		return "", config.Harness{}, fmt.Errorf("no harness configured in %s for a long-running agent. Run coppice open HARNESS once, or set [steward] lead_harness.", config.Path())
+	}
+	h, ok := cfg.Harness[chosen]
+	if !ok || h.Command == "" {
+		return "", config.Harness{}, fmt.Errorf("long-running agent harness %q is not configured in %s. Add [harness.%s] with command = %q, or pick another harness.", chosen, config.Path(), chosen, chosen)
+	}
+	return chosen, h, nil
+}
+
+// spawnLead starts a long-running agent for the steward on the resolved
+// harness in the project with the brief as its first prompt and the branch in
+// its env. A model, when the spawn names one, is formatted into the harness's
+// own ExtraArgs so a resumed lead keeps it. The caller has checked model and
+// harness values.
+func (s *Server) spawnLead(dir, branch, brief, model, harness string) (string, error) {
 	if s.isClosed() {
 		return "", errors.New("the server is closing")
 	}
-	extra := []string{brief}
-	if model != "" {
-		extra = []string{"--model", model, brief}
+	chosen, h, err := s.resolveLeadHarness(harness)
+	if err != nil {
+		return "", err
 	}
-	argv, ok := harnessArgv("claude", extra)
-	if !ok {
-		return "", errors.New("a long-running agent starts on claude, and coppice.toml names no claude harness")
-	}
-	// A lead runs in a worktree of its own, so its Claude project dir is
-	// not the owner's (F1). A project that is not a git repo runs the lead
-	// in the project itself, and the answer says so.
+	extra := leadExtraArgs(chosen, h.Command, h.Args, model, brief)
+	argv := append(append([]string{h.Command}, h.Args...), extra...)
+	// A lead runs in a worktree of its own, so its project session dir is
+	// separate from the owner's (F1). A project that is not a git repo runs
+	// the lead in the project itself, and the answer says so.
 	cwd, objects, where, err := s.leadWorktree(dir, branch)
 	if err != nil {
 		return "", err
 	}
-	// The lead's folder is its branch's: every chat in it, a `claude -p` or
-	// a model call of the lead's included, belongs to the branch (F3). It
-	// makes the branch, or opens a closed one again (H6), and it refuses a
-	// folder that nests with another branch's: a chat has one branch.
+	// The lead's folder is its branch's: every chat in it, including any
+	// sub-runs started by the lead, belongs to the branch (F3). It makes the
+	// branch, or opens a closed one again (H6), and it refuses a folder that
+	// nests with another branch's: a chat has one branch.
 	if err := pando.SetBranchFolder(s.branchStoreDir(), branch, cwd); err != nil {
 		return "", fmt.Errorf("the lead for branch %s does not start: %w", branch, err)
 	}
@@ -187,7 +266,7 @@ func (s *Server) spawnLead(dir, branch, brief, model string) (string, error) {
 	}
 	rec, err := s.tree.CreatePane(wsID, tabID, layout.Pane{
 		Label: label, Cwd: cwd, Argv: argv, Env: leadEnv(nil, branch, objects), Kind: layout.KindPTY,
-		Harness: "claude", Cols: 120, Rows: 40, ExtraArgs: extra, StartedAt: s.clock().Unix(),
+		Harness: chosen, Cols: 120, Rows: 40, ExtraArgs: extra, StartedAt: s.clock().Unix(),
 	})
 	s.labelMu.Unlock()
 	if err != nil {
@@ -201,13 +280,13 @@ func (s *Server) spawnLead(dir, branch, brief, model string) (string, error) {
 		return "", err
 	}
 	s.markLayoutDirty()
-	return fmt.Sprintf("started a long-running agent in pane %s (%s), %s. Its chat is the branch %s: recall finds it, and zoom with branch=%q reads it.",
-		rec.ID, label, where, branch, branch), nil
+	return fmt.Sprintf("started a long-running agent (%s) in pane %s (%s), %s. Its chat is the branch %s: recall finds it, and zoom with branch=%q reads it.",
+		chosen, rec.ID, label, where, branch, branch), nil
 }
 
 // leadWorktreeName is the worktree (and git branch) name of a lead: lead-
 // and the branch label, a-z and 0-9 kept, every other character written as
-// a dash and its two hex digits. So trellis.ui, trellis-ui and Trellis-ui
+// a dash and its two hex digits. So webapp.ui, webapp-ui and Webapp-ui
 // get three names (G3).
 func leadWorktreeName(branch string) string {
 	var b strings.Builder
@@ -231,7 +310,7 @@ func leadWorktreeName(branch string) string {
 func (s *Server) leadWorktree(dir, branch string) (cwd string, objects []string, where string, err error) {
 	top, terr := worktree.Toplevel(dir)
 	if terr != nil {
-		return dir, nil, "in " + dir + " (not a git repo: no clone of its own, so the owner's chats in this project share its Claude project dir)", nil
+		return dir, nil, "in " + dir + " (not a git repo: no clone of its own, so the owner's chats in this project share its project dir)", nil
 	}
 	return s.leadClone(top, branch)
 }

@@ -461,7 +461,7 @@ func (e *Env) fencePlanFrom(src string) error {
 // reaches it (security Medium on fence-mise): see shimWhich.
 func (e *Env) whichShim(mise, name string) (string, error) {
 	// The password database's entry for this uid, never $HOME or $USER
-	// (security review; as pando.GateHome, 8aa3b147).
+	// (security review; as pando.WardenHome, 8aa3b147).
 	u, err := user.LookupId(strconv.Itoa(os.Getuid()))
 	if err != nil || !strings.HasPrefix(u.HomeDir, "/") {
 		return "", errors.New("no home in the password database")

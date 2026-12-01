@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -16,14 +17,15 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"daisugi-verify/pando"
 )
 
 const agyBuiltInGuard = "Built-in harness tools (such as read_file, write_file, edit_file and run_command) are disabled in this session; never call them."
 
-// agyLockedSettings is passed to `agy --settings=...` so hooks are disabled
-// and built-in tool permissions are denied for the child session only (never
-// saved to disk).
-const agyLockedSettings = `{"disableAllHooks":true,"permissions":{"deny":["*"]}}`
+// agyLockedSettings is pando.AgyLockedSettings, the one locked settings
+// object every agy caller passes.
+const agyLockedSettings = pando.AgyLockedSettings
 
 // maxAgyLineBytes bounds any single NDJSON stdout line from agy so an
 // unbounded line cannot exhaust memory.
@@ -34,7 +36,7 @@ const maxAgyLineBytes = 16 << 20
 // for the whole sprig run so later tool turns send only the new tool results
 // instead of resending the full Pando view and session history on every step.
 //
-// `agy` runs in `--mode plan` in a deterministic private 0700 neutral
+// `agy` runs in a deterministic private 0700 neutral
 // directory (stableNeutralDir) with locked-down session `--settings` so KV
 // prompt caches stay warm across sessions. Any built-in tool stream event or
 // non-empty `denied_actions` fails closed immediately; every real tool call
@@ -91,18 +93,7 @@ func agyArgs(binary, model string) []string {
 	if binary == "" {
 		binary = "agy"
 	}
-	args := []string{
-		binary,
-		"--mode", "plan",
-		"--disable-slash-commands",
-		"--settings=" + agyLockedSettings,
-		"--input-format", "stream-json",
-		"--output-format", "stream-json",
-	}
-	if model != "" {
-		args = append(args, "--model="+model)
-	}
-	return args
+	return append([]string{binary}, pando.AgyArgs(model)...)
 }
 
 func (m *AgyModel) turnTimeout() time.Duration {
@@ -128,6 +119,8 @@ func (m *AgyModel) activeWall() []string {
 	return wall
 }
 
+func (m *AgyModel) PreservesHistoryPrefix() bool { return true }
+
 func (m *AgyModel) Next(history []Message) (Message, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -141,12 +134,18 @@ func (m *AgyModel) Next(history []Message) (Message, error) {
 			m.sess = nil
 			m.sentMsgs = nil
 		}
+		prompt = m.openingPrompt(history)
+		// The opening request starts agy's conversation. It is listed for
+		// Pando's agy source before agy can log it, so the conversation
+		// (and every follow-up in it) never enters the owner's memory.
+		if err := markAgyRequest(prompt); err != nil {
+			return Message{}, err
+		}
 		sess, err := startAgySession(m.Binary, m.Model)
 		if err != nil {
 			return Message{}, err
 		}
 		m.sess = sess
-		prompt = m.openingPrompt(history)
 	}
 
 	res, err := m.sess.runTurn(prompt, m.turnTimeout())
@@ -237,14 +236,34 @@ type agySession struct {
 	stderr    *tailBuf
 	done      chan struct{}
 	closeOnce sync.Once
+	// policy holds the process's init across its turns.
+	policy pando.AgyStream
 }
 
+func stripAgySessionEnv(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, "ANTIGRAVITY_") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
+// agyHeld is pando.AgyHeld; a test of the turn itself clears it.
+var agyHeld = pando.AgyHeld
+
 func startAgySession(binary, model string) (*agySession, error) {
+	if agyHeld {
+		return nil, errors.New(pando.AgyHeldReason)
+	}
 	workDir := stableNeutralDir()
 	args := agyArgs(binary, model)
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = workDir
-	cmd.Env = withEnv(ChildEnv(cmd.Dir), pandoSkip)
+	cmd.Env = withEnv(stripAgySessionEnv(ChildEnv(cmd.Dir)), pandoSkip)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -328,10 +347,10 @@ func (s *agySession) closeKill() {
 }
 
 type agyStreamEvent struct {
-	Event    string          `json:"event"`
-	StepType string          `json:"step_type"`
-	Result   *agyTurnResult  `json:"result"`
-	Error    json.RawMessage `json:"error"`
+	// A step's type and tool are read by pando.AgyStream.
+	Event  string          `json:"event"`
+	Result *agyTurnResult  `json:"result"`
+	Error  json.RawMessage `json:"error"`
 }
 
 type agyTurnResult struct {
@@ -363,14 +382,6 @@ func agyToUsage(u *agyUsage) Usage {
 		CacheWrite: u.CacheWriteTokens,
 		Out:        u.OutputTokens,
 	}
-}
-
-func isDisallowedAgyStepType(stepType string) bool {
-	s := strings.ToLower(strings.TrimSpace(stepType))
-	if s == "" || s == "thinking" || s == "text" || s == "message" || s == "response" {
-		return false
-	}
-	return strings.Contains(s, "tool") || strings.Contains(s, "command") || strings.Contains(s, "action")
 }
 
 func readAgyLine(br *bufio.Reader, limit int) ([]byte, error) {
@@ -425,44 +436,9 @@ func (s *agySession) runTurn(prompt string, timeout time.Duration) (*agyTurnResu
 		raw, rerr := readAgyLine(s.stdout, maxAgyLineBytes)
 		trimmed := bytes.TrimSpace(raw)
 		if len(trimmed) > 0 {
-			var ev agyStreamEvent
-			if err := json.Unmarshal(trimmed, &ev); err != nil {
-				return nil, fmt.Errorf("agy stream-json gave invalid JSON: %s", truncateRunes(string(trimmed), 200))
-			}
-			switch ev.Event {
-			case "error":
-				return nil, fmt.Errorf("agy stream error: %s", truncateRunes(strings.TrimSpace(string(ev.Error)), 200))
-			case "tool_call", "tool_use", "tool_result", "action", "denied_action":
-				return nil, fmt.Errorf("agy emitted disallowed built-in tool event %q", ev.Event)
-			case "step_update":
-				if isDisallowedAgyStepType(ev.StepType) {
-					return nil, fmt.Errorf("agy emitted disallowed built-in tool step %q", ev.StepType)
-				}
-			case "result":
-				if ev.Result == nil {
-					return nil, errors.New("agy stream-json result event held no result")
-				}
-				if len(ev.Result.DeniedActions) > 0 {
-					return nil, errors.New("agy called a disabled built-in tool instead of emitting a sprig-tool block")
-				}
-				if ev.Result.FinishedReason != "" {
-					detail := ev.Result.Error
-					if detail == "" {
-						detail = s.stderr.String()
-					}
-					if detail != "" {
-						return nil, fmt.Errorf("agy ended early (%s): %s", ev.Result.FinishedReason, truncateRunes(detail, 200))
-					}
-					return nil, fmt.Errorf("agy ended early (%s)", ev.Result.FinishedReason)
-				}
-				if ev.Result.Status != "SUCCESS" {
-					detail := ev.Result.Error
-					if detail == "" {
-						detail = s.stderr.String()
-					}
-					return nil, fmt.Errorf("agy reported %s: %s", ev.Result.Status, truncateRunes(detail, 200))
-				}
-				return ev.Result, nil
+			res, err := agyLineVerdict(&s.policy, trimmed, s.stderr.String)
+			if err != nil || res != nil {
+				return res, err
 			}
 		}
 		if rerr != nil {
@@ -474,6 +450,55 @@ func (s *agySession) runTurn(prompt string, timeout time.Duration) (*agyTurnResu
 	}
 }
 
+// agyLineVerdict reads one stream-json line: the turn's result when the
+// line ends the turn, an error that fails the turn, or neither (read on).
+// pando.AgyStream is the policy every agy reader shares: only kinds
+// known to carry no action pass, and a tool block in any of them fails.
+// stderr is agy's error output so far, for a result that names no error.
+func agyLineVerdict(policy *pando.AgyStream, line []byte, stderr func() string) (*agyTurnResult, error) {
+	if _, refusal, ok := policy.Check(line); !ok {
+		return nil, fmt.Errorf("agy stream-json gave invalid JSON: %s", truncateRunes(string(line), 200))
+	} else if refusal != "" {
+		return nil, errors.New("agy emitted " + refusal)
+	}
+	var ev agyStreamEvent
+	if err := json.Unmarshal(line, &ev); err != nil {
+		return nil, fmt.Errorf("agy stream-json gave invalid JSON: %s", truncateRunes(string(line), 200))
+	}
+	// pando.AgyStream passed the line: a quiet kind reads as nothing;
+	// error and result are read here.
+	switch ev.Event {
+	case "error":
+		return nil, fmt.Errorf("agy stream error: %s", truncateRunes(strings.TrimSpace(string(ev.Error)), 200))
+	case "result":
+		if ev.Result == nil {
+			return nil, errors.New("agy stream-json result event held no result")
+		}
+		if len(ev.Result.DeniedActions) > 0 {
+			return nil, errors.New("agy called a disabled built-in tool instead of emitting a sprig-tool block")
+		}
+		if ev.Result.FinishedReason != "" {
+			detail := ev.Result.Error
+			if detail == "" {
+				detail = stderr()
+			}
+			if detail != "" {
+				return nil, fmt.Errorf("agy ended early (%s): %s", ev.Result.FinishedReason, truncateRunes(detail, 200))
+			}
+			return nil, fmt.Errorf("agy ended early (%s)", ev.Result.FinishedReason)
+		}
+		if ev.Result.Status != "SUCCESS" {
+			detail := ev.Result.Error
+			if detail == "" {
+				detail = stderr()
+			}
+			return nil, fmt.Errorf("agy reported %s: %s", ev.Result.Status, truncateRunes(detail, 200))
+		}
+		return ev.Result, nil
+	}
+	return nil, nil
+}
+
 func (s *agySession) wrapIOErr(prefix string, err error) error {
 	if tail := s.stderr.String(); tail != "" {
 		return fmt.Errorf("%s: %s", prefix, truncateRunes(tail, 300))
@@ -482,4 +507,26 @@ func (s *agySession) wrapIOErr(prefix string, err error) error {
 		return errors.New(prefix)
 	}
 	return fmt.Errorf("%s: %w", prefix, err)
+}
+
+// markAgyRequest lists one request in the agy brain's skip file
+// (pando.AgyMarkFile): its key only, never its words.
+func markAgyRequest(request string) error {
+	home, _ := os.UserHomeDir()
+	brain := pando.AgyBrainDir(home, os.Getenv)
+	if brain == "" {
+		return errors.New("agy: no home directory for the agy brain's skip file")
+	}
+	if err := os.MkdirAll(brain, 0o700); err != nil {
+		return fmt.Errorf("agy: cannot make the agy brain directory: %w", err)
+	}
+	f, err := os.OpenFile(filepath.Join(brain, pando.AgyMarkFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("agy: cannot list the request for Pando: %w", err)
+	}
+	if _, err := f.WriteString(pando.AgyRequestKey(request) + "\n"); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("agy: cannot list the request for Pando: %w", err)
+	}
+	return f.Close()
 }

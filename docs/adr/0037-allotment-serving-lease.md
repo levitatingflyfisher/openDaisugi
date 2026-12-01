@@ -9,7 +9,7 @@
 
 A model server that runs for hours, such as a llama-server for the night's Pando drain, held
 the card through `allotment run` with an `interruptible` lease. On 21 November it was asked to
-yield after about two hours while no Trellis job waited. Under the hold rule (`turn` in
+yield after about two hours while no Payments job waited. Under the hold rule (`turn` in
 `allotment/preempt.go`) a lease held past its limit owes a turn to any waiter of its own band.
 For an `interruptible` lease the limit is `max_hold` (30 minutes); `--hold` would only have
 moved it to the estimate, capped at `max_declared_hold` (2 hours). So any scavenger claim on

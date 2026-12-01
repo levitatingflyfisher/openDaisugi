@@ -3,8 +3,8 @@
 Source: `SEED.md`. One fact per line. Every line has an ID (`S1`..`S55`). Never reuse an ID.
 
 ## Architecture, Purity, and Parity Roles
-S1. Pando is a pure library package with zero Z3 dependency, zero cgo dependency, zero daemon socket, and zero lens coupling: Go `clients/go/pando` (oracle), Rust `clients/rust/pando` (write-capable twin), and Python `src/opendaisugi/pando/` (read-only reader under `ADR-0023` Option B).
-S2. Go is the oracle for Pando (`PD-R-1`..`PD-R-21`); Rust must agree on binary tree topology, `view.json`, `zoom`, `date`, `m.Line` bypass, `flock`, and O42 text sanitization; Python reads every valid store lock-free and refuses writes with `the Python package reads pando stores; coppice or daisugi (Go or Rust) writes them.`
+S1. Pando is a pure library package with zero Z3 dependency, zero cgo dependency, zero daemon socket, and zero lens coupling: one canonical Go implementation synced with zero drift between `openDaisugi/clients/go/pando` and standalone `pando/internal/pando`, a frozen Rust twin (`clients/rust/pando`, guarded by `RX-1`), and a read-only Python oracle reader (`src/opendaisugi/pando/store.py`, `PandoStore`) under `ADR-0023` Option B (with `writer.py` scoped strictly to internal parity tests and `sprig_ref.py`, never exposed on the Python CLI).
+S2. Go is the oracle for Pando (`PD-R-1`..`PD-R-21`); `clients/go/pando` and standalone `pando/internal/pando` stay synced with zero functional drift (including `agy_source`, `asof`, `move`, `segindex`, `graph_export`, `CommitJob`, flock `WriterLease`, `zoomLine` extractive fallback, typed `CallErrorKind`, `--pieces --json`, and `ViewData`/`ContextData`). Python `PandoStore` reads every valid store lock-free and refuses CLI writes with `the Python package reads pando stores; coppice or daisugi (Go or Rust) writes them.`
 S3. The only external interface Pando accepts for compaction is a `Summarizer` (`Compress(ctx, msg, limit)`, `Merge(ctx, id, left, right, limit)`), filled by a provider-agnostic HTTP model client or an offline deterministic test fake.
 
 ## On-Disk Store Layout and Naming Rules
@@ -28,7 +28,7 @@ S22. Each line in `tree/YYYY-MM-DD.jsonl` is `{"l": <int>, "i": <int64>, "text":
 S23. For parent nodes (`L > 0`), if `joinLines(left, right)` fits within `NodeBytes` (`512`), the parent is written directly with zero model calls; otherwise a `Merge` job is issued. Clipping enforces valid UTF-8 and at most one `ClipMarker` per joined line.
 S24. Exact merge priority (`MostDue`): among adjacent sibling pairs `(a, b)` in the view whose parent is built, pick the pair maximizing `(T - b.Last()) / 2^a.L` using overflow-free integer comparison (`dueCmp`), breaking ties in favor of the oldest (lowest view index) pair; `T` is total message count.
 S25. `view.json` stores `{"count": <int64>, "lines": [[l, i], ...]}` atomically (`writeAtomic`), maintaining total rendered view bytes between `DefaultViewMin` (`65536`) and `DefaultViewMax` (`131072`); if `view.json` is missing or corrupt, it is rebuilt deterministically by replaying the tree.
-S26. View line formatting (`_flat` / O42 sanitization): line breaks collapse to spaces, `|` is replaced with broken bar `¦` (`U+00A6`), and control characters plus the shared Unicode 15 format (`Cf`) ranges are stripped identically in Go, Rust, and Python; unbuilt nodes display `(not summarized yet: zoom it)`.
+S26. View line formatting (`_flat` / O42 sanitization): line breaks collapse to spaces, `|` is replaced with broken bar `¦` (`U+00A6`), and control characters plus the shared Unicode 15 format (`Cf`) ranges are stripped identically in Go, Rust, and Python; healthy unbuilt nodes in `view()` and `zoom(id, n)` return deterministic extractive previews (`[preview] ...`) instead of dead-ending on `(not summarized yet: zoom it)` (which remains the fallback when a corrupted tree line is skipped on read).
 
 ## Store Modes (`mode: chat | corpus`)
 S30. `<store>/store.json` stores `{"mode":"chat"}` or `{"mode":"corpus"}`; absent, empty, or unknown values default to `chat`.
@@ -43,7 +43,7 @@ S38. `daisugi pando serve --store NAME` exposes a stdio JSON-RPC 2.0 MCP server 
 
 ## Locking (`flock`) and Concurrency
 S40. Writers acquire a non-blocking exclusive advisory lock (`flock(LOCK_EX | LOCK_NB)`) on `<store>/lock`; short-lock `acquire()` polls every `5 ms` up to `LockWait` (`30 s` default) so brief concurrent writes serialize cleanly, then fails with `ErrLocked` (`another process has this pando store open`) and CLI exit code `1` if another writer stays stuck.
-S41. Short-lock mode holds no lock between writes; each write acquires `lock`, reloads if `storeSig` changed, appends atomically, and releases `lock` immediately so hooks, follow services, and `tend` share one store safely.
+S41. Short-lock mode holds no lock between writes; each write acquires `lock`, reloads if `storeSig` changed, appends atomically, and releases `lock` immediately so hooks, follow services, and `tend` share one store safely. Background writers (`follow`, `tend`) hold cross-platform `flock` writer leases under `<store>/writers/*.lock` so `pando move` detects active writers without `/proc` scraping, and `tendOne`/`tendOneChat` commit completed summaries via `CommitJob` whenever the node and its inputs remain unchanged.
 S42. Readers (`OpenReadOnly`, `PandoStore.open`, `zoom`, `date`, `recall`) never take `lock`.
 
 ## Flat Branches and Subagent Scope Rules

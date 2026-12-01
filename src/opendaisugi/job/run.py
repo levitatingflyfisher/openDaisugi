@@ -28,6 +28,7 @@ and statuses only.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import datetime
 import glob as globlib
 import hashlib
@@ -88,9 +89,13 @@ class RunOptions:
     a terminal prompt, else deny). ``data_dir`` holds the journal; None
     writes no trace. ``origin`` is a fenced caller's origin and
     ``executors`` its fenced executors: both carry through to every script
-    step and to the trace. ``is_local(model)`` is the trace gate's
+    step and to the trace. ``is_local(model)`` is the trace check's
     question; None asks ``model_locality``. ``self_improve`` is the config
-    setting; when false, a run never looks at promotion.
+    setting; when false, a run never looks at promotion. ``profiles`` is
+    the agent profiles (``--profile`` then ``--fallback-profiles``) a step
+    that names neither ``model`` nor ``profiles`` runs on; empty keeps the
+    configured model. ``resolve_profile(name)`` is a profile ready to call,
+    or why not; None reads config.yaml's agent profiles in ``data_dir``.
     """
 
     model_call: ModelCall | None = None
@@ -102,6 +107,8 @@ class RunOptions:
     is_local: Callable[[str], bool] | None = None
     self_improve: bool = False
     meta_dir: Path | None = None
+    profiles: list[str] = field(default_factory=list)
+    resolve_profile: Any = None
 
 
 @dataclass
@@ -416,7 +423,10 @@ def run_job(
     assert job is not None and envelope is not None
     if from_step is not None and job.step(from_step) is None:
         return _invalid([f"--from names no step: {from_step}"])
-    run = start_run(job, envelope, options, date=date, dry_run=dry_run, extra={"from": from_step})
+    extra: dict[str, Any] = {"from": from_step}
+    if options.profiles:
+        extra["profiles"] = list(options.profiles)
+    run = start_run(job, envelope, options, date=date, dry_run=dry_run, extra=extra)
     rejected = _verify_all(run)
     if rejected:
         for entry in rejected:
@@ -451,6 +461,9 @@ def answer_job(
     envelope, _ = read_envelope(job_dir)
     assert job is not None and envelope is not None
     record = json.loads((path / RECORD).read_text(encoding="utf-8"))
+    if isinstance(record.get("profiles"), list):
+        # A run goes on with the profiles it started with.
+        options = dataclasses.replace(options, profiles=[str(n) for n in record["profiles"]])
     run = _Run(job=job, envelope=envelope, options=options, record=record, dir=path)
     entry = run.entry(step_id)
     step = job.step(step_id)
@@ -892,17 +905,43 @@ def run_llm(
     schema, problems = read_schema(job_dir, step.schema)
     if schema is None:
         return failed("refused: " + problems[0])
-    model = step.model or run.options.default_model
-    if not model:
-        return failed("refused: no model is configured")
-    if (step.captured if captured is None else captured) and not _is_local(run, model):
-        return failed(
-            f"refused: the inputs come from captured sessions and {model} is not a local model"
-        )
-    if step.tools and run.options.model_call is None:
-        why = tool_refusal(model, list(step.tools))
-        if why:
-            return failed("refused: " + why)
+    from opendaisugi.job.profiles import configured_resolver, pass_over
+
+    is_captured = step.captured if captured is None else captured
+    names = step.profiles or ([] if step.model else list(run.options.profiles))
+    tries: list[dict] = []
+    targets: list[Any] = []
+    if names:
+        resolve = run.options.resolve_profile
+        if resolve is None:
+            from opendaisugi.datahome import data_home
+
+            resolve = configured_resolver(run.options.data_dir or data_home())
+        for n in names:
+            target, why = resolve(n)
+            if target is not None:
+                why = pass_over(target, captured=is_captured, tools=list(step.tools)) or ""
+            if why:
+                tries.append({"profile": n, "result": "skipped: " + why})
+            else:
+                targets.append(target)
+        if not targets:
+            entry = failed("refused: no profile named can take this step")
+            entry["tries"] = tries
+            return entry
+        model = targets[0].model
+    else:
+        model = step.model or run.options.default_model
+        if not model:
+            return failed("refused: no model is configured")
+        if is_captured and not _is_local(run, model):
+            return failed(
+                f"refused: the inputs come from captured sessions and {model} is not a local model"
+            )
+        if step.tools and run.options.model_call is None:
+            why = tool_refusal(model, list(step.tools))
+            if why:
+                return failed("refused: " + why)
     inputs, files_hash = hash_files(job_dir, files, run.date)
     prompt_sha = store_blob(job_dir, (job_dir / step.prompt).read_bytes())
     schema_sha = store_blob(job_dir, (job_dir / step.schema).read_bytes())
@@ -917,21 +956,41 @@ def run_llm(
         schema_sha256=schema_sha,
         inputs=inputs,
     )
+    if names:
+        entry["profile"] = targets[0].name
+        entry["tries"] = tries
     prompt = build_prompt(job_dir, step, files, date=run.date, stem=stem) + note
     call = run.options.model_call or default_model_call
     name = f"{step.id}.{stem}" if stem else step.id
     logs = run.dir / "logs"
+    queue: list[Any] = targets or [None]
     asked = prompt
-    for attempt in range(2):
+    attempt = 0
+    while True:
+        target = queue[0]
         try:
-            answer = call(model, asked, list(step.tools))
+            if target is None:
+                answer = call(model, asked, list(step.tools))
+            else:
+                answer = target.call(asked, list(step.tools))
         except Exception as exc:  # noqa: BLE001 - any failure of the call fails the step
+            cls = exc.__class__.__name__
             logs.mkdir(parents=True, exist_ok=True)
-            (logs / f"{name}.log").write_text(
-                f"{exc.__class__.__name__}: {exc}\n", encoding="utf-8"
-            )
-            entry["validation"] = f"the model call failed: {exc.__class__.__name__}"
-            return entry
+            entry["validation"] = f"the model call failed: {cls}"
+            if target is None:
+                (logs / f"{name}.log").write_text(f"{cls}: {exc}\n", encoding="utf-8")
+                return entry
+            # A call that fails moves on to the next profile, asked afresh.
+            with (logs / f"{name}.log").open("a", encoding="utf-8") as f:
+                f.write(f"profile {target.name}: {cls}: {exc}\n")
+            tries.append({"profile": target.name, "result": f"failed: {cls}"})
+            queue.pop(0)
+            if not queue:
+                return entry
+            entry.update(profile=queue[0].name, model=queue[0].model)
+            entry.pop("retried", None)
+            asked, attempt = prompt, 0
+            continue
         value, bad = parse_answer(answer)
         if bad is None:
             found = validate(value, schema)
@@ -945,12 +1004,17 @@ def run_llm(
             f.write(f"--- answer {attempt + 1}: invalid: {bad}\n{answer}\n")
         entry["validation"] = "invalid: " + bad
         if attempt == 1:
+            if target is not None:
+                tries.append({"profile": target.name, "result": "invalid"})
             return entry
+        attempt = 1
         entry["retried"] = "invalid: " + bad
         asked = (
             f"{prompt}\n\nYour last answer was invalid: {bad}. "
             "Answer again with only the JSON the schema asks for, and nothing else.\n"
         )
+    if target is not None:
+        tries.append({"profile": target.name, "result": "ok"})
     out = _outputs(step, run, stem)[0]
     data = canonical(value).encode("utf-8")
     target = job_dir / out

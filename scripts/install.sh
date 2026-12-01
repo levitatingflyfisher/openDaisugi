@@ -36,17 +36,13 @@
 #
 # INSTALL_DRY=1 checks the tools, prints the plan and builds nothing.
 #
-# coppice and sprig are built in Go. The Rust coppice (harness/coppice-rs)
-# and Rust sprig (harness/sprig-rs) are kept, and still checked against the
-# Go ones case by case (clients/coppice_compare.py, clients/sprig_compare.py),
-# but this script no longer builds them: COPPICE_PORT=rust or SPRIG_PORT=rust
-# stops with the cargo command to build one by hand.
-#
-# DAISUGI_PORT=rust builds the Rust daisugi (clients/rust, with cargo and
-# the pinned Z3 built by zig; the first build is slow, see FIRST_BUILD_HINT)
-# and installs it as daisugi in place of the Go one. The two are checked
-# against the Python oracle and each other case by case (clients/*_compare.py).
-# Go stays the default (DAISUGI_PORT=go or unset).
+# coppice, sprig and daisugi are built in Go. The Rust coppice
+# (harness/coppice-rs), sprig (harness/sprig-rs) and daisugi (clients/rust)
+# are kept, and still checked case by case (clients/*_compare.py), but this
+# script does not build them: COPPICE_PORT=rust, SPRIG_PORT=rust or
+# DAISUGI_PORT=rust stops with the cargo command to build one by hand. The
+# Rust daisugi is frozen on older warden rules, so it should not guard an
+# agent (clients/rust/README.md).
 #
 # After this, a floor of agents is two commands:
 #   daisugi install             # records every call; add --enforce to deny
@@ -77,7 +73,7 @@ for a in "$@"; do
   esac
 done
 
-for pair in "COPPICE_PORT:${COPPICE_PORT:-go}:harness/coppice-rs" "SPRIG_PORT:${SPRIG_PORT:-go}:harness/sprig-rs"; do
+for pair in "COPPICE_PORT:${COPPICE_PORT:-go}:harness/coppice-rs" "SPRIG_PORT:${SPRIG_PORT:-go}:harness/sprig-rs" "DAISUGI_PORT:${DAISUGI_PORT:-go}:clients/rust"; do
   IFS=: read -r name value folder <<<"$pair"
   case "$value" in
     go) ;;
@@ -87,17 +83,7 @@ for pair in "COPPICE_PORT:${COPPICE_PORT:-go}:harness/coppice-rs" "SPRIG_PORT:${
 done
 port=go
 sprig_port=go
-daisugi_port="${DAISUGI_PORT:-go}"
-case "$daisugi_port" in
-  go|rust) ;;
-  *) echo "install.sh: DAISUGI_PORT must be go or rust, not $daisugi_port" >&2; exit 2 ;;
-esac
-for pair in "COPPICE_PORT:$port" "SPRIG_PORT:$sprig_port" "DAISUGI_PORT:$daisugi_port"; do
-  if [ "${pair#*:}" = rust ] && ! command -v cargo >/dev/null 2>&1; then
-    echo "install.sh: ${pair%%:*}=rust needs cargo on PATH (https://rustup.rs)" >&2
-    exit 1
-  fi
-done
+daisugi_port=go
 
 "$root/scripts/preflight.sh" --fetchable
 
@@ -225,18 +211,7 @@ sprig_src="$root/harness/sprig/build/sprig"
 build harness/sprig build/sprig ./cmd/sprig main.version
 targets+=("sprig:$sprig_src")
 daisugi_src="$root/clients/go/build/daisugi"
-if [ "$daisugi_port" = rust ]; then
-  rust_daisugi() (
-    cd "$root/clients/rust"
-    # shellcheck disable=SC1091
-    . tools/z3-build-env.sh
-    DAISUGI_VERSION="$version" cargo build --release --locked --bin daisugi
-  )
-  stage "Building daisugi (rust, $FIRST_BUILD_HINT)" rust_daisugi || exit 1
-  daisugi_src="$root/clients/rust/target/release/daisugi"
-else
-  build clients/go build/daisugi ./cmd/daisugi daisugi-verify/internal/cli.Version
-fi
+build clients/go build/daisugi ./cmd/daisugi daisugi-verify/internal/cli.Version
 targets+=("daisugi:$daisugi_src")
 
 mkdir -p "$bin"

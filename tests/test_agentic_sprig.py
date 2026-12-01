@@ -360,3 +360,31 @@ def test_a_leftover_pipe_ends_as_a_timeout_in_bounded_time(tmp_path, task):
     assert time.monotonic() - t0 < 2 + agentic_executor.SPRIG_DRAIN_S + 3
     assert res.rc == 1
     assert res.stdout == "agentic sub-agent failed: sprig ran past 2s and was killed"
+
+
+def test_a_narrowed_parent_hands_its_narrowing_to_the_child(tmp_path):
+    """The Go twin is TestSprigStartHandsTheNarrowingToTheChild: the child
+    gets --warden-narrow as its own argv element (the path may hold a
+    space), and an unnarrowed child gets none."""
+    from opendaisugi import agent_profiles
+
+    kw = dict(
+        sprig_binary="sprig",
+        wall=["read"],
+        model="haiku",
+        warden_root=tmp_path / "r",
+        data_dir=tmp_path / "d",
+        session="s-1",
+        profile=agent_profiles.BUILTIN,
+        profiled=False,
+        profiles=agent_profiles.Profiles(valid={}, invalid={}),
+        environ={},
+        capture=True,
+        max_turns=None,
+        max_tokens=None,
+    )
+    argv, _, _ = agentic_executor.sprig_start(**kw, narrow="/p/clerk dir/warden-envelope.json")
+    i = argv.index("--warden-narrow")
+    assert argv[i + 1] == "/p/clerk dir/warden-envelope.json"
+    argv, _, _ = agentic_executor.sprig_start(**kw)
+    assert "--warden-narrow" not in argv

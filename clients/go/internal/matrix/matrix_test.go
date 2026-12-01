@@ -321,7 +321,9 @@ func (u *multiWireUpstream) reset() {
 func testSandboxForHost(t *testing.T) (*callimprove.Sandbox, bool) {
 	t.Helper()
 	sb := callimprove.DefaultSandbox()
-	if _, err := sb.RunScript(t.Context(), "def solve(p):\n    return 'ok'\n", "", nil); err == nil {
+	// Only a host that cannot make a user namespace falls back: a sandbox
+	// of ours that fails must fail the test, not quietly unsandbox it.
+	if callimprove.HostCanSandbox() {
 		return sb, true
 	}
 	sb.RequireBwrap = false
@@ -393,6 +395,7 @@ func installVerifiedScriptRule(t *testing.T, home string, sb *callimprove.Sandbo
 		Since:       now.Add(-7 * 24 * time.Hour),
 		Replay:      true,
 		Mode:        "script",
+		Oracle:      ticketOracle,
 		Builder:     builder,
 		BuilderInfo: &callimprove.Rung{Profile: "big", Model: "big-m"},
 		Sandbox:     sb,
@@ -412,6 +415,22 @@ func installVerifiedScriptRule(t *testing.T, home string, sb *callimprove.Sandbo
 	book = callimprove.NewBook(home, nil, nil)
 	book.SetSandbox(sb)
 	return groupID, book
+}
+
+// ticketOracle answers the ticket step as big-m would; it labels the
+// held-out variants.
+func ticketOracle(string) (callimprove.Replayer, error) { return ticketReplayer{}, nil }
+
+type ticketReplayer struct{}
+
+func (ticketReplayer) Replay(_ context.Context, _ string, body []byte) (allotment.Answer, int, error) {
+	_, usr := allotment.PromptParts(body)
+	var id string
+	var n int
+	if _, err := fmt.Sscanf(usr, "Ticket %s has %d parts.", &id, &n); err != nil {
+		return allotment.Answer{}, 500, err
+	}
+	return allotment.Answer{Output: fmt.Sprintf(`{"id":%q,"parts":%d}`, id, n)}, 200, nil
 }
 
 type funcClient func(ctx context.Context, system, user string) (string, error)
@@ -745,55 +764,15 @@ func TestMatrixMultiWireRouterAndAllotment(t *testing.T) {
 	})
 }
 
-// writeMockAgyScript creates a deterministic offline agy CLI speaking
-// --input-format stream-json / --output-format stream-json.
-func writeMockAgyScript(t *testing.T, dir, readPath string) string {
+// writeMockAgyScript puts an agy on a folder that only leaves a mark, and
+// returns the mark's path.
+func writeMockAgyScript(t *testing.T, dir string) string {
 	t.Helper()
-	bin := filepath.Join(dir, "agy")
-	script := fmt.Sprintf(`#!/usr/bin/env python3
-import json, sys
-
-turn = 0
-for raw in sys.stdin:
-    raw = raw.strip()
-    if not raw:
-        continue
-    msg = json.loads(raw)
-    if msg.get("event") != "user":
-        continue
-    if turn == 0:
-        sys.stdout.write(json.dumps({"event": "init", "conversation_id": "agy-matrix-1"}) + "\n")
-        body = json.dumps({"tool": "read", "input": {"path": %q}})
-        fence = chr(96) * 3
-        call = "Reading.\n" + fence + "sprig-tool\n" + body + "\n" + fence
-        sys.stdout.write(json.dumps({
-            "event": "result",
-            "result": {
-                "conversation_id": "agy-matrix-1",
-                "status": "SUCCESS",
-                "response": call,
-                "usage": {"input_tokens": 20, "output_tokens": 8, "total_tokens": 28},
-            },
-        }) + "\n")
-        sys.stdout.flush()
-    else:
-        content = msg["message"]["content"]
-        sys.stdout.write(json.dumps({
-            "event": "result",
-            "result": {
-                "conversation_id": "agy-matrix-1",
-                "status": "SUCCESS",
-                "response": "agy-saw:" + content.splitlines()[-1],
-                "usage": {"input_tokens": 30, "output_tokens": 10, "total_tokens": 40},
-            },
-        }) + "\n")
-        sys.stdout.flush()
-    turn += 1
-`, readPath)
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	mark := filepath.Join(dir, "started")
+	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte("#!/bin/sh\n: > '"+mark+"'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return bin
+	return mark
 }
 
 // writeMockSemanticMemoryMCP writes a deterministic stdio JSON-RPC 2.0 MCP
@@ -1004,8 +983,12 @@ func TestMatrixSprigCrossModuleComposition(t *testing.T) {
 			"--wire", "openai", "--base-url", up.srv.URL+"/v1", "--model", "gpt-4o-mini",
 			"--pando-store", "none", "--warden-cmd", daisugiBin+" warden check --mode enforce",
 			"read outside file")
-		if code != 0 || strings.Contains(out, "outside-secret") {
+		// sprig exits 3 when the warden denied a step (its documented code).
+		if strings.Contains(out, "outside-secret") {
 			t.Fatalf("openai enforce deny leaked secret: code=%d out=%q err=%q", code, out, errStr)
+		}
+		if code != 3 || !strings.Contains(out, "REFUSED by the warden") {
+			t.Fatalf("openai enforce deny: want exit 3 and the refusal, got code=%d out=%q err=%q", code, out, errStr)
 		}
 
 		// 2. Anthropic wire + warden audit: outside read allowed & recorded in audit log.
@@ -1037,15 +1020,18 @@ func TestMatrixSprigCrossModuleComposition(t *testing.T) {
 			t.Fatalf("audit mode wrote no audit jsonl")
 		}
 
-		// 3. Agy stream-json wire + warden enforce (in-workspace read allowed).
+		// 3. The agy wire is switched off, with the warden on or not.
 		agyDir := t.TempDir()
-		writeMockAgyScript(t, agyDir, inFile)
+		mark := writeMockAgyScript(t, agyDir)
 		code, out, errStr = runSprig(t, home, ws, agyDir,
 			"--wire", "agy", "--model", "gemini-2.5-flash",
 			"--pando-store", "none", "--warden-cmd", daisugiBin+" warden check --mode enforce",
 			"read via agy")
-		if code != 0 || !strings.Contains(out, "agy-saw:") {
-			t.Fatalf("agy wire enforce: code=%d out=%q err=%q", code, out, errStr)
+		if code == 0 || !strings.Contains(errStr, pando.AgyHeldReason) {
+			t.Fatalf("agy wire held: code=%d out=%q err=%q", code, out, errStr)
+		}
+		if _, err := os.Stat(mark); !os.IsNotExist(err) {
+			t.Fatalf("agy was started: %v", err)
 		}
 
 		// 4. Warden OFF (--warden=false): bypasses outside read cleanly and prints notice.
@@ -1069,8 +1055,11 @@ func TestMatrixSprigCrossModuleComposition(t *testing.T) {
 			"--wire", "openai", "--base-url", up.srv.URL+"/v1", "--model", "gpt-4o-mini",
 			"--pando-store", "none", "--warden-cmd", filepath.Join(home, "missing-warden-bin"),
 			"unreachable warden check")
-		if code != 0 || strings.Contains(out, "inside-ok") {
+		if strings.Contains(out, "inside-ok") {
 			t.Fatalf("unreachable warden failed open: code=%d out=%q err=%q", code, out, errStr)
+		}
+		if code != 3 || !strings.Contains(out, "REFUSED by the warden") {
+			t.Fatalf("unreachable warden: want exit 3 and the refusal, got code=%d out=%q err=%q", code, out, errStr)
 		}
 	})
 

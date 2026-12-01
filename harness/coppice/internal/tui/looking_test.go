@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// A row another person has open says who looks at it.
+// A row another person has open records Looking and formats via lookingText.
 func TestARowSaysWhoIsLooking(t *testing.T) {
 	rows := RowsFrom([]map[string]any{
 		{"id": "a", "label": "auth", "state": "working", "looking": []any{"alice", "bob"}},
@@ -17,16 +17,13 @@ func TestARowSaysWhoIsLooking(t *testing.T) {
 	if rows[1].Looking != nil {
 		t.Fatalf("a row nobody looks at has %v", rows[1].Looking)
 	}
-	one := stripSGR(rowLine(Row{ID: "a", Label: "auth", State: "working", Looking: []string{"alice"}}, false, false, false, "", 80))
-	if !strings.Contains(one, "· alice looking") {
-		t.Fatalf("row line %q does not say alice is looking", one)
+	if one := lookingText([]string{"alice"}); one != "· alice looking" {
+		t.Fatalf("lookingText = %q", one)
 	}
-	two := stripSGR(rowLine(rows[0], false, false, false, "", 80))
-	if !strings.Contains(two, "· alice, bob looking") {
-		t.Fatalf("row line %q does not name both", two)
+	if two := lookingText(rows[0].Looking); two != "· alice, bob looking" {
+		t.Fatalf("lookingText = %q", two)
 	}
-	none := stripSGR(rowLine(rows[1], false, false, false, "", 80))
-	if strings.Contains(none, "looking") {
-		t.Fatalf("row line %q names somebody", none)
+	if none := lookingText(rows[1].Looking); none != "" {
+		t.Fatalf("lookingText = %q", none)
 	}
 }

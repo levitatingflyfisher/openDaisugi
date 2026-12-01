@@ -13,12 +13,13 @@ import (
 // sidecar file (32 bytes = half a CPU cache line, little-endian, zero padding).
 //
 // Layout:
-//   [0..8)   MsgID   int64  (message sequence number m.I)
-//   [8..16)  Offset  int64  (byte offset of JSONL line in .jsonl file)
-//   [16..20) Length  uint32 (byte length of JSONL line excluding trailing '\n')
-//   [20..24) Flags   uint32 (bit 0 = SegFlagPast; reserved bits 1..31 = 0)
-//   [24..28) LineCRC uint32 (CRC32C Castagnoli of raw JSONL line bytes)
-//   [28..32) RecCRC  uint32 (CRC32C Castagnoli of bytes [0..28) of this record)
+//
+//	[0..8)   MsgID   int64  (message sequence number m.I)
+//	[8..16)  Offset  int64  (byte offset of JSONL line in .jsonl file)
+//	[16..20) Length  uint32 (byte length of JSONL line excluding trailing '\n')
+//	[20..24) Flags   uint32 (bit 0 = SegFlagPast; reserved bits 1..31 = 0)
+//	[24..28) LineCRC uint32 (CRC32C Castagnoli of raw JSONL line bytes)
+//	[28..32) RecCRC  uint32 (CRC32C Castagnoli of bytes [0..28) of this record)
 const SegIndexRecordSize = 32
 
 // SegFlagPast marks an imported (kind=past) message in Flags.

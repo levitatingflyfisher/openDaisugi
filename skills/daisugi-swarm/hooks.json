@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "daisugi-swarm-hooks",
+  "fail_closed": true,
+  "hooks": {
+    "pre_tool": [
+      {
+        "id": "swarm_ownership_fence",
+        "match_tools": ["write", "edit", "Write", "Edit", "patch", "bash", "Bash"],
+        "command": [
+          "python3",
+          "scripts/swarm_ctl.py",
+          "check-fence",
+          "--from-stdin"
+        ],
+        "timeout_ms": 2000,
+        "deny_exit_code": 2
+      }
+    ],
+    "post_tool": [
+      {
+        "id": "swarm_receipt_log",
+        "match_tools": ["*"],
+        "command": [
+          "python3",
+          "scripts/swarm_ctl.py",
+          "record-receipt",
+          "--from-stdin"
+        ],
+        "timeout_ms": 2000,
+        "fail_open": false
+      }
+    ]
+  }
+}

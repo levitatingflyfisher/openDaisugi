@@ -87,7 +87,7 @@ func scrubFloor(t *testing.T) (home, dd string) {
 	logScrubTrace(t, j, "t_pointer", "captured session s1 prompt 0", "hook-capture")
 	j.Close()
 	t.Setenv("HOME", home)
-	t.Cleanup(pando.SwapGateHome(func() string { return home }))
+	t.Cleanup(pando.SwapWardenHome(func() string { return home }))
 	s, err := pathways.Open(filepath.Join(dd, "pathways.db"))
 	if err != nil {
 		t.Fatal(err)

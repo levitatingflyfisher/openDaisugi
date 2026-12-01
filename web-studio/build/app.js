@@ -397,7 +397,7 @@ function renderApprovals() {
       box.className = 'edit-verify-box';
       const checkHtml = editorState.check
         ? `<div class="clause-box ${editorState.check.allowed ? 'is-sat' : ''}">
-             <span class="clause-code">${editorState.check.allowed ? 'SAT' : 'UNSAT'} · ${esc(editorState.check.clause)}</span>
+             <span class="clause-code">${editorState.check.allowed ? 'PRECHECK OK' : 'PRECHECK BLOCKED'} · ${esc(editorState.check.clause)}</span>
              <span>${esc(editorState.check.reason)}</span>
            </div>`
         : '';
@@ -500,7 +500,7 @@ function resolveApproval(askId, decision, editedCmd = null, verifiedClause = nul
     paneId: ask.paneId,
     paneLabel: pane ? pane.name : ask.paneLabel,
     category: decision === 'denied' ? 'denied' : 'allowed',
-    verdict: decision === 'denied' ? 'Denied' : decision === 'edited' ? 'Edited & SAT' : 'Approved',
+    verdict: decision === 'denied' ? 'Denied' : decision === 'edited' ? 'Edited (pre-checked)' : 'Approved',
     summary:
       decision === 'denied'
         ? `Operator denied: ${finalCmd}`

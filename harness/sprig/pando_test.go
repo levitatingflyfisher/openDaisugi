@@ -27,6 +27,7 @@ const fact = "ADR-0023 was written on 2026-10-30: Pando R2 puts the view in ever
 func memoryHome(t *testing.T) string {
 	t.Helper()
 	data := t.TempDir()
+	t.Setenv(DataDirVar, "")
 	t.Setenv("OPENDAISUGI_HOME", data)
 	for _, v := range []string{pando.SkipVar, pando.BranchVar, pando.StoreVar, pando.ParentVar, pando.SkipListVar} {
 		t.Setenv(v, "")
@@ -277,7 +278,7 @@ import json, os, sys
 d = ` + "`" + dir + "`" + `
 `
 	_ = script
-	py := "#!/usr/bin/env python3\nimport json, os, sys\n" +
+	py := "#!/usr/bin/env python3\nimport json, os, sys\n" + fakeAgyInit +
 		"d = " + `"` + dir + `"` + "\n" +
 		"with open(os.path.join(d, 'env.txt'), 'w') as ef:\n" +
 		"    for k, v in os.environ.items(): ef.write(f'{k}={v}\\n')\n" +
@@ -294,6 +295,7 @@ d = ` + "`" + dir + "`" + `
 		"    sys.stdout.write(json.dumps({'event': 'result', 'result': res}) + '\\n')\n" +
 		"    sys.stdout.flush()\n" +
 		"    turn += 1\n"
+	allowAgy(t)
 	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte(py), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +330,7 @@ d = ` + "`" + dir + "`" + `
 func TestNoStoreLogsNowhereAndSaysSoOnce(t *testing.T) {
 	data := memoryHome(t)
 	srv := newFakeServer(t, haikuAnswer)
-	code, _, errs := runSprig(t, "--wire", "anthropic", "--base-url", srv.srv.URL, "--tools", "read", "--warden=false", "x")
+	code, _, errs := runSprig(t, "--wire", "anthropic", "--base-url", srv.srv.URL, "--tools", "read", "--warden=false", "--no-agents-md", "x")
 	if code != 0 {
 		t.Fatalf("%d %q", code, errs)
 	}
@@ -512,5 +514,72 @@ func TestPandoStoreNoneOverridesEnvAndLogsNowhere(t *testing.T) {
 	}
 	if got := storeTexts(t, storeDir(t, data, "work")); len(got) != 1 {
 		t.Fatalf("work store was mutated despite --pando-store none: %q", got)
+	}
+}
+
+func TestDaisugiDataDirIsolatesPandoStore(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	xdg := filepath.Join(root, "xdg")
+	odHome := filepath.Join(root, "od-home")
+	daisugiData := filepath.Join(root, "daisugi-data")
+	for _, d := range []string{home, xdg, odHome, daisugiData} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", xdg)
+	t.Setenv("OPENDAISUGI_HOME", "")
+	t.Setenv(DataDirVar, daisugiData)
+	for _, v := range []string{pando.SkipVar, pando.BranchVar, pando.StoreVar, pando.ParentVar, pando.SkipListVar} {
+		t.Setenv(v, "")
+	}
+
+	srv := newFakeServer(t, haikuAnswer)
+	code, out, errs := runSprig(t, "--wire", "anthropic", "--base-url", srv.srv.URL, "--model", "claude-haiku-4-5",
+		"--tools", "none", "--warden=false", "--pando-store", "sprigtest", "isolated pando capture")
+	if code != 0 || !strings.Contains(out, "2026-10-30") {
+		t.Fatalf("code=%d out=%q errs=%q", code, out, errs)
+	}
+
+	got := storeTexts(t, storeDir(t, daisugiData, "sprigtest"))
+	if len(got) != 2 || !strings.Contains(got[0], "isolated pando capture") {
+		t.Fatalf("expected 2 messages in DAISUGI_DATA_DIR/pando/sprigtest, got %q", got)
+	}
+	for _, untouched := range []string{
+		filepath.Join(odHome, "pando", "sprigtest"),
+		filepath.Join(xdg, "opendaisugi", "pando", "sprigtest"),
+		filepath.Join(home, ".opendaisugi", "pando", "sprigtest"),
+	} {
+		if _, err := os.Stat(untouched); !os.IsNotExist(err) {
+			t.Fatalf("unexpected store created outside DAISUGI_DATA_DIR at %s", untouched)
+		}
+	}
+
+	// Canonical OPENDAISUGI_HOME takes precedence over legacy DAISUGI_DATA_DIR.
+	bothMap := map[string]string{
+		"OPENDAISUGI_HOME": odHome,
+		DataDirVar:         daisugiData,
+		"XDG_DATA_HOME":    xdg,
+	}
+	if resolved := sprigDataHome(func(k string) string { return bothMap[k] }, home); resolved != odHome {
+		t.Fatalf("OPENDAISUGI_HOME precedence = %q, want %q", resolved, odHome)
+	}
+
+	// Relative DAISUGI_DATA_DIR is ignored, falling back to XDG_DATA_HOME/opendaisugi
+	// when OPENDAISUGI_HOME is unset and ~/.opendaisugi does not exist.
+	envMap := map[string]string{
+		DataDirVar:      "relative/dir",
+		"XDG_DATA_HOME": xdg,
+	}
+	if resolved := sprigDataHome(func(k string) string { return envMap[k] }, home); resolved != filepath.Join(xdg, "opendaisugi") {
+		t.Fatalf("relative DAISUGI_DATA_DIR fallback = %q, want %q", resolved, filepath.Join(xdg, "opendaisugi"))
+	}
+	// Tilde prefix expands against home.
+	tildeMap := map[string]string{DataDirVar: "~/custom-data"}
+	if resolved := sprigDataHome(func(k string) string { return tildeMap[k] }, home); resolved != filepath.Join(home, "custom-data") {
+		t.Fatalf("tilde DAISUGI_DATA_DIR = %q, want %q", resolved, filepath.Join(home, "custom-data"))
 	}
 }

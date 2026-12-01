@@ -574,11 +574,29 @@ func (s *Server) handleAgentPrompt(c *Client, r *proto.Request) proto.Response {
 		ms.SetModel(model)
 		_ = s.updatePane(id, func(p *layout.Pane) { p.Model = model })
 	}
+	// An attachment is a media handle and nothing else. A harness such as
+	// sprig reads a path given to --attach itself, outside its warden, so a
+	// pane could make it read and send any file.
+	attachments, _ := r.StrSlice("attachments")
+	for _, a := range attachments {
+		if !pane.IsMediaHandle(a) {
+			return proto.ErrResp(r.ID, proto.ErrBadRequest,
+				fmt.Sprintf("attachment %q is not a media handle. Upload the file first and pass media://sha256:<64 hex>.", a))
+		}
+	}
 	if lp.Adapter != nil {
 		// A harness that holds asks of its own learns who typed, so a
 		// pane's text can never answer one.
 		var err error
-		if pp, ok := lp.Adapter.(pane.Prompter); ok {
+		if len(attachments) > 0 {
+			if ap, ok := lp.Adapter.(pane.AttachmentPrompter); ok {
+				err = ap.PromptWithAttachments(text, attachments)
+			} else if pp, ok := lp.Adapter.(pane.Prompter); ok {
+				err = pp.PromptFrom(text, !c.roleOf().noAllow)
+			} else {
+				err = lp.Adapter.Prompt(text)
+			}
+		} else if pp, ok := lp.Adapter.(pane.Prompter); ok {
 			err = pp.PromptFrom(text, !c.roleOf().noAllow)
 		} else {
 			err = lp.Adapter.Prompt(text)

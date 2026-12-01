@@ -24,7 +24,7 @@ import (
 //
 // Defense in depth (fail closed at every layer):
 //  1. SHA-256 integrity verification before every load and run.
-//  2. Go static gate + Python AST validator: pure-stdlib allowlist only,
+//  2. Go static check + Python AST validator: pure-stdlib allowlist only,
 //     no network/filesystem/process/dynamic-code imports, no private or
 //     dunder attribute access, no forbidden builtins, requires def solve.
 //  3. Bubblewrap isolation (fence.BwrapPath --unshare-all --unshare-net
@@ -52,7 +52,7 @@ const (
 
 // AllowedStdlib lists the pure-stdlib Python modules a verified script
 // may import. Anything outside this allowlist is rejected at both the Go
-// pre-check and the Python AST gate.
+// pre-check and the Python AST check.
 var AllowedStdlib = map[string]bool{
 	"base64":      true,
 	"bisect":      true,
@@ -103,7 +103,7 @@ func VerifyScriptDigest(source, wantSHA256 string) error {
 }
 
 // CheckScriptPurity performs the fast Go-side fail-closed static check
-// before any script is persisted or passed to the Python AST gate.
+// before any script is persisted or passed to the Python AST check.
 func CheckScriptPurity(source string) error {
 	if strings.TrimSpace(source) == "" {
 		return errors.New("script source is empty")
@@ -199,6 +199,9 @@ func (s *Sandbox) BwrapArgs() []string {
 	cfg := s.normalized()
 	return []string{
 		"--unshare-all",
+		// --unshare-all only tries a user namespace; --disable-userns
+		// needs one asked for outright, or bwrap refuses every call.
+		"--unshare-user",
 		"--unshare-net",
 		"--disable-userns",
 		"--die-with-parent",
@@ -326,6 +329,21 @@ except Exception as e:
     sys.stdout.write(json.dumps({"ok": False, "error": str(e)}))
 `
 
+// HostCanSandbox reports whether bwrap can make an unprivileged user
+// namespace on this host, with the smallest possible command. It asks the
+// host alone, never whether a sandbox of ours ran: a test that falls back
+// when HostCanSandbox is false still fails when our own arguments are
+// wrong.
+func HostCanSandbox() bool {
+	if _, err := os.Stat(fence.BwrapPath); err != nil {
+		return false
+	}
+	cmd := exec.Command(fence.BwrapPath, "--unshare-user", "--ro-bind", "/usr", "/usr",
+		"--ro-bind-try", "/lib", "/lib", "--ro-bind-try", "/lib64", "/lib64",
+		"--", DefaultPythonPath, "-I", "-S", "-E", "-c", "pass")
+	return cmd.Run() == nil
+}
+
 // RunScript verifies source's SHA-256 (when wantSHA256 != "") and static
 // purity, then executes solve(params) inside the strict offline sandbox.
 func (s *Sandbox) RunScript(ctx context.Context, source, wantSHA256 string, params map[string]any) (allotment.Answer, error) {
@@ -362,7 +380,7 @@ func (s *Sandbox) RunScript(ctx context.Context, source, wantSHA256 string, para
 	} else {
 		// Isolated Python runner (no bwrap namespace, used only when an outer
 		// test sandbox already blocks nested user namespaces). Still enforces
-		// AST gate, stripped builtins, empty env, -I -S -E, and OS rlimits.
+		// AST check, stripped builtins, empty env, -I -S -E, and OS rlimits.
 		dir, derr := os.MkdirTemp("", "daisugi-script-*")
 		if derr != nil {
 			return allotment.Answer{}, derr

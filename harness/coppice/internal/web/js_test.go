@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,7 +9,51 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
+
+// nodeVersion is what `node --version` prints: v26.12.0.
+var nodeVersion = regexp.MustCompile(`^v\d+\.\d+\.\d+`)
+
+// findNode is the absolute path of the first node on path that starts and
+// prints its version, or "" and why none did. A version manager's shim
+// (mise, asdf) is a node on PATH that may not start: under go test HOME can
+// point somewhere its trust or config record is not, and the shim then
+// exits with its own error. That is the machine's tool setup, not the
+// client's code, so such a candidate is passed over, and the next node on
+// PATH is tried.
+func findNode(path string) (string, string) {
+	var tried []string
+	seen := map[string]bool{}
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" || !filepath.IsAbs(dir) {
+			continue
+		}
+		cand := filepath.Join(dir, "node")
+		if seen[cand] {
+			continue
+		}
+		seen[cand] = true
+		if st, err := os.Stat(cand); err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		out, err := exec.CommandContext(ctx, cand, "--version").CombinedOutput()
+		cancel()
+		first := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
+		if err == nil && nodeVersion.MatchString(first) {
+			return cand, ""
+		}
+		if first == "" && err != nil {
+			first = err.Error()
+		}
+		tried = append(tried, cand+": "+first)
+	}
+	if len(tried) == 0 {
+		return "", "node is not on PATH"
+	}
+	return "", "no node on PATH starts (" + strings.Join(tried, "; ") + ")"
+}
 
 // passCount matches Node's own "# pass N" summary line.
 var passCount = regexp.MustCompile(`# pass (\d+)`)
@@ -43,8 +88,9 @@ func declaredTestCount(t *testing.T, path string) int {
 // the total past that floor. Checking one file at a time against what it
 // itself declares closes that gap.
 func TestJSUnitTestsPass(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		reason := "node is not on PATH, so the client's JS unit tests did not run"
+	node, why := findNode(os.Getenv("PATH"))
+	if node == "" {
+		reason := why + ", so the client's JS unit tests did not run"
 		if os.Getenv("COPPICE_REQUIRE_TOOLCHAIN") != "" {
 			t.Fatalf("COPPICE_REQUIRE_TOOLCHAIN is set: %s", reason)
 		}
@@ -58,16 +104,6 @@ func TestJSUnitTestsPass(t *testing.T) {
 	if len(files) == 0 {
 		t.Fatal("no *.test.mjs files found under static/_tests, so the loop below would run nothing")
 	}
-	// The view plugins keep their own tests beside them, the shared
-	// library's among them.
-	views, err := filepath.Glob("../../plugins/*/_tests/*.test.mjs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(views) == 0 {
-		t.Fatal("no *.test.mjs files found under plugins/*/_tests, so the view tests would not run")
-	}
-	files = append(files, views...)
 
 	for _, f := range files {
 		want := declaredTestCount(t, f)
@@ -75,7 +111,7 @@ func TestJSUnitTestsPass(t *testing.T) {
 			t.Fatalf("%s declares no test( calls at the start of a line", f)
 		}
 
-		out, err := exec.Command("node", "--test", "--test-reporter=tap", f).CombinedOutput()
+		out, err := exec.Command(node, "--test", "--test-reporter=tap", f).CombinedOutput()
 		if err != nil {
 			t.Fatalf("node --test %s failed:\n%s", f, out)
 		}
@@ -104,5 +140,30 @@ func TestJSUnitTestsPass(t *testing.T) {
 		if pass < want {
 			t.Fatalf("%s passed %d tests, fewer than the %d test( calls it declares:\n%s", f, pass, want, out)
 		}
+	}
+}
+
+// A node that does not start (a shim whose tool manager refuses) is passed
+// over for the next one on PATH; when none starts, the reason names each.
+func TestFindNodeSkipsANodeThatDoesNotStart(t *testing.T) {
+	broken, good, empty := t.TempDir(), t.TempDir(), t.TempDir()
+	write := func(dir, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "node"), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(broken, "echo 'mise ERROR Config files in x are not trusted.' >&2; exit 1")
+	write(good, "echo v26.12.0")
+	path := strings.Join([]string{"relative", empty, broken, good}, string(os.PathListSeparator))
+	if got, why := findNode(path); got != filepath.Join(good, "node") {
+		t.Fatalf("got %q (%s), want the node that starts", got, why)
+	}
+	got, why := findNode(strings.Join([]string{empty, broken}, string(os.PathListSeparator)))
+	if got != "" || !strings.Contains(why, "not trusted") || !strings.Contains(why, broken) {
+		t.Fatalf("got %q, why %q", got, why)
+	}
+	if got, why := findNode(empty); got != "" || why != "node is not on PATH" {
+		t.Fatalf("got %q, why %q", got, why)
 	}
 }

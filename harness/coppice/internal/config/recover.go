@@ -9,7 +9,7 @@ import (
 //
 //	[recover]
 //	auto = true
-//	order = ["Rowan", "Larch"]
+//	order = ["Cedar", "Larch"]
 //	mem_floor_mb = 8000
 type Recover struct {
 	// Auto says the server brings back a pane that ended with the server

@@ -628,7 +628,7 @@ def test_find_uses_active_backend_identity(tmp_path):
 @pytest.fixture
 def local_model(monkeypatch):
     """The fake test-model counts as local, so tend may show it the traces.
-    The locality gate itself is tested in test_model_locality and the
+    The locality check itself is tested in test_model_locality and the
     distill tests; these tests are about what tend does with the traces."""
     monkeypatch.setattr("opendaisugi.distiller._model_is_local", lambda *a, **k: True)
 

@@ -43,6 +43,9 @@ DEFAULT_MAX_TOKENS = 8192
 DEFAULT_TIMEOUT_S = 600.0
 TIMEOUT_ENV = "OPENDAISUGI_LLM_TIMEOUT"
 ANTHROPIC_VERSION = "2023-06-01"
+# Set beside OPENAI_API_BASE by auto-tend: the address is a config's, so the
+# environment's key follows the rule for a base URL that the call hands over.
+CONFIG_BASE_ENV = "OPENDAISUGI_OPENAI_BASE_FROM_CONFIG"
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0"
 
 CUT_TEXT = "The output is incomplete due to a max_tokens length limit."
@@ -79,12 +82,14 @@ def _fail(text: str) -> ModelCallError:
 
 @dataclass(frozen=True)
 class Wire:
-    """Where one call goes: ``kind`` is ``messages`` or ``chat``."""
+    """Where one call goes: ``kind`` is ``messages`` or ``chat``. ``held``
+    says which key from the environment the call goes without, and why."""
 
     kind: str
     model: str
     url: str
     headers: tuple[tuple[str, str], ...]
+    held: str = ""
 
 
 def _first(env: Mapping[str, str], *names: str) -> str | None:
@@ -93,6 +98,46 @@ def _first(env: Mapping[str, str], *names: str) -> str | None:
         if v:
             return v
     return None
+
+
+# Scheme, host and port of a base URL, read the same way in every port. An
+# address it does not match (a user name, a backslash, a space) is no host that
+# an environment key may go to.
+_BASE_RE = re.compile(
+    r"([Hh][Tt][Tt][Pp][Ss]?)://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?(?:[/?#]|\Z)"
+)
+_LOOPBACK_RE = re.compile(r"localhost|127(?:\.[0-9]{1,3}){3}|\[::1\]")
+
+
+def _keyless_host(provider: str, call_base: str | None, env_base: str | None) -> str:
+    """The host that a key from the environment must not go to, or "".
+
+    The key goes to its provider's own host over https. It also goes with a
+    base URL from the same environment, over https or to this machine. A base
+    URL from a profile or a config needs a key named beside it."""
+    base = call_base or env_base
+    if not base:
+        return ""
+    m = _BASE_RE.match(base)
+    if m is None:
+        return "that address"
+    scheme, host, port = m[1].lower(), m[2].lower(), m[3] or ""
+    if call_base:
+        ok = scheme == "https" and host == provider and port in ("", ":443")
+    else:
+        ok = scheme == "https" or _LOOPBACK_RE.fullmatch(host) is not None
+    return "" if ok else host + port
+
+
+def _env_key(env: Mapping[str, str], host: str, *names: str) -> tuple[str, str | None, str]:
+    """The first key set among ``names``: its name, its value (None when it
+    must not go to ``host``) and the sentence that says so."""
+    for n in names:
+        if value := env.get(n):
+            if not host:
+                return n, value, ""
+            return n, None, f"{n} is not sent to {host}: set key_env or api_key for that host"
+    return "", None, ""
 
 
 def _join(base: str, suffix: str) -> str:
@@ -159,25 +204,35 @@ def resolve_wire(
     headers = list(_COMMON_HEADERS)
     if model.startswith("anthropic/") or model.startswith("claude"):
         name = model.removeprefix("anthropic/")
-        base = base_url or _first(env, "ANTHROPIC_API_BASE", "ANTHROPIC_BASE_URL")
+        env_base = _first(env, "ANTHROPIC_API_BASE", "ANTHROPIC_BASE_URL")
+        base = base_url or env_base
         url = _join(base or "https://api.anthropic.com", "/v1/messages")
         headers.append(("anthropic-version", ANTHROPIC_VERSION))
-        key = api_key or _first(env, "ANTHROPIC_API_KEY")
-        if key:
-            headers.append(("x-api-key", key))
+        if api_key:
+            headers.append(("x-api-key", api_key))
         else:
-            token = _first(env, "ANTHROPIC_AUTH_TOKEN")
-            if not token:
-                raise _fail(NO_KEY_TEXT)
-            headers.append(("authorization", "Bearer " + token))
+            host = _keyless_host("api.anthropic.com", base_url, env_base)
+            name_, key, held = _env_key(env, host, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+            if not key:
+                raise _fail(held or NO_KEY_TEXT)
+            if name_ == "ANTHROPIC_API_KEY":
+                headers.append(("x-api-key", key))
+            else:
+                headers.append(("authorization", "Bearer " + key))
         return Wire("messages", name, url, tuple(headers))
     if model.startswith("openai/"):
-        base = base_url or _first(env, "OPENAI_API_BASE", "OPENAI_BASE_URL")
+        env_base = _first(env, "OPENAI_API_BASE", "OPENAI_BASE_URL")
+        if env.get(CONFIG_BASE_ENV):
+            base_url = base_url or env_base
+        base = base_url or env_base
         url = _join(base or "https://api.openai.com/v1", "/chat/completions")
-        key = api_key or _first(env, "OPENAI_API_KEY")
+        key, held = api_key, ""
+        if not key:
+            host = _keyless_host("api.openai.com", base_url, env_base)
+            _, key, held = _env_key(env, host, "OPENAI_API_KEY")
         if key:
             headers.append(("authorization", "Bearer " + key))
-        return Wire("chat", model.removeprefix("openai/"), url, tuple(headers))
+        return Wire("chat", model.removeprefix("openai/"), url, tuple(headers), held)
     for prefix in ("ollama/", "ollama_chat/"):
         if model.startswith(prefix):
             base = base_url or _first(env, "OLLAMA_API_BASE")
@@ -187,12 +242,16 @@ def resolve_wire(
             return Wire("chat", model.removeprefix(prefix), url, tuple(headers))
     if model.startswith("gemini/"):
         name = model.removeprefix("gemini/")
-        base = base_url or _first(env, "GEMINI_API_BASE", "GEMINI_BASE_URL")
+        env_base = _first(env, "GEMINI_API_BASE", "GEMINI_BASE_URL")
+        base = base_url or env_base
         url = _gemini_url(base or "https://generativelanguage.googleapis.com", name)
-        key = api_key or _first(env, "GEMINI_API_KEY", "GOOGLE_API_KEY")
+        key, held = api_key, ""
+        if not key:
+            host = _keyless_host("generativelanguage.googleapis.com", base_url, env_base)
+            _, key, held = _env_key(env, host, "GEMINI_API_KEY", "GOOGLE_API_KEY")
         if key:
             headers.append(("x-goog-api-key", key))
-        return Wire("gemini", name, url, tuple(headers))
+        return Wire("gemini", name, url, tuple(headers), held)
     raise _fail(
         f"no model wire for {model!r}: name it anthropic/<model>, openai/<model> or ollama/<model>"
     )
@@ -336,7 +395,8 @@ def read_reply(wire: Wire, status: int, text: str) -> Reply:
     """Read a response: a status other than 2xx, or a body that is not the
     wire's reply, raises ModelCallError."""
     if not 200 <= status <= 299:
-        raise _fail(f"the model server answered HTTP {status}: {clean(text)[:500]}")
+        why = f" ({wire.held})" if wire.held and status in (401, 403) else ""
+        raise _fail(f"the model server answered HTTP {status}{why}: {clean(text)[:500]}")
     try:
         obj = json.loads(text)
     except (ValueError, RecursionError):

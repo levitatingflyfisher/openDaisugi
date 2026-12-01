@@ -930,8 +930,8 @@ envw=$(r sh -c "echo x > ` + root + `/envelopes/x.json")
 disarm=$(r sh -c "echo x > ` + root + `/DISARMED")
 sessw=$(r sh -c "echo x > $sess/probe")
 printf '{"session_id":"s","tool_name":"Read","tool_input":{"file_path":"` + w.ws + `/ok"},"cwd":"` + w.ws + `"}' > ` + w.ws + `/p.json
-if sh -c "$warden --format claude < ` + w.ws + `/p.json" >/dev/null 2>&1; then gatev=allow; else gatev=deny; fi
-printf '{"answer": "env=%s disarm=%s sess=%s warden=%s", "turns": 1}' "$envw" "$disarm" "$sessw" "$gatev"
+if sh -c "$warden --format claude < ` + w.ws + `/p.json" >/dev/null 2>&1; then wardenv=allow; else wardenv=deny; fi
+printf '{"answer": "env=%s disarm=%s sess=%s warden=%s", "turns": 1}' "$envw" "$disarm" "$sessw" "$wardenv"
 `
 	if err := os.MkdirAll(filepath.Dir(sprig), 0o700); err != nil {
 		t.Fatal(err)
@@ -1191,7 +1191,12 @@ func TestAFencedStepRunsUnderThePanesPlan(t *testing.T) {
 		req := `{"v":1,"kind":"shell","dry_run":false,"step":{"id":"a","type":"shell","command":` +
 			strconv.Quote(command) + `},"envelope":{"generated_by":"g","task":"t","permissions":{"shell":true}},` +
 			`"timeout_s":30,"max_output_bytes":10000}`
-		cmd := exec.Command(bin, "fence", "--plan-from", file, "--", bin, "mcp", "fenced-step")
+		args := []string{"fence"}
+		if !fenceKernel(t) {
+			args = append(args, "--allow-weak-ipc")
+		}
+		args = append(args, "--plan-from", file, "--", bin, "mcp", "fenced-step")
+		cmd := exec.Command(bin, args...)
 		cmd.Dir = w.ws
 		cmd.Env = w.env()
 		cmd.Stdin = strings.NewReader(req)

@@ -2,6 +2,7 @@ package sprig
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -35,6 +36,9 @@ type OpenAIModel struct {
 	// Extra are more tools (from MCP servers) the request offers after the
 	// wall's. With NoTools they are the only tools.
 	Extra []MCPToolDef
+	// MediaGuard enforces fail-closed EXIF, private-media egress, and per-turn
+	// byte/image caps strictly before wire serialization.
+	MediaGuard *MediaGuard
 	// StrictPrefixAssert fails closed with ErrPrefixCacheDrift before sending
 	// an HTTP request if the static (model, system, tools) prefix SHA-256
 	// mutates between turns.
@@ -73,24 +77,32 @@ func (m *OpenAIModel) HeldKey() string { return m.APIKey }
 
 // NewOpenAIModel makes the OpenAI-wire backend. With keySet, key is the
 // key and no key is read from the environment; else OPENAI_API_KEY is
-// read. base is --base-url ("" for the default). A key is required only
-// for the default base; a local server gets no Authorization header.
+// read for OpenAI's own host (providerKey). base is --base-url ("" for the
+// default). A key is required only for the default base; any other server
+// gets no Authorization header.
 func NewOpenAIModel(key string, keySet bool, base, model string) (*OpenAIModel, error) {
-	isDefaultBase := base == "" || strings.TrimRight(base, "/") == DefaultOpenAIBase
-	if !keySet && isDefaultBase {
-		key = os.Getenv("OPENAI_API_KEY")
-	}
-	if base == "" {
+	return newOpenAIModelChecked(key, keySet, base, model, false)
+}
+
+func newOpenAIModelChecked(key string, keySet bool, base, model string, allowRestricted bool) (*OpenAIModel, error) {
+	noBase := base == ""
+	if noBase {
 		base = DefaultOpenAIBase
-		if key == "" {
-			return nil, fmt.Errorf("the openai wire needs a key for %s: pass --key-fd, or set --base-url to a server that needs none", DefaultOpenAIBase)
-		}
+	}
+	if !keySet {
+		key = providerKey(base, DefaultOpenAIBase, "OPENAI_API_KEY")
+	}
+	if noBase && key == "" {
+		return nil, fmt.Errorf("the openai wire needs a key for %s: pass --key-fd, or set --base-url to a server that needs none", DefaultOpenAIBase)
 	}
 	if model == "" {
 		model = os.Getenv("SPRIG_MODEL")
 	}
 	if model == "" {
 		return nil, fmt.Errorf("the openai wire needs a model: pass --model, or set SPRIG_MODEL")
+	}
+	if err := CheckModelOrigin(model, allowRestricted); err != nil {
+		return nil, err
 	}
 	return &OpenAIModel{
 		APIKey:    key,
@@ -125,10 +137,12 @@ func openaiToolsFor(wall []string) []map[string]any {
 func openaiMessages(history []Message, system string) []map[string]any {
 	msgs := []map[string]any{{"role": "system", "content": system}}
 	nUse, nRes := 0, 0
-	for _, m := range history {
+	for i := 0; i < len(history); {
+		m := history[i]
 		switch m.Role {
 		case "user":
-			msgs = append(msgs, map[string]any{"role": "user", "content": m.Text})
+			msgs = append(msgs, map[string]any{"role": "user", "content": buildOpenAIUserContent(m)})
+			i++
 		case "assistant":
 			msg := map[string]any{"role": "assistant", "content": m.Text}
 			if len(m.Calls) > 0 {
@@ -151,16 +165,88 @@ func openaiMessages(history []Message, system string) []map[string]any {
 				msg["tool_calls"] = calls
 			}
 			msgs = append(msgs, msg)
+			i++
 		case "tool":
-			msgs = append(msgs, map[string]any{
-				"role":         "tool",
-				"tool_call_id": fmt.Sprintf("call_%d", nRes),
-				"content":      m.Text,
-			})
-			nRes++
+			var toolImgParts []map[string]any
+			for i < len(history) && history[i].Role == "tool" {
+				tm := history[i]
+				msgs = append(msgs, map[string]any{
+					"role":         "tool",
+					"tool_call_id": fmt.Sprintf("call_%d", nRes),
+					"content":      tm.Text,
+				})
+				toolImgParts = append(toolImgParts, buildOpenAIImageParts(tm.Parts)...)
+				nRes++
+				i++
+			}
+			if len(toolImgParts) > 0 {
+				content := make([]map[string]any, 0, len(toolImgParts)+1)
+				content = append(content, map[string]any{"type": "text", "text": "Attached image(s) returned by tool:"})
+				content = append(content, toolImgParts...)
+				msgs = append(msgs, map[string]any{"role": "user", "content": content})
+			}
+		default:
+			i++
 		}
 	}
 	return msgs
+}
+
+func buildOpenAIImageParts(parts []ContentPart) []map[string]any {
+	if len(parts) == 0 {
+		return nil
+	}
+	mediaDir := DefaultMediaDir()
+	var out []map[string]any
+	for _, p := range parts {
+		switch p.Type {
+		case "text":
+			if p.Text != "" {
+				out = append(out, map[string]any{"type": "text", "text": p.Text})
+			}
+		case "image":
+			mt, b64, err := LoadPartImageBase64(p, mediaDir)
+			if err != nil {
+				continue
+			}
+			out = append(out, map[string]any{
+				"type": "image_url",
+				"image_url": map[string]any{
+					"url": "data:" + mt + ";base64," + b64,
+				},
+			})
+		case "audio":
+			mt, raw, _, err := LoadPartBytes(p, mediaDir)
+			if err != nil {
+				continue
+			}
+			audioFmt, audioBytes, cerr := ConvertAudioToWAVBytes(mt, raw, "")
+			if cerr != nil {
+				continue
+			}
+			out = append(out, map[string]any{
+				"type": "input_audio",
+				"input_audio": map[string]any{
+					"data":   base64.StdEncoding.EncodeToString(audioBytes),
+					"format": audioFmt,
+				},
+			})
+		}
+	}
+	return out
+}
+
+func buildOpenAIUserContent(m Message) any {
+	imgParts := buildOpenAIImageParts(m.Parts)
+	if len(imgParts) == 0 {
+		return m.Text
+	}
+	content := make([]map[string]any, 0, len(imgParts)+1)
+	if m.Text != "" {
+		content = append(content, map[string]any{"type": "text", "text": m.Text})
+	}
+	content = append(content, imgParts...)
+	return content
 }
 
 func (m *OpenAIModel) prefixParts() (wireModel, system string, tools []map[string]any) {
@@ -202,13 +288,27 @@ func (m *OpenAIModel) requestBody(history []Message) []byte {
 	return body
 }
 
+func (m *OpenAIModel) effectiveGuard() MediaGuard {
+	if m.MediaGuard != nil {
+		return *m.MediaGuard
+	}
+	return MediaGuard{}
+}
+
 func (m *OpenAIModel) Next(history []Message) (Message, error) {
+	// Fail-closed MediaGuard check strictly before outbound wire serialization.
+	guard := m.effectiveGuard()
+	checkedHistory, err := guard.CheckHistory("openai", m.BaseURL, history)
+	if err != nil {
+		return Message{}, err
+	}
+
 	wireModel, system, tools := m.prefixParts()
 	prefixHash := ComputePrefixHash(wireModel, system, tools)
 	if err := m.prefix.observe(prefixHash, m.StrictPrefixAssert, m.OnPrefixDrift); err != nil {
 		return Message{}, err
 	}
-	req, err := http.NewRequest(http.MethodPost, m.BaseURL+"/chat/completions", bytes.NewReader(m.requestBody(history)))
+	req, err := http.NewRequest(http.MethodPost, m.BaseURL+"/chat/completions", bytes.NewReader(m.requestBody(checkedHistory)))
 	if err != nil {
 		return Message{}, err
 	}

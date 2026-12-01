@@ -21,14 +21,16 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/opendaisugi/coppice/internal/willow"
 )
 
 const (
-	defaultPollInterval   = 2 * time.Second
-	maxActionBodyBytes    = 16 * 1024
-	maxStewardBodyBytes   = 32 * 1024
-	maxConcurrentSteward  = 4
-	sessionCookieName     = "coppice_cockpit_session"
+	defaultPollInterval  = 2 * time.Second
+	maxActionBodyBytes   = 16 * 1024
+	maxStewardBodyBytes  = 32 * 1024
+	maxConcurrentSteward = 4
+	sessionCookieName    = "coppice_cockpit_session"
 )
 
 type sseFrame struct {
@@ -43,42 +45,45 @@ type sseSubscriber struct {
 
 // ServerConfig configures the live HTTP + SSE cockpit server.
 type ServerConfig struct {
-	Collector      *Collector
-	Actions        *ActionStore
-	StewardRunner  StewardRunner
-	StewardStore   *StewardStore
-	StateDir       string
-	PandoLogger    PandoLogger
-	StewardTimeout time.Duration
-	DefaultBackend string
-	Token          string
-	PollInterval   time.Duration
-	PairingURL     string
+	Collector            *Collector
+	Actions              *ActionStore
+	StewardRunner        StewardRunner
+	StewardStore         *StewardStore
+	StateDir             string
+	PandoLogger          PandoLogger
+	StewardTimeout       time.Duration
+	DefaultBackend       string
+	Token                string
+	PollInterval         time.Duration
+	PairingURL           string
 	Tailscale            bool
 	TailscaleHTTP        bool
 	TailscaleAutoSession bool
 	StaticFS             fs.FS
+	WillowRoomsRoot      string
+	WillowResponder      *willow.Responder
 }
 
 // Server serves the live Agent Bus API (/api/state, /api/events, /api/action,
 // /api/login, /api/steward, /api/steward/history, /api/qr.svg) and the embedded
 // modular Phone Steward + Command HUD UI.
 type Server struct {
-	collector      *Collector
-	actions        *ActionStore
-	steward        StewardRunner
-	stewardStore   *StewardStore
-	pandoLogger    PandoLogger
-	stewardTimeout time.Duration
-	defaultBackend string
-	token          string
-	cookieMAC      string
-	pollInterval   time.Duration
-	pairingURL     string
+	collector            *Collector
+	actions              *ActionStore
+	steward              StewardRunner
+	stewardStore         *StewardStore
+	pandoLogger          PandoLogger
+	stewardTimeout       time.Duration
+	defaultBackend       string
+	token                string
+	cookieMAC            string
+	pollInterval         time.Duration
+	pairingURL           string
 	tailscale            bool
 	tailscaleHTTP        bool
 	tailscaleAutoSession bool
 	staticFS             fs.FS
+	willowAPI            *willow.API
 
 	mu         sync.RWMutex
 	latest     Snapshot
@@ -134,27 +139,40 @@ func NewServer(cfg ServerConfig) *Server {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{
-		collector:      cfg.Collector,
-		actions:        cfg.Actions,
-		steward:        cfg.StewardRunner,
-		stewardStore:   cfg.StewardStore,
-		pandoLogger:    cfg.PandoLogger,
-		stewardTimeout: cfg.StewardTimeout,
-		defaultBackend: defaultBackend,
-		token:          tok,
-		cookieMAC:      cookieMAC,
-		pollInterval:   cfg.PollInterval,
-		pairingURL:     strings.TrimSpace(cfg.PairingURL),
+		collector:            cfg.Collector,
+		actions:              cfg.Actions,
+		steward:              cfg.StewardRunner,
+		stewardStore:         cfg.StewardStore,
+		pandoLogger:          cfg.PandoLogger,
+		stewardTimeout:       cfg.StewardTimeout,
+		defaultBackend:       defaultBackend,
+		token:                tok,
+		cookieMAC:            cookieMAC,
+		pollInterval:         cfg.PollInterval,
+		pairingURL:           strings.TrimSpace(cfg.PairingURL),
 		tailscale:            cfg.Tailscale,
 		tailscaleHTTP:        cfg.TailscaleHTTP,
 		tailscaleAutoSession: cfg.TailscaleAutoSession,
 		staticFS:             cfg.StaticFS,
-		subs:           make(map[*sseSubscriber]struct{}),
-		ctx:            ctx,
-		cancel:         cancel,
-		done:           make(chan struct{}),
-		stewardSem:     make(chan struct{}, maxConcurrentSteward),
-		mux:            http.NewServeMux(),
+		subs:                 make(map[*sseSubscriber]struct{}),
+		ctx:                  ctx,
+		cancel:               cancel,
+		done:                 make(chan struct{}),
+		stewardSem:           make(chan struct{}, maxConcurrentSteward),
+		mux:                  http.NewServeMux(),
+	}
+
+	s.willowAPI = &willow.API{
+		RoomsRoot: strings.TrimSpace(cfg.WillowRoomsRoot),
+		OnMutate: func(_ string) {
+			s.refreshWillowRooms()
+		},
+	}
+	if cfg.WillowResponder != nil {
+		resp := cfg.WillowResponder
+		s.willowAPI.OnPost = func(_ string, roomDir string, ev willow.RoomEvent) {
+			resp.HandleEventAsync(roomDir, ev)
+		}
 	}
 
 	s.registerRoutes()
@@ -212,6 +230,9 @@ func (s *Server) Snapshot() Snapshot {
 	snap.StewardReady = s.steward != nil
 	snap.StewardBackends = append([]string(nil), allowedStewardBackends...)
 	snap.StewardTurnCount = s.stewardStore.Count()
+	if snap.WillowRooms == nil {
+		snap.WillowRooms = []willow.RoomInfo{}
+	}
 	return snap
 }
 
@@ -225,6 +246,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/steward", s.handleSteward)
 	s.mux.HandleFunc("GET /api/steward/history", s.handleStewardHistory)
 	s.mux.HandleFunc("GET /api/qr.svg", s.handleQRSVG)
+	s.registerWillowRoutes()
 	s.mux.HandleFunc("/", s.handleStatic)
 }
 
@@ -244,6 +266,7 @@ func (s *Server) pollLoop(ctx context.Context) {
 
 func (s *Server) refresh(ctx context.Context) Snapshot {
 	snap := s.collector.Collect(ctx)
+	rooms := s.listWillowRooms()
 	s.mu.Lock()
 	snap.AuthRequired = s.token != ""
 	snap.Controls = s.actions.Controls()
@@ -252,6 +275,7 @@ func (s *Server) refresh(ctx context.Context) Snapshot {
 	snap.StewardReady = s.steward != nil
 	snap.StewardBackends = append([]string(nil), allowedStewardBackends...)
 	snap.StewardTurnCount = s.stewardStore.Count()
+	snap.WillowRooms = rooms
 	s.latest = snap
 	s.mu.Unlock()
 
@@ -744,39 +768,18 @@ func (s *Server) runQuickAction(ctx context.Context, action, message, repo, targ
 	}
 
 	switch action {
-	case "refresh_pulse":
+	case "status_summary", "refresh_status":
 		if turn.Message == "" {
-			turn.Message = "Refresh Pulse"
+			turn.Message = "Status Summary"
 		}
 		snap := s.refresh(ctx)
 		if snap.Pulse != nil {
 			sum := snap.Pulse.Summary
-			turn.Reply = fmt.Sprintf("Pulse refreshed (%s): %d entities across %d pillars, %d%% avg progress, %d ready, %d owner calls, %d/%d repos touched today (%d dirty). Host RAM %d%%, load %.2f.",
+			turn.Reply = fmt.Sprintf("Status refreshed (%s): %d entities across %d lanes, %d%% avg progress, %d ready, %d pending approvals, %d/%d repos active (%d dirty). Host RAM %d%%, load %.2f.",
 				snap.Pulse.GeneratedAt, sum.Entities, sum.Pillars, sum.AvgProgress, sum.Ready, sum.OwnerCalls, sum.ReposTouchedToday, sum.ReposScanned, sum.ReposDirty, snap.Host.MemUsedPct, snap.Host.Load1)
 		} else {
-			turn.Reply = fmt.Sprintf("Live telemetry refreshed on %s: %d adapters, %d commits indexed, RAM %d%% (%d/%d MB), load %.2f, disk %.1f GB free.",
-				snap.Hostname, len(snap.Adapters), len(snap.RecentCommits), snap.Host.MemUsedPct, snap.Host.MemUsedMB, snap.Host.MemTotalMB, snap.Host.Load1, snap.Host.DiskFreeGB)
-		}
-
-	case "check_sites":
-		if turn.Message == "" {
-			turn.Message = "Check Live Sites"
-		}
-		sh := s.collector.ReadSiteCheckin()
-		if sh == nil || sh.Total == 0 {
-			turn.Reply = "No site-checkin.json report found yet. Configure --site-checkin or run daily-site-checkin.py to populate live domain health."
-		} else {
-			var b strings.Builder
-			b.WriteString(fmt.Sprintf("Site Check-In (%s): %d/%d domains GREEN (min TLS %.0fd)\n", sh.CheckedAt, sh.Green, sh.Total, sh.MinTLSDays))
-			for _, d := range sh.Domains {
-				mark := "GO"
-				if !d.OK {
-					mark = "HOLD"
-				}
-				b.WriteString(fmt.Sprintf("- [%s] %s | HTTP %d | TLS %.0fd | AI bots %s\n",
-					mark, d.Domain, d.HomeStatus, d.TLSDays, yesNo(d.BotsOK)))
-			}
-			turn.Reply = strings.TrimSpace(b.String())
+			turn.Reply = fmt.Sprintf("Live telemetry refreshed on %s: %d adapters, %d commits indexed, %d shared rooms, RAM %d%% (%d/%d MB), load %.2f, disk %.1f GB free.",
+				snap.Hostname, len(snap.Adapters), len(snap.RecentCommits), len(snap.WillowRooms), snap.Host.MemUsedPct, snap.Host.MemUsedMB, snap.Host.MemTotalMB, snap.Host.Load1, snap.Host.DiskFreeGB)
 		}
 
 	case "inspect_repo":
@@ -796,18 +799,22 @@ func (s *Server) runQuickAction(ctx context.Context, action, message, repo, targ
 		}
 		turn.Reply = detail
 
-	case "trellis_feed":
+	case "room_digest":
 		if turn.Message == "" {
-			turn.Message = "View Trellis Reading Feed"
+			turn.Message = "Room Digest"
 		}
-		items := s.collector.ReadTrellisFeed()
-		if len(items) == 0 {
-			turn.Reply = "No Trellis courses found in configured --trellis-dir. Point --trellis-dir to your .ohcourse / showcase directory to browse reading primers."
+		snap := s.Snapshot()
+		if len(snap.WillowRooms) == 0 {
+			turn.Reply = "No shared Willow rooms configured yet. Create or join a room in the Rooms tab to inspect causal branches and summaries."
 		} else {
 			var b strings.Builder
-			b.WriteString(fmt.Sprintf("Trellis Reading Feed (%d primers):\n", len(items)))
-			for _, it := range items {
-				b.WriteString(fmt.Sprintf("- %s (%s, %d KB, updated %s)\n", it.Name, it.File, it.SizeKB, it.Updated))
+			b.WriteString(fmt.Sprintf("Shared Rooms Digest (%d rooms):\n", len(snap.WillowRooms)))
+			for _, rm := range snap.WillowRooms {
+				summary := strings.TrimSpace(rm.LatestSummary)
+				if summary == "" {
+					summary = "no messages yet"
+				}
+				b.WriteString(fmt.Sprintf("- %s (%d events, %d heads): %s\n", rm.Name, rm.EventCount, len(rm.Heads), truncateRunes(summary, 90)))
 			}
 			turn.Reply = strings.TrimSpace(b.String())
 		}
@@ -843,13 +850,6 @@ func (s *Server) runQuickAction(ctx context.Context, action, message, repo, targ
 	s.broadcastStewardEvent(StewardStreamEvent{Phase: "done", Turn: turn})
 	s.broadcastSnapshot(s.Snapshot())
 	return turn, http.StatusOK, nil
-}
-
-func yesNo(b bool) string {
-	if b {
-		return "200 OK"
-	}
-	return "WARN"
 }
 
 func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {

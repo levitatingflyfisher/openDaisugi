@@ -24,34 +24,38 @@ Search vs full-match: Python ``re.search`` does substring matching. Z3
 
 from __future__ import annotations
 
-import sre_parse
-from sre_constants import (  # type: ignore[import-untyped]
-    ANY,
-    ASSERT,
-    ASSERT_NOT,
-    AT,
-    AT_BEGINNING,
-    AT_BEGINNING_STRING,
-    AT_END,
-    AT_END_STRING,
-    BRANCH,
-    CATEGORY,
-    CATEGORY_DIGIT,
-    CATEGORY_NOT_DIGIT,
-    CATEGORY_NOT_SPACE,
-    CATEGORY_NOT_WORD,
-    CATEGORY_SPACE,
-    CATEGORY_WORD,
-    GROUPREF,
-    IN,
-    LITERAL,
-    MAX_REPEAT,
-    MIN_REPEAT,
-    NEGATE,
-    NOT_LITERAL,
-    RANGE,
-    SUBPATTERN,
-)
+try:
+    import re._constants as _re_constants  # type: ignore[import-not-found]
+    import re._parser as _re_parser  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - Python < 3.11 fallback
+    import sre_constants as _re_constants  # type: ignore[import-untyped]
+    import sre_parse as _re_parser  # type: ignore[import-untyped]
+
+ANY = _re_constants.ANY
+ASSERT = _re_constants.ASSERT
+ASSERT_NOT = _re_constants.ASSERT_NOT
+AT = _re_constants.AT
+AT_BEGINNING = _re_constants.AT_BEGINNING
+AT_BEGINNING_STRING = _re_constants.AT_BEGINNING_STRING
+AT_END = _re_constants.AT_END
+AT_END_STRING = _re_constants.AT_END_STRING
+BRANCH = _re_constants.BRANCH
+CATEGORY = _re_constants.CATEGORY
+CATEGORY_DIGIT = _re_constants.CATEGORY_DIGIT
+CATEGORY_NOT_DIGIT = _re_constants.CATEGORY_NOT_DIGIT
+CATEGORY_NOT_SPACE = _re_constants.CATEGORY_NOT_SPACE
+CATEGORY_NOT_WORD = _re_constants.CATEGORY_NOT_WORD
+CATEGORY_SPACE = _re_constants.CATEGORY_SPACE
+CATEGORY_WORD = _re_constants.CATEGORY_WORD
+GROUPREF = _re_constants.GROUPREF
+IN = _re_constants.IN
+LITERAL = _re_constants.LITERAL
+MAX_REPEAT = _re_constants.MAX_REPEAT
+MIN_REPEAT = _re_constants.MIN_REPEAT
+NEGATE = _re_constants.NEGATE
+NOT_LITERAL = _re_constants.NOT_LITERAL
+RANGE = _re_constants.RANGE
+SUBPATTERN = _re_constants.SUBPATTERN
 
 import z3
 
@@ -108,9 +112,18 @@ def _space() -> z3.ReRef:
     return z3.Union(z3.Re(" "), z3.Re("\t"), z3.Re("\n"), z3.Re("\r"))
 
 
+def _check_bmp(cp: int) -> str:
+    """Fail closed on supplementary Unicode codepoints outside Z3's BMP sort."""
+    if cp < 0 or cp > 0xFFFF:
+        raise UnsupportedRegexError(
+            f"codepoint U+{cp:04X} exceeds Z3 BMP alphabet (U+0000..U+FFFF)"
+        )
+    return chr(cp)
+
+
 def _complement_char(r: z3.ReRef) -> z3.ReRef:
-    # "Any printable ASCII char not in r." Z3's Intersect+Complement is
-    # the sound encoding.
+    # Any BMP Unicode char (excluding newline) not in r. Z3's
+    # Intersect+Complement is the sound encoding.
     return z3.Intersect(_any_char(), z3.Complement(r))
 
 
@@ -132,9 +145,9 @@ def _category_regex(cat):
 
 def _node_to_regex(op, arg) -> z3.ReRef:
     if op == LITERAL:
-        return z3.Re(chr(arg))
+        return z3.Re(_check_bmp(arg))
     if op == NOT_LITERAL:
-        return _complement_char(z3.Re(chr(arg)))
+        return _complement_char(z3.Re(_check_bmp(arg)))
     if op == ANY:
         return _any_char()
     if op == IN:
@@ -146,10 +159,10 @@ def _node_to_regex(op, arg) -> z3.ReRef:
         pieces: list[z3.ReRef] = []
         for sub_op, sub_arg in items:
             if sub_op == LITERAL:
-                pieces.append(z3.Re(chr(sub_arg)))
+                pieces.append(z3.Re(_check_bmp(sub_arg)))
             elif sub_op == RANGE:
                 lo, hi = sub_arg
-                pieces.append(z3.Range(chr(lo), chr(hi)))
+                pieces.append(z3.Range(_check_bmp(lo), _check_bmp(hi)))
             elif sub_op == CATEGORY:
                 pieces.append(_category_regex(sub_arg))
             else:
@@ -167,7 +180,7 @@ def _node_to_regex(op, arg) -> z3.ReRef:
     if op in (MAX_REPEAT, MIN_REPEAT):
         lo, hi, body = arg
         inner = _pattern_to_regex(body)
-        if hi == sre_parse.MAXREPEAT:
+        if hi == _re_parser.MAXREPEAT:
             if lo == 0:
                 return z3.Star(inner)
             if lo == 1:
@@ -258,15 +271,15 @@ def translate(pattern: str) -> z3.ReRef:
     iff ``re.search(p, s)`` would be (modulo unsupported features).
     """
     try:
-        parsed = sre_parse.parse(pattern)
+        parsed = _re_parser.parse(pattern)
     except Exception as e:
-        raise UnsupportedRegexError(f"sre_parse failed on {pattern!r}: {e}") from e
+        raise UnsupportedRegexError(f"regex parser failed on {pattern!r}: {e}") from e
 
     # Reject inline flags like ``(?i)``. ``parsed.state.flags`` encodes
     # both Python's default flags (UNICODE=32 for str patterns) and any
     # user-specified inline flags; subtract the baseline so only the
     # genuinely-inline bits remain.
-    _DEFAULT_FLAGS = sre_parse.parse("").state.flags
+    _DEFAULT_FLAGS = _re_parser.parse("").state.flags
     inline_flags = getattr(parsed, "state", parsed).flags & ~_DEFAULT_FLAGS
     if inline_flags:
         raise UnsupportedRegexError(

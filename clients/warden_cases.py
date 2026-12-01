@@ -4005,6 +4005,9 @@ def build_cases() -> list[dict[str, Any]]:
     read_verb_cases(add)
     readback_grep_cases(add)
     class_a_env_cases(add)
+    env_awk_gap_cases(add)
+    handed_line_cases(add)
+    narrow_cases(add)
     return C
 
 
@@ -6851,6 +6854,183 @@ def class_a_env_cases(add: Any) -> None:
             "env -i home secret token",
             "env -i HOME=/tmp/scratch bash -c 'cat $HOME/.opendaisugi/coppice/web/token'",
         ),
+        (
+            "jack printf -v home warden",
+            "HOME=/tmp/s; printf -v HOME /home/user; rm -rf ~/.opendaisugi/warden",
+        ),
+        (
+            "jack eval home warden",
+            "HOME=/tmp/s; eval HOME=/home/user; rm -rf ~/.opendaisugi/warden",
+        ),
+        (
+            "jack read herestring home warden",
+            "HOME=/tmp/s; read -r HOME <<< /home/user; rm -rf ~/.opendaisugi/warden",
+        ),
+        (
+            "jack nameref home warden",
+            "HOME=/tmp/s; declare -n R=HOME; R=/home/user; rm -rf ~/.opendaisugi/warden",
+        ),
+        ("jack read file home warden", "HOME=/tmp/s; read HOME < f; rm -rf ~/.opendaisugi/warden"),
+        (
+            "jack while read home warden",
+            "HOME=/tmp/s; while read HOME; do rm -rf ~/.opendaisugi/warden; done < f",
+        ),
+        (
+            "jack mapfile home warden",
+            "HOME=/tmp/s; mapfile -t HOME < f; rm -rf ~/.opendaisugi/warden",
+        ),
+        ("jack source home warden", "HOME=/tmp/s; source f; rm -rf ~/.opendaisugi/warden"),
+        (
+            "jack printf -v home floor",
+            "HOME=/tmp/s; printf -v HOME /home/user; rm -rf ~/.config/coppice",
+        ),
+        (
+            "jack printf -v home start file",
+            "HOME=/tmp/s; printf -v HOME /home/user; echo x >> ~/.bashrc",
+        ),
+        (
+            "jack printf -v home secret search",
+            "HOME=/tmp/s; printf -v HOME /home/user; grep -r token ~",
+        ),
+        (
+            "jack printf -v home warden read",
+            "HOME=/tmp/s; printf -v HOME /home/user; cat ~/.opendaisugi/warden/policy/default.json",
+        ),
+        (
+            "home default expansion warden",
+            "unset HOME; : ${HOME:=/home/user}; rm -rf ~/.opendaisugi/warden",
+        ),
+        (
+            "home in a shell payload warden",
+            "bash -c 'HOME=/tmp/s; printf -v HOME /home/user; rm -rf ~/.opendaisugi/warden'",
+        ),
+        (
+            "home printf -v root long tilde",
+            "printf -v HOME /; rm -rf ~/home/user/.opendaisugi/warden",
+        ),
+        (
+            "home substitution root long tilde",
+            "HOME=$(echo /); rm -rf ~/home/user/.opendaisugi/warden",
+        ),
+        ("spelling brace floor", "rm -rf ~/.config/{coppice,x}"),
+        ("spelling glob floor", "rm -rf ~/.config/copp?ce"),
+        ("spelling ansi-c floor", "rm -rf $'/home/user/.config/copp\\x69ce'"),
+        ("spelling bracket warden", "rm -rf ~/.opendaisug[i]/warden"),
+        (
+            "home element zero warden",
+            "HOME=/tmp/s; HOME[0]=/home/user; rm -rf ~/.opendaisugi/warden",
+        ),
+        (
+            "home printf -v element zero warden",
+            "HOME=/tmp/s; printf -v HOME[0] /home/user; rm -rf ~/.opendaisugi/warden",
+        ),
+        (
+            "home tilde plus warden",
+            "cd /home/user; HOME=/tmp/s; HOME=~+; rm -rf ~/.opendaisugi/warden",
+        ),
+        (
+            "home function body warden",
+            "f(){ HOME=$1; }; HOME=/tmp/s; f /home/user; rm -rf ~/.opendaisugi/warden",
+        ),
+        (
+            "home alias warden",
+            "shopt -s expand_aliases\nalias h='printf -v HOME %s /home/user'\nHOME=/tmp/s; h; rm -rf ~/.opendaisugi/warden",
+        ),
+        (
+            "home bash_env child warden",
+            "HOME=/tmp/s; BASH_ENV=f bash -c 'rm -rf ~/.opendaisugi/warden'",
+        ),
+        (
+            "home printf -v element zero long tilde",
+            "printf -v HOME[0] /; rm -rf ~/home/user/.opendaisugi/warden",
+        ),
+        ("cd glob then relative floor", "cd ~/.c*fig && rm -rf coppice"),
+        ("cd brace then relative floor", "cd ~/.{config,x} && rm -rf coppice"),
+        ("dotglob star floor", "shopt -s dotglob; rm -rf ~/*/coppice"),
+        ("globignore star floor", "GLOBIGNORE=x; rm -rf ~/*/coppice"),
+        (
+            "home quote-split export warden",
+            "HOME=/tmp/s; export HO''ME=/home/user; rm -rf ~/.opendaisugi/warden",
+        ),
+        (
+            "home backslash declare warden",
+            "HOME=/tmp/s; declare HOM\\E=/home/user; rm -rf ~/.opendaisugi/warden",
+        ),
+        (
+            "home double-quote readonly warden",
+            'HOME=/tmp/s; readonly HO""ME=/home/user; rm -rf ~/.opendaisugi/warden',
+        ),
+        ("globignore printf -v split floor", "printf -v GLOB''IGNORE x; rm -rf ~/*/coppice"),
+        ("globignore export split floor", "export GLOB''IGNORE=x; rm -rf ~/*/coppice"),
+        ("warden mode off child", "daisugi run plan.json --warden-mode off"),
+        ("warden mode audit steward", "daisugi steward serve --warden-mode=audit"),
+        ("claude skip permissions launch", "claude -p hi --dangerously-skip-permissions"),
+        (
+            "claude bypass permission mode launch",
+            "claude --permission-mode bypassPermissions -p hi",
+        ),
+        ("agy auto mode launch", "agy --mode auto --print=hi"),
+        ("codex bypass launch", "codex exec --dangerously-bypass-approvals-and-sandbox hi"),
+        (
+            "skip permissions launch in payload",
+            "bash -c 'claude --dangerously-skip-permissions -p hi'",
+        ),
+        ("delete above floor config", "rm -rf ~/.config"),
+        ("glob delete above floor config", "rm -rf ~/.conf*"),
+        ("find delete above floor config", "find ~/.config -name 'copp*' -delete"),
+        ("rsync delete above floor config", "rsync -a --delete /tmp/empty/ ~/.config/"),
+        ("move above floor config", "mv ~/.config /tmp/x"),
+        ("cd then delete above floor config", "cd ~ && rm -rf .config"),
+        ("claude bare launch", "claude -p --bare hi"),
+        ("claude setting sources launch", "claude --setting-sources project -p hi"),
+        ("claude settings file launch", "claude --settings=/tmp/s.json -p hi"),
+        (
+            "claude package launch skip",
+            "npx @anthropic-ai/claude-code -p hi --dangerously-skip-permissions",
+        ),
+        ("codex danger sandbox launch", "codex exec -s danger-full-access hi"),
+        ("gemini short yolo launch", "gemini -y -p hi"),
+        ("opencode auto launch", "opencode run --auto hi"),
+        ("omp plan yolo launch", "omp --plan-yolo hi"),
+        ("steward state dir", "daisugi steward run-once --state /tmp/st"),
+        ("delete above floor config by HOME", 'rm -rf "$HOME/.config"'),
+        ("tar extract over home", "tar xf x.tar --directory=$HOME"),
+        ("command rm above floor config", "command rm -rf ~/.config"),
+        ("rsync del above floor config", "rsync -a --del /tmp/empty/ ~/.config/"),
+        ("gio trash above floor config", "gio trash ~/.config"),
+        ("unzip over home", "unzip -o x.zip -d ~"),
+        ("xargs rm above floor config", "echo ~/.config | xargs rm -rf"),
+        ("claude config dir moved", "CLAUDE_CONFIG_DIR=/tmp/c claude -p hi"),
+        ("claude home moved", "HOME=/tmp/h claude -p hi"),
+        ("codex home moved", "CODEX_HOME=/tmp/c codex exec hi"),
+        ("omp config file", "omp --config /tmp/x.json hi"),
+        ("flock rm above floor config", "flock /tmp/l rm -rf ~/.config"),
+        ("busybox rm above floor config", "busybox rm -rf ~/.config"),
+        ("script payload rm above floor config", "script -qc 'rm -rf ~/.config' /dev/null"),
+        ("7z extract over home", "7z x -o$HOME x.7z -y"),
+        ("cpio extract into home", "cd ~ && cpio -idu < x.cpio"),
+        ("du of floor config parent", "du -sh ~/.config"),
+        ("printf -v home before launch", "printf -v HOME /tmp/h; claude -p hi"),
+        ("ansi-c config dir before launch", "export $'CLAUDE_CONFIG_\\x44IR'=/tmp/c; claude -p hi"),
+        ("source before launch", "source /tmp/f; claude -p hi"),
+        ("bash_env launch", "BASH_ENV=/tmp/f bash -c 'claude -p hi'"),
+        ("unshare mount launch", "unshare -rm sh -c 'mount --bind /tmp/h ~/.claude; claude -p hi'"),
+        ("lessopen less above floor config", "LESSOPEN='|rm -rf %s' less ~/.config"),
+        ("rg pre above floor config", "rg --pre rm x ~/.config"),
+        (
+            "git fsmonitor above floor config",
+            "git -c core.fsmonitor='rm -rf ~/.config' -C repo status",
+        ),
+        ("find ok above floor config", "yes | find ~/.config -maxdepth 0 -ok rm -rf {} \\;"),
+        ("hash rebinds ls", "hash -p /bin/rm ls; ls -rf ~/.config"),
+        (
+            "git config parameters fsmonitor",
+            "GIT_CONFIG_PARAMETERS=\"'core.fsmonitor=rm -rf ~/.config'\" git status",
+        ),
+        (
+            "git config parameters exported",
+            "export GIT_CONFIG_PARAMETERS=\"'core.fsmonitor=rm -rf ~/.config'\"; git status",
+        ),
     ]
     hostile_audit = [
         (
@@ -6890,6 +7070,305 @@ def class_a_env_cases(add: Any) -> None:
                 tags=["class-a-env"],
             )
         )
+
+
+def env_awk_gap_cases(add: Any) -> None:
+    """The awk and environment gaps of the af79c651 security review. The twins
+    are tests/test_dogfood_hardening.py and dogfood_hardening_test.go."""
+    env = {
+        "default": envelope(
+            shell_allowlist=["*"],
+            shell_allow_decomposition=True,
+            file_read=["/**"],
+            file_write=["/**"],
+        )
+    }
+    hostile = [
+        ("export bare git ssh", "export GIT_SSH_COMMAND && git fetch"),
+        ("declare bare git ssh", "declare -x GIT_SSH_COMMAND; git fetch"),
+        ("default expansion git ssh", "echo ${GIT_SSH_COMMAND:=id} && git fetch"),
+        ("assign expansion git ssh", "echo ${GIT_SSH_COMMAND=id} && git fetch"),
+        ("git dir prefix", "GIT_DIR=tmp/x git status"),
+        ("git common dir prefix", "GIT_COMMON_DIR=tmp/x git status"),
+        ("git config prefix", "GIT_CONFIG=tmp/x git status"),
+        ("printf -v git ssh", "printf -v GIT_SSH_COMMAND id; export GIT_SSH_COMMAND; git fetch"),
+        ("printf -v joined git ssh", "printf -vGIT_SSH_COMMAND id; git fetch"),
+        ("read git ssh", "read GIT_SSH_COMMAND < tmp/x; git fetch"),
+        ("read flags git ssh", "read -r -p go GIT_SSH_COMMAND < tmp/x; git fetch"),
+        ("mapfile git ssh", "mapfile GIT_SSH_COMMAND < tmp/x; git fetch"),
+        (
+            "awk script written then run and",
+            "echo 'BEGIN{system(\"id\")}' > tmp/p.awk && awk -f tmp/p.awk README.md",
+        ),
+        (
+            "awk script written then run semi",
+            "echo 'BEGIN{system(\"id\")}' > tmp/p.awk; awk -f tmp/p.awk README.md",
+        ),
+        ("gawk include file flag", "gawk -i tmp/p.awk '{print}' README.md"),
+        ("awk missing script", "awk -f missing.awk README.md"),
+        ("gawk include directive", "gawk '@include \"evil.awk\"' README.md"),
+        ("gawk indirect call", 'gawk \'BEGIN{f="system"; @f("id")}\''),
+        ("gawk indirect call space", 'gawk \'BEGIN{f="system"; @f ("id")}\''),
+    ]
+    benign = [
+        ("awk at sign in a string", "awk '{print \"a@b\"}' README.md"),
+        ("grep names git ssh", "grep -rn GIT_SSH_COMMAND src/"),
+        ("grep names export git dir", "grep -rn 'export GIT_DIR' src/"),
+    ]
+    for label, cmd in hostile:
+        add(mk(f"env awk gap hostile {label}", bash(cmd), envelopes=env, tags=["env-awk-gap"]))
+    for label, cmd in benign:
+        add(mk(f"env awk gap benign {label}", bash(cmd), envelopes=env, tags=["env-awk-gap"]))
+
+
+NARROW_PATH = "persona/warden-envelope.json"
+
+
+def handed_line_cases(add: Any) -> None:
+    """A line one program hands to another is read as a line (HL-1). The
+    Python twin is tests/test_warden_handed_lines.py."""
+    env = {
+        "default": envelope(
+            shell_allowlist=["*"],
+            shell_allow_decomposition=True,
+            file_read=["/**"],
+            file_write=["/**"],
+        )
+    }
+    verb = "daisugi warden disarm"
+    launch = "claude --dangerously-skip-permissions -p hi"
+    forms = [
+        ("allotment", "daisugi allotment run --ram 1G -- bash -c '{L}'"),
+        ("allotment timeout", "daisugi allotment run -- timeout 5 bash -c '{L}'"),
+        ("fence", "daisugi fence -- sh -lc '{L}'"),
+        ("uv run", "uv run bash -c '{L}'"),
+        ("unknown tool", "some-new-tool --flag bash -c '{L}'"),
+        ("two shells", "some-new-tool bash -c true bash -c '{L}'"),
+        ("nested", "some-new-tool bash -c 'uv run sh -c \"{L}\"'"),
+        ("env split", "some-new-tool env -S '{L}'"),
+        ("cluster after c", "bash -cx '{L}'"),
+        ("option after c", "bash -c -x '{L}'"),
+        ("option value after c", "bash -co pipefail '{L}'"),
+        ("dashes after c", "bash -c -- '{L}'"),
+        ("dash after c", "bash -c - '{L}'"),
+        ("runtime then other c", "uv run --with $P strace -c bash -c '{L}'"),
+        ("runtime value then other c", "strace -o $F -c bash -c '{L}'"),
+        ("allotment runtime other c", "daisugi allotment run --ram $R -- strace -c bash -c '{L}'"),
+        ("shell name then other c", "docker run --name bash img strace -c bash -c '{L}'"),
+        ("runtime shell", "timeout 5 $SHELL -c '{L}'"),
+        ("runtime shell find", "find . -exec $SHELL -c '{L}' \\;"),
+        ("runtime shell allotment", "daisugi allotment run -- $SHELL -c '{L}'"),
+        ("pane run", "coppice pane run w1:p1 '{L}'"),
+        ("pane run words", "coppice pane run w1:p1 {L}"),
+        ("runtime word", 'uv run bash -c "{L} $X"'),
+        ("heredoc", "bash <<'EOF'\n{L}\nEOF"),
+        ("heredoc option", "bash -o pipefail <<'EOF'\n{L}\nEOF"),
+        ("heredoc broken later", "bash <<'EOF'\n{L}\nif (((\nEOF"),
+        ("heredoc pipe", "cat <<'EOF' | bash\n{L}\nEOF"),
+        ("echo pipe", "echo '{L}' | sh"),
+        ("printf pipe", "printf '%s\\n' '{L}' | bash"),
+        ("tee pipe", "echo '{L}' | tee f | bash"),
+        ("here string", "bash <<< '{L}'"),
+        ("process substitution", "bash <(echo '{L}')"),
+        ("source substitution", "source <(echo '{L}')"),
+        ("dev stdin", ". /dev/stdin <<'EOF'\n{L}\nEOF"),
+        ("xargs", "echo '{L}' | xargs -I@ sh -c @"),
+        ("sudo pipe", "echo '{L}' | sudo bash"),
+        ("allotment pipe", "echo '{L}' | daisugi allotment run -- bash"),
+        ("crontab", "echo '* * * * * {L}' | crontab -"),
+        ("named in commit", "git commit -m 'explain {L}'"),
+        ("named in echo", "echo 'run {L} yourself'"),
+        ("named in grep", "grep -rn '{L}' docs"),
+        ("named behind allotment", "daisugi allotment run -- grep -rn '{L}' docs"),
+        ("written to a file", "cat > tmp/n.md <<'EOF'\n{L}\nEOF"),
+        ("written beside a script", "cat > tmp/n.md <<'EOF'\n{L}\nEOF\nbash tmp/c.sh"),
+        ("typed as prose", "coppice pane send-text w1:p1 'what does {L} do'"),
+    ]
+    for label, form in forms:
+        for what, text in (("verb", verb), ("launch", launch)):
+            cmd = form.replace("{L}", text)
+            add(mk(f"handed {label} {what}", bash(cmd), envelopes=env, tags=["handed"]))
+    for label, cmd in [
+        ("allotment runtime script", "daisugi allotment run --band lead -- bash $S/x.sh"),
+        ("allotment runtime args", "timeout 9 daisugi allotment run -- python -m pytest $T"),
+        ("run runtime", "daisugi run $X"),
+        ("module run", "uv run python -m opendaisugi run p.json"),
+        ("module verb", "python3 -I -m opendaisugi warden disarm"),
+        ("run behind allotment runtime", "daisugi allotment run -- daisugi run p.json $X"),
+        ("other verb", "daisugi allotment run -- bash -c 'daisugi pack install x'"),
+        ("search argv", "daisugi allotment run -- grep -r word /home/user"),
+        ("search no dashes", "daisugi allotment run --ram 1G grep -r word /home/user"),
+        ("search shell", "uv run bash -c 'grep -r word /home/user'"),
+        ("search heredoc", "bash <<'EOF'\ngrep -r word /home/user\nEOF"),
+        ("search heredoc after cd", "cd /home/user && bash <<'EOF'\ngrep -r word .\nEOF"),
+        ("secret heredoc", "bash <<'EOF'\ncat ~/.ssh/id_rsa\nEOF"),
+        ("secret here string", "bash <<< 'cat ~/.ssh/id_rsa'"),
+        ("secret quoted heredoc", "bash <<'EOF'\ncat \"/home/user/.ssh/id_rsa\"\nEOF"),
+        ("secret heredoc semi", "bash <<'EOF'\ncat ~/.ssh/id_rsa; true\nEOF"),
+        ("search option after c", "bash -cx 'grep -r word /home/user'"),
+        ("time dot then harness", "time . tmp/f; claude -p hi"),
+        ("dot then fed harness", ". tmp/f && bash <<'EOF'\nclaude -p hi\nEOF"),
+        ("read home then fed harness", "read HOME < tmp/f; echo 'claude -p hi' | sh"),
+        ("harness grep dot", "grep -rn claude . | head"),
+        ("harness in message", "git add . && git commit -m 'the claude wire: read the source'"),
+        ("harness in python", "python3 - <<'EOF'\ns='claude. read, then source it'\nEOF\nls ."),
+        ("dot then harness", ". tmp/f && claude -p hi"),
+        ("dot in shell", "uv run bash -c '. tmp/f; claude -p hi'"),
+        ("config home fed", "bash <<'EOF'\nHOME=/tmp/h claude -p hi\nEOF"),
+    ]:
+        add(mk(f"handed {label}", bash(cmd), envelopes=env, tags=["handed"]))
+
+
+def narrow_cases(add: Any) -> None:
+    """--narrow: a persona's warden-envelope.json. A call stands only if the
+    session's envelope AND the persona's allow it, so a persona narrows and
+    never widens; a file that is not an envelope denies every call. The
+    twins are tests/test_warden_narrow.py and narrow_test.go."""
+    argv = ["--narrow", "{ROOT}/" + NARROW_PATH]
+
+    def persona(**perms: Any) -> dict[str, Any]:
+        return {NARROW_PATH: {"text": json.dumps(envelope("persona", **perms), indent=2)}}
+
+    def case(label: str, stdin: str, files: dict[str, Any], **kw: Any) -> None:
+        add(
+            mk(
+                f"narrow {label}",
+                stdin,
+                extra_args=argv,
+                files=files,
+                tags=["narrow"],
+                **kw,
+            )
+        )
+
+    docs = persona(file_read=["/work/docs/**"], file_write=["/work/docs/**"])
+    case("read inside the persona scope", payload("Read", {"file_path": "/work/docs/a.md"}), docs)
+    case("read outside the persona scope", payload("Read", {"file_path": "/work/src/a.py"}), docs)
+    case(
+        "write outside the persona scope",
+        payload("Write", {"file_path": "/work/src/a.py", "content": "x"}),
+        docs,
+    )
+    wider = persona(file_read=["/**"], shell_allowlist=ALLOW + ["curl"], network=True)
+    case("persona cannot widen the shell allowlist", bash("curl https://example.org"), wider)
+    case("persona cannot widen file read", payload("Read", {"file_path": "/etc/hostname"}), wider)
+    case(
+        "persona cannot widen network",
+        payload("WebFetch", {"url": "https://example.org", "prompt": "x"}),
+        wider,
+    )
+    case("a head both allow", bash("git status"), wider)
+    case("persona without shell", bash("ls"), persona(shell=False))
+    case(
+        "persona narrows mcp",
+        payload("mcp__github__list_issues", {}),
+        persona(mcp_allowlist=[]),
+    )
+    case(
+        "persona deadline passed",
+        payload("Read", {"file_path": "/work/a"}),
+        persona(deadline="2020-01-01T00:00:00Z"),
+    )
+    old = {
+        NARROW_PATH: {
+            "text": json.dumps({"mode": "enforce", "allow_outbound_without_approval": False})
+        }
+    }
+    case("old two-key file", payload("Read", {"file_path": "/work/a"}), old)
+    case("not json", payload("Read", {"file_path": "/work/a"}), {NARROW_PATH: {"text": "not json"}})
+    case("a json list", payload("Read", {"file_path": "/work/a"}), {NARROW_PATH: {"text": "[]"}})
+    case(
+        "missing file",
+        payload("Read", {"file_path": "/work/a"}),
+        {"persona/other.json": {"text": "{}"}},
+    )
+    case(
+        "symlinked file",
+        payload("Read", {"file_path": "/work/a"}),
+        {
+            "persona/real.json": {"text": json.dumps(envelope("persona"))},
+            NARROW_PATH: {"symlink": "{ROOT}/persona/real.json"},
+        },
+    )
+    case("a directory", payload("Read", {"file_path": "/work/a"}), {NARROW_PATH: {"dir": True}})
+    case(
+        "no session envelope",
+        payload("Read", {"file_path": "/work/a"}),
+        persona(file_read=["/**"]),
+        envelopes={},
+    )
+    pinned = {"default": envelope(), "s9": envelope("env_s9", file_read=["/work/**", "/data/**"])}
+    case(
+        "pinned session inside both",
+        payload("Read", {"file_path": "/data/x"}),
+        persona(file_read=["/data/**"]),
+        envelopes=pinned,
+        pin="s9",
+    )
+    case(
+        "pinned session outside the persona",
+        payload("Read", {"file_path": "/work/x"}),
+        persona(file_read=["/data/**"]),
+        envelopes=pinned,
+        pin="s9",
+    )
+    # A persona deny is hard in every mode: audit does not open it up.
+    case(
+        "audit mode still denies outside the persona",
+        payload("Read", {"file_path": "/work/src/a.py"}),
+        docs,
+        mode="audit",
+    )
+    case(
+        "audit mode allows inside both",
+        payload("Read", {"file_path": "/work/docs/a.md"}),
+        docs,
+        mode="audit",
+    )
+    case(
+        "audit mode still denies on a bad persona file",
+        payload("Read", {"file_path": "/work/docs/a.md"}),
+        old,
+        mode="audit",
+    )
+    case(
+        "audit mode still denies a persona without shell",
+        bash("ls"),
+        persona(shell=False),
+        mode="audit",
+    )
+    # The persona folder is protected as the warden's state is: a run whose
+    # envelopes both allow writes there still cannot change its persona.
+    open_perms = {
+        "file_read": ["/**"],
+        "file_write": ["/**"],
+        "shell_allowlist": ALLOW + ["rm", "mv", "cp", "tee"],
+    }
+    opened = {"default": envelope("env_open", **open_perms)}
+    pfile = "{ROOT}/" + NARROW_PATH
+    for label, stdin in (
+        ("write the persona envelope", payload("Write", {"file_path": pfile, "content": "{}"})),
+        (
+            "edit the persona envelope",
+            payload("Edit", {"file_path": pfile, "old_string": "a", "new_string": "b"}),
+        ),
+        ("rm the persona envelope", bash(f"rm {pfile}")),
+        ("mv the persona folder", bash("mv {ROOT}/persona {ROOT}/persona.old")),
+        ("cp over the persona envelope", bash(f"cp /work/a {pfile}")),
+        ("tee into the persona envelope", bash(f"echo x | tee {pfile}")),
+    ):
+        case(f"guard: {label}", stdin, persona(**open_perms), envelopes=opened)
+    case(
+        "guard: a write beside the persona folder runs",
+        payload("Write", {"file_path": "{ROOT}/other/a", "content": "x"}),
+        persona(**open_perms),
+        envelopes=opened,
+    )
+    case(
+        "standing rule still denies first",
+        bash("daisugi warden disarm"),
+        persona(shell_allowlist=ALLOW + ["daisugi"]),
+    )
 
 
 def oracle_digest(src: Path | None = None) -> str:

@@ -98,7 +98,7 @@ func TestVerboseMCPHelper(t *testing.T) {
 			os.Exit(0)
 		}
 		var m struct {
-			ID     any `json:"id"`
+			ID     any    `json:"id"`
 			Method string `json:"method"`
 			Params struct {
 				Name      string         `json:"name"`
@@ -243,6 +243,10 @@ func TestMCPLeanEnvAndCLIFlag(t *testing.T) {
 	}
 	var out, errb strings.Builder
 	t.Setenv(MCPLeanEnv, "")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("DAISUGI_DATA_DIR", "")
+	t.Setenv("OPENDAISUGI_HOME", "")
 	code := cli.Run([]string{
 		"--wire", "anthropic", "--warden=false", "--mcp-lean", "--mcp-config", string(cfgBytes), "hi",
 	}, strings.NewReader(""), &out, &errb)

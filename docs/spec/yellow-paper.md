@@ -175,7 +175,7 @@ these either.
 
 ### 2.4 Dialects (Proposed; stage 0 Built)
 
-**Status.** Proposed ([design-dialects.md](../plans/2026-09-24-omarchy/design-dialects.md)).
+**Status.** Proposed (design-dialects.md (archived plan)).
 What exists today is the definition store (`src/opendaisugi/aliases.py`): named,
 parameterized predicates unfolded by `resolve()` before a check, and the **system
 dialect** of stage 0 below. Permission words, population dialects, envelope-level pins,
@@ -443,7 +443,7 @@ unverifiable outer constraint the inner doesn't share ⟹ `⊑` fails (fail-clos
 ### 5.5 Delegation edges (Built for daisugi; coppice and sprig Proposed)
 
 A parent that starts a child agent delegates authority to a second model. The edge
-rule ([design-delegation-tree.md](../plans/2026-09-24-omarchy/design-delegation-tree.md)) is:
+rule (design-delegation-tree.md (archived plan)) is:
 
 > **(Edge rule.)** A child with envelope `E_child` may start under a parent with
 > envelope `E_parent` only if `edge_ok(E_parent, E_child)`. A failure, a timeout, or a
@@ -643,7 +643,7 @@ pin that names a hash this build does not have, are each `⊥`; `writes(s) = ?` 
 - **An edge proves containment, not quality** (§5.5).
 - **Actions, not understanding.** `⟦E⟧` bounds what a step *does*, never whether the
   model *understood the task*. An envelope proves the arm stayed under 5N; it cannot
-  prove the model meant the fork and not the knife. Every guarantee here is
+  prove the model meant the fork and not the spoon. Every guarantee here is
   additionally conditional on the honesty of the evidence a step reports and on the
   envelope's `parent`/provenance being independent of the plan's author (§VISION
   invariant 4).

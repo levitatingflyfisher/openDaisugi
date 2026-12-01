@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12 (pydantic, pytest, tree-sitter-bash through `opendaisugi[shell]`), Go (cgo, Z3, tree-sitter), Rust (cargo), shell. No new dependencies.
 
-**Spec:** this file's sections "What exists and what is open" and "Rulings SG-1 to SG-13". Also `docs/plans/2026-10-30-backlog/INDEX.md` (wave 3, first line), the ledger `.superpowers/sdd/backlog/progress.md`, `docs/roadmap.md` section 3, rulings DI-1 and DI-10 (`docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md:97,106`), rulings DL-1 to DL-17 (`clients/ADJUDICATIONS.md:5271` onward), the yellow paper `docs/spec/yellow-paper.md` sections 2.3.1, 2.4 and 4.2, and W1's ruling that a plain install records (ADR-0025).
+**Spec:** this file's sections "What exists and what is open" and "Rulings SG-1 to SG-13". Also `docs/plans/2026-10-30-backlog/INDEX.md` (wave 3, first line), the ledger `.superpowers/sdd/backlog/progress.md`, `docs/roadmap.md` section 3, rulings DI-1 and DI-10 (`archived design notes: DECISIONS-PENDING.md:97,106`), rulings DL-1 to DL-17 (`clients/ADJUDICATIONS.md:5271` onward), the yellow paper `docs/spec/yellow-paper.md` sections 2.3.1, 2.4 and 4.2, and W1's ruling that a plain install records (ADR-0025).
 
 **Names.** This plan is written in the names W2 lands: warden (was gate), router (was gateway), routing mode (key `routing_mode`), steward (was foreman). Builds start after W2 merges. Where a path differs before and after W2 it is written as `today-path` (W2: `new-path`). Paths W2 does not touch are written once.
 
@@ -1136,7 +1136,7 @@ rm -rf harness/sprig-rs/target
 - Modify: `AGENTS.md` "Honest limits": drop the sprig bullet; add one line "The warden places shell file accesses through a closed table of commands; interpreter work and other commands are not placed (`docs/limitations.md`)."
 - Modify: `VISION.md` scorecard (one row for the shell file accesses, one for the opaque rule, with the case counts from Task 6)
 - Modify: `harness/sprig/README.md` (done in Task 9; check the wording once more)
-- Modify: `docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md`: no edit (historical); the amendment of DL-4 is recorded in `clients/ADJUDICATIONS.md`
+- Modify: `archived design notes: DECISIONS-PENDING.md`: no edit (historical); the amendment of DL-4 is recorded in `clients/ADJUDICATIONS.md`
 - Modify: `clients/ADJUDICATIONS.md`: a dated section `## 2026-11-xx: the safety gaps (SG-1 to SG-13)` with the rulings of this plan verbatim, then `SG-R-n` entries for every port disagreement Tasks 7 to 9 met
 - Modify: `CHANGELOG.md` `## Unreleased`: one entry per gap, current-state wording
 - Modify: `src/opendaisugi/envelope.py` prompt hint (line 214): the sentence on aspirational invariants now says what happens to them (demoted to documentation, named in a warning)

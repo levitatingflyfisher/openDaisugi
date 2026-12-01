@@ -205,7 +205,7 @@ async def test_a_config_change_routes_the_next_request_differently(tmp_path):
             )
 
     await _post()
-    assert seen[-1] == "claude-haiku-4-5", "the easy turn should have gone to the cheap model"
+    assert seen[-1] == "claude-haiku-5-5", "the easy turn should have gone to the cheap model"
 
     save_config(
         load_config(path).model_copy(update={"router_local_model": "qwen2.5-coder-7b"}), path
@@ -243,7 +243,7 @@ async def test_a_failed_rebuild_keeps_serving_the_original_router(tmp_path):
             headers={"content-type": "application/json"},
         )
     assert resp.status_code == 200
-    assert seen == ["claude-haiku-4-5"], "a failed reload must not stop metering or routing"
+    assert seen == ["claude-haiku-5-5"], "a failed reload must not stop metering or routing"
 
 
 def test_serve_installs_a_sighup_handler_that_reloads(tmp_path, monkeypatch):

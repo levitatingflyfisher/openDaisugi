@@ -847,6 +847,10 @@ func (c *CLI) serverStart(foreground, asJSON bool) int {
 	// Deferred after s.Close, so it runs first: no policy outlives the
 	// server.
 	defer runner.Stop()
+	willowResp := c.newWillowResponder()
+	if willowResp != nil {
+		defer willowResp.Close()
+	}
 	stopWeb, err := web.AutoStart(context.Background(), web.ConfigPath(c.DataDir), web.Options{
 		Dial:   web.UnixDialer{Path: c.Socket},
 		Tokens: web.TokenStore{Path: web.TokenPath(c.DataDir)},
@@ -855,7 +859,8 @@ func (c *CLI) serverStart(foreground, asJSON bool) int {
 		ExtraDataDirs: []string{filepath.Join(steward.LogDir(c.DataDir), "work")},
 		Views:         plugins.ViewsOf(enabled),
 		// The library the views import ships with the binary.
-		ViewLib: plugins.SharedLib(),
+		ViewLib:         plugins.SharedLib(),
+		WillowResponder: willowResp,
 	})
 	if err != nil {
 		fmt.Fprintf(c.Err, "web: the phone server did not start: %v\n", err)

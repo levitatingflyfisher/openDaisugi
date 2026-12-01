@@ -7,7 +7,7 @@ any box.
 
 ## 1. Set up the box
 
-Install Omarchy, or any Linux you like. Install Tailscale on it and join the
+Install Arch, Ubuntu, Fedora, or any Linux you like. Install Tailscale on it and join the
 same tailnet as this box:
 
 ```sh

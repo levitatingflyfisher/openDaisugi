@@ -146,9 +146,9 @@ func pyDirname(p string) string {
 func pyBasename(p string) string { return p[strings.LastIndex(p, "/")+1:] }
 
 // publicHome is _home: the home the view writes as ~, the password
-// database's (pando.GateHome), never $HOME, so a changed HOME cannot put
+// database's (pando.WardenHome), never $HOME, so a changed HOME cannot put
 // the real home path into an export. "" when there is none.
-func publicHome() string { return normHome(pando.GateHome()) }
+func publicHome() string { return normHome(pando.WardenHome()) }
 
 func normHome(h string) string {
 	if !strings.HasPrefix(h, "/") {

@@ -504,6 +504,7 @@ impl Server {
         *self.restore.lock().unwrap_or_else(|e| e.into_inner()) = rep;
         self.mark_layout_dirty();
         self.sweep_ended();
+        self.load_held();
         Ok(())
     }
 
@@ -515,6 +516,9 @@ impl Server {
             .unwrap_or_else(|e| e.into_inner())
             .insert(rec.id.clone());
         let _ = self.tree.close_pane(&rec.id, rec.exit_code, unix_secs());
+        let _ = self.tree.update_pane(&rec.id, |p| {
+            p.ended_by = "server".to_string();
+        });
         self.tree.drop_steward(&rec.id);
         let harness = if rec.harness.is_empty() {
             "shell".to_string()

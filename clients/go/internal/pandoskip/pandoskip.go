@@ -41,7 +41,7 @@ func Environ(environ []string) []string {
 
 // BranchVar names the Pando branch of a long-running agent or of a worker
 // that works for one (round 8b): a path of labels under the store, such as
-// "trellis" or "trellis/ui". The process sees that branch and everything
+// "payments" or "payments/ui". The process sees that branch and everything
 // below it, never the store above it or a sibling branch. With Var set too,
 // the process is a short worker: it gets read-only search and zoom on the
 // branch, no view, and nothing it says is logged by its hooks.

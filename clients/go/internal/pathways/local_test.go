@@ -55,7 +55,7 @@ func pathwayOf(t *testing.T, text string) *Pathway {
 func TestTheRowIsPublicAndTheBodyIsLocal(t *testing.T) {
 	t.Setenv("HOME", "/home/u")
 	// The view's ~ is the password database's home, swapped for the test.
-	t.Cleanup(pando.SwapGateHome(func() string { return "/home/u" }))
+	t.Cleanup(pando.SwapWardenHome(func() string { return "/home/u" }))
 	o := readLocalOracle(t)
 	dir := t.TempDir()
 	s, err := Open(filepath.Join(dir, "pathways.db"))
@@ -124,7 +124,7 @@ func TestTheRowIsPublicAndTheBodyIsLocal(t *testing.T) {
 func TestAPathwayTheViewRefusesIsNotStored(t *testing.T) {
 	t.Setenv("HOME", "/home/u")
 	// The view's ~ is the password database's home, swapped for the test.
-	t.Cleanup(pando.SwapGateHome(func() string { return "/home/u" }))
+	t.Cleanup(pando.SwapWardenHome(func() string { return "/home/u" }))
 	o := readLocalOracle(t)
 	agentic := strings.Replace(o.Input, `"type":"shell","command":"grep -rn heron-ibex-4402 /home/u/code"`,
 		`"type":"agentic","prompt":"do it","workspace":"/home/u/code"`, 1)
@@ -151,7 +151,7 @@ func TestAPathwayTheViewRefusesIsNotStored(t *testing.T) {
 func TestARowWithNoLocalBodyHasNone(t *testing.T) {
 	t.Setenv("HOME", "/home/u")
 	// The view's ~ is the password database's home, swapped for the test.
-	t.Cleanup(pando.SwapGateHome(func() string { return "/home/u" }))
+	t.Cleanup(pando.SwapWardenHome(func() string { return "/home/u" }))
 	o := readLocalOracle(t)
 	dir := t.TempDir()
 	s, err := Open(filepath.Join(dir, "pathways.db"))

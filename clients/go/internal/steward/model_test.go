@@ -159,8 +159,8 @@ func TestLookupWithRecall(t *testing.T) {
 			Args []string `json:"args"`
 		} `json:"mcpServers"`
 	}
-	_ = json.Unmarshal([]byte(LookupMCPConfigBranch("/opt/daisugi", "work", "omi", "/data", "/run/zoom.jsonl", true)), &bc)
-	if got := strings.Join(bc.MCPServers["pando"].Args, " "); got != "pando --store work --data-dir /data --branch omi serve --lookup --zoom-log /run/zoom.jsonl --lookup-recall" {
+	_ = json.Unmarshal([]byte(LookupMCPConfigBranch("/opt/daisugi", "work", "buyer", "/data", "/run/zoom.jsonl", true)), &bc)
+	if got := strings.Join(bc.MCPServers["pando"].Args, " "); got != "pando --store work --data-dir /data --branch buyer serve --lookup --zoom-log /run/zoom.jsonl --lookup-recall" {
 		t.Fatalf("branch server args %q", got)
 	}
 	if LookupMCPConfigBranch("/opt/daisugi", "work", "", "/data", "", false) != LookupMCPConfig("/opt/daisugi", "work", "/data", "") {

@@ -92,7 +92,7 @@ func TestMiseDirsFollowTheDocumentedOrder(t *testing.T) {
 	}
 }
 
-// writeStub writes an Omarchy-style mise stub named daisugi in dir.
+// writeStub writes a wrapper-style mise stub named daisugi in dir.
 func writeStub(t *testing.T, dir, tool string) string {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -106,9 +106,9 @@ func writeStub(t *testing.T, dir, tool string) string {
 	return p
 }
 
-// With no shim, an Omarchy stub on PATH in ~/.local/bin whose mise which
+// With no shim, a mise wrapper stub on PATH in ~/.local/bin whose mise which
 // names this binary is the hook's program; the shim still comes first.
-func TestHookPathUsesAnOmarchyStubAfterTheShim(t *testing.T) {
+func TestHookPathUsesAMiseStubAfterTheShim(t *testing.T) {
 	data, bin := miseTree(t)
 	home := t.TempDir()
 	const tool = "github:levitatingflyfisher/openDaisugi"

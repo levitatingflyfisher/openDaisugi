@@ -10,7 +10,7 @@ import (
 )
 
 // A model server on this machine's loopback is local for the
-// no-max_tokens rule, recorded or not: an Inkling-like profile on
+// no-max_tokens rule, recorded or not: a local-model profile on
 // 127.0.0.1 sends no max_tokens. The router's port and a cloud model
 // still count as paid.
 func TestLoopbackLocal(t *testing.T) {

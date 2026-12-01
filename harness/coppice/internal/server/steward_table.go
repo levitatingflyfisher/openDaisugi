@@ -32,6 +32,10 @@ type StewardConfig struct {
 	// Dir is the steward's working dir from [steward] dir; empty means
 	// StewardDir().
 	Dir string
+	// Harness is [steward] harness when set.
+	Harness string
+	// LeadHarness is [steward] lead_harness when set.
+	LeadHarness string
 	// Problem is why the [steward] table did not read, or "". The server
 	// says so in a note and runs the steward as a pane.
 	Problem string
@@ -39,7 +43,7 @@ type StewardConfig struct {
 
 // StewardConfigOf is the server's view of settings read from coppice.toml.
 func StewardConfigOf(s config.StewardSettings) StewardConfig {
-	return StewardConfig{Store: s.Store, Dir: s.Dir}
+	return StewardConfig{Store: s.Store, Dir: s.Dir, Harness: s.Harness, LeadHarness: s.LeadHarness}
 }
 
 func (f *StewardConfig) fill() {

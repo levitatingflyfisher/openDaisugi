@@ -1,6 +1,6 @@
 # Seed: daisugi-core
 
-Written from `VISION.md`, `AGENTS.md`, `docs/adr/0001` through `0037`, `docs/spec/conformance.md`, and the unified self-compiling DAG contract (`ADR-0037`). Agents may add to "Distilled" but never change "Raw".
+Written from `VISION.md`, `AGENTS.md`, `docs/adr/0001` through `0039`, `docs/spec/conformance.md`, and the unified self-compiling DAG contract (`ADR-0039`). Agents may add to "Distilled" but never change "Raw".
 
 ## Raw
 
@@ -23,7 +23,7 @@ Written from `VISION.md`, `AGENTS.md`, `docs/adr/0001` through `0037`, `docs/spe
    > 6. A port is never looser than the oracle. Limits are step counts and size caps, not wall-clock budgets.
    > 7. Verify actions, not understanding.
 
-5. From `ADR-0031` (Allotment) and `ADR-0037` (Unified Self-Compiling DAG):
+5. From `ADR-0031` (Allotment) and `ADR-0039` (Unified Self-Compiling DAG):
    > The number of agents will grow faster than the hardware. A shared GPU plot is leased under fair rules with a waiting list and a pure state machine `step : State x Event x Now -> State x [Effect]`.
    > Unify the gardener, job improver, and CPU-ARC call improver into one self-compiling DAG engine (`dagcompile`) so every node (`llm`, `script`, `pathway`, `human`) compiles down one 5-tier JIT ladder under one Z3/warden envelope and one Simplex runtime supervisor.
 

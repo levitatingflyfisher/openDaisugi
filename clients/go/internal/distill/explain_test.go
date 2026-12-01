@@ -215,7 +215,7 @@ func TestExplainWithNoShapeWeightHasNoShape(t *testing.T) {
 	}
 }
 
-func TestExplainWithNoLocalModelStopsAtTheGate(t *testing.T) {
+func TestExplainWithNoLocalModelStopsAtTheTraceCheck(t *testing.T) {
 	f := newTendFloor(t)
 	f.twoProjects(t)
 	d, traces := f.distiller(t)

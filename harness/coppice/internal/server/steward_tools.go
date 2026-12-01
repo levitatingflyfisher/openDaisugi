@@ -246,6 +246,9 @@ func (ts *toolSocket) call(req steward.ToolRequest) (string, error) {
 		if ps.Branch, err = strArg(req.Args, "branch", false); err != nil {
 			return "", err
 		}
+		if ps.Harness, err = strArg(req.Args, "harness", false); err != nil {
+			return "", err
+		}
 		if v, ok := req.Args["long_running"]; ok {
 			b, isBool := v.(bool)
 			if !isBool {

@@ -32,7 +32,7 @@ envelopes, rules and words. The proofs are mechanical. A human sets a ceiling an
 ## A JIT compiler for agents
 
 The analogy fits better now than when it was first used
-([strategy notes](docs/plans/2026-09-24-omarchy/strategy-2026-09-26.md)):
+(strategy notes (archived plan)):
 
 | JIT part | openDaisugi part |
 |---|---|
@@ -93,7 +93,7 @@ The first test ran on 2026-09-26 over a copy of the owner's journal (294 distinc
 permission sets only, a greedy pass). Fifteen named words cut the size by 17.5%, and the words
 read like a dialect ("read-only inspection", "build and test", "config files"). Small data and a
 simple method; the next test runs Stitch over envelopes and plans as trees. The design is
-[design-dialects.md](docs/plans/2026-09-24-omarchy/design-dialects.md). It grows from the
+design-dialects.md (archived plan). It grows from the
 definitions that already ship (`src/opendaisugi/aliases.py`).
 
 ### Full parity
@@ -102,7 +102,7 @@ Owner ruling, 2026-09-26: Python, Go and Rust ship as competing binaries that ch
 for mistakes, correctness and speed. Python is the oracle. It writes golden cases, and each port
 must agree on every case and on seeded fuzz. A port never allows what the oracle denies; a case
 it cannot decide, it denies with a reason. Anything a Go or Rust user would need Python for is
-ported to both. The map is the [part 2 plan](docs/plans/2026-09-24-omarchy/plan-part2-ports.md).
+ported to both. The map is the part 2 plan (archived plan).
 
 ### Problems, not a feature list
 
@@ -113,7 +113,7 @@ ported to both. The map is the [part 2 plan](docs/plans/2026-09-24-omarchy/plan-
 - **Does reuse stay correct?** A reused pathway must be as correct as fresh work, across many
   tasks, on a local model ([roadmap Stage 4](docs/roadmap.md)).
 - **Can a router save tokens it can prove?** Cheap first, the verifier escalating, a chooser
-  learned from the journal ([design-router.md](docs/plans/2026-09-24-omarchy/design-router.md)).
+  learned from the journal (design-router.md (archived plan)).
 - **Output checks.** openDaisugi checks actions before they run; the labs check outputs after. A
   pass/fail feature list is the missing "done" signal for a task and the missing label for the
   router.
@@ -141,16 +141,18 @@ Breaking one is a design regression, not a feature.
    above them and run in any harness. ([ADR-0020](docs/adr/0020-layer-floor-loop.md))
 6. **A port is never looser than the oracle.** Go and Rust agree with Python on every case, or
    deny. A slow box may deny more; it may never allow more. Where a port and the oracle must
-   agree, limits are step counts and size caps, not wall-clock budgets.
+   agree, limits are step counts and size caps, not wall-clock budgets. The frozen Rust warden
+   breaks this rule today, so it should not guard an agent
+   ([clients/rust](clients/rust/README.md)).
 7. **Verify actions, not understanding.** An envelope can prove the arm stayed under 5 N. It can
-   never prove the model understood you wanted the fork and not the knife. This gap does not
+   never prove the model understood you wanted the fork and not the spoon. This gap does not
    close. It gets bounded.
 
-## Honest scorecard (first written 2026-09-26, updated 2026-11-10)
+## Honest scorecard (first written 2026-09-26, updated December 2026)
 
 This code and its comments were written by an AI assistant. Treat them as what exists now, not as
-gospel. Verify a claim before you rely on it. The numbers under "Built and tested" are as committed on
-2026-09-26.
+gospel. Verify a claim before you rely on it. For the latest per-language matrix see
+[docs/feature-status.md](docs/feature-status.md).
 
 ### Built and tested
 
@@ -159,8 +161,9 @@ gospel. Verify a claim before you rely on it. The numbers under "Built and teste
   router and the Switchyard router client, the MCP server. Measured on a benchmark-generated
   journal: the symbolic guard runs a sub-4 ms median with a 0% timeout rate.
 - **Standalone checks in Go and Rust.** No Python at run time. Real Z3 5.1.0 linked statically,
-  tree-sitter-bash for shell. 1,310 warden cases with 0 disagreements in both, measured before the
-  security queue below. Cold call p50: Go 8.8 ms, Rust 6.1 ms, Python about 430 ms.
+  tree-sitter-bash for shell. Go agrees with Python on all 4,443 golden warden cases. The
+  frozen Rust warden does not: it allows 184 of them that Python denies. Cold call p50: Go 8.8 ms, Rust 6.1 ms,
+  Python about 430 ms.
 - **Shell file accesses face the file scopes.** The warden places the operands of a closed
   table of commands (`cp`, `tee`, `sed -i`, `tar`, `cat`, `grep -r`, `find`, `xargs` and
   more) against `file_read` and `file_write`. A tree needs a covering `/**` glob, a relative
@@ -181,11 +184,15 @@ gospel. Verify a claim before you rely on it. The numbers under "Built and teste
   clause, mode, model, tokens); ended agents in Recent with Resume; one-click new agent and a
   project picker; ready prompts that wait for a loop to be ready and refuse on a question; voice;
   a steward that starts and directs agents. The part 1 tasks are merged. The hand checks in
-  [RESUME.md](docs/plans/2026-09-24-omarchy/RESUME.md) wait for a person.
-- **A first security queue, in the Python oracle.** A payload's session id never selects an
-  envelope; an operator's edited call passes the whole warden again; subsumption checks stakes,
-  custom steps and budgets; no agent can run `daisugi rank record`; definitions substitute
-  structurally and system words cannot be redefined. The Go and Rust mirrors of these fixes are in progress, not committed.
+  RESUME.md (archived plan) wait for a person.
+- **Security queue (SEC-3, SEC-4, hard-deny rules), landed in Python, Go, and Rust.** A
+  payload's session id never selects an envelope (SEC-3); an operator's edited call passes the
+  whole warden again (SEC-4); subsumption checks stakes, custom steps and budgets; no agent can
+  run `daisugi rank record`; definitions substitute structurally and system words cannot be
+  redefined. All of these landed in Python, Go, and Rust with 0 disagreements on committed warden
+  and resident `sec3` cases ([docs/feature-status.md](docs/feature-status.md)). Post-freeze
+  December 2026 additions (`EA-1`, `PE-1`, Wave 5 Go `sprig`) carry explicit frozen-Rust rulings
+  in [clients/ADJUDICATIONS.md](clients/ADJUDICATIONS.md).
 - **Our own model client** (`llm_client.py`) in place of litellm and instructor: the Anthropic
   Messages API and OpenAI-compatible chat completions (Ollama, llamafile), with the same request
   bytes in Python, Go and Rust (rulings LLM-1 to LLM-15). The lock lost 15 packages.
@@ -201,22 +208,25 @@ gospel. Verify a claim before you rely on it. The numbers under "Built and teste
   ([ADR-0022](docs/adr/0022-weave-runner-for-verified-plan-trees.md)).
 - **Stage K** (orchestrator, supervisor, decomposer) in Go and Rust, and **a Rust coppice** in
   `harness/coppice-rs`.
-- **The steward as one long chat**, in Go, opt-in.
+- **Unified `dagcompile` (ADR-0039)** in Python and Go, **native `--wire gemini` + `--dry-run`**
+  in Go `sprig`, **Canopy v1** (`isometric-canopy/` + Flutter `apps/canopy-app/`), and native
+  lazy-loaded swarm/Kaggle skills (`skills/daisugi-*`).
+- **The steward as a pane** in Go coppice (chat mode was removed from Go coppice).
 
 ### Designed or built in part
 
 - The router's later parts: escalate, plan then delegate, learn
-  ([design-router.md](docs/plans/2026-09-24-omarchy/design-router.md)).
+  (design-router.md (archived plan)).
 - Grafts, a fourth warden verdict, **rewrite**: "do this cheaper call instead", proved at install
-  ([design-grafts.md](docs/plans/2026-09-24-omarchy/design-grafts.md)). The deny-and-redirect shape
+  (design-grafts.md (archived plan)). The deny-and-redirect shape
   and the rule store are built.
-- Dialects ([design-dialects.md](docs/plans/2026-09-24-omarchy/design-dialects.md)). The system
+- Dialects (design-dialects.md (archived plan)). The system
   dialect is built. The dialect pack was parked on 2026-10-23, so the road in "Dialects" above is
   not the current work.
 
 The owner adopted each design's recommended answers as provisional rulings, to confirm or
 overturn later. They are in
-[DECISIONS-PENDING.md](docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md).
+DECISIONS-PENDING.md (archived plan).
 
 ### Open
 

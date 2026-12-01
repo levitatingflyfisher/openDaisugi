@@ -56,6 +56,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import sysbin  # noqa: E402 - beside this file
 from fake_proxy import FakeProxy  # noqa: E402 - sibling module, run as a script
 from pathway_cases import (  # noqa: E402
     FIXTURE_DIR as PATHWAY_FIXTURES,
@@ -647,7 +648,7 @@ def claude_key(argv: list[str], stdin: str) -> str:
 def base_env(home: Path, work: Path) -> dict[str, str]:
     return {
         "HOME": str(home),
-        "PATH": f"{work / 'bin'}:/usr/bin:/bin",
+        "PATH": f"{work / 'bin'}:{sysbin.system_path()}",
         "PYTHONPATH": str(REPO / "src"),
         "CUDA_VISIBLE_DEVICES": "",
         "LANG": "C.UTF-8",
@@ -729,7 +730,7 @@ def run_case(
             ports["{DEAD}"] = str(free_port())
 
         def subst(v: str) -> str:
-            v = v.replace("{HOME}", h)
+            v = sysbin.fill(v.replace("{HOME}", h))
             for k, p in ports.items():
                 v = v.replace(k, p)
             return v
@@ -2510,7 +2511,7 @@ def build_autotend_cases() -> list[dict[str, Any]]:
     # The record is the user's own, mode 0600 (_owned). The journal holds
     # three named traces laid out ahead, so every id is fixed; the captured
     # session converts whole, to a placeholder task the tend leaves out. No
-    # model names a cluster (Jack's round 3): the one model call is the
+    # model names a cluster (security review round 3): the one model call is the
     # improvement pass, shown the failing plans by a local model only. The
     # first trace the journal lists (the newest) is the one train run; it
     # allows pytest only, so both test runs fail its envelope and the
@@ -2562,7 +2563,7 @@ def build_autotend_cases() -> list[dict[str, Any]]:
         replies=distil,
     )
     # The dry pass runs before the pin (auto_tend.dry_pass outside pinned),
-    # so its trace gate reads the environment's backend and host, not the
+    # so its trace check reads the environment's backend and host, not the
     # recorded endpoint: above, the environment names the host as well.
     # With claude-code in the environment the dry pass finds the model not
     # local and counts nothing. Reported to the lead (garden-refresh); this
@@ -2574,7 +2575,7 @@ def build_autotend_cases() -> list[dict[str, Any]]:
         env=claude,
     )
     # (b) A model that is not local, run on the person's yes to paid: the
-    # trace gate leaves every trace out, with its line, and no request is sent.
+    # trace check leaves every trace out, with its line, and no request is sent.
     add(
         "auto-tend paid model not local",
         [],
@@ -2592,7 +2593,7 @@ def build_autotend_cases() -> list[dict[str, Any]]:
         ),
         env={**http, "OLLAMA_API_BASE": "http://127.0.0.1:{PORT}"},
     )
-    # (b) A Tier-1 record on the router's port is the gateway, not a local
+    # (b) A Tier-1 record on the router's port is the router, not a local
     # model; with no yes to paid the tend waits.
     add(
         "auto-tend tier1 on router port waits",
@@ -2870,4 +2871,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from scratchlock import scratch_lock
+
+    with scratch_lock(SCRATCH):
+        raise SystemExit(main())

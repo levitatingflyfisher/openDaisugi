@@ -202,8 +202,8 @@ def render_markdown(data: dict[str, Any]) -> str:
         "",
         "| Harness | Coverage | Status |",
         "|---|---|---|",
-        "| `agy` wire (`stream-json`) | Profile validation, persistent NDJSON `sprig --wire agy`, warden enforcement, fail-closed on `denied_actions` | **PROVED PASS** |",
-        "| `sprig` | Real Go binary across OpenAI, Anthropic, `agy`, Pando chat/corpus, external MCP, allotment door, warden toggles | **PROVED PASS** |",
+        "| `agy` wire (`stream-json`) | Profile validation; switched off everywhere, and no caller starts it | **PROVED REFUSED** |",
+        "| `sprig` | Real Go binary across OpenAI, Anthropic, Pando chat/corpus, external MCP, allotment door, warden toggles | **PROVED PASS** |",
         "| `codex`-shape | Scratch HOME install (`hooks.json`, `config.toml` MCP, `opendaisugi.rules`), PreToolUse hook allow/deny | **PROVED PASS** |",
         "| `opencode`-shape | Plugin v1 (`server`) + v2 (`setup`) contract, `fmt=opencode` allow/deny, standing guard on `daisugi-warden.ts` in enforce and audit | **PROVED PASS** |",
         "| `mock-claude` fixture | Scratch HOME `settings.json` + `.claude.json` install, PreToolUse hook allow/deny/fenced-fail-closed, zero real `claude` CLI calls | **PROVED PASS** |",
@@ -225,7 +225,7 @@ def render_markdown(data: dict[str, Any]) -> str:
         "| `none` (stateless) | `--pando-store none` creates zero store files and exposes zero `mcp__pando__*` tools | **PROVED PASS** |",
         "| `pando-chat` (`mode: chat`) | Logs new harness turns into `main/`, injects view, exposes `mcp__pando__recall/zoom/date`, Python read-only oracle parity | **PROVED PASS** |",
         "| `pando-corpus` (`mode: corpus`) | Strictly read-only in harness (`ReadOnly == true`), zero writes to `main/` while view and recall stay available | **PROVED PASS** |",
-        "| `external-mcp-memory` | Real stdio JSON-RPC 2.0 semantic-memory MCP server mounted beside daisugi; warden `mcp_allowlist` gates each tool | **PROVED PASS** |",
+        "| `external-mcp-memory` | Real stdio JSON-RPC 2.0 semantic-memory MCP server mounted beside daisugi; warden `mcp_allowlist` checks each tool | **PROVED PASS** |",
         "| `pando-chat + external-mcp` | Both Pando (`mcp__pando__recall`) and external semantic-memory (`mcp__mem__semantic_search`) offered simultaneously with zero collision | **PROVED PASS** |",
         "",
         "## Axis 4: Module Feature-Flag Toggles (ON / OFF)",
@@ -255,7 +255,7 @@ def render_markdown(data: dict[str, Any]) -> str:
         "",
         f"1. **Live `bwrap` inside outer container userns**: `{bwrap['detail']}`. "
         "Static `fence.Plan`/`fence.Sandbox` generation, `callimprove.Sandbox.BwrapArgs()` fail-closed checks, and `DAISUGI_FENCED=1` resident-warden fail-closed tests all pass. "
-        "In CPU-ARC tests, Go falls back to `python3 -I -S -E` with AST purity gate and rlimits only when the host blocks nested `CLONE_NEWUSER`; production `DefaultSandbox()` stays fail-closed (`RequireBwrap: true`).",
+        "In CPU-ARC tests, Go falls back to `python3 -I -S -E` with AST purity check and rlimits only when the host blocks nested `CLONE_NEWUSER`; production `DefaultSandbox()` stays fail-closed (`RequireBwrap: true`).",
         "",
         "## Real Cross-Module Bugs Caught and Fixed",
         "",

@@ -24,21 +24,21 @@ type Config struct {
 	// (no shell interpretation).
 	HarnessArgv []string `json:"harness_argv"`
 	// WardenMode selects off, audit, or enforce. Empty defaults to enforce.
-	WardenMode string            `json:"warden_mode"`
-	Model      string            `json:"model"`
-	MaxTurns   int               `json:"max_turns"`
-	TimeoutS   int               `json:"timeout_s"`
-	Tools      []string          `json:"tools"`
-	Workspace  string            `json:"workspace"`
-	Envelope   string            `json:"envelope"`
-	Rules      string            `json:"rules"`
+	WardenMode  string            `json:"warden_mode"`
+	Model       string            `json:"model"`
+	MaxTurns    int               `json:"max_turns"`
+	TimeoutS    int               `json:"timeout_s"`
+	Tools       []string          `json:"tools"`
+	Workspace   string            `json:"workspace"`
+	Envelope    string            `json:"envelope"`
+	Rules       string            `json:"rules"`
 	PandoStore  string            `json:"pando_store"`
 	PandoBranch string            `json:"pando_branch,omitempty"`
 	Coppice     string            `json:"coppice"`
-	Panes      map[string]string `json:"panes"`
-	RecallK    int               `json:"recall_k"`
-	PollS      int               `json:"poll_s"`
-	Caps       Caps              `json:"caps"`
+	Panes       map[string]string `json:"panes"`
+	RecallK     int               `json:"recall_k"`
+	PollS       int               `json:"poll_s"`
+	Caps        Caps              `json:"caps"`
 	// ViewBytes is the frozen view's budget in the system prompt (S20c).
 	ViewBytes int `json:"view_bytes"`
 	// Prices are the dollars per million tokens of the cost report (S17b).

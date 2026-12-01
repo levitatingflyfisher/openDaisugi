@@ -2,9 +2,9 @@
 
 Any process can set ``HOME``; the password database is the account's own
 record (security O42 review, and the distill-pointers Medium). The transcript
-gate (``hook.transcript_ok``, ``hook.resolve_pointer``) and the public
+check (``hook.transcript_ok``, ``hook.resolve_pointer``) and the public
 view's ``~`` rewrite take their home from here. Go has the same rule in
-``pando.GateHome``.
+``pando.WardenHome``.
 """
 
 from __future__ import annotations

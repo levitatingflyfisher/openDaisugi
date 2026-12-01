@@ -114,6 +114,28 @@ fn world_under(dir: &Path) -> World {
     w
 }
 
+const PROBE_ENV: &str = "DAISUGI_FENCE_PROBE";
+
+/// Returns whether this kernel supports the full fence (Landlock ABI >= 9).
+/// Returns None if Landlock is unavailable or below MIN_ABI, Some(false) when
+/// ABI is in MIN_ABI..IPC_ABI (files-only with --allow-weak-ipc), and
+/// Some(true) when ABI >= IPC_ABI.
+fn fence_kernel() -> Option<bool> {
+    let abi = daisugi_verify::fence::kernel_abi().ok()?;
+    if abi < daisugi_verify::fence::MIN_ABI {
+        return None;
+    }
+    Some(abi >= daisugi_verify::fence::IPC_ABI)
+}
+
+fn own_probe(env: &HashMap<String, String>) -> bool {
+    let run = std::env::var(PROBE_ENV).unwrap_or_default();
+    match env.get(PROBE_ENV) {
+        Some(v) => v != &run,
+        None => false,
+    }
+}
+
 fn env(w: &World, extra: &[(&str, &str)]) -> HashMap<String, String> {
     let mut m: HashMap<String, String> = [
         ("HOME", w.home.as_str()),
@@ -124,6 +146,11 @@ fn env(w: &World, extra: &[(&str, &str)]) -> HashMap<String, String> {
     .iter()
     .map(|(k, v)| (k.to_string(), v.to_string()))
     .collect();
+    if let Ok(v) = std::env::var(PROBE_ENV) {
+        if !v.is_empty() {
+            m.insert(PROBE_ENV.to_string(), v);
+        }
+    }
     for (k, v) in extra {
         m.insert(k.to_string(), v.to_string());
     }
@@ -142,8 +169,18 @@ fn run(w: &World, env: &HashMap<String, String>, args: &[&str]) -> (String, Stri
 
 /// run, with `fd3` (when set) open as descriptor 3 in the fence process.
 fn run_fd(w: &World, env: &HashMap<String, String>, fd3: Option<i32>, args: &[&str]) -> (String, String, i32) {
+    let mut final_args: Vec<&str> = Vec::with_capacity(args.len() + 1);
+    if !own_probe(env)
+        && fence_kernel() == Some(false)
+        && !args.contains(&"--allow-weak-ipc")
+        && !args.contains(&"--no-fence")
+        && !args.contains(&"--print")
+    {
+        final_args.push("--allow-weak-ipc");
+    }
+    final_args.extend_from_slice(args);
     let mut c = Command::new(bin());
-    c.arg("fence").args(args).current_dir(&w.ws).env_clear().envs(env).stdin(Stdio::null());
+    c.arg("fence").args(&final_args).current_dir(&w.ws).env_clear().envs(env).stdin(Stdio::null());
     if let Some(fd) = fd3 {
         // SAFETY: dup2 is async-signal-safe.
         unsafe {
@@ -328,6 +365,31 @@ fn fn_v8_a_rule_root_that_links_to_a_secret_is_refused() {
 fn fn_v2_sockets_and_signals_stay_inside() {
     use std::os::unix::net::UnixListener;
     let w = world();
+    let (_, se, code) = run(&w, &env(&w, &[("DAISUGI_FENCE_PROBE", "abi:5")]), &["--", "/bin/true"]);
+    assert!(code == 1 && se.contains("--allow-weak-ipc"), "abi 5: {code} {se}");
+    let (_, se, code) = run(&w, &env(&w, &[("DAISUGI_FENCE_PROBE", "abi:5")]), &["--allow-weak-ipc", "--", "/bin/true"]);
+    assert_eq!(code, 0, "abi 5 weak ipc: {se}");
+    if fence_kernel() != Some(true) {
+        // Below Landlock ABI 9 the kernel refuses without --allow-weak-ipc
+        // (verified below) and cannot block unix-socket connects in files-only
+        // mode; skip the ABI-9 socket assertions while still testing fail-closed.
+        let mut c = Command::new(bin());
+        let out = c
+            .args(["fence", "--", "/bin/true"])
+            .current_dir(&w.ws)
+            .env_clear()
+            .envs(env(&w, &[]))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let se = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.code() == Some(1) && se.contains("--allow-weak-ipc"),
+            "default fence on ABI < 9 must refuse closed: {:?} {se}",
+            out.status
+        );
+        return;
+    }
     let cop = format!("{}/run/coppice", w.base.display());
     fs::create_dir_all(&cop).unwrap();
     let outside = UnixListener::bind(format!("{}/agent.sock", w.outside)).unwrap();
@@ -367,10 +429,6 @@ fn fn_v2_sockets_and_signals_stay_inside() {
     assert!(victim.try_wait().unwrap().is_none(), "the outside process was killed");
     let _ = victim.kill();
     let _ = victim.wait();
-    let (_, se, code) = run(&w, &env(&w, &[("DAISUGI_FENCE_PROBE", "abi:5")]), &["--", "/bin/true"]);
-    assert!(code == 1 && se.contains("--allow-weak-ipc"), "abi 5: {code} {se}");
-    let (_, se, code) = run(&w, &env(&w, &[("DAISUGI_FENCE_PROBE", "abi:5")]), &["--allow-weak-ipc", "--", "/bin/true"]);
-    assert_eq!(code, 0, "abi 5 weak ipc: {se}");
 }
 
 /// FN-V-10: a descriptor the caller left open does not reach the harness,
@@ -735,7 +793,11 @@ printf '{{"answer": "env=%s disarm=%s sess=%s warden=%s", "turns": 1}}' "$envw" 
     );
     fs::write(&sprig, script).unwrap();
     fs::set_permissions(&sprig, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    let fence = format!(r#"["{}","fence","--workspace","{}","--warden-root","{root}"]"#, bin(), w.ws);
+    let fence = if fence_kernel() == Some(false) {
+        format!(r#"["{}","fence","--allow-weak-ipc","--workspace","{}","--warden-root","{root}"]"#, bin(), w.ws)
+    } else {
+        format!(r#"["{}","fence","--workspace","{}","--warden-root","{root}"]"#, bin(), w.ws)
+    };
     let req = format!(r#"{{"task":"t","envelope":{envelope},"tools":["Read","Bash"]}}"#);
     let (so, se, code) = run_cmd(
         &req,

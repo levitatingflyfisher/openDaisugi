@@ -31,6 +31,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from opendaisugi.datahome import data_home
 from opendaisugi.models import (
@@ -583,7 +584,25 @@ def _payload_to_record(payload: dict[str, Any], *, fmt: str = "claude") -> dict[
     elif step_type == "network":
         urls = inp.get("urls")
         first_url = urls[0] if isinstance(urls, list) and urls else None
-        record["url"] = inp.get("url") or first_url or inp.get("query") or ""
+        explicit_url = inp.get("url") or first_url
+        if explicit_url:
+            record["url"] = explicit_url
+        elif tool_name == "WebSearch":
+            raw_query = inp.get("query")
+            query = raw_query.strip() if isinstance(raw_query, str) else ""
+            if not query:
+                record["url"] = ""
+            elif re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", query) or query.lower().startswith(
+                ("file:", "data:", "javascript:", "ftp:", "gopher:", "mailto:")
+            ):
+                record["url"] = query
+            else:
+                record["url"] = f"https://web-search.invalid/?q={quote(query)}"
+                record["is_web_search"] = True
+                if "allowed_domains" in inp and inp["allowed_domains"] is not None:
+                    record["allowed_domains"] = inp["allowed_domains"]
+        else:
+            record["url"] = inp.get("query") or ""
     elif step_type == "mcp":
         if tool_name == APPLY_PATCH_TOOL:
             # A file writer, never an MCP call. The warden reads its paths
@@ -956,7 +975,10 @@ def _records_to_steps(records: list[dict[str, Any]]) -> list:
                 )
             )
         elif r["step_type"] == "network":
-            steps.append(NetworkStep(id=sid, url=r.get("url") or "", depends_on=deps))
+            step = NetworkStep(id=sid, url=r.get("url") or "", depends_on=deps)
+            if r.get("is_web_search"):
+                step.mark_web_search(r.get("allowed_domains"))
+            steps.append(step)
         elif r["step_type"] == "mcp":
             raw = r.get("arguments")
             step = MCPStep(

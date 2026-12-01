@@ -76,7 +76,7 @@ export default {
                 <span class="col-pawn-ring"></span>
                 <strong>${escapeHtml(ag.name)}</strong>
               </div>
-              <div class="col-pawn-sub">${escapeHtml(ag.station)} · ${ag.status === 'blocked' ? 'GATE!' : `${ag.progress}%`}</div>
+              <div class="col-pawn-sub">${escapeHtml(ag.station)} · ${ag.status === 'blocked' ? 'NEEDS YOU' : `${ag.progress}%`}</div>
               <div class="col-fuel-track" title="Context window headroom">
                 <span style="width:${fuelLeft}%;background:${fuelColor}"></span>
               </div>
@@ -139,7 +139,7 @@ export default {
         }
       } else {
         const ag = bus.getAgent(selId) || st.agents[0];
-        const gate = bus.getPendingCards(ag?.id)[0];
+        const approval = bus.getPendingCards(ag?.id)[0];
         boardBodyEl.innerHTML = ag
           ? `
             <div class="col-inspect">
@@ -153,9 +153,9 @@ export default {
               <p class="col-inspect-task">${escapeHtml(ag.task)}</p>
               <pre class="cmd-log-box">${escapeHtml((ag.logs || []).join('\n') || 'No recent log lines')}</pre>
               ${
-                gate
-                  ? `<div class="col-inline-gate">
-                      <strong>Blocking Gate: ${escapeHtml(gate.title)}</strong>
+                approval
+                  ? `<div class="col-inline-approval">
+                      <strong>Waiting on you: ${escapeHtml(approval.title)}</strong>
                       <div class="tr-card-actions" style="margin-top:8px">
                         <button type="button" class="btn btn-ok" id="col-aprv">Approve</button>
                         <button type="button" class="btn btn-ghost" id="col-defr">Defer</button>
@@ -166,9 +166,9 @@ export default {
             </div>
           `
           : '';
-        if (gate) {
-          boardBodyEl.querySelector('#col-aprv')?.addEventListener('click', () => bus.answerCard(gate.id, 'approved'));
-          boardBodyEl.querySelector('#col-defr')?.addEventListener('click', () => bus.answerCard(gate.id, 'deferred'));
+        if (approval) {
+          boardBodyEl.querySelector('#col-aprv')?.addEventListener('click', () => bus.answerCard(approval.id, 'approved'));
+          boardBodyEl.querySelector('#col-defr')?.addEventListener('click', () => bus.answerCard(approval.id, 'deferred'));
         }
       }
 

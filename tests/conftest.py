@@ -32,6 +32,11 @@ def _isolate_home() -> tuple[str, str]:
         ("RUSTUP_HOME", os.path.join(real, ".rustup")),
         ("UV_CACHE_DIR", os.path.join(real, ".cache", "uv")),
         ("HF_HOME", os.path.join(real, ".cache", "huggingface")),
+        # mise's shims (node, for pi's extension tests) need its installs
+        # and its trust records; under the scratch home mise refuses the
+        # config as untrusted, or starts installing the tool again.
+        ("MISE_DATA_DIR", os.path.join(real, ".local", "share", "mise")),
+        ("MISE_STATE_DIR", os.path.join(real, ".local", "state", "mise")),
     ):
         os.environ.setdefault(var, default)
     # The name ends in a letter: tests build bash ranges such as {h..h} from
@@ -56,6 +61,34 @@ def _isolate_home() -> tuple[str, str]:
 
 
 REAL_HOME, TEST_HOME = _isolate_home()
+
+
+def _real_node_first() -> None:
+    """Put the folder of the node that `node` runs first on PATH. A version
+    manager's shim (mise) reads its own state from the environment; the
+    tests that start node give it only PATH, and the shim then refuses its
+    config. The real binary needs nothing."""
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        return
+    try:
+        out = subprocess.run(
+            [node, "-e", "process.stdout.write(process.execPath)"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return
+    real = out.stdout.strip()
+    if out.returncode == 0 and os.path.isabs(real):
+        os.environ["PATH"] = os.path.dirname(real) + os.pathsep + os.environ.get("PATH", "")
+
+
+_real_node_first()
 
 from pathlib import Path  # noqa: E402 - after the home moves
 from typing import Any

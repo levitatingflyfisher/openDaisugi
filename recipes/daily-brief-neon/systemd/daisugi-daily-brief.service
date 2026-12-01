@@ -1,0 +1,12 @@
+[Unit]
+Description=openDaisugi daily brief (offline; nothing leaves the machine)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/daisugi-daily-brief --backend offline --podcast
+Nice=10
+MemoryMax=512M
+TimeoutStartSec=300
+Environment=DAISUGI_BRIEF_MODEL=gemini-4-neon
+StandardOutput=journal
+StandardError=journal

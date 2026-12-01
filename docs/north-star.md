@@ -150,7 +150,7 @@ actions, with one kernel from a software team to a robot swarm.
 **The honest limits.**
 - The kernel must say enough for each domain. Today it does not say enough for a swarm:
   `keep_separation`, a geofence word on a waypoint and a grip-force bound all need kernel
-  changes first ([design-dialects.md](plans/2026-09-24-omarchy/design-dialects.md), §3.4).
+  changes first (design-dialects.md (archived plan), §3.4).
   The software team's dialect can start now.
 - The kernel is not decidable everywhere. Robot dynamics bring nonlinear real arithmetic,
   and Z3's string and regex checks can also answer "unknown". The warden then fails closed:

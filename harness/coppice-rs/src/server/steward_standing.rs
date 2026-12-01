@@ -53,6 +53,10 @@ pub struct StandingState {
     pub pane_fc: Option<Arc<StewardTable>>,
 }
 
+/// Environment variable exported to every pane steward so MCP-capable
+/// harnesses or helper scripts discover the standing tools socket.
+pub const STEWARD_SOCK_VAR: &str = "COPPICE_STEWARD_SOCK";
+
 /// OPENCODE_CONFIG_CONTENT for a steward that runs OpenCode: one local MCP
 /// server, the relay.
 pub fn opencode_mcp_json(self_cmd: &[String], sock: &std::path::Path) -> String {
@@ -76,6 +80,44 @@ pub fn opencode_mcp_json(self_cmd: &[String], sock: &std::path::Path) -> String 
             )]),
         ),
     ]))
+}
+
+/// Codex `-c` config overrides mounting the steward MCP relay.
+pub fn codex_mcp_args(self_cmd: &[String], sock: &std::path::Path) -> Vec<String> {
+    let mut relay_args: Vec<String> = self_cmd.iter().skip(1).cloned().collect();
+    relay_args.extend([
+        "tools".to_string(),
+        "--sock".to_string(),
+        sock.to_string_lossy().into_owned(),
+    ]);
+    let cmd_val = serde_json::to_string(&self_cmd[0]).unwrap_or_else(|_| "\"coppice\"".into());
+    let args_val = serde_json::to_string(&relay_args).unwrap_or_else(|_| "[]".into());
+    vec![
+        "-c".to_string(),
+        format!("mcp_servers.steward.command={cmd_val}"),
+        "-c".to_string(),
+        format!("mcp_servers.steward.args={args_val}"),
+    ]
+}
+
+/// Resolves the canonical harness family from the binary basename first,
+/// falling back to the harness table name when the binary is a wrapper/stub.
+pub fn harness_kind(harness: &str, command: &str) -> String {
+    let base = command.rsplit('/').next().unwrap_or(command);
+    for cand in [base, harness] {
+        match cand.trim().to_ascii_lowercase().as_str() {
+            "claude" | "claude-code" => return "claude".into(),
+            "codex" => return "codex".into(),
+            "opencode" => return "opencode".into(),
+            "sprig" => return "sprig".into(),
+            "gemini" => return "gemini".into(),
+            "agy" | "antigravity" => return "agy".into(),
+            "hermes" => return "hermes".into(),
+            "pi" => return "pi".into(),
+            _ => {}
+        }
+    }
+    base.to_string()
 }
 
 /// A worker's report cut to REPORT_MAX bytes, on one line.
@@ -168,14 +210,15 @@ impl Server {
         }
     }
 
-    /// Opens the standing socket for any pane steward, and says what the
-    /// floor adds to the start of the harness so it has the tools: extra
-    /// arguments or environment for the harnesses that take an MCP server
-    /// (Claude Code, OpenCode), or a note for the others.
+    /// Opens the standing socket for any pane steward, exports
+    /// COPPICE_STEWARD_SOCK in env for every harness, and returns extra CLI
+    /// arguments or environment variables for harnesses that take an inline
+    /// MCP server config (claude, sprig, opencode, codex), plus mounted=true
+    /// when MCP was mounted automatically.
     pub fn steward_mount(
         self: &Arc<Server>,
         harness: &str,
-    ) -> (Vec<String>, BTreeMap<String, String>, String) {
+    ) -> (Vec<String>, BTreeMap<String, String>, bool, String) {
         let mut command = harness.to_string();
         if let Ok(Some(cfg)) = config::load() {
             if let Some(h) = cfg.harness.get(harness) {
@@ -190,34 +233,50 @@ impl Server {
                 return (
                     Vec::new(),
                     BTreeMap::new(),
+                    false,
                     format!(
                         "The steward's tools could not be opened: {e}. The steward starts without them."
                     ),
                 )
             }
         };
-        let kind = command.rsplit('/').next().unwrap_or(&command).to_string();
+        let mut env = BTreeMap::new();
+        env.insert(
+            STEWARD_SOCK_VAR.to_string(),
+            sock.to_string_lossy().into_owned(),
+        );
+        let kind = harness_kind(harness, &command);
         let me = self_cmd(&self.cfg.steward.self_cmd);
         match kind.as_str() {
-            "claude" => (
+            "claude" | "sprig" => (
                 vec!["--mcp-config".to_string(), mcp_config_json(&me, &sock)],
-                BTreeMap::new(),
+                env,
+                true,
                 String::new(),
             ),
             "opencode" => {
-                let mut env = BTreeMap::new();
                 env.insert(
                     "OPENCODE_CONFIG_CONTENT".to_string(),
                     opencode_mcp_json(&me, &sock),
                 );
-                (Vec::new(), env, String::new())
+                (Vec::new(), env, true, String::new())
             }
+            "codex" => (codex_mcp_args(&me, &sock), env, true, String::new()),
+            "gemini" | "agy" | "hermes" => (
+                Vec::new(),
+                env,
+                false,
+                format!(
+                    "{kind} does not take an inline MCP server flag from coppice. {STEWARD_SOCK_VAR} is set; register `coppice steward tools --standing` in {kind}'s MCP config to give this steward spawn and status."
+                ),
+            ),
             "pi" => (
                 Vec::new(),
-                BTreeMap::new(),
+                env,
+                false,
                 "pi has no MCP client of its own. To give this steward spawn and status, mount `coppice steward tools --standing` through an MCP extension for pi.".into(),
             ),
-            _ => (Vec::new(), BTreeMap::new(), String::new()),
+            _ => (Vec::new(), env, false, String::new()),
         }
     }
 

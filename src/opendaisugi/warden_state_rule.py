@@ -56,13 +56,20 @@ from __future__ import annotations
 
 import os
 import shlex
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
 from opendaisugi.datahome import guarded_data_dirs
 
+# The persona folder of this call's --narrow envelope, as written, or None.
+# The folder is protected as the warden's own state is: a run must not
+# rewrite, move or delete the envelope that narrows it (security review,
+# persona envelope low 2). Set by warden.warden_and_contract for one call.
+NARROW_DIR: ContextVar[str | None] = ContextVar("NARROW_DIR", default=None)
+
 # The paths under a data dir that hold the warden's state.
-STATE_PARTS = ("warden", "router", "journal", "tree", "router", "weave", "envelope_cache.db")
+STATE_PARTS = ("warden", "router", "journal", "tree", "weave", "envelope_cache.db")
 
 # Commands that write nothing. A command outside this set and outside
 # write_paths.WRITERS may write where the warden cannot see.
@@ -134,6 +141,10 @@ _BOUNDARY = frozenset("/ \t\n\r'\"`;&|()<>:,")
 
 
 def refusal(directory: str) -> str:
+    if directory == NARROW_DIR.get():
+        return (
+            f"the persona's warden envelope is under {directory}; only the operator writes there."
+        )
     return f"the warden's own state is under {directory}; only the operator writes there."
 
 
@@ -162,6 +173,9 @@ def protected_dirs(root: Path | None) -> list[str]:
             p = d + "/" + part
             if p not in out:
                 out.append(p)
+    nd = NARROW_DIR.get()
+    if nd is not None and nd not in out:
+        out.append(nd)
     return out
 
 
@@ -174,6 +188,9 @@ def _named_roots(root: Path | None) -> list[str]:
     warden = os.path.normpath(os.path.expanduser(str(_warden_root(root))))
     if os.path.basename(warden) != "warden" and warden not in out:
         out.append(warden)
+    nd = NARROW_DIR.get()
+    if nd is not None and nd not in out:
+        out.append(nd)
     return out
 
 

@@ -557,7 +557,12 @@ _AFTER_FIRST_CD = re.compile(r"(?:$|\n|;(?!;)|&&)")
 
 
 def _sure_first_cd(
-    command: str, cmd: Any, look: CdLookup, first_cd_sure: bool = False
+    command: str,
+    cmd: Any,
+    look: CdLookup,
+    first_cd_sure: bool = False,
+    here: str | None = None,
+    and_chain: bool = False,
 ) -> str | None:
     """The folder a line's first command puts the shell in for sure, or
     None. A cd fails only into a folder that is missing or may not be
@@ -569,7 +574,13 @@ def _sure_first_cd(
     first running command, not inside a subshell, a case, a loop or an if;
     it takes one literal absolute word and no option; no function or alias may
     stand for cd; and the folder must be placed with no symlink on the
-    way."""
+    way.
+
+    For an ``&&``-only chain (``and_chain=True``) from a known absolute
+    ``here`` with no CDPATH in effect, a plain relative subdirectory with no
+    ``..`` segments that exists and is enterable strictly inside ``here``
+    (with no symlink on the way) also resolves deterministically. Any failed
+    ``cd`` stops the ``&&`` chain before later commands run."""
     from opendaisugi.effects import _next_cwd
     from opendaisugi.floor_config import _expand_home
 
@@ -585,11 +596,30 @@ def _sure_first_cd(
         if not _AFTER_FIRST_CD.match(line[len(cmd.text) :].lstrip(" \t")):
             return None
     target = _expand_home(word.text)
-    if not os.path.isabs(target) or not os.path.isdir(target):
+    if os.path.isabs(target):
+        if not os.path.isdir(target) or not os.access(target, os.X_OK):
+            return None
+        return _next_cwd(["cd", target], None)
+    if (
+        not and_chain
+        or here is None
+        or not os.path.isabs(here)
+        or look.cdpath
+        or look.unknown
+        or word.text.startswith("~")
+        or ".." in word.text.split("/")
+    ):
         return None
-    if not os.access(target, os.X_OK):
+    joined = os.path.join(here, word.text)
+    if not os.path.isdir(joined) or not os.access(joined, os.X_OK):
         return None
-    return _next_cwd(["cd", target], None)
+    resolved = _next_cwd(["cd", word.text], here)
+    if resolved is None:
+        return None
+    base_prefix = here.rstrip("/") + "/"
+    if not resolved.startswith(base_prefix):
+        return None
+    return resolved
 
 
 def _line_verdict(
@@ -606,8 +636,8 @@ def _line_verdict(
     each plain-name cd as its ./ form (search_refusal's fix hint)."""
     from opendaisugi.effects import cd_lookup, next_cwds
     from opendaisugi.floor_config import _expand_home
-    from opendaisugi.owner_rule import payloads, runs_its_words
-    from opendaisugi.shell_decompose import env_child_env, read_line
+    from opendaisugi.owner_rule import handed, payloads, runs_its_words, wrapped_lines
+    from opendaisugi.shell_decompose import env_child_env, read_line, shell_feeds
 
     line = read_line(command, env)
     if not line.ok:
@@ -617,7 +647,15 @@ def _line_verdict(
     look = look or cd_lookup(command)
     for i, cmd in enumerate(line.commands):
         if i == 0 and depth == 0:
-            sure = _sure_first_cd(command, cmd, look, line.first_cd_sure)
+            first_here = heres[0] if len(heres) == 1 else None
+            sure = _sure_first_cd(
+                command,
+                cmd,
+                look,
+                line.first_cd_sure,
+                here=first_here,
+                and_chain=line.and_chain,
+            )
             if sure is not None:
                 heres = [sure]
                 continue
@@ -627,8 +665,14 @@ def _line_verdict(
             continue
         raw = cmd.argv
         literal = all(w.literal for w in cmd.words)
-        if runs_its_words(cmd.head):
-            inner = payloads(raw) if literal else None
+        # What a program that is no runner itself hands on: the command of
+        # allotment run or fence, or the line of a shell among its words.
+        others = wrapped_lines(cmd) or handed(cmd)[0]
+        if runs_its_words(cmd.head) or others:
+            if not runs_its_words(cmd.head):
+                inner = others
+            else:
+                inner = payloads(raw) if literal else None
             if (
                 depth >= _MAX_DEPTH
                 and (inner is None or inner)
@@ -662,6 +706,15 @@ def _line_verdict(
             look=look,
             plain_here=plain_here,
         )
+    for text in shell_feeds(command):
+        if depth >= _MAX_DEPTH:
+            if _PROGRAM_TEXT.search(text):
+                return _REACH
+            continue
+        # The shell that reads it may stand before or after a cd.
+        v = _line_verdict(text, [*cwds, *heres], depth + 1, look, plain_here)
+        if v is not None:
+            return v
     return None
 
 

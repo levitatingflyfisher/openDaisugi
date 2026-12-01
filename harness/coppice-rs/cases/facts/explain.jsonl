@@ -31,7 +31,7 @@
 {"id":"9","cmd":"pane.read","pane":"$trust","source":"detection"}
 {"id":"$id","ok":true,"result":{"text":"*","source":"detection"}}
 {"id":"10","cmd":"pane.send_text","pane":"$trust","text":"hi"}
-{"id":"$id","ok":false,"error":{"code":"bad_request","message":"claude-fixtures is waiting on a question on its screen. Answer it first: coppice pane trust w1:p3, or open it."}}
+{"id":"$id","ok":true,"result":{"sent":0,"held":1,"note":"held: the pane is at a permission prompt; it will be delivered when the prompt is answered"}}
 {"id":"11","cmd":"pane.trust","pane":"$plain"}
 {"id":"$id","ok":false,"error":{"code":"bad_request","message":"w1:p1 does not ask to trust a folder now."}}
 {"id":"12","cmd":"pane.trust","pane":"$trust"}

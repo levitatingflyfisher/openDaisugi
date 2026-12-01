@@ -17,6 +17,7 @@ pub mod model_claude;
 pub mod model_openai;
 pub mod osx;
 pub mod procgroup;
+pub mod provider_key;
 pub mod session;
 pub mod spawn;
 pub mod tools;

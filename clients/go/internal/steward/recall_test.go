@@ -42,7 +42,7 @@ func exactRecallTurns(t *testing.T, caps Caps, check func(body string, want []st
 		"summary": "seeded"}`)
 	fill(t, s, rng, 400) // the needed rows are the oldest: only their ids bring them in
 	for _, c := range exactRecallCases {
-		send(t, s, "rowan", c.body)
+		send(t, s, "worker", c.body)
 		ev, _ := s.Claim()
 		threads, _ := s.Threads(true)
 		notes, _ := s.Notes()

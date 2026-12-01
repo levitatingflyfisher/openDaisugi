@@ -13,7 +13,7 @@
 # A restored agent reads unknown until its first event, so this prompt does not wait for idle.
 {"id":"4","cmd":"agent.prompt","pane":"$sp","text":"second task"}
 {"id":"$id","ok":true,"result":"*"}
-{"id":"5","cmd":"pane.create","cwd":"{WORK}","cmd_argv":["/bin/sh","-c","cat sprig-argv.txt; echo shown; exec sleep 600"],"label":"show","cols":200}
+{"id":"5","cmd":"pane.create","cwd":"{WORK}","cmd_argv":["/bin/sh","-c","until [ \"$(wc -l < sprig-argv.txt 2>/dev/null || echo 0)\" -ge 2 ]; do sleep 0.05; done; cat sprig-argv.txt; echo shown; exec sleep 600"],"label":"show","cols":200}
 {"id":"$id","ok":true,"result":{"pane":"$show"}}
 {"id":"6","cmd":"pane.wait_output","pane":"$show","contains":"--model opus-x -- second task","timeout_ms":5000}
 {"id":"$id","ok":true,"result":"*"}

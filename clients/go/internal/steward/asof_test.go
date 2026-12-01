@@ -35,8 +35,8 @@ func asOfPando(t *testing.T) string {
 		kind, text string
 	}{
 		{-time.Hour, pando.KindUser, "the backup disk is the blue one in the hall closet"},
-		{0, pando.KindWork, "kura asks: may I claim the card at 03:00?"},
-		{5 * time.Minute, pando.KindSteward, "decision zanzibar: no card claim from 02:00 to 06:00, told kura"},
+		{0, pando.KindWork, "keeper asks: may I claim the card at 03:00?"},
+		{5 * time.Minute, pando.KindSteward, "decision zanzibar: no card claim from 02:00 to 06:00, told keeper"},
 	} {
 		if _, err := c.AppendAt(context.Background(), m.kind, m.text, at10.Add(m.d)); err != nil {
 			t.Fatal(err)
@@ -86,9 +86,9 @@ func asOfTranscript(t *testing.T) string {
 			"role": "assistant", "content": []any{map[string]any{"type": "text", "text": text}}}})
 	}
 	lines := []string{
-		user("u1", "2026-11-18T10:00:00.250Z", "kura", "may I claim the card at 03:00? body-one"),
+		user("u1", "2026-11-18T10:00:00.250Z", "keeper", "may I claim the card at 03:00? body-one"),
 		asst("a1", "2026-11-18T10:05:00Z", "m1", "No."),
-		user("u2", "2026-11-18T10:10:00Z", "aio", "BlissBox build is green. body-two"),
+		user("u2", "2026-11-18T10:10:00Z", "aio", "SynthBox build is green. body-two"),
 		asst("a2", "2026-11-18T10:11:00Z", "m2", "Thanks."),
 	}
 	path := filepath.Join(t.TempDir(), "session.jsonl")
@@ -104,7 +104,7 @@ func asOfTranscript(t *testing.T) string {
 // notes of a draft come only from earlier shadow events.
 func TestShadowCutsEachDraftsMemoryAtItsMessage(t *testing.T) {
 	m := &fakeModel{answers: []fakeAnswer{
-		{text: block(`{"replies": [{"to": "kura", "text": "No."}], "ledger": [{"op": "open", "title": "card rule", "lead": "aio", "next": "wait"}], "notes": ["note-one: the BlissBox build is green when aio says so"], "summary": "card"}`)},
+		{text: block(`{"replies": [{"to": "keeper", "text": "No."}], "ledger": [{"op": "open", "title": "card rule", "lead": "aio", "next": "wait"}], "notes": ["note-one: the SynthBox build is green when aio says so"], "summary": "card"}`)},
 		{text: block(`{"replies": [{"to": "aio", "text": "Thanks."}], "ledger": [], "notes": ["note-two"], "summary": "green"}`)},
 	}}
 	var out bytes.Buffer
@@ -116,7 +116,7 @@ func TestShadowCutsEachDraftsMemoryAtItsMessage(t *testing.T) {
 	}
 	first := m.systems[0] + m.prompts[0]
 	second := m.systems[1] + m.prompts[1]
-	for _, bad := range []string{"zanzibar", "body-two", "note-two", "BlissBox"} {
+	for _, bad := range []string{"zanzibar", "body-two", "note-two", "SynthBox"} {
 		if strings.Contains(first, bad) {
 			t.Fatalf("the 10:00 draft's turn holds %q:\n%s", bad, first)
 		}

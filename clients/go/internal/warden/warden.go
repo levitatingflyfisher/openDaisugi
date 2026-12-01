@@ -71,6 +71,9 @@ type Result struct {
 
 // runner holds one call's inputs.
 type runner struct {
+	// dotsMatch is floor_config._DOTS_MATCH: within one shell check, the
+	// line may turn dotglob on, so a * matches a dot-name too.
+	dotsMatch bool
 	// markAfterHard: this call is one record, so once its hard rules pass
 	// the child may tell its parent (markHardRulesPassed).
 	markAfterHard bool
@@ -89,9 +92,12 @@ type runner struct {
 	root        string
 	defaultRoot string
 
-	mode           string
-	fmt            string
-	session        *string
+	mode    string
+	fmt     string
+	session *string
+	// narrow is --narrow: a second envelope file every allowed call must
+	// also pass (a persona's warden-envelope.json), or nil.
+	narrow         *string
 	captures       *string
 	verifyTimeoutS float64
 	ask            bool
@@ -109,6 +115,8 @@ type runner struct {
 
 	// shellCache keeps this call's decompositions.
 	shellCache shell.Cache
+	// fed keeps this call's shell.Feeds answers.
+	fed map[string][]string
 
 	// vacuityCache is vacuity._VACUITY_CACHE for this call, keyed by the
 	// expression's JSON.
@@ -455,6 +463,10 @@ func runNative(argv []string, stdin []byte, env map[string]string, rc *Caller) (
 	r.checkpoints = o.checkpoints
 	r.claudeAsk = o.claudeAsk
 	r.session = o.session
+	if o.narrow != nil {
+		n := pathStr(*o.narrow)
+		r.narrow = &n
+	}
 	if o.captures != nil {
 		c := pathStr(*o.captures)
 		r.captures = &c
@@ -764,6 +776,8 @@ func (r *runner) decideRecord(p *pyjson.Object, rec *record, toolName string, en
 		switch {
 		case r.paneRuleHit(cwd, judged):
 			refusal = paneRefusal
+		case r.homeOpaqueHit(judged):
+			refusal = homeOpaqueRefusal
 		case r.floorHit(cwd, judged, daisugiGuard):
 			refusal = daisugiRefusal
 		case r.floorHit(cwd, judged, opencodeGuard):
@@ -1046,6 +1060,9 @@ func (r *runner) decide(stdin []byte) *plan {
 		if !d.Ask {
 			d = r.maybeGraft(p, d, env, sessionID)
 		}
+	}
+	if r.narrow != nil && !d.WouldDeny {
+		d = r.narrowed(p, isObj, d, cwd)
 	}
 	sid := r.safeSession(sessionID)
 	join := pyjson.NewObject()

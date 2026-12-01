@@ -41,6 +41,18 @@ func SetScrubEnv(names []string) {
 	}
 }
 
+// AddScrubEnv appends additional variable names (such as env vars referenced
+// in MCP HTTP Authorization headers) to the child-process scrub list.
+func AddScrubEnv(names []string) {
+	scrubMu.Lock()
+	defer scrubMu.Unlock()
+	for _, n := range names {
+		if n != "" {
+			scrubExtra = append(scrubExtra, n)
+		}
+	}
+}
+
 // isSecretEnvName matches ambient credential environment variables that must
 // never leak into child processes (matching and extending agentprof.IsKeyName).
 func isSecretEnvName(name string) bool {
@@ -193,17 +205,49 @@ func Redact(text, key string) string {
 	return text
 }
 
-// redactingModel wraps a model so that the key never reaches an error
-// it returns: a provider can echo the request in its error body.
+// RedactKeys replaces every non-empty key in text with [key].
+func RedactKeys(text string, keys []string) string {
+	for _, k := range keys {
+		text = Redact(text, k)
+	}
+	return text
+}
+
+// collectRedactKeys returns the held key plus any provider API keys present
+// in the environment, so a custom base URL error echoing an env key never leaks.
+func collectRedactKeys(held string) []string {
+	candidates := []string{
+		held,
+		os.Getenv("ANTHROPIC_API_KEY"),
+		os.Getenv("OPENAI_API_KEY"),
+		os.Getenv("GEMINI_API_KEY"),
+		os.Getenv("GOOGLE_API_KEY"),
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, k := range candidates {
+		if k != "" && !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// redactingModel wraps a model so that held or environment keys never reach an
+// error it returns: a provider can echo the request in its error body.
 type redactingModel struct {
 	Model
-	key string
+	key  string
+	keys []string
 }
 
 func (r redactingModel) Next(history []Message) (Message, error) {
 	msg, err := r.Model.Next(history)
 	if err != nil {
-		if s := Redact(err.Error(), r.key); s != err.Error() {
+		s := Redact(err.Error(), r.key)
+		s = RedactKeys(s, r.keys)
+		if s != err.Error() {
 			err = fmt.Errorf("%s", s)
 		}
 	}

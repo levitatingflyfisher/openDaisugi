@@ -44,7 +44,7 @@ def _trace(j: Journal, task: str, source: str) -> str:
 
 def _floor(tmp_path, monkeypatch) -> tuple[Path, dict[str, str]]:
     monkeypatch.setenv("HOME", str(tmp_path))
-    # The gate and the view take the home from the password database.
+    # The transcript check and the view take the home from the password database.
     monkeypatch.setattr("opendaisugi.userhome._lookup", lambda: str(tmp_path))
     t = tmp_path / ".claude" / "projects" / "-w" / "s1.jsonl"
     t.parent.mkdir(parents=True)

@@ -9,7 +9,7 @@ package recall
 // this box.
 //
 // The answer of a run by id gives no output for any step but one kind
-// (Jack's ruling, 15 Nov 2026): a file_read step that succeeded in a live
+// (security review ruling, 15 Nov 2026): a file_read step that succeeded in a live
 // run, whose file lies inside the caller's workspace, returns the file's
 // text, clipped to OutputClipBytes. The workspace is the server's working
 // folder; a working folder that is /, the home, or above the home is no

@@ -113,7 +113,7 @@ fn verb_ok(s: &str) -> bool {
         })
 }
 
-const LISTENABLE: &[&str] = &["state", "layout", "note", "child"];
+const LISTENABLE: &[&str] = &["state", "layout", "note", "child", "report"];
 
 /// The shipped file at rel, when there is one.
 fn shipped_file(rel: &str) -> Option<&'static [u8]> {
@@ -405,7 +405,7 @@ fn parse_manifest(
     for k in &m.listens {
         if !LISTENABLE.contains(&k.as_str()) {
             return Err(format!(
-                "listens has {}. A policy may listen to state, layout, note or child.",
+                "listens has {}. A policy may listen to state, layout, note, child or report.",
                 sys::go_quote(k)
             ));
         }

@@ -92,6 +92,9 @@ type Options struct {
 	MaxGroups int
 	// Replayer makes the replayer of a rung.
 	Replayer func(Rung) (Replayer, error)
+	// Oracle makes the replayer of a group's own model, which labels the
+	// held-out variants. nil looks for the model on the ladder.
+	Oracle func(model string) (Replayer, error)
 	// Clock is the seconds clock; a test sets it.
 	Clock func() time.Time
 	// Mode selects the promotion lane: "" or "model" for 2(b) smaller
@@ -191,9 +194,12 @@ type Candidate struct {
 	Sample   *SetScore `json:"sample,omitempty"`
 	Variants *SetScore `json:"variants,omitempty"`
 	// VariantsUnbuilt is the held-out calls that gave no variant.
-	VariantsUnbuilt int   `json:"variants_unbuilt,omitempty"`
-	Cost            *Cost `json:"cost,omitempty"`
-	Passed          bool  `json:"passed"`
+	VariantsUnbuilt int `json:"variants_unbuilt,omitempty"`
+	// VariantsUnlabelled is the variants the group's own model gave no
+	// answer to. Without its answer a variant has no expected answer.
+	VariantsUnlabelled int   `json:"variants_unlabelled,omitempty"`
+	Cost               *Cost `json:"cost,omitempty"`
+	Passed             bool  `json:"passed"`
 	// Why is the verdict in words: counts and bars, never text.
 	Why string `json:"why,omitempty"`
 }
@@ -570,20 +576,24 @@ func verify(ctx context.Context, o Options, c *Candidate, calls []*line) error {
 			return err
 		}
 	}
-	var bodies [][]byte
-	for _, l := range calls {
-		bodies = append(bodies, l.Request)
-	}
-	keep := sharedTokens(bodies)
 	c.Variants = &SetScore{}
-	for _, l := range held {
-		vb, want, ok := makeVariant(l.Request, l.answer(), keep)
-		if !ok {
-			c.VariantsUnbuilt++
-			continue
-		}
-		if err := one(l.Route, vb, c.To.Model, want, c.Variants); err != nil {
+	bar := ProseBar
+	if c.Kind == Structured {
+		bar = StructuredBar
+	}
+	var why string
+	if c.Sample.Rate() >= bar {
+		// Only a step that passes its stored calls costs the group's own
+		// model the labels of its variants.
+		vs, w, err := labelVariants(ctx, o, c, calls, held)
+		if err != nil {
 			return err
+		}
+		why = w
+		for _, v := range vs {
+			if err := one(v.route, v.body, c.To.Model, v.want, c.Variants); err != nil {
+				return err
+			}
 		}
 	}
 	cost.StoredSeconds = round3(storedSec / float64(len(sample)))
@@ -597,13 +607,11 @@ func verify(ctx context.Context, o Options, c *Candidate, calls []*line) error {
 		cost.StoredTokens, cost.ReplayTokens, cost.TokensSaved = &s, &r, &saved
 	}
 	c.Cost = cost
-	bar := ProseBar
-	if c.Kind == Structured {
-		bar = StructuredBar
-	}
 	switch {
 	case c.Sample.Rate() < bar:
 		c.Why = fmt.Sprintf("the stored calls: %d of %d passed, under the %s bar of %.0f%%", c.Sample.Passed, c.Sample.Calls, c.Kind, bar*100)
+	case why != "":
+		c.Why = why
 	case c.Variants.Calls < MinVariants:
 		c.Why = fmt.Sprintf("only %d variants could be made, under %d", c.Variants.Calls, MinVariants)
 	case c.Variants.Rate() < bar:
@@ -614,6 +622,43 @@ func verify(ctx context.Context, o Options, c *Candidate, calls []*line) error {
 			c.Sample.Passed, c.Sample.Calls, c.Variants.Passed, c.Variants.Calls, c.Kind, bar*100)
 	}
 	return nil
+}
+
+// labelled is a held-out variant and its expected answer: the group's
+// own model's answer to it.
+type labelled struct {
+	route string
+	body  []byte
+	want  allotment.Answer
+}
+
+// labelVariants builds the variants of the held-out calls and labels each
+// by the group's own model. why is the reason, in words, when that model
+// cannot be reached; then no variant is labelled and the group cannot pass.
+func labelVariants(ctx context.Context, o Options, c *Candidate, calls, held []*line) (out []labelled, why string, err error) {
+	oracle, oerr := OracleFor(o.Oracle, o.Ladder, o.Replayer, c.Model)
+	if oerr != nil {
+		return nil, "the variants cannot be labelled: " + oerr.Error(), nil
+	}
+	var bodies [][]byte
+	for _, l := range calls {
+		bodies = append(bodies, l.Request)
+	}
+	keep := sharedTokens(bodies)
+	for _, l := range held {
+		vb, want, ok, lerr := LabelVariant(ctx, oracle, l.Route, l.Request, keep)
+		switch {
+		case !ok:
+			c.VariantsUnbuilt++
+		case errors.Is(lerr, ErrNoLabel):
+			c.VariantsUnlabelled++
+		case lerr != nil:
+			return nil, "", lerr
+		default:
+			out = append(out, labelled{route: l.Route, body: vb, want: want})
+		}
+	}
+	return out, "", nil
 }
 
 // Proposal is what a proposal file holds: the group, the rung, the

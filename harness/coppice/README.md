@@ -199,7 +199,7 @@ a pane), the window says why and to run the floor outside a coppice pane. The ra
 rail and the number keys treat the steward as any other agent.
 
 The rail is a tree. With tasks, each task has one header with its state counts, as `▾
-trellis-fix  1 needs · 2 working`, and its agents under it. Agents with no task group by
+webapp-fix  1 needs · 2 working`, and its agents under it. Agents with no task group by
 project, the base name of their directory, after the task groups. A subtask nests under its
 task, indented two spaces a level, and its agents count in the task's header too; folding a
 task folds its subtasks. A task with no live agent has no header, unless a subtask under it
@@ -211,7 +211,7 @@ On the rail the keys are these, and the footer prints them, wrapped to fit. `Ent
 the row's agent fills a window and takes the keys, or on a narrow floor it attaches full screen.
 `1` to `9` put the row's agent in that window; each row shows its window's number. `n` starts
 the default harness near the selected row, in that row's directory, and `N` opens the project
-picker, where a number, `0` for the tenth project, or Enter starts one in that project. Each picker row shows the state counts of its agents, `trellis  1 needs · 2 working`. `r` renames the row on the prompt
+picker, where a number, `0` for the tenth project, or Enter starts one in that project. Each picker row shows the state counts of its agents, `webapp  1 needs · 2 working`. `r` renames the row on the prompt
 line: it starts with the old label, Enter keeps the new one, and Esc keeps the old.
 `ctrl-w` asks `Stop <label>? Enter stops it, Esc keeps it.` and Enter stops the agent. The ×
 at the end of every row and window header asks the same. `m` sets the daisugi mode of an agent
@@ -566,7 +566,7 @@ none runs. Plumbing needs a leading slash: `/claude` (or another harness name) o
 harness, and `/close NAME` closes an agent by label or id. Only a slash and a harness name or
 a terminal floor verb is plumbing: any other line, "/etc/hosts looks wrong" too, goes to the
 steward. A sentence led by `claude` is talk,
-so "claude, can you check trellis" never starts a new claude. The terminal floor's prompt
+so "claude, can you check webapp" never starts a new claude. The terminal floor's prompt
 line keeps its own words. The microphone only fills the bar.
 
 Each window header has two lines: the name and the last verdict, then a stack bar with the
@@ -744,7 +744,7 @@ A project is a directory the operator works in. `coppice project add DIR` pins o
 `coppice.toml`'s `projects` list; `coppice project rm DIR` unpins it. `coppice project list`
 shows the pinned ones first, then the ten directories a pane most recently started in that are
 not already pinned - the server keeps that second list itself, in its data directory, so it
-survives a restart. A row whose directory is gone carries `missing`; the New menu and the picker draw it dim with `(missing)` and a Remove action (`x` in the TUI picker), which runs `project.remove`. That verb is for the operator only: a named web token is refused. Remove rewrites `coppice.toml` the same way `project rm` does, so a comment you added by hand goes with it. The path must be absolute. `pane.create` answers with the `cwd`, the `label` and, for a one-click New, `why` that directory was chosen, and the status line says it: `Started claude-glean in /src/glean (your last project).` `add` and `rm` rewrite the whole config file through the same path `coppice
+survives a restart. A row whose directory is gone carries `missing`; the New menu and the picker draw it dim with `(missing)` and a Remove action (`x` in the TUI picker), which runs `project.remove`. That verb is for the operator only: a named web token is refused. Remove rewrites `coppice.toml` the same way `project rm` does, so a comment you added by hand goes with it. The path must be absolute. `pane.create` answers with the `cwd`, the `label` and, for a one-click New, `why` that directory was chosen, and the status line says it: `Started claude-billing in /src/billing (your last project).` `add` and `rm` rewrite the whole config file through the same path `coppice
 open` already uses to write a freshly discovered harness table: every field coppice itself knows
 survives the rewrite, but a comment you hand-added, and any key coppice does not recognize, does
 not - only the leading `# coppice config...` line and coppice's own fields are kept.

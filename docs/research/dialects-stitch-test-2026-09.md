@@ -1,6 +1,6 @@
 # The Stitch test: do real policies compress into dialect words?
 
-Date: 2026-09-27. Status: research result. Stage 1 of `docs/plans/2026-09-24-omarchy/design-dialects.md`
+Date: 2026-09-27. Status: research result. Stage 1 of `archived design notes: design-dialects.md`
 (section 11), parts (a) and (b), and the data half of part (c).
 
 ## Short answer

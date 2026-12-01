@@ -51,7 +51,7 @@ when the worker ends. It is never in an argument, a file or a note.
 The steward's `spawn` tool takes a `profile` and a `model`:
 
 ```
-spawn(project: "trellis", brief: "tidy the tests", profile: "desk")
+spawn(project: "payments", brief: "tidy the tests", profile: "desk")
 ```
 
 An empty profile is Claude Code. `model` overrides the profile's own model.

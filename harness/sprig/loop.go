@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 )
 
 // clarifyNudge is sent once when a reply is neither a clean tool call nor a
@@ -25,6 +26,7 @@ const clarifyNudge = "Your last reply was not a valid tool call and not a final 
 type Message struct {
 	Role  string // "user" | "assistant" | "tool"
 	Text  string
+	Parts []ContentPart
 	Calls []ToolCall
 	Model string
 	Usage Usage
@@ -87,15 +89,42 @@ type Agent struct {
 	// emits a warning at 80% and triggers handoff/refusal at 100% before
 	// issuing another model call.
 	ContextCeiling int
-	// OnContextEvent receives structured context warning and ceiling events.
+	// SoftCompactTokens is an optional advisory compaction threshold (0 = off).
+	// When > 0 and ContextTokens reaches SoftCompactTokens, the loop emits a
+	// non-blocking "soft_compact_advisory" ContextEvent without halting the run.
+	SoftCompactTokens int
+	// OnContextEvent receives structured context warning, advisory, and ceiling events.
 	OnContextEvent func(ContextEvent)
 	// OnContextHandoff runs when ContextCeiling is reached, e.g. to flush a
 	// handoff summary into Pando before rotation.
 	OnContextHandoff func(handoff string, tokens, ceiling int) error
 
-	clarified       bool // whether the current unclear reply has already been nudged
-	contextWarned   bool // whether the 80% context warning has already been emitted
-	contextCeilSent bool // whether the 100% context ceiling event has already been emitted
+	// FreeHand, when enabled, appends a compact per-turn resource meter at the
+	// tail of tool results so KV prefix caches remain completely untouched.
+	FreeHand *FreeHandMeter
+
+	// MMFoldAfter enables MM-ContextFold (arXiv:2609.23121): visual turns older
+	// than MMFoldAfter completed assistant turns are folded into compact
+	// deterministic markers in the active prompt view while Agent.History keeps
+	// the original media://sha256:... handles intact. Zero disables folding.
+	MMFoldAfter int
+
+	// ToolFold, when enabled, deterministically folds verbose tool outputs
+	// using adaptive head+tail+critical-signal preservation while indexing the
+	// verbatim output in ToolFold.Store for lossless expand_ref retrieval.
+	ToolFold *ToolFoldOptions
+
+	// PreTriage optionally carries the CPU-ARC-inspired local pre-triage
+	// routing decision for session telemetry and cost estimation.
+	PreTriage *PreTriageDecision
+
+	clarified         bool // whether the current unclear reply has already been nudged
+	contextWarned     bool // whether the 80% context warning has already been emitted
+	softCompactSent   bool // whether the soft-compact advisory event has already been emitted
+	contextCeilSent   bool // whether the 100% context ceiling event has already been emitted
+	toolFoldStats     ToolFoldStats
+	mmFoldParts       int
+	mmFoldTokensSaved int
 }
 
 // TokensUsed is the four usage counts of every assistant turn so far,
@@ -104,7 +133,7 @@ func (a *Agent) TokensUsed() int {
 	n := 0
 	for _, m := range a.History {
 		if m.Role == "assistant" {
-			for _, c := range []int{m.Usage.Fresh, m.Usage.Out, m.Usage.CacheRead, m.Usage.CacheWrite} {
+			for _, c := range []int{m.Usage.Fresh, m.Usage.Out, m.Usage.CacheRead, m.Usage.CacheWrite, m.Usage.Thoughts} {
 				n = satAdd(n, c)
 			}
 		}
@@ -144,7 +173,34 @@ func (a *Agent) report(state string) {
 	}
 }
 
+func (a *Agent) maybeSoftCompactAdvisory() {
+	if a.SoftCompactTokens <= 0 || a.softCompactSent {
+		return
+	}
+	ctx := a.ContextTokens()
+	if ctx < a.SoftCompactTokens {
+		return
+	}
+	a.softCompactSent = true
+	pct := 0
+	if a.ContextCeiling > 0 {
+		pct = (ctx * 100) / a.ContextCeiling
+	}
+	if a.OnContextEvent != nil {
+		a.OnContextEvent(ContextEvent{
+			Event:       "soft_compact_advisory",
+			Tokens:      ctx,
+			Ceiling:     a.ContextCeiling,
+			SoftCompact: a.SoftCompactTokens,
+			Percent:     pct,
+			Action:      "advisory",
+		})
+	}
+	a.report("context:soft_compact")
+}
+
 func (a *Agent) maybeWarnContext() {
+	a.maybeSoftCompactAdvisory()
 	if a.ContextCeiling <= 0 || a.contextWarned {
 		return
 	}
@@ -203,15 +259,57 @@ func (a *Agent) checkContextCeiling(allowFinish bool) error {
 	return &ContextCeilingError{Tokens: ctx, Ceiling: a.ContextCeiling, Handoff: handoff}
 }
 
+// modelPreservesHistoryPrefix reports whether m maintains an incremental
+// stateful session (such as AgyModel) whose prefix matching breaks if past
+// turns in history are rewritten in place by FoldVisualHistory.
+func modelPreservesHistoryPrefix(m Model) bool {
+	type prefixPreserver interface{ PreservesHistoryPrefix() bool }
+	for m != nil {
+		if p, ok := m.(prefixPreserver); ok && p.PreservesHistoryPrefix() {
+			return true
+		}
+		switch w := m.(type) {
+		case redactingModel:
+			m = w.Model
+		case *PrivateFallbackModel:
+			m = w.Primary
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 // Run drives the loop: ask the model, run any requested tools THROUGH THE WARDEN,
 // feed results back, until the model finishes with plain text or the turn budget
 // runs out. A denied call comes back as a tool result the model can see and adapt
 // to — fail-closed, but not silent.
 func (a *Agent) Run(task string) (string, error) {
-	a.History = append(append([]Message{}, a.SeedHistory...), Message{Role: "user", Text: task})
+	return a.RunWithParts(task, nil)
+}
+
+// RunWithParts runs the agent loop with optional multimodal ContentParts
+// attached to the initial user turn while preserving Message.Text compatibility.
+func (a *Agent) RunWithParts(task string, parts []ContentPart) (string, error) {
+	a.History = append(append([]Message{}, a.SeedHistory...), Message{Role: "user", Text: task, Parts: parts})
+	if a.FreeHand != nil && a.FreeHand.Enabled && a.FreeHand.StartTime.IsZero() {
+		nowFn := a.FreeHand.Now
+		if nowFn == nil {
+			nowFn = time.Now
+		}
+		a.FreeHand.StartTime = nowFn()
+	}
 	a.report("running")
 	if a.SessionObserver != nil {
-		a.SessionObserver.OnPrompt(task)
+		loggedTask := task
+		if cites := formatAttachmentHandles(parts); cites != "" {
+			if strings.TrimSpace(loggedTask) == "" {
+				loggedTask = cites
+			} else {
+				loggedTask = loggedTask + "\n" + cites
+			}
+		}
+		a.SessionObserver.OnPrompt(loggedTask)
 	}
 	for turn := 0; turn < a.MaxTurns; turn++ {
 		if a.CapTokens {
@@ -223,12 +321,23 @@ func (a *Agent) Run(task string) (string, error) {
 		if err := a.checkContextCeiling(false); err != nil {
 			return "", err
 		}
-		msg, err := a.Model.Next(a.History)
+		activeHistory := a.History
+		if a.MMFoldAfter > 0 && !modelPreservesHistoryPrefix(a.Model) {
+			var mmStats ContextFoldStats
+			activeHistory, mmStats = FoldVisualHistory(a.History, a.MMFoldAfter)
+			if mmStats.FoldedParts > a.mmFoldParts {
+				a.mmFoldParts = mmStats.FoldedParts
+			}
+			if saved := mmStats.EstimatedTokensBefore - mmStats.EstimatedTokensAfter; saved > a.mmFoldTokensSaved {
+				a.mmFoldTokensSaved = saved
+			}
+		}
+		msg, err := a.Model.Next(activeHistory)
 		if err != nil {
 			a.report("failed")
 			return "", err
 		}
-		if u := msg.Usage; u.Fresh < 0 || u.Out < 0 || u.CacheRead < 0 || u.CacheWrite < 0 {
+		if u := msg.Usage; u.Fresh < 0 || u.Out < 0 || u.CacheRead < 0 || u.CacheWrite < 0 || u.Thoughts < 0 {
 			a.report("failed")
 			return "", errors.New("the model reported a negative token count")
 		}
@@ -277,13 +386,28 @@ func (a *Agent) Run(task string) (string, error) {
 			}
 		}
 		a.clarified = false // a real call arrived; the next unclear reply earns a fresh nudge
-		for _, call := range msg.Calls {
+		for i, call := range msg.Calls {
 			a.report("tool:" + call.Name)
 			res := a.Exec.Execute(call)
 			if !res.Allowed {
 				a.report("blocked")
 			}
-			a.History = append(a.History, Message{Role: "tool", Text: resultText(res)})
+			outText := resultText(res)
+			if a.ToolFold != nil && a.ToolFold.Enabled && call.Name != ExpandRefToolName && res.Allowed {
+				folded, _, fStat := FoldToolOutput(call.Name, outText, turn+1, a.ContextTokens(), *a.ToolFold)
+				outText = folded
+				a.toolFoldStats.Add(fStat)
+			}
+			if a.FreeHand != nil && a.FreeHand.Enabled && i == len(msg.Calls)-1 {
+				if meter := a.FreeHand.FormatTail(turn+1, a.MaxTurns, a.ContextTokens(), a.TokensUsed()); meter != "" {
+					if outText == "" {
+						outText = meter
+					} else {
+						outText = outText + "\n\n" + meter
+					}
+				}
+			}
+			a.History = append(a.History, Message{Role: "tool", Text: outText, Parts: res.Parts})
 		}
 		if a.Help != nil && a.Help.Called {
 			a.report("done")
@@ -297,7 +421,7 @@ func (a *Agent) Run(task string) (string, error) {
 // attemptFences mark an intent to call a tool. If one survived into what would
 // otherwise be a final answer, the model tried and botched the call — so nudge.
 // ```json is excluded: a genuine answer may legitimately quote a JSON block.
-var attemptFences = []string{"```sprig-tool", "```tool"}
+var attemptFences = []string{"```sprig-tool", "```tool", "<tool_call", "<invoke:", "<invoke ", "<antml:invoke", "<function_calls>"}
 
 // needsClarification reports whether a no-call reply is too unclear to accept as
 // a final answer: empty, or a botched tool call that parsing could not recover.

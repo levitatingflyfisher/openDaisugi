@@ -184,20 +184,20 @@ func VerifyScript(ctx context.Context, o Options, c *Candidate, calls []*line, a
 			return err
 		}
 	}
-	var bodies [][]byte
-	for _, l := range calls {
-		bodies = append(bodies, l.Request)
-	}
-	keep := sharedTokens(bodies)
 	c.Variants = &SetScore{}
-	for _, l := range held {
-		vb, want, ok := makeVariant(l.Request, l.answer(), keep)
-		if !ok {
-			c.VariantsUnbuilt++
-			continue
-		}
-		if err := runOne(vb, want, c.Variants); err != nil {
+	var why string
+	if c.Sample.Rate() >= ScriptBar {
+		// Only a script that passes the stored calls costs the group's own
+		// model the labels of its variants.
+		vs, w, err := labelVariants(ctx, o, c, calls, held)
+		if err != nil {
 			return err
+		}
+		why = w
+		for _, v := range vs {
+			if err := runOne(v.body, v.want, c.Variants); err != nil {
+				return err
+			}
 		}
 	}
 	cost := &Cost{
@@ -217,6 +217,8 @@ func VerifyScript(ctx context.Context, o Options, c *Candidate, calls []*line, a
 	switch {
 	case c.Sample.Rate() < ScriptBar:
 		c.Why = fmt.Sprintf("script on stored calls: %d of %d passed, under the 100%% script bar", c.Sample.Passed, c.Sample.Calls)
+	case why != "":
+		c.Why = why
 	case c.Variants.Calls < MinVariants:
 		c.Why = fmt.Sprintf("only %d variants could be made, under %d", c.Variants.Calls, MinVariants)
 	case c.Variants.Rate() < ScriptBar:

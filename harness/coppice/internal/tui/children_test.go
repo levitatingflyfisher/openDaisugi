@@ -3,7 +3,6 @@ package tui
 import (
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/opendaisugi/coppice/internal/attach"
 	"github.com/opendaisugi/coppice/internal/tiles"
@@ -27,57 +26,32 @@ func TestAChildRowSitsUnderItsParent(t *testing.T) {
 	if all[0].ID != "w1:p1" || all[1].Parent != "w1:p1" || all[1].Label != "Explore" || all[2].ID != "w1:p2" {
 		t.Fatalf("order = %+v", all)
 	}
-	lines := Render(m, 80, 12)
+	lines := Render(m, 120, 14)
 	parentAt, childAt := -1, -1
 	for i, l := range lines {
 		plain := stripSGR(l)
-		if strings.Contains(plain, "floor  claude") {
+		left, _, hasDiv := strings.Cut(plain, "│")
+		if !hasDiv {
+			continue
+		}
+		if strings.Contains(left, "floor") && parentAt < 0 {
 			parentAt = i
 		}
-		if strings.Contains(plain, "Explore") {
+		if strings.Contains(left, "Explore") {
 			childAt = i
 		}
 	}
 	if parentAt < 0 || childAt != parentAt+1 {
-		t.Fatalf("child line %d, parent line %d: %q", childAt, parentAt, lines)
-	}
-	parent := stripSGR(lines[parentAt])
-	kid := stripSGR(lines[childAt])
-	col := func(line, word string) int { return utf8.RuneCountInString(line[:strings.Index(line, word)]) }
-	if col(kid, "Explore") != col(parent, "floor")+2 {
-		t.Fatalf("the child is not indented two spaces under the parent:\n%q\n%q", parent, kid)
+		t.Fatalf("child line %d, parent line %d", childAt, parentAt)
 	}
 }
 
-func TestEnterOnAChildIsANoOpThatSaysWhy(t *testing.T) {
-	m := &Model{Tiles: tiles.New(tiles.Focus, 1), Screens: map[string]*attach.Screen{}}
+func TestAClickOnAChildDoesNotFocusChildAsActiveConversation(t *testing.T) {
+	m := &Model{Tiles: tiles.New(tiles.One, 1), Screens: map[string]*attach.Screen{}}
 	m.Apply(listWithChild(), 12)
-	m.Cursor = m.indexOf(childID("w1:p1", "a1"), 0)
-	f := testFloor(m, 140)
-	for _, b := range []byte{'\r', ' ', 0x17} {
-		if _, err := f.handle(key{kind: keyByte, b: b}); err != nil {
-			t.Fatal(err)
-		}
-		if m.Message != ChildMessage {
-			t.Fatalf("key %q: message %q, want %q", b, m.Message, ChildMessage)
-		}
-		if m.Typing != "" || m.Confirm != "" || m.Peek != nil {
-			t.Fatalf("key %q acted on a child: typing %q confirm %q peek %v", b, m.Typing, m.Confirm, m.Peek)
-		}
-		for _, id := range m.Tiles.Slots {
-			if id != "" {
-				t.Fatalf("key %q put a child in a tile: %v", b, m.Tiles.Slots)
-			}
-		}
-		m.Message = ""
-	}
-}
-
-func TestAClickOnAChildFillsNoTile(t *testing.T) {
-	m := &Model{Tiles: tiles.New(tiles.Focus, 1), Screens: map[string]*attach.Screen{}}
-	m.Apply(listWithChild(), 12)
-	f := testFloor(m, 140)
-	Render(m, 140, 20)
+	m.SelectConversation("w1:p1")
+	f := testFloor(m, 120)
+	Render(m, 120, 20)
 	y := 0
 	for i, r := range m.RowAt {
 		if r == m.indexOf(childID("w1:p1", "a1"), 0) {
@@ -90,13 +64,8 @@ func TestAClickOnAChildFillsNoTile(t *testing.T) {
 	if err := f.click(Click{Button: 0, X: 3, Y: y}); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range m.Tiles.Slots {
-		if id != "" {
-			t.Fatalf("a click put a child in a tile: %v", m.Tiles.Slots)
-		}
-	}
-	if m.Message != ChildMessage {
-		t.Fatalf("message %q", m.Message)
+	if m.ActiveID != "w1:p1" {
+		t.Fatalf("clicking a child changed active conversation to %q", m.ActiveID)
 	}
 }
 
@@ -128,18 +97,5 @@ func TestChildrenCountForNothingAndNextNeedSkipsThem(t *testing.T) {
 		if strings.Contains(id, "/") {
 			t.Fatalf("rosterOrder holds a child: %v", m.rosterOrder())
 		}
-	}
-}
-
-func TestZoomOnAChildSaysWhy(t *testing.T) {
-	m := &Model{Tiles: tiles.New(tiles.Focus, 1), Screens: map[string]*attach.Screen{}}
-	m.Apply(listWithChild(), 12)
-	m.Cursor = m.indexOf(childID("w1:p1", "a1"), 0)
-	f := testFloor(m, 80)
-	if err := f.runPrompt("zoom"); err != nil {
-		t.Fatal(err)
-	}
-	if m.Message != ChildMessage {
-		t.Fatalf("message %q, want %q", m.Message, ChildMessage)
 	}
 }

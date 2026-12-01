@@ -56,7 +56,13 @@ echo done`
 		if !strings.Contains(out, "agent-OK hi") || !strings.Contains(out, "done") {
 			t.Errorf("sandbox=%v: the granted socket did not answer:\n%s", sandbox, out)
 		}
-		for _, bad := range []string{"other-OK", "PLAN-READ", "PLAN-WRITTEN", "LISTED"} {
+		bads := []string{"PLAN-READ", "PLAN-WRITTEN", "LISTED"}
+		// Landlock alone blocks unix-socket connects only from ABI 9; in the
+		// sandbox bwrap mounts only agent.sock so other.sock is absent at any ABI.
+		if sandbox || !h.weakIPC {
+			bads = append([]string{"other-OK"}, bads...)
+		}
+		for _, bad := range bads {
 			if strings.Contains(out, bad) {
 				t.Errorf("sandbox=%v: %s\n%s", sandbox, bad, out)
 			}

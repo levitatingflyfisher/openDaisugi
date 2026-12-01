@@ -15,7 +15,7 @@ import (
 // where it raises there.
 
 // stateParts is warden_state_rule.STATE_PARTS.
-var stateParts = []string{"warden", "router", "journal", "tree", "router", "weave", "envelope_cache.db"}
+var stateParts = []string{"warden", "router", "journal", "tree", "weave", "envelope_cache.db"}
 
 // readOnlyHeads is warden_state_rule.READ_ONLY.
 var readOnlyHeads = set(":", "[", "b2sum", "basename", "cat", "cd", "cmp", "comm", "cut", "df", "diff",
@@ -30,8 +30,22 @@ var findActions = set("-delete", "-exec", "-execdir", "-fls", "-fprint", "-fprin
 const stateBoundary = "/ \t\n\r'\"`;&|()<>:,"
 
 // wardenStateRefusal is warden_state_rule.refusal.
-func wardenStateRefusal(dir string) string {
+func (r *runner) wardenStateRefusal(dir string) string {
+	if nd, ok := r.narrowDir(); ok && dir == nd {
+		return "the persona's warden envelope is under " + dir + "; only the operator writes there."
+	}
 	return "the warden's own state is under " + dir + "; only the operator writes there."
+}
+
+// narrowDir is warden_state_rule.NARROW_DIR: the persona folder of this
+// call's --narrow envelope, as written. It is protected as the warden's own
+// state is: a run must not rewrite, move or delete the envelope that
+// narrows it.
+func (r *runner) narrowDir() (string, bool) {
+	if r.narrow == nil {
+		return "", false
+	}
+	return normpath(r.expanduser(pathParent(*r.narrow))), true
 }
 
 // stateEntry is one protected path as written and its spellings.
@@ -73,6 +87,9 @@ func (r *runner) protectedDirs() []string {
 			out = appendNew(out, d+"/"+part)
 		}
 	}
+	if nd, ok := r.narrowDir(); ok {
+		out = appendNew(out, nd)
+	}
 	return out
 }
 
@@ -83,6 +100,9 @@ func (r *runner) stateNamedRoots() []string {
 	warden := normpath(r.expanduser(r.root))
 	if basename(warden) != "warden" {
 		out = appendNew(out, warden)
+	}
+	if nd, ok := r.narrowDir(); ok {
+		out = appendNew(out, nd)
 	}
 	return out
 }
@@ -194,7 +214,7 @@ func (r *runner) stateNames(command, cwd string, forms []string) bool {
 // wardenStateRefusalFor is warden_state_rule.refusal_for: the refusal,
 // with the ./ fix named when a plain-name cd caused it.
 func (r *runner) wardenStateRefusalFor(dir, cwd string, rec *record) string {
-	return r.plainCdRefusal(wardenStateRefusal(dir), cwd, rec, func(command, cwd string) bool {
+	return r.plainCdRefusal(r.wardenStateRefusal(dir), cwd, rec, func(command, cwd string) bool {
 		defer r.enter()()
 		r.statePlain = true
 		defer func() { r.statePlain = false }()

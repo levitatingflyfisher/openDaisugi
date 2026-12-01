@@ -302,7 +302,13 @@ def run(case: dict[str, Any], cmd: list[str], work: Path) -> dict[str, Any]:
         seen.setdefault(m.group(2), "{ID" + str(len(seen) + 1) + "}")
         return m.group(1) + seen[m.group(2)] + m.group(3)
 
-    res["tree"] = json.loads(_TREE_ID.sub(tree_id, json.dumps(res["tree"])))
+    from opendaisugi.userhome import user_home
+
+    tree_text = _TREE_ID.sub(tree_id, json.dumps(res["tree"]))
+    uh = user_home()
+    if uh and uh != "/":
+        tree_text = tree_text.replace(json.dumps(uh)[1:-1], "{USERHOME}")
+    res["tree"] = json.loads(tree_text)
     if "scrape" in case:
         text = json.dumps(_SCRAPES)
         text = text.replace(json.dumps(str(work / "home"))[1:-1], "{HOME}")

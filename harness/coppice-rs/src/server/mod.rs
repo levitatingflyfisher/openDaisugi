@@ -22,7 +22,11 @@ use crate::state;
 use crate::sys;
 
 mod agents;
+mod allotment;
 mod askline;
+mod prompthold;
+mod timers;
+mod warden_proposals;
 pub mod ask;
 mod attach;
 mod children;
@@ -338,6 +342,8 @@ pub struct Server {
     tick_stop: Arc<crate::pane::Flag>,
     /// The prompt queues and the trust answers.
     prompt: Mutex<ready::PromptState>,
+    /// Typing verbs held while a pane is at a permission prompt.
+    prompt_hold: Mutex<prompthold::HoldFields>,
     /// The asks read from transcripts, by path.
     pub(super) ask_lines: Mutex<std::collections::HashMap<String, (i64, i64, String)>>,
     /// The asks held for a steward and the input marks.
@@ -406,6 +412,10 @@ pub struct Server {
     /// Empty (a test's server): only the warden beside the data dir. Set once
     /// at start by `set_hook_home`.
     hook_home: Mutex<PathBuf>,
+    /// The GPU allotment ledger driver.
+    allot: Mutex<allotment::AllotDriver>,
+    /// Floor timers.
+    timers: Mutex<timers::TimerState>,
 }
 
 impl Server {
@@ -453,6 +463,7 @@ impl Server {
             detect_set: RwLock::new(None),
             tick_stop: Arc::new(crate::pane::Flag::default()),
             prompt: Mutex::new(ready::PromptState::default()),
+            prompt_hold: Mutex::new(prompthold::HoldFields::default()),
             ask_lines: Mutex::new(Default::default()),
             holds: Mutex::new(escalate::HoldState::default()),
             hermes_line: Mutex::new(HashMap::new()),
@@ -481,6 +492,8 @@ impl Server {
             fence_mode: Mutex::new(String::new()),
             landlock_override: Mutex::new(None),
             hook_home: Mutex::new(PathBuf::new()),
+            allot: Mutex::new(allotment::AllotDriver::new()),
+            timers: Mutex::new(timers::TimerState::default()),
         });
         if !s.cfg.steward.problem.is_empty() {
             s.note(&s.cfg.steward.problem, "");
@@ -503,6 +516,9 @@ impl Server {
         voice::register(&s);
         speech::register(&s);
         machines::register(&s);
+        s.register_allotment_commands();
+        s.register_timer_commands();
+        s.register_warden_proposal_commands();
         s
     }
 
@@ -954,6 +970,7 @@ impl Server {
         // before the lock is released.
         // A layout change still waiting out its settle time is written now.
         self.flush_layout();
+        self.allot_close();
         self.shut_data();
         self.release_start_lock();
         let mut g = self.close_done.lock().unwrap_or_else(|e| e.into_inner());

@@ -572,7 +572,7 @@ func (e errSessionNotFound) Error() string {
 //     would hide a lost history from a client that has no way to tell
 //     (SessionID() reports the same id either way), which is worse than an
 //     honest, permanent refusal until the operator starts a new pane.
-func (p *proc) turnArgv(task string) ([]string, error) {
+func (p *proc) turnArgv(task string, attachments ...string) ([]string, error) {
 	p.mu.Lock()
 	sessionID := p.sessionID
 	established := p.sessionEstablished
@@ -599,6 +599,15 @@ func (p *proc) turnArgv(task string) ([]string, error) {
 	if model != "" {
 		base = append(base, "--model", model)
 	}
+	// Only media handles reach sprig. sprig also takes a file path and reads
+	// it itself, outside its warden; that form stays for an operator typing
+	// sprig at a shell, never for a turn coppice starts.
+	for _, att := range attachments {
+		if !pane.IsMediaHandle(att) {
+			return nil, fmt.Errorf("attachment %q is not a media handle", att)
+		}
+		base = append(base, "--attach", att)
+	}
 	argv := insertAfterSessionDir(base, flag, sessionID)
 	return append(argv, "--", task), nil
 }
@@ -614,11 +623,17 @@ func (p *proc) SetModel(name string) {
 // refuses outright, via beginTurn, if a turn is already running or the pane
 // has stopped - never queueing, never overlapping two turns.
 func (p *proc) Prompt(text string) error {
+	return p.PromptWithAttachments(text, nil)
+}
+
+// PromptWithAttachments starts one turn forwarding validated media handles via
+// repeatable --attach flags to sprig (pane.AttachmentPrompter).
+func (p *proc) PromptWithAttachments(text string, attachments []string) error {
 	if err := p.beginTurn(); err != nil {
 		return err
 	}
 
-	argv, err := p.turnArgv(text)
+	argv, err := p.turnArgv(text, attachments...)
 	if err != nil {
 		// A resume-started pane whose session file is missing: refuse
 		// outright, never spawn, never mint a fresh session under the id

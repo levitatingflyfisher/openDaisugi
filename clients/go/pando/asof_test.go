@@ -38,13 +38,13 @@ func asOfStore(t *testing.T) (string, int64) {
 	for k := 1; k <= 5; k++ {
 		at(time.Duration(k*10-60)*time.Minute, KindWork, fmt.Sprintf("filler before %d about the garden beds", k))
 	}
-	ask := at(0, KindWork, "kura asks may I claim the card at 03:00")
+	ask := at(0, KindWork, "keeper asks may I claim the card at 03:00")
 	at(5*time.Minute, KindSteward, "zanzibar decision: no card claim from 02:00 to 06:00")
 	for k := 1; k <= 5; k++ {
 		at(time.Duration(5+k)*time.Minute, KindWork, fmt.Sprintf("filler after %d about the zanzibar ruling", k))
 	}
 	put := func(d time.Duration, text string) {
-		b, err := EnsureBranch(dir, "trellis", newClock().now)
+		b, err := EnsureBranch(dir, "payments", newClock().now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -57,8 +57,8 @@ func asOfStore(t *testing.T) (string, int64) {
 			t.Fatal(err)
 		}
 	}
-	put(-30*time.Minute, "trellis branch line before: the epub parser")
-	put(7*time.Minute, "trellis branch line after: zanzibar shelf")
+	put(-30*time.Minute, "payments branch line before: the epub parser")
+	put(7*time.Minute, "payments branch line after: zanzibar shelf")
 	return dir, ask
 }
 
@@ -101,7 +101,7 @@ func TestAsOfViewShowsNothingLoggedAtOrAfterItsTime(t *testing.T) {
 	}
 	// The cut line 0+8 gives way to the built nodes below it that are
 	// wholly before AsOf: the view keeps its summaries.
-	for _, want := range []string{"\n0+4|", "\n4+2|", "backup disk", "filler before 5", "trellis branch line before",
+	for _, want := range []string{"\n0+4|", "\n4+2|", "backup disk", "filler before 5", "payments branch line before",
 		"2026-11-18T10:00:00Z"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("the as-of view lacks %q:\n%s", want, v)

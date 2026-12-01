@@ -34,8 +34,10 @@ Per kind:
   mapping names (item stem to reasons), else for every item. Then the
   script runs once more.
 - llm: ``prompt`` (a file), ``schema`` (a JSON Schema file), one output, an
-  optional ``model``, ``tools`` and ``captured`` (true when the inputs come
-  from captured sessions, so only a local model may read them).
+  optional ``model`` or ``profiles`` (agent profiles from config.yaml,
+  tried in order: see ``opendaisugi.job.profiles``), ``tools`` and
+  ``captured`` (true when the inputs come from captured sessions, so only
+  a local model may read them).
 - human: ``question`` and the one output the run waits for.
 
 Any step may have ``foreach`` (a glob: the step runs once per matching file
@@ -91,7 +93,7 @@ COMMON_KEYS = (
 )
 KIND_KEYS = {
     "script": ("run", "dry_run", "network"),
-    "llm": ("prompt", "schema", "model", "tools", "captured"),
+    "llm": ("prompt", "schema", "model", "profiles", "tools", "captured"),
     "human": ("question",),
 }
 
@@ -124,6 +126,7 @@ class Step:
     prompt: str = ""
     schema: str = ""
     model: str = ""
+    profiles: list[str] = field(default_factory=list)
     tools: list[str] = field(default_factory=list)
     captured: bool = False
     # human
@@ -272,7 +275,7 @@ def _read_step(item: Any, n: int, seen: set[str]) -> tuple[Step | None, list[str
         if key not in allowed:
             out.append(f"{sid}: unknown key `{key}`")
     step = Step(id=sid, kind=kind)
-    for key in ("depends_on", "inputs", "outputs", "days", "tools"):
+    for key in ("depends_on", "inputs", "outputs", "days", "tools", "profiles"):
         if key not in item:
             continue
         got = _str_list(item[key])
@@ -315,6 +318,16 @@ def _read_step(item: Any, n: int, seen: set[str]) -> tuple[Step | None, list[str
         for key in ("prompt", "schema"):
             if not getattr(step, key):
                 out.append(f"{sid}: an llm step needs `{key}`")
+        if "profiles" in item and not step.profiles and _str_list(item["profiles"]) is not None:
+            out.append(f"{sid}: `profiles` names no profile")
+        if step.model and step.profiles:
+            out.append(f"{sid}: name a `model` or `profiles`, not both")
+        if step.profiles:
+            from opendaisugi.job.profiles import profile_list
+
+            bad = profile_list(step.profiles)
+            if bad:
+                out.append(f"{sid}: {bad}")
     if kind == "human" and not step.question:
         out.append(f"{sid}: a human step needs `question`")
     if kind in ("llm", "human") and len(step.outputs) != 1:

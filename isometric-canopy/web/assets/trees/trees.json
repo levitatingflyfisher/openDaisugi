@@ -1,0 +1,65 @@
+{
+  "version": "1.1",
+  "trees": {
+    "tree_red_maple": {
+      "width": 384,
+      "height": 384,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.895,
+      "treeWidthPx": 331,
+      "treeHeightPx": 323,
+      "relativePath": "assets/trees/tree_red_maple.webp",
+      "pngFallback": "assets/trees/tree_red_maple.png",
+      "sizeKb": 52.4,
+      "pngSizeKb": 178.4
+    },
+    "tree_stone_pine": {
+      "width": 384,
+      "height": 384,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.895,
+      "treeWidthPx": 327,
+      "treeHeightPx": 301,
+      "relativePath": "assets/trees/tree_stone_pine.webp",
+      "pngFallback": "assets/trees/tree_stone_pine.png",
+      "sizeKb": 32.9,
+      "pngSizeKb": 127.6
+    },
+    "tree_courtyard_oak": {
+      "width": 384,
+      "height": 384,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.895,
+      "treeWidthPx": 338,
+      "treeHeightPx": 323,
+      "relativePath": "assets/trees/tree_courtyard_oak.webp",
+      "pngFallback": "assets/trees/tree_courtyard_oak.png",
+      "sizeKb": 52.1,
+      "pngSizeKb": 215.3
+    },
+    "tree_weeping_willow": {
+      "width": 384,
+      "height": 384,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.895,
+      "treeWidthPx": 318,
+      "treeHeightPx": 323,
+      "relativePath": "assets/trees/tree_weeping_willow.webp",
+      "pngFallback": "assets/trees/tree_weeping_willow.png",
+      "sizeKb": 62.9,
+      "pngSizeKb": 232.4
+    },
+    "tree_autumn_maple_gold": {
+      "width": 384,
+      "height": 384,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.895,
+      "treeWidthPx": 342,
+      "treeHeightPx": 317,
+      "relativePath": "assets/trees/tree_autumn_maple_gold.webp",
+      "pngFallback": "assets/trees/tree_autumn_maple_gold.png",
+      "sizeKb": 51.3,
+      "pngSizeKb": 170.8
+    }
+  }
+}

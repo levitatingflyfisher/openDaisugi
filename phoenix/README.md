@@ -8,7 +8,7 @@ Every pillar of the Daisugi family lives here as a self-contained BitterPhoenix 
 
 | Pillar | Seed Folder | Scope | Primary Oracle | Competing Ports |
 |---|---|---|---|---|
-| **1. daisugi-core** | [`phoenix/daisugi-core/`](daisugi-core/) | Z3 envelope verification, Warden fail-closed gate, OS fence, Allotment doors, Router, Garden/Pathways, Unified 5-tier `dagcompile` (`dag.v1`) | Python (`src/opendaisugi/`) | Go (`clients/go/`), Rust (`clients/rust/`) |
+| **1. daisugi-core** | [`phoenix/daisugi-core/`](daisugi-core/) | Z3 envelope verification, Warden fail-closed check, OS fence, Allotment doors, Router, Garden/Pathways, Unified 5-tier `dagcompile` (`dag.v1`) | Python (`src/opendaisugi/`) | Go (`clients/go/`), Rust (`clients/rust/`) |
 | **2. pando** | [`phoenix/pando/`](pando/) | Reversible binary summary tree, append-only `main/` + `tree/` JSONL, `view.json`, `mode: chat\|corpus`, `m.Line` bypass, `zoom`/`date`/`recall`, `flock`, subagent scopes, zero lens coupling | Go (`clients/go/pando/`) | Rust (`clients/rust/pando/`), Python read-only (`src/opendaisugi/pando/`) |
 | **3. coppice** | [`phoenix/coppice/`](coppice/) | Operator console, pane roster with honest `unknown` provenance law, Warden approval queue, Action-DAG Studio `dag.v1` round-trip, strict CSP zero-CDN law | Go (`harness/coppice/`) | Rust (`harness/coppice-rs/`), Offline Web Studio (`web-studio/`) |
 | **4. sprig** | [`phoenix/sprig/`](sprig/) | Minimal agent loop, tool-envelope wiring, `--pando-store none\|readonly-parent\|branch:<name>` scoping, self-summary output hook, provider-agnostic HTTP wires | Go (`harness/sprig/`) | Rust (`harness/sprig-rs/`) |

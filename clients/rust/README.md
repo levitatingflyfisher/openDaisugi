@@ -275,6 +275,17 @@ with more than one target was accepted where the oracle refuses it
 
 ## daisugi-warden: the tool-call warden in Rust
 
+**Do not guard an agent with this binary.** Rust is frozen, and its warden
+checks an older set of rules than Python and Go. On the 4,443 shared warden
+cases it allows 184 calls that Python denies, and denies 56 that Python
+allows. Most of its other records differ too, because it does not log which
+policy layers applied. The gaps are in lines one program hands to another,
+in what a line does to its environment, in awk scripts and in the policy
+files. Use the Go warden. This one is kept as a second reading of the rules
+it has. If an older package or tarball installed `daisugi-rs`, its hooks still
+run it: run `daisugi install` again with the Go `daisugi` (and no
+`DAISUGI_PORT`), and remove `daisugi-rs`.
+
 The second port of the warden hook, beside the Go one
 (`clients/go/README.md`, "daisugi-warden"). Every tool call an agent makes
 runs the warden; a cold `python -m opendaisugi.warden` costs about half a
@@ -298,9 +309,8 @@ jobs). Z3 and the C++ runtime are compiled for the baseline CPU, so the
 binaries run on any x86-64. They name no build path, and link libc, libm
 and `libgcc_s`, which Rust's unwinder needs on glibc (a static glibc build
 would need glibc's NSS modules at run time for the name lookup of an
-`llm_check` over https). `scripts/release.sh VERSION --rust` puts
-`daisugi` and `daisugi-warden` in a second tarball,
-`opendaisugi-rust-VERSION-linux-x86_64.tar.gz`.
+`llm_check` over https). These binaries are not installed, released or
+packaged (ruling RX-1): build them by hand as above.
 
 It reads the same flags (argparse's rules, help text and errors
 included), the same payload and the same warden root (envelopes, the
@@ -366,7 +376,8 @@ second; and `OPENDAISUGI_CONFORMANCE_RECORD`.
 
 ### Differential results and speed
 
-On 2026-09-25, rebased on master 25c38d19:
+These are the results from before the freeze. The note at the top of this
+section has the present ones. On 2026-09-25, rebased on master 25c38d19:
 
 - warden cases (1,288 then; 1,342 since): 1,288 native, 0 disagreements,
   0 stale against a live oracle. Rerun on 2026-09-27: 1,342 of 1,342

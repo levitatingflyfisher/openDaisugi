@@ -149,8 +149,8 @@ func (e *Env) pandoSummarizerIn(dataDir, profile string) (pando.Summarizer, erro
 			l := allotment.NewLeaser(e.allotmentClient(cfg, "pando"), allotment.Scavenger, fmt.Sprintf("pando-%d", os.Getpid()))
 			e.leasers = append(e.leasers, l)
 			client.Leaser = l
-			m.Gate = func(ctx context.Context) bool { return l.Gate(ctx, w.Model) }
-			m.Wait = func(ctx context.Context) bool { return l.WaitGate(ctx, w.Model) }
+			m.Admit = func(ctx context.Context) bool { return l.Admit(ctx, w.Model) }
+			m.Wait = func(ctx context.Context) bool { return l.WaitAdmit(ctx, w.Model) }
 			m.Release = func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
@@ -164,7 +164,16 @@ func (e *Env) pandoSummarizerIn(dataDir, profile string) (pando.Summarizer, erro
 		if err != nil {
 			var le *llm.Error
 			if errors.As(err, &le) {
-				return "", pando.CallUsage{}, &pando.CallError{Msg: le.Msg, Detail: le.Msg, Ran: true}
+				kind := pando.ErrKindUnknown
+				switch {
+				case pando.IsNotReady(le.Msg):
+					kind = pando.ErrKindNotReady
+				case pando.DefaultOutage(le.Msg):
+					kind = pando.ErrKindOutage
+				case pando.IsTransient(le.Msg):
+					kind = pando.ErrKindTransient
+				}
+				return "", pando.CallUsage{}, &pando.CallError{Msg: le.Msg, Detail: le.Msg, Ran: true, Kind: kind}
 			}
 			return "", pando.CallUsage{}, err
 		}
@@ -260,14 +269,19 @@ func (e *Env) claudeCall(ctx context.Context, model, system, prompt string, time
 	return strings.TrimSpace(out.String()), pando.CallUsage{}, nil
 }
 
-const pandoAgySettings = `{"disableAllHooks":true,"permissions":{"deny":["*"]}}`
-
 const pandoAgyMaxLineBytes = 16 << 20
 
+// agyHeld is pando.AgyHeld; a test of the turn itself clears it.
+var agyHeld = pando.AgyHeld
+
 // agyCall asks Antigravity CLI (`agy`) for one summary answer over its
-// stream-json wire in a private empty directory with hooks and tools locked
-// down. Any built-in tool event or denied action fails closed.
+// stream-json wire in a private empty directory with every action of its
+// own tools denied (pando.AgyArgs). The stream is read under
+// pando.AgyStream; any tool event or denied action fails closed.
 func (e *Env) agyCall(ctx context.Context, model, system, prompt string, timeout time.Duration) (string, pando.CallUsage, error) {
+	if agyHeld {
+		return "", pando.CallUsage{}, errors.New(pando.AgyHeldReason)
+	}
 	bin, err := lookPath("agy", e.env["PATH"])
 	if err != nil {
 		return "", pando.CallUsage{}, errors.New("tend needs agy on PATH for wire agy")
@@ -282,16 +296,7 @@ func (e *Env) agyCall(ctx context.Context, model, system, prompt string, timeout
 	}
 	cctx, cancel := context.WithTimeout(ctx, 2*timeout)
 	defer cancel()
-	args := []string{
-		"--mode", "plan",
-		"--disable-slash-commands",
-		"--settings=" + pandoAgySettings,
-		"--input-format", "stream-json",
-		"--output-format", "stream-json",
-	}
-	if model != "" {
-		args = append(args, "--model="+model)
-	}
+	args := pando.AgyArgs(model)
 	content := prompt
 	if strings.TrimSpace(system) != "" {
 		content = system + "\n\n" + prompt
@@ -364,15 +369,21 @@ func (e *Env) agyCall(ctx context.Context, model, system, prompt string, timeout
 
 func readPandoAgyStream(r io.Reader) (string, pando.CallUsage, error) {
 	br := bufio.NewReaderSize(r, 64<<10)
+	var stream pando.AgyStream
 	for {
 		line, rerr := readBoundedLine(br, pandoAgyMaxLineBytes)
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) > 0 {
+			kind, refusal, ok := stream.Check(trimmed)
+			if !ok {
+				return "", pando.CallUsage{}, errors.New("agy stream-json gave invalid JSON")
+			}
+			if refusal != "" {
+				return "", pando.CallUsage{}, errors.New("agy emitted " + refusal)
+			}
 			var ev struct {
-				Event    string          `json:"event"`
-				StepType string          `json:"step_type"`
-				Error    json.RawMessage `json:"error"`
-				Result   *struct {
+				Error  json.RawMessage `json:"error"`
+				Result *struct {
 					Status         string `json:"status"`
 					Response       string `json:"response"`
 					Error          string `json:"error"`
@@ -387,16 +398,11 @@ func readPandoAgyStream(r io.Reader) (string, pando.CallUsage, error) {
 			if err := json.Unmarshal(trimmed, &ev); err != nil {
 				return "", pando.CallUsage{}, errors.New("agy stream-json gave invalid JSON")
 			}
-			switch ev.Event {
+			// pando.AgyStream passed the line: a quiet kind is read as
+			// nothing; error and result are read here.
+			switch kind {
 			case "error":
 				return "", pando.CallUsage{}, fmt.Errorf("agy stream error: %s", strings.TrimSpace(string(ev.Error)))
-			case "tool_call", "tool_use", "tool_result", "action", "denied_action":
-				return "", pando.CallUsage{}, fmt.Errorf("agy emitted disallowed event %q", ev.Event)
-			case "step_update":
-				st := strings.ToLower(ev.StepType)
-				if strings.Contains(st, "tool") || strings.Contains(st, "command") || strings.Contains(st, "action") {
-					return "", pando.CallUsage{}, fmt.Errorf("agy emitted disallowed step_type %q", ev.StepType)
-				}
 			case "result":
 				if ev.Result == nil {
 					return "", pando.CallUsage{}, errors.New("agy stream-json result event held no result")

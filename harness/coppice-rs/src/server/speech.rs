@@ -217,14 +217,47 @@ fn last_line(text: &str, err: &str) -> String {
     line[..end].to_string()
 }
 
+/// Checks that `bin` resolves safely (matching Go's `daisugiBin()`).
+fn daisugi_bin_checked() -> String {
+    let raw = std::env::var("COPPICE_DAISUGI_BIN")
+        .ok()
+        .filter(|b| !b.is_empty());
+    let candidate = match raw {
+        Some(b) => b,
+        None => match crate::pane::look_path("daisugi") {
+            Some(p) => p,
+            None => {
+                return "/nonexistent/daisugi (exec: \"daisugi\": executable file not found in $PATH)".to_string();
+            }
+        },
+    };
+    match std::fs::canonicalize(&candidate) {
+        Ok(_) => candidate,
+        Err(e) => {
+            // Match Go's filepath.EvalSymlinks first-missing-component lstat error.
+            let mut cur = std::path::PathBuf::new();
+            let mut bad = std::path::PathBuf::from(&candidate);
+            for comp in std::path::Path::new(&candidate).components() {
+                cur.push(comp);
+                if std::fs::symlink_metadata(&cur).is_err() {
+                    bad = cur;
+                    break;
+                }
+            }
+            format!(
+                "/nonexistent/daisugi ({candidate}: lstat {}: {})",
+                bad.display(),
+                crate::sys::go_errno_text(&e)
+            )
+        }
+    }
+}
+
 /// The key of the operator profile `name`, from
 /// `daisugi agent-profiles bundle --fd 3`. The bytes live in this call
 /// only. Err is the line to say, with no key in it.
 fn bundle_key(steward_dir: &str, name: &str, host: &str) -> Result<Option<String>, String> {
-    let bin = std::env::var("COPPICE_DAISUGI_BIN")
-        .ok()
-        .filter(|b| !b.is_empty())
-        .unwrap_or_else(|| "daisugi".to_string());
+    let bin = daisugi_bin_checked();
     let dir = format!("{steward_dir}/compactor");
     {
         use std::os::unix::fs::DirBuilderExt;

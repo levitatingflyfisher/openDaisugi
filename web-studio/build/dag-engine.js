@@ -63,10 +63,10 @@ export const TIERS = {
     defaultLatencyMs: 45,
     compiledZeroCost: true,
   },
-  human_gate: {
-    id: 'human_gate',
-    label: 'Human Gate',
-    short: 'Human Gate',
+  human: {
+    id: 'human',
+    label: 'Human approval',
+    short: 'Human approval',
     kind: 'human',
     defaultCostUsd: 0,
     defaultTokens: 0,
@@ -347,7 +347,7 @@ export function addNodeToDag(dag, tierKey = 'frontier_llm') {
   const meta = TIERS[tierKey] || TIERS.frontier_llm;
   const next = cloneDag(dag);
   const basePrefix =
-    tierKey === 'human_gate'
+    tierKey === 'human'
       ? 'approve'
       : tierKey === 'cpu_arc_script'
         ? 'arc-step'
@@ -371,7 +371,7 @@ export function addNodeToDag(dag, tierKey = 'frontier_llm') {
       ? `def solve(params):\n    # Synthesized CPU-ARC pure-stdlib routine\n    return {"ok": True, "item": params.get("id")}`
       : tierKey === 'plain_script'
         ? `#!/usr/bin/env python3\n# Verified deterministic script under Z3 envelope\nimport json, sys\nprint(json.dumps({"status": "ok"}))`
-        : tierKey === 'human_gate'
+        : tierKey === 'human'
           ? 'Approve proceeding to the next stage?'
           : tierKey === 'pathway'
             ? 'pathway: signed://garden/standard-check@v1'
@@ -528,7 +528,7 @@ export function demoteNodeTier(dag, nodeId, reason = 'shadow-check miss bar exce
     return {
       ok: false,
       dag,
-      message: `'${node.label}' is already at Frontier LLM (or non-demotable gate)`,
+      message: `'${node.label}' is already at Frontier LLM (or a human approval, which cannot be demoted)`,
     };
   }
 
@@ -579,7 +579,7 @@ export function simulateMiss(dag, nodeId) {
     return {
       ok: false,
       dag,
-      message: `'${node.label}' is already at Frontier LLM or Human Gate (no compiled rule to demote)`,
+      message: `'${node.label}' is already at Frontier LLM or Human approval (no compiled rule to demote)`,
     };
   }
 
@@ -1019,7 +1019,7 @@ export const SAMPLE_DAGS = [
   {
     schema: 'dag.v1',
     name: 'daily-release-pipeline',
-    description: 'Daily Code-Review & Release Pipeline: deterministic lint + CPU-ARC header checks + LLM risk review + human tag gate.',
+    description: 'Daily Code-Review & Release Pipeline: deterministic lint + CPU-ARC header checks + LLM risk review + human tag approval.',
     envelope: {
       file_read: ['repo/**'],
       file_write: ['repo/dist/**', 'repo/CHANGELOG.md'],
@@ -1154,10 +1154,10 @@ export const SAMPLE_DAGS = [
         y: 290,
       },
       {
-        id: 'release-gate',
+        id: 'release-approval',
         label: 'Owner Release Sign-Off',
         kind: 'human',
-        tier: 'human_gate',
+        tier: 'human',
         depends_on: ['review-diff-risks', 'draft-changelog'],
         inputs: ['dist/risk_report.json', 'dist/notes.md'],
         outputs: ['dist/release_approved.json'],
@@ -1183,7 +1183,7 @@ export const SAMPLE_DAGS = [
         label: 'Build Verified Release Bundle',
         kind: 'script',
         tier: 'plain_script',
-        depends_on: ['release-gate'],
+        depends_on: ['release-approval'],
         inputs: ['dist/release_approved.json', 'dist/notes.md'],
         outputs: ['dist/release.tar.gz'],
         envelope_scope: {
@@ -1372,7 +1372,7 @@ export const SAMPLE_DAGS = [
   {
     schema: 'dag.v1',
     name: 'home-budget-audit',
-    description: 'Home-Budget Ingest & Audit DAG (Glean / hledger): parse CSV statements, classify merchants at $0 CPU-ARC, reconcile transfers, flag anomalies, and commit after owner sign-off.',
+    description: 'Home-Budget Ingest & Audit DAG (hledger): parse CSV statements, classify merchants at $0 CPU-ARC, reconcile transfers, flag anomalies, and commit after owner sign-off.',
     envelope: {
       file_read: ['budget/statements/**'],
       file_write: ['budget/staging/**', 'budget/2026.journal'],
@@ -1485,7 +1485,7 @@ export const SAMPLE_DAGS = [
         id: 'approve-ledger-commit',
         label: 'Approve Ledger Commit',
         kind: 'human',
-        tier: 'human_gate',
+        tier: 'human',
         depends_on: ['reconcile-transfers', 'detect-anomalies'],
         inputs: ['budget/staging/reconciled.json', 'budget/staging/anomalies.json'],
         outputs: ['budget/staging/approved.json'],

@@ -690,7 +690,7 @@ func (s *mcpServer) runByID(id, task string, env *pyjson.Object, dry bool) (any,
 	}
 	ws := ""
 	if !dry {
-		ws = recall.Workspace(pando.GateHome())
+		ws = recall.Workspace(pando.WardenHome())
 	}
 	typeOf := func(sid string) any {
 		if t, ok := types[sid]; ok {

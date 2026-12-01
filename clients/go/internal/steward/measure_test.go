@@ -26,7 +26,7 @@ func capsOf24K() Caps {
 	return DefaultCaps()
 }
 
-var measureLeads = []string{"rowan", "larch", "alder", "maple", "birch", "pine", "elm", "ash", "willow", "hazel",
+var measureLeads = []string{"worker", "larch", "alder", "maple", "birch", "pine", "elm", "ash", "willow", "hazel",
 	"spruce", "sumac"}
 
 var measureWords = strings.Fields(`epub build release review page site board drone allotment card memory warden
@@ -125,7 +125,7 @@ func TestMeasureTurnBytes(t *testing.T) {
 		if len(refs) > 0 {
 			heavy = fmt.Sprintf("did %s land? %s was refused; see board-9003, th-2 and %s", refs[0], refs[3], noteIDs[0])
 		}
-		for _, e := range []struct{ name, sender, body string }{{"simple", "newlead", simple}, {"id-heavy", "rowan", heavy}} {
+		for _, e := range []struct{ name, sender, body string }{{"simple", "newlead", simple}, {"id-heavy", "worker", heavy}} {
 			send(t, s, e.sender, e.body)
 			ev, _ := s.Claim()
 			threads, _ := s.Threads(true)
@@ -148,7 +148,7 @@ func TestMeasureTurnBytes(t *testing.T) {
 		var pool TurnScore
 		exactRecallTurns(t, c.caps, func(_ string, want []string, turn *Turn, _ error) {
 			if turn != nil {
-				pool.Add(ScoreTurn(turn.Section("ledger")+turn.Section("notes"), want, []string{"larch", "alder"}, "rowan"))
+				pool.Add(ScoreTurn(turn.Section("ledger")+turn.Section("notes"), want, []string{"larch", "alder"}, "worker"))
 			}
 		})
 		fmt.Printf("  the seven cases by ScoreTurn, pooled: P %.3f R %.3f F1 %.3f\n", pool.All.Precision, pool.All.Recall, pool.All.F1)

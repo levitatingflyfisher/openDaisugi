@@ -67,9 +67,9 @@ func TestALabelsOwnCapsWinOverTheDefault(t *testing.T) {
 	log := filepath.Join(dir, "log")
 	s.cfg.Memory = MemoryConfig{Scopes: true, RunBin: fakeScopeRun(t, log),
 		Pane:  pane.Caps{High: "4G", Max: "6G", SwapMax: "2G"},
-		Label: map[string]pane.Caps{"Rowan": {Max: "12G"}}}
+		Label: map[string]pane.Caps{"Cedar": {Max: "12G"}}}
 	result(t, roundTrip(t, s,
-		`{"id":"1","cmd":"pane.create","cwd":"`+dir+`","cmd_argv":["sh","-c","exec sleep 600"],"kind":"pty","label":"Rowan"}`)[0])
+		`{"id":"1","cmd":"pane.create","cwd":"`+dir+`","cmd_argv":["sh","-c","exec sleep 600"],"kind":"pty","label":"Cedar"}`)[0])
 	args := waitForFile(t, log)
 	// Only the cap the label names changes; the others keep the default.
 	for _, want := range []string{"MemoryHigh=4G", "MemoryMax=12G", "MemorySwapMax=2G"} {

@@ -53,6 +53,16 @@ func Dir(getenv func(string) string, home string, exists func(string) bool) stri
 	return dot
 }
 
+// StateDir is state_home(env, home): $XDG_STATE_HOME when usable, else
+// ~/.local/state.
+func StateDir(getenv func(string) string, home string) string {
+	h := clean(home)
+	if x := Usable(getenv("XDG_STATE_HOME"), h); x != "" {
+		return x
+	}
+	return join(join(h, ".local"), "state")
+}
+
 // CoppiceDir is the rule coppice uses for its data directory
 // (harness/coppice/internal/datahome). It never asks whether ~/.opendaisugi
 // exists, because `daisugi install` creates it and the same box

@@ -31,13 +31,6 @@ func SharedPromptTokens(bodies [][]byte) map[string]bool {
 	return sharedTokens(bodies)
 }
 
-// BuildVariant mutates changing tokens (numbers, UUIDs, hex IDs, quoted
-// strings) in body while preserving its template hash, and maps those
-// same token changes through want.
-func BuildVariant(body []byte, want allotment.Answer, keep map[string]bool) ([]byte, allotment.Answer, bool) {
-	return makeVariant(body, want, keep)
-}
-
 // BuilderScript is the parsed output of a provider-agnostic script
 // synthesis builder model.
 type BuilderScript struct {

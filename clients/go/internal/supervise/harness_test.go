@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"daisugi-verify/pando"
 )
 
 func writeFakeBin(t *testing.T, dir, name, body string) string {
@@ -75,9 +77,15 @@ func TestHarnessBuildArgsAllAdapters(t *testing.T) {
 			WardenMode:  WardenAudit,
 			WardenHooks: hooks,
 		})
-		wantAudit := []string{"--mode", "auto", "--output-format", "json", "--model", "gemini-2.5-pro", "--settings", hooks, "--print=hi"}
+		// No live test has shown agy run a warden hook from --settings
+		// (the security review, 1 Dec 2026), and agy exits on a settings key it does not
+		// know, so no hooks are passed and enforce refuses agy.
+		wantAudit := []string{"--mode", "auto", "--output-format", "json", "--model", "gemini-2.5-pro", "--print=hi"}
 		if !reflect.DeepEqual(argvAudit, wantAudit) {
 			t.Fatalf("agy audit argv = %q, want %q", argvAudit, wantAudit)
+		}
+		if a.Capabilities().WardenSettings {
+			t.Fatal("agy claims warden hook support that no live test has shown")
 		}
 	})
 
@@ -203,15 +211,75 @@ func TestResolveAutoHarnessPathPrecedence(t *testing.T) {
 		t.Fatalf("got (%q, %q, %v), want claude from first", name, bin, err)
 	}
 
-	// Same directory picks agy over claude.
-	writeFakeBin(t, first, "agy", "exit 0\n")
+	// Same directory picks claude over codex.
+	writeFakeBin(t, first, "codex", "exit 0\n")
 	name, bin, err = ResolveAutoHarness(first+string(os.PathListSeparator)+second, nil)
-	if err != nil || name != "agy" || bin != filepath.Join(first, "agy") {
-		t.Fatalf("got (%q, %q, %v), want agy from first", name, bin, err)
+	if err != nil || name != "claude" || bin != filepath.Join(first, "claude") {
+		t.Fatalf("got (%q, %q, %v), want claude from first", name, bin, err)
+	}
+}
+
+// allowAgy lets one test run the turn behind the hold, on its fake agy.
+func allowAgy(t *testing.T) {
+	t.Helper()
+	agyHeld = false
+	t.Cleanup(func() { agyHeld = pando.AgyHeld })
+}
+
+// agy is switched off as a harness: auto passes it, and its name, a custom
+// argv and a ready adapter are each refused with the reason. Nothing starts.
+func TestAgyIsHeldAsAHarness(t *testing.T) {
+	dir, later := t.TempDir(), t.TempDir()
+	started := filepath.Join(dir, "started")
+	fake := filepath.Join(dir, "agy")
+	writeFakeBin(t, dir, "agy", ": > '"+started+"'\n")
+	lookPath := func(name string) (string, error) {
+		if name == "agy" {
+			return fake, nil
+		}
+		return "", os.ErrNotExist
+	}
+	for _, path := range []string{dir, ""} {
+		for _, name := range []string{"auto", ""} {
+			if a, err := LookupHarness(name, nil, path, lookPath); err == nil {
+				t.Errorf("harness %q on PATH %q picked %s", name, path, a.Name())
+			}
+		}
+	}
+	writeFakeBin(t, later, "opencode", "exit 0\n")
+	if a, err := LookupHarness("auto", nil, dir+string(os.PathListSeparator)+later, lookPath); err != nil || a.Name() != "opencode" {
+		t.Errorf("auto: %v %v", a, err)
+	}
+	for name, argv := range map[string][]string{"agy": nil, "custom": {"agy", "{prompt}"}} {
+		if _, err := LookupHarness(name, argv, dir, lookPath); err == nil || err.Error() != pando.AgyHeldReason {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, argv := range map[string][]string{"agy": nil, "custom": {fake, "{prompt}"}} {
+		ad, err := NewHarnessAdapter(name, fake, argv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ad.Run(t.Context(), HarnessRequest{Prompt: "hi", TimeoutS: 5}); err == nil || !strings.Contains(err.Error(), pando.AgyHeldReason) {
+			t.Errorf("run %s: %v", name, err)
+		}
+	}
+	res, err := (&Agentic{Runtime: "agy", WardenMode: WardenOff, Self: "/opt/daisugi", TempDir: dir,
+		Environ: []string{"PATH=" + dir}, LookPath: lookPath}).Run(agenticStep(dir, []string{"Read"}, nil), 30, 4096)
+	if err != nil || res.RC != 1 || !strings.Contains(res.Stdout, pando.AgyHeldReason) {
+		t.Errorf("agentic step: %+v %v", res, err)
+	}
+	if _, err := os.Stat(started); !os.IsNotExist(err) {
+		t.Fatalf("agy was started: %v", err)
+	}
+	allowAgy(t)
+	if a, err := LookupHarness("agy", nil, dir, lookPath); err != nil || a.Name() != "agy" {
+		t.Errorf("without the hold: %v %v", a, err)
 	}
 }
 
 func TestAgenticTriStateWardenAndNonClaudeHarnesses(t *testing.T) {
+	allowAgy(t)
 	ws, tmp, binDir := t.TempDir(), t.TempDir(), t.TempDir()
 	env := agenticEnvelope(t, "env_p", []string{ws + "/**"}, false)
 
@@ -257,7 +325,8 @@ func TestAgenticTriStateWardenAndNonClaudeHarnesses(t *testing.T) {
 		t.Fatalf("agy off leaked --settings or --model:\n%s", rawAgyOff)
 	}
 
-	// 2. agy under WardenAudit: attaches --settings with --mode audit.
+	// 2. agy under WardenAudit: runs, with no --settings. No live test has
+	// shown agy run a warden hook (the security review, 1 Dec 2026).
 	aAudit := &Agentic{
 		Envelope:   env,
 		Runtime:    "agy",
@@ -272,11 +341,11 @@ func TestAgenticTriStateWardenAndNonClaudeHarnesses(t *testing.T) {
 		t.Fatalf("agy audit: res=%+v err=%v", res, err)
 	}
 	rawAgyAudit, _ := os.ReadFile(agyArgs)
-	if !strings.Contains(string(rawAgyAudit), "--settings") || !strings.Contains(string(rawAgyAudit), "--mode audit") {
-		t.Fatalf("agy audit missing audit hooks:\n%s", rawAgyAudit)
+	if strings.Contains(string(rawAgyAudit), "--settings") {
+		t.Fatalf("agy audit was given hooks it is not shown to run:\n%s", rawAgyAudit)
 	}
 
-	// 3. agy under WardenEnforce: attaches --settings with --mode enforce.
+	// 3. agy under WardenEnforce: fail-closed refusal, as codex.
 	aEnf := &Agentic{
 		Envelope:   env,
 		Runtime:    "agy",
@@ -287,12 +356,8 @@ func TestAgenticTriStateWardenAndNonClaudeHarnesses(t *testing.T) {
 		LookPath:   look,
 	}
 	res, err = aEnf.Run(agenticStep(ws, []string{"Read"}, nil), 30, 4096)
-	if err != nil || res.RC != 0 || res.Stdout != "agy-ok" {
-		t.Fatalf("agy enforce: res=%+v err=%v", res, err)
-	}
-	rawAgyEnf, _ := os.ReadFile(agyArgs)
-	if !strings.Contains(string(rawAgyEnf), "--settings") || !strings.Contains(string(rawAgyEnf), "--mode enforce") {
-		t.Fatalf("agy enforce missing enforce hooks:\n%s", rawAgyEnf)
+	if err != nil || res.RC != 1 || !strings.Contains(res.Stdout, "warden_mode=enforce") {
+		t.Fatalf("agy enforce should fail closed: res=%+v err=%v", res, err)
 	}
 
 	// 4. codex under WardenEnforce: fail-closed refusal (no hook support).

@@ -1,7 +1,6 @@
-//! The floor on a terminal: the roster of every pane, grouped by task or
-//! project, with live windows beside it on a wide screen, a peek on a
-//! narrow one, a prompt line, the mouse, and a hand-off to attach for one
-//! pane full screen.
+//! The Calm TUI: one active conversation viewport, an optional responsive
+//! 24-column conversation list sidebar, an inline approval card, a centered
+//! ctrl-k command/switcher palette, and opt-in raw terminal mode.
 
 pub mod act;
 pub mod chat;
@@ -10,6 +9,7 @@ pub mod firstrun;
 pub mod journal;
 pub mod keys;
 pub mod model;
+pub mod palette;
 pub mod prompt;
 pub mod rail;
 pub mod railtree;

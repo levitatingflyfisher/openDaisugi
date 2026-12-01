@@ -125,8 +125,8 @@ effects, safe to re-run. Purity where it helps replay; no functional-style dogma
 ## September 2026: grafts, the router and billed cost
 
 *Added 2026-09-26. Nothing in this section is built. It summarizes two designs,
-[design-grafts.md](../plans/2026-09-24-omarchy/design-grafts.md) and
-[design-router.md](../plans/2026-09-24-omarchy/design-router.md), and the research note
+design-grafts.md (archived plan) and
+design-router.md (archived plan), and the research note
 [grafts-inputs-2026-09-26.md](grafts-inputs-2026-09-26.md). Outside facts below come from that
 note. They were not fetched again for this section.*
 

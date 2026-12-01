@@ -215,6 +215,15 @@ func (e *Env) improveCalls(args []string) error {
 		Replayer: func(r callimprove.Rung) (callimprove.Replayer, error) {
 			return e.improveReplayer(bases[r.Profile], r.Model)
 		},
+		// The group's own model labels the held-out variants: its answer to
+		// each is the expected answer.
+		Oracle: func(model string) (callimprove.Replayer, error) {
+			p := oracleProfile(profiles, icfg.Ladder, model)
+			if p == nil {
+				return nil, fmt.Errorf("no openai-wire agent profile names the model %q", model)
+			}
+			return e.improveReplayer(p, model)
+		},
 	}
 	if mode == "script" || mode == "all" {
 		if builderName == "" {
@@ -303,6 +312,26 @@ func rungOf(profiles agentprof.Profiles, name string) (callimprove.Rung, *agentp
 		return r, p
 	}
 	return r, nil
+}
+
+// oracleProfile is the agent profile that reaches a group's own model:
+// the ladder rung that names it, else the first configured profile, by
+// name, on the openai wire with that model. nil when none does.
+func oracleProfile(profiles agentprof.Profiles, ladder []string, model string) *agentprof.Profile {
+	if model == "" {
+		return nil
+	}
+	names := append([]string{}, ladder...)
+	names = append(names, profiles.Names()...)
+	for _, name := range names {
+		if name == agentprof.Default {
+			continue
+		}
+		if r, p := rungOf(profiles, name); p != nil && r.Model == model {
+			return p
+		}
+	}
+	return nil
 }
 
 // baseOf is a profile's base URL, or its wire's default.

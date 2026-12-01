@@ -46,7 +46,7 @@ runner = CliRunner()
 @pytest.fixture(autouse=True)
 def _home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
-    # The gate and the view take the home from the password database.
+    # The transcript check and the view take the home from the password database.
     monkeypatch.setattr("opendaisugi.userhome._lookup", lambda: str(tmp_path))
 
 
@@ -279,7 +279,7 @@ def test_a_transcript_is_read_only_from_its_own_place(tmp_path, monkeypatch, whe
 
 
 def test_a_planted_home_gives_no_prompt(tmp_path, monkeypatch):
-    """The gate's home is the password database's, never $HOME (security
+    """The warden's home is the password database's, never $HOME (security
     distill-pointers Medium): a process that sets HOME cannot feed a tend
     planted prompts, nor cut a session at them."""
     planted = tmp_path / "planted"

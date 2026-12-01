@@ -59,7 +59,7 @@ func mcpTool(t *testing.T, home, name, args string) string {
 
 func noPrompt(t *testing.T, s string) {
 	t.Helper()
-	for _, w := range []string{"Glean", "budget", "family", "sheet"} {
+	for _, w := range []string{"Ledger", "budget", "family", "sheet"} {
 		if strings.Contains(s, w) {
 			t.Fatalf("%q in %s", w, s)
 		}

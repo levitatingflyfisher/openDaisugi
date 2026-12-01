@@ -11,52 +11,31 @@ import (
 	"github.com/opendaisugi/coppice/skills"
 )
 
-// Kind is what a prompt line is: a plumbing command the floor runs itself,
-// or talk meant for a steward.
-type Kind int
-
-const (
-	Plumbing Kind = iota
-	TalkLine
-)
-
-// Harnesses are the harness names a prompt line may open by name.
+// Harnesses are the harness names a slash command or palette action may open.
 var Harnesses = []string{"claude", "codex", "pi", "sprig", "opencode"}
 
-// Verbs are the plumbing verbs the prompt line answers to.
-var Verbs = []string{"list", "read", "close", "open", "swap", "rotate", "reset", "lock", "unlock", "layout", "tree", "zoom", "steward"}
-
-// StewardLabel is the label of the pane "steward <harness>" opens. The
-// server gives the steward it starts on the first talk the same label.
+// StewardLabel is the label of the pane started as an agent helper.
 const StewardLabel = "steward"
 
-// PromotionLine is the one line that makes a pane the steward. The pane
-// runs coppice skill steward, which prints the page the binary carries.
-// src/opendaisugi/floor/promote.py sends the same line.
+// PromotionLine is the line that promotes an agent pane with its skill page.
 const PromotionLine = skills.FloorLine
 
-// TaskPromotionLine is the line that makes a pane the steward of one
-// task. It hears the asks of that task's panes first.
+// TaskPromotionLine returns the promotion line for a task-scoped helper pane.
 func TaskPromotionLine(task string) string {
 	return "Run: coppice skill steward. Follow it. You are the steward of task " + task +
 		". Its panes' asks come to you first. Say ready."
 }
 
-// noStewardAnswer is what "steward" alone says on a floor with no steward.
-const noStewardAnswer = "no steward yet. Say a sentence and one starts, or type: steward claude"
-
-// Messages the layout words answer with.
+// Messages for opt-in layout commands.
 const (
-	lockedMessage      = "Layout is locked. Type unlock first."
-	swapNeedsMessage   = "swap needs two slot numbers, as in swap 1 2"
-	layoutNeedsMessage = "layout is all, focus, or one"
+	lockedMessage      = "Layout is locked. Run /unlock first."
+	swapNeedsMessage   = "swap needs two slot numbers, as in /swap 1 2"
+	layoutNeedsMessage = "layout is one, focus, or all"
 )
 
-// floorFile is the file under the data dir that keeps the layout and the
-// lock between runs.
+// floorFile is the file under the data dir that keeps the layout and the lock.
 const floorFile = "floor.json"
 
-// floorState is the shape of floor.json.
 type floorState struct {
 	Layout string `json:"layout"`
 	Locked bool   `json:"locked"`
@@ -71,32 +50,29 @@ func parseLayout(name string) (tiles.Layout, bool) {
 	return "", false
 }
 
-// readFloorState reads the layout and the lock from floor.json under
-// dataDir. A missing or unreadable file, or no data dir, is focus and
-// unlocked. An unknown layout name reads as focus and keeps the lock.
+// readFloorState reads the layout and lock from floor.json under dataDir.
+// The default layout is tiles.One (1 conversation = 1 full viewport).
+// Splits are strictly opt-in via the ctrl-k palette or /split.
 func readFloorState(dataDir string) (tiles.Layout, bool) {
 	if dataDir == "" {
-		return tiles.Focus, false
+		return tiles.One, false
 	}
 	b, err := os.ReadFile(filepath.Join(dataDir, floorFile))
 	if err != nil {
-		return tiles.Focus, false
+		return tiles.One, false
 	}
 	var st floorState
 	if err := json.Unmarshal(b, &st); err != nil {
-		return tiles.Focus, false
+		return tiles.One, false
 	}
 	layout, ok := parseLayout(st.Layout)
 	if !ok {
-		layout = tiles.Focus
+		layout = tiles.One
 	}
 	return layout, st.Locked
 }
 
-// writeFloorState writes the layout and the lock to floor.json under
-// dataDir. The bytes go to a temp file in the same directory first and
-// the file is renamed into place, so a crash mid-write never leaves a cut
-// file behind. With no data dir nothing is written.
+// writeFloorState atomically persists layout and lock to floor.json.
 func writeFloorState(dataDir string, layout tiles.Layout, locked bool) error {
 	if dataDir == "" {
 		return nil
@@ -126,8 +102,7 @@ func writeFloorState(dataDir string, layout tiles.Layout, locked bool) error {
 	return nil
 }
 
-// tilesMessage turns a refusal from the tiles model into the message line.
-// The lock refusal names the word that lifts it.
+// tilesMessage turns a refusal from the tiles model into a status line.
 func tilesMessage(err error) string {
 	if err == nil {
 		return ""
@@ -138,41 +113,17 @@ func tilesMessage(err error) string {
 	return err.Error()
 }
 
-// plumbingWords caps a verb-led plumbing line. A longer line led by a verb
-// reads as a sentence, so it is talk.
-const plumbingWords = 4
-
-// Classify tells plumbing from talk. A line led by a harness name is
-// plumbing at any length. A line led by a verb is plumbing when it has at
-// most four words. Everything else is talk.
-func Classify(line string, harnesses []string) Kind {
-	words := strings.Fields(line)
-	if len(words) == 0 {
-		return TalkLine
+// ParseSlashCommand parses an explicit /command line from the composer.
+// Bare words (without a leading '/') are ALWAYS conversation text, never
+// ambiguously parsed as plumbing commands.
+func ParseSlashCommand(line string) (cmd string, args []string, ok bool) {
+	s := strings.TrimSpace(line)
+	if !strings.HasPrefix(s, "/") {
+		return "", nil, false
 	}
-	for _, h := range harnesses {
-		if words[0] == h {
-			return Plumbing
-		}
+	fields := strings.Fields(s[1:])
+	if len(fields) == 0 {
+		return "", nil, false
 	}
-	for _, v := range Verbs {
-		if words[0] == v && len(words) <= plumbingWords {
-			return Plumbing
-		}
-	}
-	return TalkLine
-}
-
-// ClassifyWith is Classify that also knows the view ids. A view id typed
-// alone is plumbing.
-func ClassifyWith(line string, harnesses, views []string) Kind {
-	words := strings.Fields(line)
-	if len(words) == 1 {
-		for _, v := range views {
-			if words[0] == v {
-				return Plumbing
-			}
-		}
-	}
-	return Classify(line, harnesses)
+	return strings.ToLower(fields[0]), fields[1:], true
 }

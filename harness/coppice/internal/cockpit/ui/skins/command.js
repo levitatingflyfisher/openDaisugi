@@ -7,6 +7,7 @@
    ========================================================================== */
 
 import { escapeHtml } from '../core/bus.js';
+import { renderWillowPavilionStrip } from './rooms.js';
 
 export default {
   id: 'command',
@@ -34,7 +35,7 @@ export default {
             <div class="cmd-work-body" id="cmd-work-body"></div>
           </section>
 
-          <aside class="cmd-gate-pane" id="cmd-gate-pane"></aside>
+          <aside class="cmd-approval-pane" id="cmd-approval-pane"></aside>
         </div>
 
         <!-- Bottom Edge-Locked Command Console -->
@@ -64,7 +65,7 @@ export default {
     const workTitleEl = root.querySelector('#cmd-work-title');
     const workMetaEl = root.querySelector('#cmd-work-meta');
     const workBodyEl = root.querySelector('#cmd-work-body');
-    const gatePaneEl = root.querySelector('#cmd-gate-pane');
+    const approvalPaneEl = root.querySelector('#cmd-approval-pane');
     const minimapEl = root.querySelector('#cmd-minimap');
     const groupRowEl = root.querySelector('#cmd-group-row');
     const unitStripEl = root.querySelector('#cmd-unit-strip');
@@ -79,19 +80,28 @@ export default {
       const p = selectedPillar();
       const pending = bus.getPendingCards();
       const running = st.agents.filter((a) => a.status === 'working').length;
+      const rooms = st.willowRooms || [];
+      const branchedRooms = rooms.filter((rm) => Array.isArray(rm.heads) && rm.heads.length > 1).length;
       const sh = st.siteHealth;
 
       topLeftEl.innerHTML = `
         <strong>COMMAND HUD</strong>
         <span class="lamp lamp-go">${running} ACTIVE</span>
         <span class="lamp ${pending.length > 0 ? 'lamp-hold' : 'lamp-neutral'}">${pending.length} BLOCKED</span>
+        ${
+          rooms.length > 0
+            ? `<span class="lamp ${branchedRooms > 0 ? 'lamp-hold' : 'lamp-neutral'}">${
+                branchedRooms > 0 ? `${branchedRooms} BRANCHED` : `${rooms.length} ROOM${rooms.length === 1 ? '' : 'S'}`
+              }</span>`
+            : ''
+        }
       `;
 
       resourcesEl.innerHTML = `
         <span>RAM <strong>${st.host.mem_used_pct || 0}%</strong></span>
         <span>LOAD <strong>${Number(st.host.load_1 || 0).toFixed(2)}</strong></span>
         <span>DISK <strong>${st.host.disk_free_gb || 0}G</strong></span>
-        <span class="lamp ${!sh || sh.degraded === 0 ? 'lamp-go' : 'lamp-hold'}">SITES ${sh && sh.total ? `${sh.green}/${sh.total}` : '7/7'}</span>
+        <span class="lamp ${!sh || sh.degraded === 0 ? 'lamp-go' : 'lamp-hold'}">${sh && sh.total ? `SITES ${sh.green}/${sh.total}` : `${(st.adapters || []).length} ADAPTERS`}</span>
       `;
 
       // Center Real Work Viewport: commits, work orders, live logs for focused Territory
@@ -113,6 +123,8 @@ export default {
           <span class="cmd-arrow">-&gt;</span>
           <div class="cmd-stage-chip ok">Shipped <strong>${p?.stages?.shipped || 0}</strong></div>
         </div>
+
+        <div id="cmd-willow-pavilions"></div>
 
         <div class="cmd-section-label">LIVE GIT ACTIVITY &amp; WORK ORDERS</div>
         <div class="cmd-commit-list">
@@ -156,33 +168,38 @@ export default {
         }
       `;
 
-      // Right Blocking Gate Drawer inside center
-      const topGate = pending.find((c) => c.pillar === p?.id) || pending[0];
-      if (topGate) {
-        gatePaneEl.innerHTML = `
-          <div class="cmd-gate-head">BLOCKING GATE</div>
-          <h3 class="cmd-gate-title">${escapeHtml(topGate.title)}</h3>
-          <p class="cmd-gate-sum">${escapeHtml(topGate.summary)}</p>
-          <pre class="cmd-gate-diff">${escapeHtml(topGate.diff || '')}</pre>
-          <div class="cmd-gate-btns">
-            <button type="button" class="btn btn-ok" id="cmd-gate-approve">Approve [Y]</button>
-            <button type="button" class="btn btn-ghost" id="cmd-gate-defer">Defer [D]</button>
+      renderWillowPavilionStrip(workBodyEl.querySelector('#cmd-willow-pavilions'), bus, {
+        skin: 'command',
+        onOpenConsole: () => host.activate('rooms'),
+      });
+
+      // Right drawer: the top approval waiting on you
+      const topApproval = pending.find((c) => c.pillar === p?.id) || pending[0];
+      if (topApproval) {
+        approvalPaneEl.innerHTML = `
+          <div class="cmd-approval-head">WAITING ON YOU</div>
+          <h3 class="cmd-approval-title">${escapeHtml(topApproval.title)}</h3>
+          <p class="cmd-approval-sum">${escapeHtml(topApproval.summary)}</p>
+          <pre class="cmd-approval-diff">${escapeHtml(topApproval.diff || '')}</pre>
+          <div class="cmd-approval-btns">
+            <button type="button" class="btn btn-ok" id="cmd-approval-approve">Approve [Y]</button>
+            <button type="button" class="btn btn-ghost" id="cmd-approval-defer">Defer [D]</button>
           </div>
-          <button type="button" class="btn btn-ghost cmd-steward-link" id="cmd-gate-ask">Ask Steward about this gate</button>
+          <button type="button" class="btn btn-ghost cmd-steward-link" id="cmd-approval-ask">Ask Steward about this approval</button>
         `;
-        gatePaneEl.querySelector('#cmd-gate-approve')?.addEventListener('click', () => bus.answerCard(topGate.id, 'approved'));
-        gatePaneEl.querySelector('#cmd-gate-defer')?.addEventListener('click', () => bus.answerCard(topGate.id, 'deferred'));
-        gatePaneEl.querySelector('#cmd-gate-ask')?.addEventListener('click', () => {
+        approvalPaneEl.querySelector('#cmd-approval-approve')?.addEventListener('click', () => bus.answerCard(topApproval.id, 'approved'));
+        approvalPaneEl.querySelector('#cmd-approval-defer')?.addEventListener('click', () => bus.answerCard(topApproval.id, 'deferred'));
+        approvalPaneEl.querySelector('#cmd-approval-ask')?.addEventListener('click', () => {
           host.activate('steward');
-          bus.sendStewardMessage(`Review gate: ${topGate.title}`);
+          bus.sendStewardMessage(`Review approval: ${topApproval.title}`);
         });
       } else {
-        gatePaneEl.innerHTML = `
-          <div class="cmd-gate-head ok">ALL GATES CLEAR</div>
-          <p class="cmd-gate-sum">No blocking owner approvals in this territory. Use [1-5] to inspect other pillars or tap Steward Chat for a live run.</p>
+        approvalPaneEl.innerHTML = `
+          <div class="cmd-approval-head ok">NOTHING WAITING</div>
+          <p class="cmd-approval-sum">No blocking owner approvals in this territory. Use [1-5] to inspect other pillars or tap Steward Chat for a live run.</p>
           <button type="button" class="btn btn-primary cmd-steward-link" id="cmd-open-steward">Open Steward Chat</button>
         `;
-        gatePaneEl.querySelector('#cmd-open-steward')?.addEventListener('click', () => host.activate('steward'));
+        approvalPaneEl.querySelector('#cmd-open-steward')?.addEventListener('click', () => host.activate('steward'));
       }
 
       // Bottom-Left Territory Minimap with live red alert pings
@@ -247,7 +264,7 @@ export default {
         const pending = bus.getPendingCards();
         if (act === 'approve' && pending[0]) bus.answerCard(pending[0].id, 'approved');
         else if (act === 'defer' && pending[0]) bus.answerCard(pending[0].id, 'deferred');
-        else if (act === 'refresh') bus.runQuickAction('refresh_pulse');
+        else if (act === 'refresh') bus.runQuickAction('status_summary');
         else if (act === 'toggle-pause' && p) {
           if (p.paused) bus.resumeLane(p.id);
           else bus.pauseLane(p.id);
@@ -281,7 +298,7 @@ export default {
     }
     if (e.key === 'r') {
       e.preventDefault();
-      bus.runQuickAction('refresh_pulse');
+      bus.runQuickAction('status_summary');
       return true;
     }
     if (e.key === 'p') {

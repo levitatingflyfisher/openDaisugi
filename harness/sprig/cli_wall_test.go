@@ -101,7 +101,7 @@ func TestCLIJSONSumsUsageAndNamesTheModel(t *testing.T) {
 			{Role: "assistant", Text: "done", Usage: Usage{Fresh: 10, CacheRead: 20, Out: 30}},
 		}}, "m-1"}, nil
 	}}
-	code := cli.Run([]string{"--json", "x"}, strings.NewReader(""), &out, &errb)
+	code := cli.Run([]string{"--warden=false", "--json", "x"}, strings.NewReader(""), &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}

@@ -70,16 +70,16 @@ def test_the_recorded_model_host_is_local(tmp_path):
     assert recorded_endpoints(tmp_path) == []
 
 
-def test_the_gateways_chat_url_is_remote(tmp_path):
+def test_the_routers_chat_url_is_remote(tmp_path):
     """Coppice points a pane's OPENAI_BASE_URL at the router, which serves
     OpenAI chat on loopback and forwards it upstream."""
     tier1(tmp_path, "http://localhost:11434")
-    gateway = env(OPENAI_BASE_URL="http://127.0.0.1:8787/v1")
-    assert not model_is_local("openai/gpt-x", env=gateway, data_dir=tmp_path)
+    router = env(OPENAI_BASE_URL="http://127.0.0.1:8787/v1")
+    assert not model_is_local("openai/gpt-x", env=router, data_dir=tmp_path)
     # Even recorded, the router's port never counts.
     tier1(tmp_path, "http://127.0.0.1:8787/v1", kind="openai", model="openai/gpt-x")
     assert recorded_endpoints(tmp_path) == []
-    assert not model_is_local("openai/gpt-x", env=gateway, data_dir=tmp_path)
+    assert not model_is_local("openai/gpt-x", env=router, data_dir=tmp_path)
 
 
 def test_an_unrecorded_loopback_port_is_remote(tmp_path):

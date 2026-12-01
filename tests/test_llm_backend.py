@@ -99,7 +99,7 @@ def test_llm_check_fails_closed_on_the_old_name(monkeypatch):
 
 # The live box on 16 Nov: no key, `claude` on PATH, nothing configured, and
 # a tend asked for ollama/phi4:14b. Auto-detection picked claude-code, which
-# cannot serve an Ollama or OpenAI-wire model, so the tend's gate rightly
+# cannot serve an Ollama or OpenAI-wire model, so the tend's trace check rightly
 # called the model remote and left out every trace. A model that names the
 # HTTP wire is served over HTTP: auto-detection picks api for it.
 @pytest.mark.parametrize("model", ["ollama/phi4:14b", "ollama_chat/gemma", "openai/qwen"])

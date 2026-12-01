@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+        Canopy connects to user-owned canopy_daemon instances over localhost,
+        private LANs, and Tailscale (100.64.0.0/10 and *.ts.net MagicDNS).
+        Plain-HTTP consent for non-private/non-tailnet hosts is enforced in
+        Dart (lib/services/plain_http.dart) before any socket is opened.
+    -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">ts.net</domain>
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

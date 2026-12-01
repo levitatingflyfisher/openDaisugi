@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -14,6 +15,8 @@ import (
 	"syscall"
 	"time"
 )
+
+const claudeBuiltInGuard = "Built-in Claude Code tools (such as Read, Write, Edit, Bash) are disabled in this session; never emit XML <invoke> or <function_calls> blocks. Always use a fenced " + _toolFence + " JSON block to call a tool."
 
 // ClaudeCodeModel backs sprig with `claude -p` — the subscription path openDaisugi
 // itself uses (no API key, so it respects the exposure freeze). The prompt rides
@@ -63,9 +66,11 @@ func (m *ClaudeCodeModel) Next(history []Message) (Message, error) {
 	if len(tools) == 0 {
 		tools = AllToolNames
 	}
-	prompt := formatPromptFor(history, tools)
-	if m.NoTools || m.SystemSet {
-		prompt = formatPromptWith(history, tools, m.NoTools, m.System, m.SystemSet)
+	var prompt string
+	if m.NoTools {
+		prompt = formatPromptWith(history, tools, true, m.System, m.SystemSet)
+	} else {
+		prompt = formatTextToolPrompt(history, tools, false, m.System, m.SystemSet, nil, claudeBuiltInGuard)
 	}
 	out, err := runner(prompt)
 	if err != nil {
@@ -111,7 +116,7 @@ func claudeArgs(binary, model string, noTools bool, mcpConfig string, mcpServers
 	case noTools:
 		args = append(args, "--tools", "", "--strict-mcp-config", "--mcp-config="+mcpConfig)
 	case mcpConfig != "":
-		args = append(args, "--strict-mcp-config", "--mcp-config="+mcpConfig)
+		args = append(args, "--tools", "", "--strict-mcp-config", "--mcp-config="+mcpConfig)
 	default:
 		// sprig's tools ride in the prompt as text, and sprig runs them
 		// itself in the worker's folder. With Claude's built-ins left on,
@@ -154,6 +159,37 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// bindPromptStdin attaches prompt as a finite stdin source for a headless
+// child process so it never inherits an open parent stdin pipe waiting for EOF
+// and never stalls on pipe buffer limits for large prompts. When prompt is
+// empty, cmd.Stdin is nil (Go binds /dev/null). Otherwise it writes prompt to
+// an unlinked temporary file rewound to offset 0, falling back to
+// strings.NewReader(prompt) if temporary file creation fails.
+func bindPromptStdin(cmd *exec.Cmd, prompt string) func() {
+	if prompt == "" {
+		cmd.Stdin = nil
+		return func() {}
+	}
+	f, err := os.CreateTemp("", "sprig-stdin-*")
+	if err != nil {
+		cmd.Stdin = strings.NewReader(prompt)
+		return func() {}
+	}
+	_ = os.Remove(f.Name())
+	if _, err := io.WriteString(f, prompt); err != nil {
+		_ = f.Close()
+		cmd.Stdin = strings.NewReader(prompt)
+		return func() {}
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		_ = f.Close()
+		cmd.Stdin = strings.NewReader(prompt)
+		return func() {}
+	}
+	cmd.Stdin = f
+	return func() { _ = f.Close() }
+}
+
 func (m *ClaudeCodeModel) callClaude(prompt string) (string, error) {
 	timeout := m.Timeout
 	if timeout == 0 {
@@ -182,7 +218,7 @@ func (m *ClaudeCodeModel) callClaude(prompt string) (string, error) {
 		defer runtime.UnlockOSThread()
 		defer close(done)
 		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-		cmd.Stdin = strings.NewReader(prompt)
+		closeStdin := bindPromptStdin(cmd, prompt)
 		cmd.Dir = stableNeutralDir() // deterministic empty neutral CWD for warm prefix caching
 		// The call is sprig's own model call, never a chat of the owner's: the
 		// owner's Pando hooks give it no view and log nothing of it.
@@ -201,9 +237,11 @@ func (m *ClaudeCodeModel) callClaude(prompt string) (string, error) {
 		cmd.Stdout = stdout
 		cmd.Stderr = stderr
 		if err := cmd.Start(); err != nil {
+			closeStdin()
 			runErr = err
 			return
 		}
+		closeStdin()
 		pgid := cmd.Process.Pid
 		toolGroups.Lock()
 		toolGroups.ids = append(toolGroups.ids, pgid)

@@ -1,12 +1,8 @@
-# The floor on a mid-width terminal, 100 columns by 36 rows: the slim rail,
-# 6 columns a row, and one window of 80 columns or more that shows and takes
-# keys. The floor runs in a pane of the alt server, as in rail.jsonl, and
-# each "screen" is a checkpoint read through that server's libghostty-vt.
-# A second floor at 140 columns draws the full rail, to show a subtask
-# nested under its task. A pane that prints is read only after 6 s of
-# quiet, so its state does not follow the pty's timing. Every harness is a
-# fake. Pane ids on the case's server: w1:p1 ask, w1:p2 cat, w1:p3 in the
-# task ship, w1:p4 in the subtask docs under ship.
+# The Calm TUI on a mid-width terminal, 100 columns by 36 rows (below the
+# 110-col auto-sidebar threshold), and a wide 140-col terminal where the
+# 24-col CONVERSATIONS sidebar auto-shows with nested subtask groups.
+# Every harness is a fake. Pane ids on the case's server: w1:p1 ask,
+# w1:p2 cat, w1:p3 in task ship, w1:p4 in subtask docs under ship.
 #!config default = "sh"
 #!config [harness.sh]
 #!config command = "/bin/sleep"
@@ -29,44 +25,42 @@
 {"id": "$id", "ok": true, "result": {"code": 0}}
 {"id": "a2", "cli": ["pane", "create", "--json", "--label", "floor", "--kind", "pty", "--cols", "100", "--rows", "36", "--cwd", "{START}", "--", "/usr/bin/env", "-u", "COPPICE_PANE", "{BIN}", "--socket", "{SOCK}", "--data-dir", "{DATA}"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-# The floor opens with the agent that needs you in a window, typing there.
-{"id": "open", "screen": "w1:p1", "alt": true, "until": "typing here"}
+# At 100 cols (< 110), the sidebar is hidden and the active conversation is the
+# one needing approval, with its inline APPROVAL NEEDED card above the composer.
+{"id": "open", "screen": "w1:p1", "alt": true, "until": "APPROVAL NEEDED"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-# The leave key gives the keys back to the rail.
-{"id": "k1", "cli": ["pane", "send-keys", "w1:p1", "ctrl+space"], "alt": true}
+# ctrl-b toggles the 24-col CONVERSATIONS sidebar open at 100 cols.
+{"id": "k1", "cli": ["pane", "send-keys", "w1:p1", "ctrl+b"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "rail", "screen": "w1:p1", "alt": true, "until": "Enter go in"}
+{"id": "sidebar", "screen": "w1:p1", "alt": true, "until": "CONVERSATIONS"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-# Enter on a row types in the window; what is typed reaches cat.
+# Down selects e2e cat; typing in the composer and pressing Enter reaches cat.
 {"id": "k2", "cli": ["pane", "send-keys", "w1:p1", "down"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k3", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "typing-cat", "screen": "w1:p1", "alt": true, "until": "typing here · ctrl-space leaves"}
+{"id": "on-cat", "screen": "w1:p1", "alt": true, "until": "coppice \u00b7 e2e cat"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k4", "cli": ["pane", "send-text", "w1:p1", "hello", "--no-enter"], "alt": true}
+{"id": "k3", "cli": ["pane", "send-text", "w1:p1", "hello", "--no-enter"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k5", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
+{"id": "k4", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "quiet1", "sleep": 6500}
+{"id": "settle1", "sleep": 6500}
 {"id": "$id", "ok": true, "result": {"slept": true}}
 {"id": "typed", "screen": "w1:p1", "alt": true, "until": "hello"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k6", "cli": ["pane", "send-keys", "w1:p1", "ctrl+space"], "alt": true}
+# ctrl-t enters opt-in Raw Terminal mode; ctrl-] returns to Conversation Focus.
+{"id": "k5", "cli": ["pane", "send-keys", "w1:p1", "ctrl+t"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-# The cursor goes up to a group header, which names its keys.
-{"id": "k7", "cli": ["pane", "send-keys", "w1:p1", "up"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k8", "cli": ["pane", "send-keys", "w1:p1", "up"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "header", "screen": "w1:p1", "alt": true, "until": "Enter or Space"}
+{"id": "raw-mode", "screen": "w1:p1", "alt": true, "until": "RAW TERMINAL"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-# A second floor at 140 columns draws the full rail with the subtask nested.
+{"id": "k6", "cli": ["pane", "send-text", "w1:p1", "\u001d", "--no-enter"], "alt": true}
+{"id": "$id", "ok": true, "result": {"code": 0}}
+{"id": "raw-left", "screen": "w1:p1", "alt": true, "until": "^K switch/cmd"}
+{"id": "$id", "ok": true, "result": {"rows": "*"}}
+# A second floor at 140 columns auto-shows the 24-col sidebar with the subtask nested.
 {"id": "b1", "cli": ["pane", "create", "--json", "--label", "floor wide", "--kind", "pty", "--cols", "140", "--rows", "36", "--cwd", "{START}", "--", "/usr/bin/env", "-u", "COPPICE_PANE", "{BIN}", "--socket", "{SOCK}", "--data-dir", "{DATA}"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "nested", "screen": "w1:p2", "alt": true, "until": "  ▾ docs"}
+{"id": "nested", "screen": "w1:p2", "alt": true, "until": "  \u25be docs"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-# The alt server goes with the file, as in rail.jsonl; one left running is
-# a leak the driver reports.
+# The alt server goes with the file; one left running is a leak.
 {"id": "z", "cli": ["server", "stop"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}

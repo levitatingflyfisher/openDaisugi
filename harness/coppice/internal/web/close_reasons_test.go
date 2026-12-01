@@ -23,7 +23,7 @@ func TestTheWebsocketCloseReasonsAgreeAcrossGoJSAndPins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	appJS, err := fs.ReadFile(StaticFiles(), "app.js")
+	busJS, err := fs.ReadFile(StaticFiles(), "core/bus.js")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,8 +40,8 @@ func TestTheWebsocketCloseReasonsAgreeAcrossGoJSAndPins(t *testing.T) {
 		if !strings.Contains(string(ws), `"`+reason+`"`) {
 			t.Errorf("ws.go no longer sends the close reason %q", reason)
 		}
-		if !strings.Contains(string(appJS), "'"+reason+"'") {
-			t.Errorf("app.js no longer carries the close reason %q", reason)
+		if !strings.Contains(string(busJS), "'"+reason+"'") {
+			t.Errorf("core/bus.js no longer carries the close reason %q", reason)
 		}
 		if !strings.Contains(section, reason) {
 			t.Errorf("PINS.md does not record the close reason %q", reason)

@@ -104,6 +104,10 @@ daisugi recipe apply sprig-coworker \
 
 ### Antigravity CLI (`agy`)
 
+sprig's agy wire is switched off for now: agy offers its model tools that act outward, and no
+recorded turn proves that it denies them. The profile below is accepted, but a run on it stops
+and says so. Use another wire until then.
+
 ```bash
 daisugi recipe apply sprig-coworker \
   --set profile=alice-agy \

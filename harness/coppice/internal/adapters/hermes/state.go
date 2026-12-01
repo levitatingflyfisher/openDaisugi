@@ -186,7 +186,7 @@ func columns(db *sql.DB, table string) (map[string]bool, error) {
 
 // cliFamily are the sources of a terminal run (newer Hermes tags its
 // terminal chat "local"): Hermes resumes among
-// these for -c. A gateway's sessions (Mattermost and the like) are not
+// these for -c. A chat app's sessions (Mattermost and the like) are not
 // the terminal's.
 var cliFamily = []string{"cli", "oneshot", "local"}
 

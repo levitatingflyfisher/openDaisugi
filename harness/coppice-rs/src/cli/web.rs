@@ -12,40 +12,35 @@ use super::{errln, out, sys_signals, Cli};
 use crate::sys;
 use crate::web::{self, config, localca, serve, tls, token::TokenStore};
 
-const WEB_USAGE: &str = "coppice web - the floor in a browser
+const WEB_USAGE: &str = "coppice web - unified operator web console
 
+Examples:
+  coppice web
+      Start the server on loopback and open Workbench in the browser.
+  coppice web serve --tls tailscale --qr
+      Serve on Tailscale HTTPS and print a mobile pairing QR code.
+  coppice web token
+      Print the current bearer token and sign-in QR.
+
+Commands:
   coppice web [--no-open] [--listen ADDR]
-      Start the server if it is not running, serve the floor on this
-      machine only, and open it in the browser, signed in.
+      Start coppice-server if needed, serve on loopback, and open the browser.
 
-  coppice web cert init [--name NAME]... [--ip ADDR]... [--ca-dir DIR] [--ca-listen ADDR] [--qr url|pem|off]
-      Make the local CA if there is none, then issue a server certificate.
-      Prints a QR the phone scans to install the CA.
-  coppice web cert show [--ca-dir DIR]
-      Print what the current certificate covers and when it expires.
-  coppice web cert tailscale [NAME.TAILNET.ts.net] [--dir DIR]
-      Ask tailscale for a Let's Encrypt certificate and write it where
-      coppice web serve --tls tailscale looks for it. With no name, this
-      box's MagicDNS name.
   coppice web serve [--listen ADDR] [--tls tailscale|localca|files|off]
+                    [--bind-tailscale-http] [--skin-dir DIR]
                     [--cert FILE --key FILE] [--ca-dir DIR] [--ca-listen ADDR]
                     [--external-url URL] [--warden-root DIR] [--voice-url URL [--voice-token-file FILE]]
                     [--ntfy URL --ntfy-topic NAME --ntfy-token-env VAR]
-                    [--persist|--forget] [--web-push] [--qr]
-      Serve the phone client. Mints a token on the first run and prints it.
-      With --tls tailscale it does the whole job: it gets the certificate
-      for this box's MagicDNS name, renews it when under 30 days are left,
-      and listens on the tailnet address and loopback only. A --listen
-      with no host (:8443) keeps that and sets the port; a --listen with a
-      host (0.0.0.0:8443) listens there instead.
+                    [--persist|--forget] [--qr]
+      Serve the unified web app (Workbench, Approvals, Rooms, Fleet, Canopy).
+
+  coppice web cert init [--name NAME]... [--ip ADDR]... [--ca-dir DIR] [--ca-listen ADDR] [--qr url|pem|off]
+  coppice web cert show [--ca-dir DIR]
+  coppice web cert tailscale [NAME.TAILNET.ts.net] [--dir DIR]
+
   coppice web token [--for NAME] [--rotate] [--url URL] [--qr] [--listen ADDR]
-      Print the current token, its sign-in URL, and a QR to scan. With
-      --for, the token is the one minted for NAME, and every allow and
-      deny made with it carries that name.
   coppice web token list
-      Print the names that hold a token. It never prints a token.
   coppice web token --revoke NAME
-      Retire the token minted for NAME.
 ";
 
 /// Where coppice web serves when the port is free.
@@ -471,6 +466,16 @@ impl Cli {
             "voice-token-file",
             "",
             "the token file that voice server checks; needed when --voice-url is on another machine",
+        );
+        fs.string(
+            "skin-dir",
+            "",
+            "optional directory of external Canopy skin assets served at /skins/custom/",
+        );
+        fs.bool(
+            "bind-tailscale-http",
+            false,
+            "serve plain HTTP strictly on a Tailscale 100.64.0.0/10 or fd7a:115c:a1e0::/48 IP",
         );
         fs.bool("web-push", false, "not built. Use ntfy.");
         fs.bool(

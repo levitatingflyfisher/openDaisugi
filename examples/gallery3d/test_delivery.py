@@ -75,7 +75,7 @@ def test_prove_runs_the_real_checks_and_passes():
 
 
 def test_prove_fails_when_the_verifier_would_accept_the_unsafe_plan(monkeypatch):
-    """prove() is the gate before rendering. With a verifier that accepts
+    """prove() is the check before rendering. With a verifier that accepts
     everything it must fail, so a scripted refusal cannot be drawn."""
 
     class Yes:

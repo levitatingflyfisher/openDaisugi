@@ -69,17 +69,17 @@ func TestTheLedgerSectionShowsClosedThreadsOnlyWhenHeld(t *testing.T) {
 	s, _ := newStore(t)
 	seed(t, s, `{"replies": [], "ledger": [
 		{"op": "open", "title": "closed one", "lead": "alder", "refs": ["abcdef1"]},
-		{"op": "open", "title": "rowan's", "lead": "rowan"},
+		{"op": "open", "title": "worker's", "lead": "worker"},
 		{"op": "open", "title": "alder's", "lead": "alder"}], "notes": [], "summary": "s"}`)
 	seed(t, s, `{"replies": [], "ledger": [{"op": "close", "id": "th-1"}], "notes": [], "summary": "s"}`)
-	ledger := turnFor(t, s, "rowan", "hello", &fakeMemory{}).Section("ledger")
+	ledger := turnFor(t, s, "worker", "hello", &fakeMemory{}).Section("ledger")
 	if has(ledger, "closed one") {
 		t.Fatalf("an unheld closed thread is shown:\n%s", ledger)
 	}
-	if !has(ledger, "rowan's") || has(ledger, "alder's") || !has(ledger, "(1 other open thread not shown") {
+	if !has(ledger, "worker's") || has(ledger, "alder's") || !has(ledger, "(1 other open thread not shown") {
 		t.Fatalf("the ledger is not the sender's threads and a count:\n%s", ledger)
 	}
-	if ledger = turnFor(t, s, "rowan", "what about abcdef1?", &fakeMemory{}).Section("ledger"); !has(ledger, "closed one") {
+	if ledger = turnFor(t, s, "worker", "what about abcdef1?", &fakeMemory{}).Section("ledger"); !has(ledger, "closed one") {
 		t.Fatalf("a held closed thread is missing:\n%s", ledger)
 	}
 }
@@ -92,13 +92,13 @@ func TestTheTurnFillsByNeed(t *testing.T) {
 	var ops []string
 	for i := range 40 {
 		ops = append(ops, fmt.Sprintf(`{"op": "open", "title": "work item %d of %s", "lead": %q, "refs": []}`, i,
-			[]string{"rowan", "alder", "larch", "maple"}[i%4], []string{"rowan", "alder", "larch", "maple"}[i%4]))
+			[]string{"worker", "alder", "larch", "maple"}[i%4], []string{"worker", "alder", "larch", "maple"}[i%4]))
 	}
 	seed(t, s, `{"replies": [], "ledger": [`+strings.Join(ops[:20], ",")+`], "notes": [], "summary": "s"}`)
 	seed(t, s, `{"replies": [], "ledger": [`+strings.Join(ops[20:], ",")+`], "notes": ["the epub build for trefoil is green", "larch moved the card queue", "unrelated words only"], "summary": "s"}`)
-	turn := turnFor(t, s, "rowan", "is the trefoil epub out yet?", &fakeMemory{})
+	turn := turnFor(t, s, "worker", "is the trefoil epub out yet?", &fakeMemory{})
 	ledger, notes := turn.Section("ledger"), turn.Section("notes")
-	if strings.Count(ledger, "lead=rowan") != 10 || has(ledger, "lead=alder") || !has(ledger, "(30 other open threads not shown") {
+	if strings.Count(ledger, "lead=worker") != 10 || has(ledger, "lead=alder") || !has(ledger, "(30 other open threads not shown") {
 		t.Fatalf("ledger:\n%s", ledger)
 	}
 	if !has(notes, "the epub build for trefoil is green") || has(notes, "card queue") || !has(notes, "(2 other notes not shown)") {
@@ -111,7 +111,7 @@ func TestTheTurnFillsByNeed(t *testing.T) {
 // can be the call's system prompt and its cache; the event comes last.
 func TestTheSharedPartComesFirstAndTheEventLast(t *testing.T) {
 	s, _ := newStore(t)
-	a := turnFor(t, s, "rowan", "first event", &fakeMemory{view: "v1"})
+	a := turnFor(t, s, "worker", "first event", &fakeMemory{view: "v1"})
 	b := turnFor(t, s, "alder", "second event", &fakeMemory{view: "v1"})
 	if a.Shared == "" || a.Shared != b.Shared || !strings.HasPrefix(a.Text, a.Shared) {
 		t.Fatalf("shared parts differ or do not lead:\n%q\n%q", a.Shared, b.Shared)
@@ -129,7 +129,7 @@ func TestTheSharedPartComesFirstAndTheEventLast(t *testing.T) {
 // S24: when Pando cannot be read, its sections say so and the turn is built.
 func TestAnUnreadablePandoIsOneLine(t *testing.T) {
 	s, _ := newStore(t)
-	turn := turnFor(t, s, "rowan", "hello", &fakeMemory{err: errors.New("store locked")})
+	turn := turnFor(t, s, "worker", "hello", &fakeMemory{err: errors.New("store locked")})
 	if !has(turn.Section("newer"), "Pando view unavailable: store locked") ||
 		!has(turn.Section("recall"), "Pando recall unavailable: store locked") {
 		t.Fatalf("%s%s", turn.Section("newer"), turn.Section("recall"))
@@ -140,7 +140,7 @@ func TestAnUnreadablePandoIsOneLine(t *testing.T) {
 func TestARetryTurnStaysInBudget(t *testing.T) {
 	s, _ := newStore(t)
 	caps := DefaultCaps()
-	send(t, s, "rowan", strings.Repeat("b", MaxBody(caps)))
+	send(t, s, "worker", strings.Repeat("b", MaxBody(caps)))
 	ev, _ := s.Claim()
 	turn, err := BuildTurn(*ev, strings.Repeat("r", MaxRules(caps)), nil, nil,
 		&fakeMemory{view: strings.Repeat("v\n", 1e5), recall: strings.Repeat("h\n", 1e5)}, 8, caps)
@@ -173,15 +173,15 @@ func TestAHeldThreadShowsWhatTheEventNeeds(t *testing.T) {
 		{"op": "open", "title": "long one", "lead": "alder", "refs": ["aaaaaaa1111", "bbbbbbb2222", "cmd-1111111111111111", "cmd-2222222222222222", "board-9001", "\"keep it plain and short\""]},
 		{"op": "open", "title": "short one", "lead": "alder", "refs": ["ccccccc3333", "cmd-3333333333333333", "board-9002"]}],
 		"notes": [], "summary": "s"}`)
-	ledger := turnFor(t, s, "rowan", "why was cmd-1111111111111111 refused?", &fakeMemory{}).Section("ledger")
+	ledger := turnFor(t, s, "worker", "why was cmd-1111111111111111 refused?", &fakeMemory{}).Section("ledger")
 	if !has(ledger, "refs: cmd-1111111111111111, \"keep it plain and short\" (+4 refs not shown)") || has(ledger, "aaaaaaa1111") {
 		t.Fatalf("a long held thread is not cut to its need:\n%s", ledger)
 	}
-	ledger = turnFor(t, s, "rowan", "which commit fixed cmd-1111111111111111?", &fakeMemory{}).Section("ledger")
+	ledger = turnFor(t, s, "worker", "which commit fixed cmd-1111111111111111?", &fakeMemory{}).Section("ledger")
 	if !has(ledger, "refs: aaaaaaa1111, bbbbbbb2222, cmd-1111111111111111, \"keep it plain and short\" (+2 refs not shown)") {
 		t.Fatalf("the asked kind is missing:\n%s", ledger)
 	}
-	ledger = turnFor(t, s, "rowan", "what is left on th-1 and board-9002?", &fakeMemory{}).Section("ledger")
+	ledger = turnFor(t, s, "worker", "what is left on th-1 and board-9002?", &fakeMemory{}).Section("ledger")
 	if !has(ledger, "board-9001, \"keep it plain and short\"\n") || !has(ledger, "refs: ccccccc3333, cmd-3333333333333333, board-9002\n") {
 		t.Fatalf("a named or short thread is not whole:\n%s", ledger)
 	}
@@ -191,14 +191,14 @@ func TestAHeldThreadShowsWhatTheEventNeeds(t *testing.T) {
 // when the event names no id.
 func TestTheSendersThreadsCarryNoRefs(t *testing.T) {
 	s, _ := newStore(t)
-	seed(t, s, `{"replies": [], "ledger": [{"op": "open", "title": "my work", "lead": "rowan", "next": "rerun cmd-4444444444444444", "refs": ["ddddddd4444", "board-9004"]}],
+	seed(t, s, `{"replies": [], "ledger": [{"op": "open", "title": "my work", "lead": "worker", "next": "rerun cmd-4444444444444444", "refs": ["ddddddd4444", "board-9004"]}],
 		"notes": [], "summary": "s"}`)
-	ledger := turnFor(t, s, "rowan", "what is next for me?", &fakeMemory{}).Section("ledger")
+	ledger := turnFor(t, s, "worker", "what is next for me?", &fakeMemory{}).Section("ledger")
 	if !has(ledger, "my work | next: rerun cmd-4444444444444444 (+2 refs not shown)") || has(ledger, "ddddddd4444") {
 		t.Fatalf("no-id event:\n%s", ledger)
 	}
-	ledger = turnFor(t, s, "rowan", "is board-9999 done?", &fakeMemory{}).Section("ledger")
-	if !has(ledger, "lead=rowan") || has(ledger, "cmd-4444444444444444") || has(ledger, "board-9004") {
+	ledger = turnFor(t, s, "worker", "is board-9999 done?", &fakeMemory{}).Section("ledger")
+	if !has(ledger, "lead=worker") || has(ledger, "cmd-4444444444444444") || has(ledger, "board-9004") {
 		t.Fatalf("id event:\n%s", ledger)
 	}
 }
@@ -218,12 +218,12 @@ func TestWordsBringInCloseNotesOnlyWithoutIDs(t *testing.T) {
 		q[i] = fmt.Sprintf("%q", n)
 	}
 	seed(t, s, `{"replies": [], "ledger": [], "notes": [`+strings.Join(q, ",")+`], "summary": "s"}`)
-	got := turnFor(t, s, "rowan", "do the harbor tiles render on the phone?", &fakeMemory{}).Section("notes")
+	got := turnFor(t, s, "worker", "do the harbor tiles render on the phone?", &fakeMemory{}).Section("notes")
 	first := strings.Index(got, "the harbor tiles render fine on the phone")
 	if first < 0 || first > strings.Index(got, "harbor tiles phone render map") || has(got, "the harbor tiles are slow") {
 		t.Fatalf("the closest note is not first, or a far note is in:\n%s", got)
 	}
-	got = turnFor(t, s, "rowan", "do the harbor tiles render on the phone since board-9999?", &fakeMemory{}).Section("notes")
+	got = turnFor(t, s, "worker", "do the harbor tiles render on the phone since board-9999?", &fakeMemory{}).Section("notes")
 	if has(got, "harbor") || !has(got, "(8 other notes not shown)") {
 		t.Fatalf("words brought a note into an id event:\n%s", got)
 	}

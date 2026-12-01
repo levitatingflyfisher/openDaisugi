@@ -1,0 +1,492 @@
+{
+  "schemaVersion": "7.0.0",
+  "id": "mediterranean-martian",
+  "name": "Mediterranean-Martian Villa",
+  "shortLabel": "Villa",
+  "tagline": "Sunlit Tuscan hillside meadows, travertine colonnades, turquoise aqueduct canals, Martian glass-and-brass domes, and hinoki pergolas.",
+  "status": "installed",
+  "projection": {
+    "type": "dimetric-isometric",
+    "angleDeg": 30,
+    "diamondWidth": 256,
+    "diamondHeight": 128,
+    "spriteMaxSize": 512
+  },
+  "assets": {
+    "terrainManifest": "assets/terrain/terrain.json",
+    "terrainBasePath": "assets/terrain/",
+    "terrainTiles": {
+      "meadow_a": "assets/terrain/meadow_a.png",
+      "meadow_b": "assets/terrain/meadow_b.png",
+      "plaza": "assets/terrain/plaza.png",
+      "water": "assets/terrain/water.png",
+      "meadow_terrace": "assets/terrain/meadow_terrace.png",
+      "parcel_survey": "assets/terrain/parcel_survey.png",
+      "grove_trees": "assets/terrain/grove_trees.png",
+      "grove_small": "assets/terrain/grove_small.png",
+      "grove_cypress": "assets/terrain/grove_cypress.png"
+    },
+    "spritesManifest": "assets/sprites/sprites.json",
+    "spritesBasePath": "assets/sprites/",
+    "spritePool": [
+      "b01",
+      "b02",
+      "b03",
+      "b04",
+      "b05",
+      "b06",
+      "b07",
+      "b08",
+      "b09",
+      "b10",
+      "b11",
+      "b12",
+      "b13",
+      "b14"
+    ],
+    "defaultSprite": "b01",
+    "spriteMap": {
+      "b01": "b01",
+      "b02": "b02",
+      "b03": "b03",
+      "b04": "b04",
+      "b05": "b05",
+      "b06": "b06",
+      "b07": "b07",
+      "b08": "b08",
+      "b09": "b09",
+      "b10": "b10",
+      "b11": "b11",
+      "b12": "b12",
+      "b13": "b13",
+      "b14": "b14"
+    },
+    "preferWebp": true,
+    "terrainTilesWebp": {
+      "meadow_a": "assets/terrain/meadow_a.webp",
+      "meadow_b": "assets/terrain/meadow_b.webp",
+      "plaza": "assets/terrain/plaza.webp",
+      "water": "assets/terrain/water.webp",
+      "meadow_terrace": "assets/terrain/meadow_terrace.webp",
+      "parcel_survey": "assets/terrain/parcel_survey.webp",
+      "grove_trees": "assets/terrain/grove_trees.webp",
+      "grove_small": "assets/terrain/grove_small.webp",
+      "grove_cypress": "assets/terrain/grove_cypress.webp"
+    }
+  },
+  "lighting": {
+    "day": {
+      "skyTop": [
+        208,
+        228,
+        224
+      ],
+      "skyBot": [
+        232,
+        238,
+        224
+      ],
+      "grassA": [
+        152,
+        184,
+        120
+      ],
+      "grassB": [
+        138,
+        173,
+        108
+      ],
+      "grassHi": [
+        168,
+        197,
+        132
+      ],
+      "cliffL": [
+        195,
+        179,
+        148
+      ],
+      "cliffR": [
+        162,
+        146,
+        118
+      ],
+      "plazaTop": [
+        240,
+        231,
+        211
+      ],
+      "plazaEdgeL": [
+        215,
+        202,
+        178
+      ],
+      "plazaEdgeR": [
+        189,
+        175,
+        150
+      ],
+      "roadTop": [
+        228,
+        218,
+        198
+      ],
+      "roadLine": [
+        204,
+        190,
+        166
+      ],
+      "waterDeep": [
+        44,
+        142,
+        154
+      ],
+      "waterBright": [
+        80,
+        186,
+        194
+      ],
+      "waterBank": [
+        222,
+        211,
+        188
+      ],
+      "treeLight": [
+        96,
+        136,
+        76
+      ],
+      "treeDark": [
+        62,
+        96,
+        52
+      ],
+      "cypress": [
+        52,
+        86,
+        56
+      ],
+      "cypressHi": [
+        76,
+        114,
+        72
+      ],
+      "trunk": [
+        110,
+        82,
+        58
+      ],
+      "parcelStroke": "rgba(181, 129, 52, 0.65)",
+      "parcelFill": "rgba(248, 238, 208, 0.24)",
+      "aqueductCore": "#d99a3c",
+      "aqueductGlow": "rgba(235, 182, 82, 0.45)",
+      "shadowAlpha": 0.22,
+      "lanternGlow": 0.08,
+      "labelBg": "rgba(252, 249, 242, 0.92)",
+      "labelText": "#1d2621",
+      "labelBorder": "rgba(114, 98, 74, 0.28)"
+    },
+    "golden": {
+      "skyTop": [
+        224,
+        186,
+        142
+      ],
+      "skyBot": [
+        242,
+        218,
+        176
+      ],
+      "grassA": [
+        166,
+        164,
+        102
+      ],
+      "grassB": [
+        148,
+        149,
+        90
+      ],
+      "grassHi": [
+        185,
+        177,
+        112
+      ],
+      "cliffL": [
+        206,
+        169,
+        125
+      ],
+      "cliffR": [
+        164,
+        126,
+        88
+      ],
+      "plazaTop": [
+        244,
+        219,
+        182
+      ],
+      "plazaEdgeL": [
+        216,
+        184,
+        143
+      ],
+      "plazaEdgeR": [
+        182,
+        148,
+        108
+      ],
+      "roadTop": [
+        232,
+        204,
+        166
+      ],
+      "roadLine": [
+        198,
+        166,
+        128
+      ],
+      "waterDeep": [
+        42,
+        118,
+        132
+      ],
+      "waterBright": [
+        112,
+        172,
+        168
+      ],
+      "waterBank": [
+        222,
+        191,
+        152
+      ],
+      "treeLight": [
+        116,
+        128,
+        66
+      ],
+      "treeDark": [
+        72,
+        84,
+        44
+      ],
+      "cypress": [
+        56,
+        76,
+        48
+      ],
+      "cypressHi": [
+        88,
+        106,
+        62
+      ],
+      "trunk": [
+        104,
+        70,
+        44
+      ],
+      "parcelStroke": "rgba(202, 126, 44, 0.72)",
+      "parcelFill": "rgba(255, 228, 174, 0.22)",
+      "aqueductCore": "#f0a642",
+      "aqueductGlow": "rgba(255, 184, 77, 0.56)",
+      "shadowAlpha": 0.28,
+      "lanternGlow": 0.42,
+      "labelBg": "rgba(253, 244, 228, 0.93)",
+      "labelText": "#2a2016",
+      "labelBorder": "rgba(145, 96, 44, 0.32)"
+    },
+    "night": {
+      "skyTop": [
+        15,
+        25,
+        38
+      ],
+      "skyBot": [
+        24,
+        40,
+        58
+      ],
+      "grassA": [
+        32,
+        54,
+        58
+      ],
+      "grassB": [
+        26,
+        45,
+        50
+      ],
+      "grassHi": [
+        40,
+        64,
+        66
+      ],
+      "cliffL": [
+        52,
+        66,
+        82
+      ],
+      "cliffR": [
+        36,
+        47,
+        60
+      ],
+      "plazaTop": [
+        68,
+        82,
+        98
+      ],
+      "plazaEdgeL": [
+        54,
+        67,
+        82
+      ],
+      "plazaEdgeR": [
+        40,
+        50,
+        64
+      ],
+      "roadTop": [
+        56,
+        70,
+        86
+      ],
+      "roadLine": [
+        74,
+        92,
+        112
+      ],
+      "waterDeep": [
+        18,
+        86,
+        104
+      ],
+      "waterBright": [
+        48,
+        182,
+        198
+      ],
+      "waterBank": [
+        78,
+        94,
+        112
+      ],
+      "treeLight": [
+        34,
+        64,
+        58
+      ],
+      "treeDark": [
+        20,
+        40,
+        42
+      ],
+      "cypress": [
+        22,
+        46,
+        48
+      ],
+      "cypressHi": [
+        36,
+        68,
+        66
+      ],
+      "trunk": [
+        46,
+        38,
+        36
+      ],
+      "parcelStroke": "rgba(92, 224, 198, 0.62)",
+      "parcelFill": "rgba(54, 196, 182, 0.14)",
+      "aqueductCore": "#4ae6ce",
+      "aqueductGlow": "rgba(74, 230, 206, 0.68)",
+      "shadowAlpha": 0.4,
+      "lanternGlow": 1.0,
+      "labelBg": "rgba(18, 28, 40, 0.92)",
+      "labelText": "#eef2f0",
+      "labelBorder": "rgba(130, 182, 210, 0.32)"
+    }
+  },
+  "uiTheme": {
+    "day": {
+      "--bg": "#dce8de",
+      "--panel-bg": "rgba(252, 249, 242, 0.90)",
+      "--panel-solid": "#fcf9f2",
+      "--panel-alt": "rgba(240, 233, 219, 0.88)",
+      "--ink": "#1d2621",
+      "--mute": "#55615a",
+      "--rule": "rgba(114, 98, 74, 0.22)",
+      "--brass": "#b58134",
+      "--brass-soft": "rgba(181, 129, 52, 0.16)",
+      "--terra": "#b45334",
+      "--teal": "#157f84",
+      "--emerald": "#267d52",
+      "--amber": "#c27816",
+      "--indigo": "#4c5fa8",
+      "--slate": "#60707a"
+    },
+    "golden": {
+      "--bg": "#dfcfa9",
+      "--panel-bg": "rgba(253, 244, 228, 0.90)",
+      "--panel-solid": "#fdf4e4",
+      "--panel-alt": "rgba(242, 224, 194, 0.88)",
+      "--ink": "#2a2016",
+      "--mute": "#6b5640",
+      "--rule": "rgba(145, 96, 44, 0.24)",
+      "--brass": "#c27a24",
+      "--brass-soft": "rgba(194, 122, 36, 0.16)"
+    },
+    "night": {
+      "--bg": "#131d29",
+      "--panel-bg": "rgba(18, 28, 40, 0.88)",
+      "--panel-solid": "#152130",
+      "--panel-alt": "rgba(28, 42, 58, 0.92)",
+      "--ink": "#eef2f0",
+      "--mute": "#9eb0bd",
+      "--rule": "rgba(155, 191, 214, 0.22)",
+      "--brass": "#e4b55b",
+      "--brass-soft": "rgba(228, 181, 91, 0.18)",
+      "--terra": "#e2825e",
+      "--teal": "#3ad9c4",
+      "--emerald": "#57db98",
+      "--amber": "#f4b74c",
+      "--indigo": "#8aa8ff",
+      "--slate": "#94a3b8"
+    }
+  },
+  "quarterColors": [
+    {
+      "day": "#137f84",
+      "night": "#2ee8c5"
+    },
+    {
+      "day": "#2b8a58",
+      "night": "#56e39f"
+    },
+    {
+      "day": "#b47b26",
+      "night": "#f5be58"
+    },
+    {
+      "day": "#4c5fa8",
+      "night": "#8aa8ff"
+    },
+    {
+      "day": "#64748b",
+      "night": "#94a3b8"
+    },
+    {
+      "day": "#b45334",
+      "night": "#e2825e"
+    }
+  ],
+  "ambient": {
+    "motif": "mediterranean-canal",
+    "canalLabel": "Aqueduct Canal",
+    "plazaLabel": "Travertine Plaza",
+    "meadowLabel": "Tuscan Meadow",
+    "groveLabel": "Cypress & Olive Grove"
+  }
+}

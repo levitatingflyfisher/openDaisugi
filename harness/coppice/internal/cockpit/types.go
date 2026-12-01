@@ -2,7 +2,11 @@
 // and embedded multi-skin command UI for coppice.
 package cockpit
 
-import "time"
+import (
+	"time"
+
+	"github.com/opendaisugi/coppice/internal/willow"
+)
 
 // Snapshot is the canonical telemetry and control state streamed over /api/state
 // and /api/events.
@@ -24,6 +28,7 @@ type Snapshot struct {
 	StewardReady     bool                `json:"steward_ready"`
 	StewardBackends  []string            `json:"steward_backends"`
 	StewardTurnCount int                 `json:"steward_turn_count"`
+	WillowRooms      []willow.RoomInfo   `json:"willow_rooms"`
 }
 
 // SiteCheckinSummary holds the parsed morning health check for hosted domains.
@@ -38,21 +43,12 @@ type SiteCheckinSummary struct {
 
 // SiteDomainHealth summarizes one domain from site-checkin.json.
 type SiteDomainHealth struct {
-	Domain       string  `json:"domain"`
-	OK           bool    `json:"ok"`
-	TLSDays      float64 `json:"tls_days"`
-	HomeStatus   int     `json:"home_status"`
-	BotsOK       bool    `json:"bots_ok"`
-	StandardOK   bool    `json:"standard_ok"`
-}
-
-// TrellisItem describes one study primer / course found in the Trellis directory.
-type TrellisItem struct {
-	Name    string `json:"name"`
-	File    string `json:"file"`
-	SizeKB  int64  `json:"size_kb"`
-	Updated string `json:"updated"`
-	Href    string `json:"href,omitempty"`
+	Domain     string  `json:"domain"`
+	OK         bool    `json:"ok"`
+	TLSDays    float64 `json:"tls_days"`
+	HomeStatus int     `json:"home_status"`
+	BotsOK     bool    `json:"bots_ok"`
+	StandardOK bool    `json:"standard_ok"`
 }
 
 // ObserverStatus is a read-only summary from a registered external harness
@@ -106,7 +102,7 @@ type PulseSummary struct {
 	AvgProgress       int `json:"avg_progress"`
 	Ready             int `json:"ready"`
 	OwnerCalls        int `json:"owner_calls"`
-	OwnerGates        int `json:"owner_gates"`
+	OwnerApprovals    int `json:"owner_gates"`
 	ReposScanned      int `json:"repos_scanned"`
 	ReposTouchedToday int `json:"repos_touched_today"`
 	ReposDirty        int `json:"repos_dirty"`
@@ -127,24 +123,24 @@ type PulsePillar struct {
 
 // PulseEntity describes one workshop lead, venture, or consultant entity.
 type PulseEntity struct {
-	ID            int           `json:"id"`
-	Slug          string        `json:"slug"`
-	Name          string        `json:"name"`
-	Category      string        `json:"category"`
-	Pillar        string        `json:"pillar"`
-	ProgressPct   int           `json:"progress_pct"`
-	NorthStar     string        `json:"north_star"`
-	LatestShipped string        `json:"latest_shipped"`
-	OwnerCall     string        `json:"owner_call"`
-	Role          string        `json:"role"`
-	Status        string        `json:"status"`
-	StatusLabel   string        `json:"status_label"`
-	PriorityTier  string        `json:"priority_tier"`
-	DomainOrRepo  string        `json:"domain_or_repo"`
-	TodayWins     []string      `json:"today_wins,omitempty"`
-	P0            []string      `json:"p0,omitempty"`
-	OwnerGates    []string      `json:"owner_gates,omitempty"`
-	PreviewLinks  []PreviewLink `json:"preview_links,omitempty"`
+	ID             int           `json:"id"`
+	Slug           string        `json:"slug"`
+	Name           string        `json:"name"`
+	Category       string        `json:"category"`
+	Pillar         string        `json:"pillar"`
+	ProgressPct    int           `json:"progress_pct"`
+	NorthStar      string        `json:"north_star"`
+	LatestShipped  string        `json:"latest_shipped"`
+	OwnerCall      string        `json:"owner_call"`
+	Role           string        `json:"role"`
+	Status         string        `json:"status"`
+	StatusLabel    string        `json:"status_label"`
+	PriorityTier   string        `json:"priority_tier"`
+	DomainOrRepo   string        `json:"domain_or_repo"`
+	TodayWins      []string      `json:"today_wins,omitempty"`
+	P0             []string      `json:"p0,omitempty"`
+	OwnerApprovals []string      `json:"owner_gates,omitempty"`
+	PreviewLinks   []PreviewLink `json:"preview_links,omitempty"`
 }
 
 // PreviewLink is a clickable preview link for an entity.

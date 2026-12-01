@@ -31,6 +31,9 @@ func runFenced(t *testing.T, d string, h boxHome, sandbox bool, extra []string, 
 	if sandbox {
 		args = append(args, "--sandbox")
 	}
+	if h.weakIPC {
+		args = append(args, "--allow-weak-ipc")
+	}
 	// Each run needs a fresh private temp dir.
 	runs++
 	tmp := filepath.Join(filepath.Dir(h.tmp), "run-"+strconv.Itoa(runs+1))
@@ -38,7 +41,7 @@ func runFenced(t *testing.T, d string, h boxHome, sandbox bool, extra []string, 
 	args = append(args, extra...)
 	args = append(args, "--", "/bin/sh", "-c", script)
 	c := exec.Command(d, args...)
-	c.Env = []string{"HOME=" + h.home, "PATH=/usr/bin:/bin"}
+	c.Env = boxEnv(h.home)
 	c.Dir = h.ws
 	out, err := c.CombinedOutput()
 	if err != nil {
@@ -161,11 +164,14 @@ func TestTrialMCPServeUnderTheFence(t *testing.T) {
 			if sandbox {
 				pre = append(pre, "--sandbox")
 			}
+			if h.weakIPC {
+				pre = append(pre, "--allow-weak-ipc")
+			}
 			pre = append(pre, "--harness", "claude", "--workspace", h.ws, "--tmpdir", tmp, "--", d)
 			args = append(pre, args...)
 		}
 		c := exec.Command(d, args...)
-		c.Env = []string{"HOME=" + h.home, "PATH=/usr/bin:/bin"}
+		c.Env = boxEnv(h.home)
 		c.Dir = h.ws
 		c.Stdin = strings.NewReader(hello)
 		out, _ := c.CombinedOutput()

@@ -134,18 +134,18 @@ func (m *OpenCodeModel) callOpenCode(prompt string) (string, error) {
 
 	args := opencodeArgs(m.Binary, m.Model)
 	var (
-		stdout = &limitedBuffer{limit: maxCLIOutputBytes}
-		stderr = &limitedBuffer{limit: maxCLIOutputBytes}
-		runErr error
+		stdout   = &limitedBuffer{limit: maxCLIOutputBytes}
+		stderr   = &limitedBuffer{limit: maxCLIOutputBytes}
+		runErr   error
 		startErr error
-		done   = make(chan struct{})
+		done     = make(chan struct{})
 	)
 	go func() {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 		defer close(done)
 		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-		cmd.Stdin = strings.NewReader(prompt)
+		closeStdin := bindPromptStdin(cmd, prompt)
 		cmd.Dir = stableNeutralDir()
 		cmd.Env = opencodeLockedEnv(cmd.Dir)
 		cmd.SysProcAttr = &syscall.SysProcAttr{
@@ -162,9 +162,11 @@ func (m *OpenCodeModel) callOpenCode(prompt string) (string, error) {
 		cmd.Stdout = stdout
 		cmd.Stderr = stderr
 		if err := cmd.Start(); err != nil {
+			closeStdin()
 			startErr = err
 			return
 		}
+		closeStdin()
 		pgid := cmd.Process.Pid
 		toolGroups.Lock()
 		toolGroups.ids = append(toolGroups.ids, pgid)

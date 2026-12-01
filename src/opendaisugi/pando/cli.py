@@ -161,9 +161,15 @@ def recall(
     store: str = _STORE,
     data_dir: Path | None = _DATA,
     k: int = typer.Option(8, "-k"),
+    as_json: bool = _JSON,
 ) -> None:
     """Find where a word was said: QUERY [-k N]. It gives ids, then zoom."""
-    for h in _open(store, data_dir).recall(query, k):
+    hits = _open(store, data_dir).recall(query, k)
+    if as_json:
+        rows = [{"id": h.id, "score": h.score, "line": h.line} for h in hits]
+        typer.echo(json.dumps(rows, ensure_ascii=False))
+        return
+    for h in hits:
         typer.echo(h.format())
 
 

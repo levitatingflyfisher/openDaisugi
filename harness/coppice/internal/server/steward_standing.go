@@ -121,6 +121,10 @@ func (s *Server) paneStewardPID() int {
 	return lp.PTY.Pid()
 }
 
+// StewardSockVar is the environment variable exported to every pane steward so
+// any MCP-capable harness or helper script discovers the standing tools socket.
+const StewardSockVar = "COPPICE_STEWARD_SOCK"
+
 // opencodeMCPJSON is OPENCODE_CONFIG_CONTENT for a steward that runs
 // OpenCode: one local MCP server, the relay.
 func opencodeMCPJSON(self []string, sock string) string {
@@ -132,12 +136,51 @@ func opencodeMCPJSON(self []string, sock string) string {
 	return string(b)
 }
 
-// stewardMount opens the standing socket for any pane steward, and says
-// what the floor adds to the start of the harness so it has the tools:
-// extra arguments or environment for the harnesses that take an MCP
-// server (Claude Code, OpenCode), or a note for the others. harness is the
-// name in the config.
-func (s *Server) stewardMount(harness string) (args []string, env map[string]string, note string) {
+// codexMCPArgs builds Codex `-c` config overrides that mount the steward MCP
+// relay without touching ~/.codex/config.toml.
+func codexMCPArgs(self []string, sock string) []string {
+	relayArgs := append(append([]string{}, self[1:]...), "tools", "--sock", sock)
+	cmdVal, _ := json.Marshal(self[0])
+	argsVal, _ := json.Marshal(relayArgs)
+	return []string{
+		"-c", "mcp_servers.steward.command=" + string(cmdVal),
+		"-c", "mcp_servers.steward.args=" + string(argsVal),
+	}
+}
+
+// harnessKind resolves the canonical harness family from the configured binary
+// basename first, falling back to the harness table name when the binary is a
+// custom wrapper or stub script.
+func harnessKind(harness, command string) string {
+	for _, cand := range []string{filepath.Base(command), harness} {
+		switch strings.ToLower(strings.TrimSpace(cand)) {
+		case "claude", "claude-code":
+			return "claude"
+		case "codex":
+			return "codex"
+		case "opencode":
+			return "opencode"
+		case "sprig":
+			return "sprig"
+		case "gemini":
+			return "gemini"
+		case "agy", "antigravity":
+			return "agy"
+		case "hermes":
+			return "hermes"
+		case "pi":
+			return "pi"
+		}
+	}
+	return filepath.Base(command)
+}
+
+// stewardMount opens the standing socket for any pane steward, exports
+// COPPICE_STEWARD_SOCK in env for every harness, and returns extra CLI
+// arguments or environment variables for harnesses that accept an inline MCP
+// server configuration (claude, sprig, opencode, codex), plus mounted=true
+// when the MCP server is mounted automatically.
+func (s *Server) stewardMount(harness string) (args []string, env map[string]string, mounted bool, note string) {
 	command := harness
 	if cfg, found, err := config.Load(); err == nil && found {
 		if h, ok := cfg.Harness[harness]; ok && h.Command != "" {
@@ -146,19 +189,28 @@ func (s *Server) stewardMount(harness string) (args []string, env map[string]str
 	}
 	sock, err := s.ensureStanding()
 	if err != nil {
-		return nil, nil, "The steward's tools could not be opened: " + err.Error() + ". The steward starts without them."
+		return nil, nil, false, "The steward's tools could not be opened: " + err.Error() + ". The steward starts without them."
 	}
-	kind := filepath.Base(command)
+	env = map[string]string{StewardSockVar: sock}
+	kind := harnessKind(harness, command)
 	self := selfCmd(s.self)
 	switch kind {
-	case "claude":
-		return []string{"--mcp-config", mcpConfigJSON(self, sock)}, nil, ""
+	case "claude", "sprig":
+		return []string{"--mcp-config", mcpConfigJSON(self, sock)}, env, true, ""
 	case "opencode":
-		return nil, map[string]string{"OPENCODE_CONFIG_CONTENT": opencodeMCPJSON(self, sock)}, ""
+		env["OPENCODE_CONFIG_CONTENT"] = opencodeMCPJSON(self, sock)
+		return nil, env, true, ""
+	case "codex":
+		return codexMCPArgs(self, sock), env, true, ""
+	case "gemini", "agy", "hermes":
+		return nil, env, false, fmt.Sprintf(
+			"%s does not take an inline MCP server flag from coppice. %s is set; register `coppice steward tools --standing` in %s's MCP config to give this steward spawn and status.",
+			kind, StewardSockVar, kind,
+		)
 	case "pi":
-		return nil, nil, "pi has no MCP client of its own. To give this steward spawn and status, mount `coppice steward tools --standing` through an MCP extension for pi."
+		return nil, env, false, "pi has no MCP client of its own. To give this steward spawn and status, mount `coppice steward tools --standing` through an MCP extension for pi."
 	}
-	return nil, nil, ""
+	return nil, env, false, ""
 }
 
 // openStandingNote opens the standing socket for a steward that was resumed
