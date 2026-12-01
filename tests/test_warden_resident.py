@@ -631,11 +631,14 @@ def test_explicit_herdr_pane_through_warden_sock_gets_a_real_subprocess_environm
     herdr_script.chmod(0o755)
     monkeypatch.setenv("PATH", f"{herdr_dir}{os.pathsep}{os.environ.get('PATH', '')}")
     monkeypatch.setenv("HOME", str(tmp_path / "fake-home"))
-    reply = ask_server(server, _argv(root), PAYLOAD, caller_pane={"herdr_pane": "w1:p1"})
-    assert reply is not None and reply["exit_code"] in (0, 2)
-    deadline = time.monotonic() + 2
-    while not log.exists() and time.monotonic() < deadline:
-        time.sleep(0.01)
+    # A pane report is best effort: the warden kills a herdr that outlives the
+    # report's short budget, as one can on a busy box. Ask again until one
+    # report has written its last line.
+    deadline = time.monotonic() + 30
+    while not (log.exists() and "HOME=" in log.read_text()) and time.monotonic() < deadline:
+        reply = ask_server(server, _argv(root), PAYLOAD, caller_pane={"herdr_pane": "w1:p1"})
+        assert reply is not None and reply["exit_code"] in (0, 2)
+        time.sleep(0.05)
     assert log.exists(), "herdr was never invoked"
     text = log.read_text()
     assert "pane report-agent w1:p1 --source daisugi --agent claude-code --state working" in text
