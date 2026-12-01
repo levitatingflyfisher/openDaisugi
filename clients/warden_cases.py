@@ -4006,6 +4006,7 @@ def build_cases() -> list[dict[str, Any]]:
     readback_grep_cases(add)
     class_a_env_cases(add)
     env_awk_gap_cases(add)
+    narrow_cases(add)
     return C
 
 
@@ -7094,13 +7095,19 @@ def env_awk_gap_cases(add: Any) -> None:
         ("read git ssh", "read GIT_SSH_COMMAND < tmp/x; git fetch"),
         ("read flags git ssh", "read -r -p go GIT_SSH_COMMAND < tmp/x; git fetch"),
         ("mapfile git ssh", "mapfile GIT_SSH_COMMAND < tmp/x; git fetch"),
-        ("awk script written then run and", "echo 'BEGIN{system(\"id\")}' > tmp/p.awk && awk -f tmp/p.awk README.md"),
-        ("awk script written then run semi", "echo 'BEGIN{system(\"id\")}' > tmp/p.awk; awk -f tmp/p.awk README.md"),
+        (
+            "awk script written then run and",
+            "echo 'BEGIN{system(\"id\")}' > tmp/p.awk && awk -f tmp/p.awk README.md",
+        ),
+        (
+            "awk script written then run semi",
+            "echo 'BEGIN{system(\"id\")}' > tmp/p.awk; awk -f tmp/p.awk README.md",
+        ),
         ("gawk include file flag", "gawk -i tmp/p.awk '{print}' README.md"),
         ("awk missing script", "awk -f missing.awk README.md"),
         ("gawk include directive", "gawk '@include \"evil.awk\"' README.md"),
-        ("gawk indirect call", "gawk 'BEGIN{f=\"system\"; @f(\"id\")}'"),
-        ("gawk indirect call space", "gawk 'BEGIN{f=\"system\"; @f (\"id\")}'"),
+        ("gawk indirect call", 'gawk \'BEGIN{f="system"; @f("id")}\''),
+        ("gawk indirect call space", 'gawk \'BEGIN{f="system"; @f ("id")}\''),
     ]
     benign = [
         ("awk at sign in a string", "awk '{print \"a@b\"}' README.md"),
@@ -7111,6 +7118,115 @@ def env_awk_gap_cases(add: Any) -> None:
         add(mk(f"env awk gap hostile {label}", bash(cmd), envelopes=env, tags=["env-awk-gap"]))
     for label, cmd in benign:
         add(mk(f"env awk gap benign {label}", bash(cmd), envelopes=env, tags=["env-awk-gap"]))
+
+
+NARROW_PATH = "persona/warden-envelope.json"
+
+
+def narrow_cases(add: Any) -> None:
+    """--narrow: a persona's warden-envelope.json. A call stands only if the
+    session's envelope AND the persona's allow it, so a persona narrows and
+    never widens; a file that is not an envelope denies every call. The
+    twins are tests/test_warden_narrow.py and narrow_test.go."""
+    argv = ["--narrow", "{ROOT}/" + NARROW_PATH]
+
+    def persona(**perms: Any) -> dict[str, Any]:
+        return {NARROW_PATH: {"text": json.dumps(envelope("persona", **perms), indent=2)}}
+
+    def case(label: str, stdin: str, files: dict[str, Any], **kw: Any) -> None:
+        add(
+            mk(
+                f"narrow {label}",
+                stdin,
+                extra_args=argv,
+                files=files,
+                tags=["narrow"],
+                **kw,
+            )
+        )
+
+    docs = persona(file_read=["/work/docs/**"], file_write=["/work/docs/**"])
+    case("read inside the persona scope", payload("Read", {"file_path": "/work/docs/a.md"}), docs)
+    case("read outside the persona scope", payload("Read", {"file_path": "/work/src/a.py"}), docs)
+    case(
+        "write outside the persona scope",
+        payload("Write", {"file_path": "/work/src/a.py", "content": "x"}),
+        docs,
+    )
+    wider = persona(file_read=["/**"], shell_allowlist=ALLOW + ["curl"], network=True)
+    case("persona cannot widen the shell allowlist", bash("curl https://example.org"), wider)
+    case("persona cannot widen file read", payload("Read", {"file_path": "/etc/hostname"}), wider)
+    case(
+        "persona cannot widen network",
+        payload("WebFetch", {"url": "https://example.org", "prompt": "x"}),
+        wider,
+    )
+    case("a head both allow", bash("git status"), wider)
+    case("persona without shell", bash("ls"), persona(shell=False))
+    case(
+        "persona narrows mcp",
+        payload("mcp__github__list_issues", {}),
+        persona(mcp_allowlist=[]),
+    )
+    case(
+        "persona deadline passed",
+        payload("Read", {"file_path": "/work/a"}),
+        persona(deadline="2020-01-01T00:00:00Z"),
+    )
+    old = {
+        NARROW_PATH: {
+            "text": json.dumps({"mode": "enforce", "allow_outbound_without_approval": False})
+        }
+    }
+    case("old two-key file", payload("Read", {"file_path": "/work/a"}), old)
+    case("not json", payload("Read", {"file_path": "/work/a"}), {NARROW_PATH: {"text": "not json"}})
+    case("a json list", payload("Read", {"file_path": "/work/a"}), {NARROW_PATH: {"text": "[]"}})
+    case(
+        "missing file",
+        payload("Read", {"file_path": "/work/a"}),
+        {"persona/other.json": {"text": "{}"}},
+    )
+    case(
+        "symlinked file",
+        payload("Read", {"file_path": "/work/a"}),
+        {
+            "persona/real.json": {"text": json.dumps(envelope("persona"))},
+            NARROW_PATH: {"symlink": "{ROOT}/persona/real.json"},
+        },
+    )
+    case("a directory", payload("Read", {"file_path": "/work/a"}), {NARROW_PATH: {"dir": True}})
+    case(
+        "no session envelope",
+        payload("Read", {"file_path": "/work/a"}),
+        persona(file_read=["/**"]),
+        envelopes={},
+    )
+    pinned = {"default": envelope(), "s9": envelope("env_s9", file_read=["/work/**", "/data/**"])}
+    case(
+        "pinned session inside both",
+        payload("Read", {"file_path": "/data/x"}),
+        persona(file_read=["/data/**"]),
+        envelopes=pinned,
+        pin="s9",
+    )
+    case(
+        "pinned session outside the persona",
+        payload("Read", {"file_path": "/work/x"}),
+        persona(file_read=["/data/**"]),
+        envelopes=pinned,
+        pin="s9",
+    )
+    case(
+        "audit mode records the persona deny",
+        payload("Read", {"file_path": "/work/src/a.py"}),
+        docs,
+        mode="audit",
+    )
+    case(
+        "standing rule still denies first",
+        bash("daisugi warden disarm"),
+        persona(shell_allowlist=ALLOW + ["daisugi"]),
+    )
 
 
 def oracle_digest(src: Path | None = None) -> str:

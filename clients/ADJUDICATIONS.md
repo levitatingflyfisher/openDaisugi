@@ -16376,3 +16376,25 @@ built and compared again, which waits for the box's free disk.
 Status: in force; the Rust half is open debt.
 Retires when: the Rust verify.rs takes the same rules and its compare shows
 no disagreement on the `env-awk-gap` cases, or the Rust port is retired.
+
+## 2026-12-01: a persona narrows the warden (PE-1)
+
+**PE-1 (ruling, Python and Go; debt, Rust): `warden check --narrow PATH`.**
+The steward's ruling: a persona's `warden-envelope.json` is enforced, and a
+persona can only narrow the run's envelope, never widen it. After the full
+decision, a call that is not already denied is checked again with
+`evaluate_call` against the envelope at PATH; a deny there replaces the
+first decision, and its reason starts `persona envelope: `. A file at PATH
+that is missing, not a regular file (a symlink or a folder), over 1 MiB,
+not JSON or not an envelope denies every call, with fixed words, so the
+twins agree. In audit mode the call is allowed and the deny is recorded.
+The mode stays the warden's. No private-file check applies to PATH:
+changing the file can only deny more. sprig passes `--narrow` for
+`--persona` with an envelope, and `--warden-narrow` for a child, which
+`tree run --narrow` hands down at every depth. A narrowed run refuses
+`--warden=off`. The 21 cases tagged `narrow` in `warden_cases.py` hold the
+verdicts. Rust is frozen and has no `--narrow` flag, so a Rust compare
+fails those cases on usage. The debt is open until the Rust port is built
+and compared again.
+
+Status: in force; the Rust half is open debt.

@@ -2602,24 +2602,26 @@ _NARROW_MAX_BYTES = 1 << 20
 def load_narrow(path: Path) -> tuple[Envelope | None, str | None]:
     """A --narrow envelope: (envelope, None), or (None, why it is refused). A
     file that is missing, not a regular file, too big, not JSON or not an
-    envelope is refused, and a refused narrow file denies every call."""
+    envelope is refused, and a refused narrow file denies every call. The
+    reasons are fixed words, the same in every twin."""
     import stat
 
     try:
         st = path.lstat()
-    except OSError as exc:
-        return None, f"cannot read {path}: {exc.strerror or exc}"
+    except OSError:
+        return None, f"cannot read {path}"
     if not stat.S_ISREG(st.st_mode):
         return None, f"{path} is not a regular file"
     if st.st_size > _NARROW_MAX_BYTES:
         return None, f"{path} is larger than {_NARROW_MAX_BYTES} bytes"
     try:
-        return Envelope.model_validate_json(path.read_bytes()), None
-    except OSError as exc:
-        return None, f"cannot read {path}: {exc.strerror or exc}"
-    except Exception as exc:  # noqa: BLE001 — any parse failure refuses the file
-        first = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
-        return None, f"{path} is not an envelope: {first}"
+        raw = path.read_bytes()
+    except OSError:
+        return None, f"cannot read {path}"
+    try:
+        return Envelope.model_validate_json(raw), None
+    except Exception:  # noqa: BLE001 — any parse failure refuses the file
+        return None, f"{path} is not an envelope"
 
 
 def _narrowed(

@@ -33,7 +33,8 @@ func TestArgparseReadsTheWardenFlags(t *testing.T) {
 	want := "usage: opendaisugi.warden [-h] [--mode {audit,enforce}] [--root ROOT]\n" +
 		"                          [--format FMT] [--verify-timeout VERIFY_TIMEOUT]\n" +
 		"                          [--captures-root CAPTURES_ROOT] [--session SESSION]\n" +
-		"                          [--ask] [--ask-timeout ASK_TIMEOUT] [--claude-ask]\n" +
+		"                          [--narrow NARROW] [--ask]\n" +
+		"                          [--ask-timeout ASK_TIMEOUT] [--claude-ask]\n" +
 		"                          [--checkpoints]\n" +
 		"opendaisugi.warden: error: ambiguous option: --as could match --ask, --ask-timeout\n"
 	if ex == nil || ex.code != 2 || ex.stderr != want {

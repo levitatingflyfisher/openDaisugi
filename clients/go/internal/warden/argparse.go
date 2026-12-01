@@ -37,6 +37,7 @@ var argActions = []*argAction{
 	{opts: []string{"--verify-timeout"}, dest: "verify_timeout", typ: "float", metavar: "VERIFY_TIMEOUT"},
 	{opts: []string{"--captures-root"}, dest: "captures_root", typ: "path", metavar: "CAPTURES_ROOT"},
 	{opts: []string{"--session"}, dest: "session", metavar: "SESSION"},
+	{opts: []string{"--narrow"}, dest: "narrow", typ: "path", metavar: "NARROW"},
 	{opts: []string{"--ask"}, dest: "ask", flag: true},
 	{opts: []string{"--ask-timeout"}, dest: "ask_timeout", typ: "float", metavar: "ASK_TIMEOUT"},
 	{opts: []string{"--claude-ask"}, dest: "claude_ask", flag: true},
@@ -103,9 +104,9 @@ func denyFormatText(args, raw []string) (f string) {
 // options is the parsed command line: the value strings argparse stored,
 // already converted where the action has a type.
 type options struct {
-	mode, root, format, captures, session *string
-	verifyTimeout, askTimeout             *float64
-	ask, checkpoints, claudeAsk           bool
+	mode, root, format, captures, session, narrow *string
+	verifyTimeout, askTimeout                     *float64
+	ask, checkpoints, claudeAsk                   bool
 }
 
 // argvExit is argparse ending the process: help (code 0) or an error
@@ -361,6 +362,8 @@ func parseArgv(argv []string, columns int) options {
 			o.captures = s
 		case "session":
 			o.session = s
+		case "narrow":
+			o.narrow = s
 		}
 	}
 	consume := func(i int) int {

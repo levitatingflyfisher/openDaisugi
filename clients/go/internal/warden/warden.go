@@ -92,9 +92,12 @@ type runner struct {
 	root        string
 	defaultRoot string
 
-	mode           string
-	fmt            string
-	session        *string
+	mode    string
+	fmt     string
+	session *string
+	// narrow is --narrow: a second envelope file every allowed call must
+	// also pass (a persona's warden-envelope.json), or nil.
+	narrow         *string
 	captures       *string
 	verifyTimeoutS float64
 	ask            bool
@@ -458,6 +461,10 @@ func runNative(argv []string, stdin []byte, env map[string]string, rc *Caller) (
 	r.checkpoints = o.checkpoints
 	r.claudeAsk = o.claudeAsk
 	r.session = o.session
+	if o.narrow != nil {
+		n := pathStr(*o.narrow)
+		r.narrow = &n
+	}
 	if o.captures != nil {
 		c := pathStr(*o.captures)
 		r.captures = &c
@@ -1051,6 +1058,9 @@ func (r *runner) decide(stdin []byte) *plan {
 		if !d.Ask {
 			d = r.maybeGraft(p, d, env, sessionID)
 		}
+	}
+	if r.narrow != nil && !d.WouldDeny {
+		d = r.narrowed(p, isObj, d, cwd)
 	}
 	sid := r.safeSession(sessionID)
 	join := pyjson.NewObject()
