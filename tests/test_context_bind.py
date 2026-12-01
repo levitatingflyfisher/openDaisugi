@@ -13,7 +13,7 @@ against the caller's own envelope, as today.
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -85,7 +85,11 @@ def _seed_report(j: Journal, venture: str, lead: str, d: str, i: int, origin=Non
         result=result,
         origin=origin,
         context=_ctx(ws, lead, d),
-        created_at=f"2026-11-1{i}T10:00:00Z",
+        # Days before now, never a fixed date: tend reads only the last 30
+        # days, so a fixed date ages out of the window and the test breaks.
+        created_at=(datetime.now(timezone.utc) - timedelta(days=10 - i)).strftime(
+            "%Y-%m-%dT10:00:00Z"
+        ),
     )
     with sqlite3.connect(j._db_path) as con:
         con.execute(
@@ -259,7 +263,7 @@ async def test_a_request_that_names_another_workspace_is_ignored(tmp_path, local
     assert env.generated_by == f"compiled-pathway:{row.id}"
 
 
-# The fenced-origin mark survives lifting and binding (Jack's condition 3).
+# The fenced-origin mark survives lifting and binding (security review condition 3).
 
 
 @pytest.mark.asyncio
