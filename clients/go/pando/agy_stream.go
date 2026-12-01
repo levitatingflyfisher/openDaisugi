@@ -16,6 +16,11 @@ import (
 // anywhere in the line fails it too: agy's settings deny every tool, and
 // the reader is the second line behind them.
 
+// AgyPermissionMode is the one mode an agy turn may run in: it asks before
+// a tool, and a headless turn cannot answer, so no tool runs unasked. agy
+// has had modes that do not ask since 1.5.7; the init line names the mode.
+const AgyPermissionMode = "request-review"
+
 // agyQuietKinds pass when they hold no tool block. init opens the turn
 // (its conversation id), user echoes the prompt, assistant carries text.
 var agyQuietKinds = map[string]bool{"init": true, "user": true, "assistant": true}
@@ -55,6 +60,9 @@ func AgyEventCheck(line []byte) (kind, refusal string, ok bool) {
 			StepType string `json:"step_type"`
 			ToolName string `json:"tool_name"`
 		} `json:"step_update"`
+		Init *struct {
+			PermissionMode string `json:"permission_mode"`
+		} `json:"init"`
 	}
 	if err := json.Unmarshal(line, &ev); err != nil {
 		return "", "", false
@@ -89,6 +97,16 @@ func AgyEventCheck(line []byte) (kind, refusal string, ok bool) {
 			if !agyQuietStepTypes[st] {
 				return ev.Event, fmt.Sprintf("unknown step_type %q", st), true
 			}
+		}
+	case ev.Event == "init":
+		// The turn must run in the mode that asks before any tool: in a
+		// mode that does not ask, a tool our deny rules do not name could run.
+		mode := ""
+		if ev.Init != nil {
+			mode = ev.Init.PermissionMode
+		}
+		if mode != AgyPermissionMode {
+			return ev.Event, fmt.Sprintf("a turn in permission mode %q", mode), true
 		}
 	case !agyQuietKinds[ev.Event]:
 		return ev.Event, fmt.Sprintf("unknown event %q", ev.Event), true
@@ -139,7 +157,7 @@ func agyHoldsToolBlock(v any) bool {
 // and gave its text back. It names no other key, since agy exits on a
 // setting it does not know (1.5 refuses "disableAllHooks").
 // https://antigravity.google/docs/permissions.md
-const AgyLockedSettings = `{"permissions":{"deny":["read_file(*)","write_file(*)","read_url(*)","execute_url(*)","command(*)","mcp(*)"]}}`
+const AgyLockedSettings = `{"permissions":{"deny":["read_file(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)","command(*)","mcp(*)"]}}`
 
 // AgyArgs is the argv after the binary that every agy caller uses: pando
 // tend, job steps, sprig, and the oracle's port (pinned by

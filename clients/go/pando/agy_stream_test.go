@@ -44,7 +44,7 @@ func TestAgyLockedSettingsDenyEachActionInAForm(t *testing.T) {
 		t.Fatalf("%v %s", err, AgyLockedSettings)
 	}
 	deny := strings.Join(set["permissions"]["deny"], " ")
-	for _, action := range []string{"read_file", "write_file", "read_url", "execute_url", "command", "mcp"} {
+	for _, action := range []string{"read_file", "write_file", "read_url", "execute_url", "download_url", "command", "mcp"} {
 		if !strings.Contains(deny, action+"(*)") {
 			t.Errorf("%s(*) is not denied", action)
 		}

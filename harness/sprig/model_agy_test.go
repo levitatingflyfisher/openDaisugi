@@ -88,7 +88,7 @@ for raw in sys.stdin:
     with open(os.path.join(d, f"in.{turn}.txt"), "w") as inf:
         inf.write(content)
     if turn == 0:
-        sys.stdout.write(json.dumps({"event": "init", "conversation_id": "conv-1"}) + "\n")
+        sys.stdout.write(json.dumps({"event": "init", "conversation_id": "conv-1", "init": {"permission_mode": "request-review"}}) + "\n")
         sys.stdout.write(json.dumps({"event": "step_update", "step_update": {"step_index": 1, "state": "DONE", "step_type": "agent_response"}}) + "\n")
         body = json.dumps({"tool": "read", "input": {"path": `+strconv.Quote(target)+`}})
         call = "I will read it.\n`+"```"+`sprig-tool\n" + body + "\n`+"```"+`"

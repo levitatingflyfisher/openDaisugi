@@ -53,7 +53,7 @@ NO_JOB_WIRES = ("opencode",)
 # on a setting it does not know).
 AGY_SETTINGS = (
     '{"permissions":{"deny":["read_file(*)","write_file(*)","read_url(*)",'
-    '"execute_url(*)","command(*)","mcp(*)"]}}'
+    '"execute_url(*)","download_url(*)","command(*)","mcp(*)"]}}'
 )
 AGY_MAX_LINE = 16 << 20
 # The model a claude-code profile that names none runs on.
@@ -280,6 +280,8 @@ def read_agy_stream(out: str) -> tuple[str, str | None]:
 # table clients/fixtures/agy_stream/cases.json pins all three. Only kinds
 # known to carry no action pass; a new kind may be a new tool event, so it
 # fails closed. A tool block anywhere in a passing line fails it too.
+# The one mode a turn may run in (the binary's pando.AgyPermissionMode).
+AGY_PERMISSION_MODE = "request-review"
 AGY_QUIET_KINDS = frozenset({"init", "user", "assistant"})
 # The step types a turn with no tool shows (recorded from agy 1.5.30). Any
 # other fails closed: a step of one of agy's tools need not say "tool".
@@ -335,6 +337,11 @@ def check_agy_event(ev: object) -> tuple[str | None, str]:
     ):
         return None, ""
     kind = kind or ""
+    init = ev.get("init")
+    if init is not None and not (
+        isinstance(init, dict) and _text_or_none(init.get("permission_mode"))
+    ):
+        return None, ""
     if kind in ("result", "error"):
         return kind, ""
     if kind in AGY_TOOL_EVENT_KINDS:
@@ -351,6 +358,12 @@ def check_agy_event(ev: object) -> tuple[str | None, str]:
         for st in types:
             if st not in AGY_QUIET_STEP_TYPES:
                 return kind, f"unknown step_type {json.dumps(st)}"
+    elif kind == "init":
+        # The turn must run in the mode that asks before any tool: in a mode
+        # that does not ask, a tool the deny rules do not name could run.
+        mode = (init or {}).get("permission_mode") or ""
+        if mode != AGY_PERMISSION_MODE:
+            return kind, f"a turn in permission mode {json.dumps(mode)}"
     elif kind not in AGY_QUIET_KINDS:
         return kind, f"unknown event {json.dumps(kind)}"
     if _holds_tool_block(ev):
