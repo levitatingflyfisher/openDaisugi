@@ -15,7 +15,7 @@ import (
 // where it raises there.
 
 // stateParts is warden_state_rule.STATE_PARTS.
-var stateParts = []string{"warden", "router", "journal", "tree", "router", "weave", "envelope_cache.db"}
+var stateParts = []string{"warden", "router", "journal", "tree", "weave", "envelope_cache.db"}
 
 // readOnlyHeads is warden_state_rule.READ_ONLY.
 var readOnlyHeads = set(":", "[", "b2sum", "basename", "cat", "cd", "cmp", "comm", "cut", "df", "diff",

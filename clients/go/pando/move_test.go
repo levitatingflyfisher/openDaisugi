@@ -394,40 +394,71 @@ func TestMoveRefusesAHeldLock(t *testing.T) {
 }
 
 func TestMoveRefusesARunningWriter(t *testing.T) {
-	data, _ := moveFixture(t)
-	proc := t.TempDir()
-	old := procDir
-	procDir = proc
-	t.Cleanup(func() { procDir = old })
-	put := func(pid string, argv []string, env []string) {
-		d := filepath.Join(proc, pid)
-		os.MkdirAll(d, 0o700)
-		os.WriteFile(filepath.Join(d, "cmdline"), []byte(strings.Join(argv, "\x00")+"\x00"), 0o600)
-		os.WriteFile(filepath.Join(d, "environ"), []byte(strings.Join(env, "\x00")+"\x00"), 0o600)
+	data, store := moveFixture(t)
+	otherData := t.TempDir()
+	otherStore := filepath.Join(otherData, "pando", "work")
+	if err := os.MkdirAll(otherStore, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	// A follower of another data home, and a read, do not count.
-	put("101", []string{"/bin/daisugi", "pando", "follow"}, []string{"OPENDAISUGI_HOME=/elsewhere", "HOME=/h"})
-	put("102", []string{"/bin/daisugi", "pando", "--data-dir", data, "tend", "--dry-run"}, nil)
-	put("103", []string{"/bin/daisugi", "pando", "--data-dir", data, "--store", "home", "follow"}, nil)
-	code, out, errs := cliEnv(t, "", nil, benchArgs(data, "--dry-run")...)
-	if code != 0 {
-		t.Fatalf("dry run: exit %d: %s%s", code, out, errs)
+	homeStore := filepath.Join(data, "pando", "home")
+	if err := os.MkdirAll(homeStore, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	put("104", []string{"/bin/daisugi", "pando", "tend", "--profile", "inkling", "--wait"}, []string{"OPENDAISUGI_HOME=" + data, "HOME=/h"})
-	code, out, errs = cliEnv(t, "", nil, benchArgs(data)...)
-	if code != 1 || !strings.Contains(errs, "104") || !strings.Contains(errs, "busy") {
+
+	// Writers on another data home or another store do not block this store.
+	l1, err := AcquireWriterLease(otherStore, "pando follow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l1.Close()
+	l2, err := AcquireWriterLease(homeStore, "pando follow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l2.Close()
+
+	// A stale unlocked lease file (from a crashed writer) is pruned and ignored.
+	staleDir := filepath.Join(store, writersDirName)
+	if err := os.MkdirAll(staleDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stalePath := filepath.Join(staleDir, "stale-99999-1.lock")
+	if err := os.WriteFile(stalePath, []byte(`{"pid":99999,"verb":"pando tend"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ws := pandoWriters(data, "work"); len(ws) != 0 {
+		t.Fatalf("stale unlocked lease was treated as active: %v", ws)
+	}
+	if _, err := os.Stat(stalePath); !os.IsNotExist(err) {
+		t.Fatalf("stale unlocked lease file was not pruned: %v", err)
+	}
+
+	// An active flock lease on this store blocks move, while dry-run still works.
+	active, err := AcquireWriterLease(store, "pando tend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := cliEnv(t, "", nil, benchArgs(data)...)
+	if code != 1 || !strings.Contains(errs, "busy") || !strings.Contains(errs, "pando tend") {
 		t.Fatalf("exit %d: %s%s", code, out, errs)
 	}
-	// A dry run reads only, so a writer does not stop it.
 	if code, _, errs := cliEnv(t, "", nil, benchArgs(data, "--dry-run")...); code != 0 {
-		t.Fatalf("dry run refused: %s", errs)
+		t.Fatalf("dry run refused while writer active: %s", errs)
 	}
-	os.RemoveAll(filepath.Join(proc, "104"))
-	// A process whose environment cannot be read counts as a writer here.
-	put("105", []string{"/bin/daisugi", "pando", "follow"}, nil)
-	os.Remove(filepath.Join(proc, "105", "environ"))
-	if code, _, errs := cliEnv(t, "", nil, benchArgs(data)...); code != 1 || !strings.Contains(errs, "105") {
-		t.Fatalf("an unreadable writer was not counted: %d %s", code, errs)
+	active.Close()
+
+	// Even an active lease file with non-JSON contents fails closed.
+	rawPath := filepath.Join(staleDir, "corrupt-1.lock")
+	f, err := lockDir(rawPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		f.Close()
+		os.Remove(rawPath)
+	}()
+	if code, _, errs := cliEnv(t, "", nil, benchArgs(data)...); code != 1 || !strings.Contains(errs, "busy") {
+		t.Fatalf("corrupt active lease did not fail closed: %d %s", code, errs)
 	}
 }
 

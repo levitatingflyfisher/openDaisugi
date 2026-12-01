@@ -3,9 +3,11 @@ package sprig
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -48,12 +50,21 @@ type ScratchEntry struct {
 
 // ScratchRefStore is a bounded, thread-safe content-addressed store for full
 // tool outputs that were folded in active prompt history. Models recover exact
-// line ranges on demand through ExpandRefTool.
+// line ranges on demand through ExpandRefTool. When persistDir is set, blobs
+// are stored content-addressed on disk beside session_tree.jsonl so ref://
+// handles survive --resume across processes.
 type ScratchRefStore struct {
-	mu       sync.RWMutex
-	maxItems int
-	order    []string
-	entries  map[string]ScratchEntry
+	mu         sync.RWMutex
+	maxItems   int
+	persistDir string
+	order      []string
+	entries    map[string]ScratchEntry
+}
+
+type persistedScratchEntry struct {
+	RefID     string `json:"ref_id"`
+	ToolName  string `json:"tool_name"`
+	RawOutput string `json:"raw_output"`
 }
 
 // NewScratchRefStore creates a bounded ScratchRefStore (default capacity 128).
@@ -67,6 +78,74 @@ func NewScratchRefStore(maxItems int) *ScratchRefStore {
 	}
 }
 
+// SetPersistDir attaches a content-addressed directory on disk so folded tool
+// outputs survive --resume across sprig process invocations.
+func (s *ScratchRefStore) SetPersistDir(dir string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.persistDir = strings.TrimSpace(dir)
+	s.mu.Unlock()
+}
+
+func validScratchHex(refID string) (string, bool) {
+	hexPart := strings.TrimPrefix(refID, RefHandlePrefix)
+	if len(hexPart) < 6 || len(hexPart) > 64 {
+		return "", false
+	}
+	for i := 0; i < len(hexPart); i++ {
+		c := hexPart[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return "", false
+		}
+	}
+	return hexPart, true
+}
+
+func (s *ScratchRefStore) persistEntry(dir, refID, toolName, rawOutput string) {
+	if dir == "" {
+		return
+	}
+	hexPart, ok := validScratchHex(refID)
+	if !ok {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	target := filepath.Join(dir, hexPart+".json")
+	if _, err := os.Stat(target); err == nil {
+		return
+	}
+	payload, err := json.Marshal(persistedScratchEntry{
+		RefID:     refID,
+		ToolName:  toolName,
+		RawOutput: rawOutput,
+	})
+	if err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(dir, ".ref-*.tmp")
+	if err != nil {
+		return
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(payload); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return
+	}
+	_ = tmp.Chmod(0o600)
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return
+	}
+	if err := os.Rename(tmpName, target); err != nil {
+		_ = os.Remove(tmpName)
+	}
+}
+
 // Put stores rawOutput under its deterministic ref://sha256:<12hex> handle.
 func (s *ScratchRefStore) Put(toolName, rawOutput string) string {
 	sum := sha256.Sum256([]byte(rawOutput))
@@ -76,26 +155,30 @@ func (s *ScratchRefStore) Put(toolName, rawOutput string) string {
 	}
 	lines := strings.Split(rawOutput, "\n")
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, exists := s.entries[refID]; exists {
-		return refID
+	dir := s.persistDir
+	if _, exists := s.entries[refID]; !exists {
+		if len(s.order) >= s.maxItems && len(s.order) > 0 {
+			evict := s.order[0]
+			s.order = s.order[1:]
+			delete(s.entries, evict)
+		}
+		s.order = append(s.order, refID)
+		s.entries[refID] = ScratchEntry{
+			RefID:    refID,
+			ToolName: toolName,
+			Lines:    lines,
+			RawBytes: len(rawOutput),
+		}
 	}
-	if len(s.order) >= s.maxItems && len(s.order) > 0 {
-		evict := s.order[0]
-		s.order = s.order[1:]
-		delete(s.entries, evict)
-	}
-	s.order = append(s.order, refID)
-	s.entries[refID] = ScratchEntry{
-		RefID:    refID,
-		ToolName: toolName,
-		Lines:    lines,
-		RawBytes: len(rawOutput),
+	s.mu.Unlock()
+	if dir != "" {
+		s.persistEntry(dir, refID, toolName, rawOutput)
 	}
 	return refID
 }
 
-// Get retrieves a stored ScratchEntry by its ref://sha256:<short> handle.
+// Get retrieves a stored ScratchEntry by its ref://sha256:<short> handle,
+// falling back to disk persistence when configured (surviving --resume).
 func (s *ScratchRefStore) Get(refID string) (ScratchEntry, bool) {
 	if s == nil {
 		return ScratchEntry{}, false
@@ -105,9 +188,45 @@ func (s *ScratchRefStore) Get(refID string) (ScratchEntry, bool) {
 		key = RefHandlePrefix + key
 	}
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	e, ok := s.entries[key]
-	return e, ok
+	dir := s.persistDir
+	s.mu.RUnlock()
+	if ok {
+		return e, true
+	}
+	if dir == "" {
+		return ScratchEntry{}, false
+	}
+	hexPart, valid := validScratchHex(key)
+	if !valid {
+		return ScratchEntry{}, false
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, hexPart+".json"))
+	if err != nil {
+		return ScratchEntry{}, false
+	}
+	var disk persistedScratchEntry
+	if err := json.Unmarshal(raw, &disk); err != nil || disk.RefID != key {
+		return ScratchEntry{}, false
+	}
+	loaded := ScratchEntry{
+		RefID:    disk.RefID,
+		ToolName: disk.ToolName,
+		Lines:    strings.Split(disk.RawOutput, "\n"),
+		RawBytes: len(disk.RawOutput),
+	}
+	s.mu.Lock()
+	if _, exists := s.entries[key]; !exists {
+		if len(s.order) >= s.maxItems && len(s.order) > 0 {
+			evict := s.order[0]
+			s.order = s.order[1:]
+			delete(s.entries, evict)
+		}
+		s.order = append(s.order, key)
+		s.entries[key] = loaded
+	}
+	s.mu.Unlock()
+	return loaded, true
 }
 
 // ExpandRange returns 1-based inclusive lines [startLine..endLine] (or matching

@@ -220,6 +220,12 @@ func cliFollow(env CLIEnv, dir string, f cliFlags) int {
 		fmt.Fprintln(env.Err, err)
 		return 1
 	}
+	lease, lerr := AcquireWriterLease(dir, "pando follow")
+	if lerr != nil {
+		fmt.Fprintln(env.Err, lerr)
+		return 1
+	}
+	defer lease.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	fmt.Fprintf(env.Err, "follow: store %s, %d sources\n", dir, len(o.Sources))

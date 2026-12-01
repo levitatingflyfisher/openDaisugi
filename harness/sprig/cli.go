@@ -509,6 +509,7 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	pandoLine := fs.String("pando-line", "", "Pando L=0 self-summary line")
 	readOnly := fs.Bool("readonly", false, "read Pando memory without writing")
 	roomFlag := fs.String("room", "", "attach this run to a Willow room")
+	rpcMode := fs.Bool("rpc", false, "persistent NDJSON stdin/stdout RPC session mode")
 
 	fs.Usage = func() { printPrimaryHelp(stderr) }
 	if err := fs.Parse(normArgs); err != nil {
@@ -542,7 +543,7 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	// Bare `sprig` on an interactive TTY opens `sprig chat` instead of hanging
 	// on io.ReadAll(stdin).
 	rawPos := fs.Args()
-	if !fromChat && len(rawPos) == 0 && c.stdinIsTTY(stdin) {
+	if !fromChat && !*rpcMode && len(rawPos) == 0 && c.stdinIsTTY(stdin) {
 		return c.runChatSubcommand("chat", args, stdin, stdout, stderr)
 	}
 
@@ -745,21 +746,24 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	}
 
 	// Parse task & piped stdin BEFORE probing backends so empty usage fails fast with exit 2.
-	task := strings.TrimSpace(strings.Join(rawPos, " "))
-	if task == "" || task == "-" {
-		if stdin != nil && !c.stdinIsTTY(stdin) {
-			b, _ := io.ReadAll(stdin)
-			task = strings.TrimSpace(string(b))
+	task := ""
+	if !*rpcMode {
+		task = strings.TrimSpace(strings.Join(rawPos, " "))
+		if task == "" || task == "-" {
+			if stdin != nil && !c.stdinIsTTY(stdin) {
+				b, _ := io.ReadAll(stdin)
+				task = strings.TrimSpace(string(b))
+			}
+		} else if !fromChat && stdin != nil && !c.stdinIsTTY(stdin) {
+			if piped := readPipedContextNonStalling(stdin); piped != "" {
+				task = piped + "\n\n" + task
+			}
 		}
-	} else if !fromChat && stdin != nil && !c.stdinIsTTY(stdin) {
-		if piped := readPipedContextNonStalling(stdin); piped != "" {
-			task = piped + "\n\n" + task
+		if task == "" {
+			fmt.Fprintln(stderr, "sprig: no task given. Pass a task argument, pipe stdin, or run 'sprig chat'.")
+			fmt.Fprintln(stderr, "try: sprig --help")
+			return 2
 		}
-	}
-	if task == "" {
-		fmt.Fprintln(stderr, "sprig: no task given. Pass a task argument, pipe stdin, or run 'sprig chat'.")
-		fmt.Fprintln(stderr, "try: sprig --help")
-		return 2
 	}
 
 	// Determine effective session directory (default: XDG state dir) and inspect
@@ -1219,6 +1223,9 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		} else {
 			obs = sw
 			sessionWriter = sw
+			if scratchStore != nil {
+				scratchStore.SetPersistDir(strings.TrimSuffix(sw.Path(), ".jsonl") + ".refs")
+			}
 			if *resume != "" {
 				entries, err := HeadPath(sw.Path())
 				if err != nil {
@@ -1362,6 +1369,9 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		spawn.OwnUse = func() (int, int) {
 			return agent.TokensUsed() - spawn.BranchTokens(), agent.ModelTurns()
 		}
+	}
+	if *rpcMode {
+		return runRPCLoop(agent, exec, runSID, stdin, stdout, redactKeys)
 	}
 	rawAnswer, err := agent.RunWithParts(promptTask, attachedParts)
 	answer := rawAnswer

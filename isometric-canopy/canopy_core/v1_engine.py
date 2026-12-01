@@ -193,11 +193,23 @@ def warden_result(raw: Any, mode: str) -> dict[str, Any]:
 
 
 def context_ceiling_for_model(wire: str = "gemini", model: str = "gemini-4-neon") -> int:
+    """Match harness/sprig/context_ceiling.go defaults across wires and models."""
     w = (wire or "").strip().lower()
     m = (model or "").strip().lower()
-    if "anthropic" in w or "claude" in m:
-        return 180000
-    return DEFAULT_CONTEXT_CEILING
+    if w == "gemini" or "gemini" in m or w == "agy":
+        return 1_000_000
+    if "anthropic" in w or (w != "claude-code" and "claude" in m):
+        if "1m" in m or any(
+            marker in m
+            for marker in ("opus-4-6", "opus-4.6", "opus-4-7", "opus-4.7", "sonnet-5", "haiku-5")
+        ):
+            return 950_000
+        return 180_000
+    if w == "claude-code":
+        return 180_000
+    if w == "openai" or "gpt-" in m or "codex" in m:
+        return 240_000
+    return 150_000
 
 
 def _make_demo_png_bytes(width: int = 240, height: int = 140) -> bytes:
@@ -1100,16 +1112,12 @@ class CanopyV1Engine:
     def _resolve_pando_locations(self, store: str = "work") -> tuple[Path, Path, bool]:
         """(data home, store folder, whether the store exists), as ``daisugi pando`` finds them."""
         clean_store = validate_store(store) or "work"
-        home = self._effective_home()
-        named = os.environ.get("OPENDAISUGI_HOME", "").strip()
-        xdg = os.environ.get("XDG_DATA_HOME", "").strip()
-        base = home / ".opendaisugi"
         if self._explicit_pando_dir is not None:
             base = self._explicit_pando_dir
-        elif named:
-            base = Path(named).expanduser()
-        elif xdg and not base.exists():
-            base = Path(xdg).expanduser() / "opendaisugi"
+        else:
+            from .datahome_compat import resolve_data_home
+
+            base = resolve_data_home(home=self._effective_home())
         base = base.resolve(strict=False)
         store_dir = base / "pando" / clean_store
         return base, store_dir, self._dir_has_pando_store(store_dir)
@@ -1711,7 +1719,7 @@ class CanopyV1Engine:
                 pieces_file.write_text(
                     "".join(json.dumps(p) + "\n" for p in pieces), encoding="utf-8"
                 )
-                argv += ["--pieces", str(pieces_file)]
+                argv += ["--pieces", str(pieces_file), "--json"]
                 if branch != "root":
                     argv += ["--branch", branch]
             try:
@@ -1739,13 +1747,30 @@ class CanopyV1Engine:
             return 502, _error("pando_import_failed", why[:320])
 
         out = proc.stdout
-        logged = _IMPORT_LOGGED_RE.search(out)
-        had = _IMPORT_HAD_RE.search(out)
-        counted = _IMPORT_PIECES_RE.search(out)
-        imported = int(logged.group(1)) if logged else 0
-        skipped = int(had.group(1)) if had else 0
-        if counted:
-            skipped = int(counted.group(1)) - int(counted.group(2))
+        imported = 0
+        skipped = 0
+        parsed_json = None
+        for ln in reversed(out.splitlines()):
+            s = ln.strip()
+            if s.startswith("{") and s.endswith("}"):
+                try:
+                    cand = json.loads(s)
+                    if isinstance(cand, dict) and "logged" in cand:
+                        parsed_json = cand
+                        break
+                except ValueError:
+                    pass
+        if parsed_json is not None:
+            imported = int(parsed_json.get("logged") or 0)
+            skipped = int(parsed_json.get("already") or 0)
+        else:
+            logged = _IMPORT_LOGGED_RE.search(out)
+            had = _IMPORT_HAD_RE.search(out)
+            counted = _IMPORT_PIECES_RE.search(out)
+            imported = int(logged.group(1)) if logged else 0
+            skipped = int(had.group(1)) if had else 0
+            if counted:
+                skipped = int(counted.group(1)) - int(counted.group(2))
         with self._lock:
             after = self._read_live_pando_state(store=store, ingest_willow=False)
             item = self._add_item_unlocked(

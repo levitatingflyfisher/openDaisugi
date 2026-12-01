@@ -69,7 +69,7 @@ from opendaisugi.datahome import guarded_data_dirs
 NARROW_DIR: ContextVar[str | None] = ContextVar("NARROW_DIR", default=None)
 
 # The paths under a data dir that hold the warden's state.
-STATE_PARTS = ("warden", "router", "journal", "tree", "router", "weave", "envelope_cache.db")
+STATE_PARTS = ("warden", "router", "journal", "tree", "weave", "envelope_cache.db")
 
 # Commands that write nothing. A command outside this set and outside
 # write_paths.WRITERS may write where the warden cannot see.

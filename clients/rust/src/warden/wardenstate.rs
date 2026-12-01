@@ -15,7 +15,7 @@ use super::{catch, Runner, R};
 use crate::interpreter_parse::shlex_split;
 
 /// `warden_state_rule.STATE_PARTS`.
-const STATE_PARTS: &[&str] = &["warden", "router", "journal", "tree", "router", "weave", "envelope_cache.db"];
+const STATE_PARTS: &[&str] = &["warden", "router", "journal", "tree", "weave", "envelope_cache.db"];
 
 /// `warden_state_rule.READ_ONLY`.
 const READ_ONLY: &[&str] = &[

@@ -74,6 +74,9 @@ func TendLong(ctx context.Context, o LongOpts) (LongResult, error) {
 	if o.LockWait <= 0 {
 		o.LockWait = 20 * time.Second
 	}
+	if lease, lerr := AcquireWriterLease(o.Dir, "pando tend"); lerr == nil {
+		defer lease.Close()
+	}
 	var res LongResult
 	// A long run waits on the same node for a model server that is loading
 	// or restarting: that is not a failure of the model.

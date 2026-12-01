@@ -309,7 +309,7 @@ def test_an_import_goes_through_daisugi_pando(serve_live, tmp_path: Path) -> Non
     call = json.loads(log.read_text())
     argv = call["argv"]
     assert argv[:6] == ["pando", "--data-dir", str(data), "--store", "work", "import"]
-    assert argv[6] == "--pieces" and argv[8:] == ["--branch", "notes"]
+    assert argv[6] == "--pieces" and argv[8:] == ["--json", "--branch", "notes"]
     assert not Path(argv[7]).exists()
     pieces = [json.loads(line) for line in call["pieces"].splitlines()]
     assert [(p["kind"], p["text"], p["session"]) for p in pieces] == [

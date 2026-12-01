@@ -9,6 +9,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
+from .datahome_compat import resolve_state_home
 from .hygiene import utc_now_iso
 
 CANONICAL_FOCUS_VERSION = 1
@@ -101,7 +102,7 @@ class FocusStore:
     State directory resolution order:
       1. explicit `state_dir` argument
       2. `CANOPY_STATE_DIR` environment variable
-      3. `~/.local/state/canopy`
+      3. `$XDG_STATE_HOME/canopy` (or `~/.local/state/canopy`)
     """
 
     def __init__(
@@ -112,8 +113,7 @@ class FocusStore:
         elif os.environ.get("CANOPY_STATE_DIR"):
             self.state_dir = Path(os.environ["CANOPY_STATE_DIR"]).expanduser()
         else:
-            base_home = home_dir if home_dir is not None else Path.home()
-            self.state_dir = base_home / ".local" / "state" / "canopy"
+            self.state_dir = resolve_state_home(home=home_dir) / "canopy"
         self.focus_path = self.state_dir / "focus.json"
 
     def read(self) -> dict[str, Any]:

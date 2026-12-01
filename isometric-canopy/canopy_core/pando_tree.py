@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .datahome_compat import resolve_data_home
 from .hygiene import is_safe_subpath, parse_json_safe, run_cmd, utc_now_iso
 
 MAX_LEAF_TEXT_BYTES = 32 * 1024  # 32 KiB verbatim text cap per leaf response
@@ -86,6 +87,7 @@ def resolve_pando_paths(
     store: str = "work",
     home_dir: Path | str | None = None,
     data_dir: Path | str | None = None,
+    env: dict[str, str] | None = None,
 ) -> tuple[str | None, Path | None, Path | None]:
     """Return `(clean_store, data_root, store_dir)` or `(None, None, None)` if store invalid."""
     clean_store = validate_store(store)
@@ -94,8 +96,8 @@ def resolve_pando_paths(
     if data_dir is not None:
         data_root = Path(data_dir).expanduser()
     else:
-        base_home = Path(home_dir).expanduser() if home_dir is not None else Path.home()
-        data_root = base_home / ".opendaisugi"
+        base_home = Path(home_dir).expanduser() if home_dir is not None else None
+        data_root = resolve_data_home(env=env, home=base_home)
     store_dir = data_root / "pando" / clean_store
     return clean_store, data_root, store_dir
 

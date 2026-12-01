@@ -1028,6 +1028,9 @@ func cliTend(env CLIEnv, data, dir string, f cliFlags) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if lease, lerr := AcquireWriterLease(dir, "pando tend"); lerr == nil {
+		defer lease.Close()
+	}
 	c, err := Open(ctx, Config{Dir: dir, Now: env.Now})
 	if err != nil {
 		fmt.Fprintln(env.Err, err)
@@ -1144,6 +1147,9 @@ func cliRedo(env CLIEnv, data, dir string, f cliFlags) int {
 	applyStoreMode(s, dir, f.mode)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if lease, lerr := AcquireWriterLease(dir, "pando tend"); lerr == nil {
+		defer lease.Close()
+	}
 	c, err := Open(ctx, Config{Dir: dir, Now: env.Now})
 	if err != nil {
 		fmt.Fprintln(env.Err, err)

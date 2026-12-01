@@ -86,20 +86,31 @@ func unclip(s string) string {
 	return s
 }
 
+// CallErrorKind classifies a model call failure without scraping stderr text.
+type CallErrorKind int
+
+const (
+	ErrKindUnknown CallErrorKind = iota
+	ErrKindTransient
+	ErrKindOutage
+	ErrKindNotReady
+)
+
 // CallError is a failed model call whose cause can be told apart. Ran says
 // that the model run itself started and failed (it exited non-zero, or its
 // answer could not be read); any other error of a call (the binary is
 // missing, a profile is not in the table) is not about the text and only
-// delays the node. Detail is the bounded text of what the run wrote, for the
-// classifier; it is never shown.
+// delays the node. Kind carries a typed classification from structured HTTP
+// or transport callers so ask()/callReady() do not depend on stderr regexes.
 type CallError struct {
 	Msg    string
 	Detail string
 	// Stderr is the tail of what the run wrote to stderr: the runner's own
 	// errors (HTTP status, connect and reset errors). Only it, with Msg, is
-	// read to tell a transient failure; Detail also holds the model's stdout.
+	// read to tell a transient failure when Kind is ErrKindUnknown.
 	Stderr string
 	Ran    bool
+	Kind   CallErrorKind
 }
 
 func (e *CallError) Error() string { return e.Msg }
@@ -451,9 +462,12 @@ func (m *ModelSummarizer) ask(ctx context.Context, op string, id NodeID, system,
 			// (after the chat's back-off) clips.
 			var ce *CallError
 			if ctx.Err() == nil && errors.As(err, &ce) && ce.Ran {
-				all := ce.Msg + "\n" + ce.Detail
-				if !m.outage(all) && !IsTransient(ce.Msg+"\n"+ce.Stderr) &&
-					m.strike(id) {
+				delay := ce.Kind == ErrKindTransient || ce.Kind == ErrKindOutage || ce.Kind == ErrKindNotReady
+				if !delay && ce.Kind == ErrKindUnknown {
+					all := ce.Msg + "\n" + ce.Detail
+					delay = m.outage(all) || IsTransient(ce.Msg+"\n"+ce.Stderr)
+				}
+				if !delay && m.strike(id) {
 					return clipped(), nil
 				}
 			}
@@ -506,7 +520,16 @@ func (m *ModelSummarizer) callReady(ctx context.Context, timeout time.Duration, 
 		timedOut := cctx.Err() == context.DeadlineExceeded && ctx.Err() == nil
 		cancel()
 		wait := m.notReadyWait()
-		if err == nil || timedOut || ctx.Err() != nil || wait <= 0 || !IsNotReady(err.Error()) {
+		notReady := false
+		if err != nil {
+			var ce *CallError
+			if errors.As(err, &ce) && ce.Kind == ErrKindNotReady {
+				notReady = true
+			} else if !errors.As(err, &ce) || ce.Kind == ErrKindUnknown {
+				notReady = IsNotReady(err.Error())
+			}
+		}
+		if err == nil || timedOut || ctx.Err() != nil || wait <= 0 || !notReady {
 			return text, usage, timedOut, err
 		}
 		pause := NotReadyStep * time.Duration(min(step, 6))

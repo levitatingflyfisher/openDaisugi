@@ -1327,5 +1327,5 @@ func (c *Chat) zoomText(id, n int64) (text string, notNode bool, err error) {
 		return cleanText(m.Text), false, nil
 	}
 	l, r := node.Children()
-	return c.line(l) + c.line(r), false, nil
+	return c.zoomLine(l) + c.zoomLine(r), false, nil
 }

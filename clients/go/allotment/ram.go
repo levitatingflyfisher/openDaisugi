@@ -5,7 +5,9 @@ import "context"
 // Memory is a resource of the ledger (ADR-0031, the memory guard). The
 // machine's RAM for heavy jobs is one card named RAMCard whose size is
 // the budget, so the rule that lets several leases share a card by size
-// lets several heavy jobs run together while their grants fit.
+// lets several heavy jobs run together while their grants fit. Hard OOM
+// enforcement belongs in Linux cgroups v2 (systemd-run --scope -p MemoryMax=);
+// this ledger provides advisory admission accounting only.
 const (
 	// RAMCard is the name of the memory card.
 	RAMCard = "ram"

@@ -164,7 +164,16 @@ func (e *Env) pandoSummarizerIn(dataDir, profile string) (pando.Summarizer, erro
 		if err != nil {
 			var le *llm.Error
 			if errors.As(err, &le) {
-				return "", pando.CallUsage{}, &pando.CallError{Msg: le.Msg, Detail: le.Msg, Ran: true}
+				kind := pando.ErrKindUnknown
+				switch {
+				case pando.IsNotReady(le.Msg):
+					kind = pando.ErrKindNotReady
+				case pando.DefaultOutage(le.Msg):
+					kind = pando.ErrKindOutage
+				case pando.IsTransient(le.Msg):
+					kind = pando.ErrKindTransient
+				}
+				return "", pando.CallUsage{}, &pando.CallError{Msg: le.Msg, Detail: le.Msg, Ran: true, Kind: kind}
 			}
 			return "", pando.CallUsage{}, err
 		}

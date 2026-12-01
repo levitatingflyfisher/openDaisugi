@@ -74,13 +74,18 @@ func usableDataPath(v, home string) string {
 	return filepath.Clean(v)
 }
 
-// sprigDataHome resolves the openDaisugi data home for sprig:
-//  1. $DAISUGI_DATA_DIR when usable;
-//  2. else pando.DataHome ($OPENDAISUGI_HOME, then $XDG_DATA_HOME/opendaisugi
-//     when ~/.opendaisugi does not exist, then ~/.opendaisugi).
+// sprigDataHome resolves the openDaisugi data home for sprig using the
+// canonical openDaisugi precedence (matching opendaisugi.datahome):
+//  1. $OPENDAISUGI_HOME when usable;
+//  2. else $DAISUGI_DATA_DIR (legacy alias) when usable;
+//  3. else pando.DataHome ($XDG_DATA_HOME/opendaisugi when ~/.opendaisugi
+//     does not exist, then ~/.opendaisugi).
 func sprigDataHome(getenv func(string) string, home string) string {
 	if getenv == nil {
 		getenv = func(string) string { return "" }
+	}
+	if d := usableDataPath(getenv("OPENDAISUGI_HOME"), home); d != "" {
+		return d
 	}
 	if d := usableDataPath(getenv(DataDirVar), home); d != "" {
 		return d
@@ -160,7 +165,7 @@ func (p *pandoRun) tools() ([]MCPToolDef, map[string]Tool) {
 // self-summary so the reply skips level-0 model compression.
 func (p *pandoRun) system(base, wire string, defs []MCPToolDef, askLine bool) string {
 	var b strings.Builder
-	if v := stripPandoLineAsk(p.mem.Context()); v != "" {
+	if v := p.mem.ContextData(); v != "" {
 		b.WriteString(strings.TrimRight(v, "\n"))
 		b.WriteString("\n\n")
 	} else {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"reflect"
 	"strings"
 	"time"
 )
@@ -227,19 +226,15 @@ func tendOneChat(ctx context.Context, c *Chat, s Summarizer, run *tendRun) (more
 	if isClipped(text) {
 		run.clipped++
 	}
-	c.prioritize()
 	before = c.Pending()
-	again, ok, nerr := c.Next()
-	run.built += before - c.Pending()
-	if nerr != nil {
-		return c.Pending() > 0, nerr
+	committed, cerr := c.CommitJob(job, text)
+	if cerr != nil {
+		return c.Pending() > 0, cerr
 	}
-	if ok && reflect.DeepEqual(again, job) {
-		before = c.Pending()
-		if cerr := c.Commit(again, text); cerr != nil {
-			return true, cerr
+	if committed {
+		if delta := before - c.Pending(); delta > 0 {
+			run.built += delta
 		}
-		run.built += before - c.Pending()
 		run.report(job.ID, time.Since(t0))
 	}
 	return c.Pending() > 0, nil
@@ -286,19 +281,15 @@ func tendOne(ctx context.Context, open func() (*Chat, error), s Summarizer, run 
 		return true, err
 	}
 	defer c.Close()
-	c.prioritize()
 	before = c.Pending()
-	again, ok, nerr := c.Next()
-	run.built += before - c.Pending()
-	if nerr != nil {
-		return c.Pending() > 0, nerr
+	committed, cerr := c.CommitJob(job, text)
+	if cerr != nil {
+		return c.Pending() > 0, cerr
 	}
-	if ok && reflect.DeepEqual(again, job) {
-		before = c.Pending()
-		if cerr := c.Commit(again, text); cerr != nil {
-			return true, cerr
+	if committed {
+		if delta := before - c.Pending(); delta > 0 {
+			run.built += delta
 		}
-		run.built += before - c.Pending()
 		run.report(job.ID, time.Since(t0))
 	}
 	return c.Pending() > 0, nil

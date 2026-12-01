@@ -259,6 +259,27 @@ func (a *Agent) checkContextCeiling(allowFinish bool) error {
 	return &ContextCeilingError{Tokens: ctx, Ceiling: a.ContextCeiling, Handoff: handoff}
 }
 
+// modelPreservesHistoryPrefix reports whether m maintains an incremental
+// stateful session (such as AgyModel) whose prefix matching breaks if past
+// turns in history are rewritten in place by FoldVisualHistory.
+func modelPreservesHistoryPrefix(m Model) bool {
+	type prefixPreserver interface{ PreservesHistoryPrefix() bool }
+	for m != nil {
+		if p, ok := m.(prefixPreserver); ok && p.PreservesHistoryPrefix() {
+			return true
+		}
+		switch w := m.(type) {
+		case redactingModel:
+			m = w.Model
+		case *PrivateFallbackModel:
+			m = w.Primary
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 // Run drives the loop: ask the model, run any requested tools THROUGH THE WARDEN,
 // feed results back, until the model finishes with plain text or the turn budget
 // runs out. A denied call comes back as a tool result the model can see and adapt
@@ -301,7 +322,7 @@ func (a *Agent) RunWithParts(task string, parts []ContentPart) (string, error) {
 			return "", err
 		}
 		activeHistory := a.History
-		if a.MMFoldAfter > 0 {
+		if a.MMFoldAfter > 0 && !modelPreservesHistoryPrefix(a.Model) {
 			var mmStats ContextFoldStats
 			activeHistory, mmStats = FoldVisualHistory(a.History, a.MMFoldAfter)
 			if mmStats.FoldedParts > a.mmFoldParts {

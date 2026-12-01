@@ -43,7 +43,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from opendaisugi.datahome import data_home, make_private_dirs, usable
+from opendaisugi.datahome import data_home_with_alias, make_private_dirs
 
 ROOM_VERSION = 1
 DEFAULT_MAX_VIEW_BYTES = 32_768
@@ -409,12 +409,7 @@ def resolve_data_dir(
     """
     if data_dir is not None:
         return Path(data_dir)
-    environ = os.environ if env is None else env
-    home_path = Path.home() if home is None else Path(home)
-    if usable(environ.get("OPENDAISUGI_HOME"), home_path) is not None:
-        return data_home(env=environ, home=home_path)
-    custom = usable(environ.get("DAISUGI_DATA_DIR"), home_path)
-    return custom if custom is not None else data_home(env=environ, home=home_path)
+    return data_home_with_alias(env=env, home=home)
 
 
 def detect_pando_status(

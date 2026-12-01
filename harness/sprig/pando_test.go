@@ -531,7 +531,7 @@ func TestDaisugiDataDirIsolatesPandoStore(t *testing.T) {
 
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", xdg)
-	t.Setenv("OPENDAISUGI_HOME", odHome)
+	t.Setenv("OPENDAISUGI_HOME", "")
 	t.Setenv(DataDirVar, daisugiData)
 	for _, v := range []string{pando.SkipVar, pando.BranchVar, pando.StoreVar, pando.ParentVar, pando.SkipListVar} {
 		t.Setenv(v, "")
@@ -556,6 +556,16 @@ func TestDaisugiDataDirIsolatesPandoStore(t *testing.T) {
 		if _, err := os.Stat(untouched); !os.IsNotExist(err) {
 			t.Fatalf("unexpected store created outside DAISUGI_DATA_DIR at %s", untouched)
 		}
+	}
+
+	// Canonical OPENDAISUGI_HOME takes precedence over legacy DAISUGI_DATA_DIR.
+	bothMap := map[string]string{
+		"OPENDAISUGI_HOME": odHome,
+		DataDirVar:         daisugiData,
+		"XDG_DATA_HOME":    xdg,
+	}
+	if resolved := sprigDataHome(func(k string) string { return bothMap[k] }, home); resolved != odHome {
+		t.Fatalf("OPENDAISUGI_HOME precedence = %q, want %q", resolved, odHome)
 	}
 
 	// Relative DAISUGI_DATA_DIR is ignored, falling back to XDG_DATA_HOME/opendaisugi

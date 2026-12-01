@@ -1,133 +1,142 @@
 package pando
 
 import (
-	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-
-	"daisugi-verify/internal/datahome"
+	"sync/atomic"
+	"time"
 )
 
-// procDir is where pandoWriters looks for processes. Tests point it at a
-// dir of fake ones.
-var procDir = "/proc"
+// writersDirName holds per-writer flock lease files inside a store directory
+// (<store>/writers/<verb>-<pid>-<seq>.lock). Each active background writer
+// (pando follow, pando tend, hook auto-tend) holds an exclusive flock on its
+// lease file for its lifetime while still releasing the store's short-lock
+// between writes. On process crash the OS kernel releases the flock at once,
+// so stale files are detected and pruned cleanly on any OS without scraping
+// /proc.
+const writersDirName = "writers"
 
-// pandoWriters lists the running processes that write store under dataDir
-// in the background: `daisugi pando follow`, `daisugi pando tend` (not a
-// dry run, a trial or --show-profile) and `daisugi hook auto-tend` (the
-// night's tend of work). Each holds the store's lock only for a write, so
-// the lock alone cannot tell that one runs, and a tend that asked the model
-// for node 12+4 before a move would write its line at 12+4 after it. A
-// process whose data home cannot be read counts. Where there is no /proc,
-// the list is empty and only the lock guards.
+var writerLeaseSeq atomic.Uint64
+
+type writerLeaseMeta struct {
+	PID       int    `json:"pid"`
+	Verb      string `json:"verb"`
+	StartedAt string `json:"started_at"`
+}
+
+// WriterLease represents a live background writer registered on a store.
+type WriterLease struct {
+	path string
+	file *os.File
+}
+
+// AcquireWriterLease registers an active background writer on storeDir by
+// holding an exclusive non-blocking flock on a dedicated lease file under
+// <storeDir>/writers/.
+func AcquireWriterLease(storeDir, verb string) (*WriterLease, error) {
+	if strings.TrimSpace(storeDir) == "" {
+		return nil, errors.New("pando: writer lease requires a store directory")
+	}
+	if err := noLink(storeDir, writersDirName); err != nil {
+		return nil, err
+	}
+	wdir := filepath.Join(storeDir, writersDirName)
+	if err := os.MkdirAll(wdir, dirMode); err != nil {
+		return nil, err
+	}
+	slug := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			return r
+		}
+		return '-'
+	}, strings.TrimSpace(verb))
+	if slug == "" {
+		slug = "writer"
+	}
+	seq := writerLeaseSeq.Add(1)
+	name := fmt.Sprintf("%s-%d-%d.lock", slug, os.Getpid(), seq)
+	path := filepath.Join(wdir, name)
+	f, err := lockDir(path)
+	if err != nil {
+		return nil, err
+	}
+	meta := writerLeaseMeta{
+		PID:       os.Getpid(),
+		Verb:      strings.TrimSpace(verb),
+		StartedAt: time.Now().UTC().Format(DateLayout),
+	}
+	if raw, merr := json.Marshal(meta); merr == nil {
+		_ = f.Truncate(0)
+		_, _ = f.Seek(0, 0)
+		_, _ = f.Write(append(raw, '\n'))
+		_ = f.Sync()
+	}
+	return &WriterLease{path: path, file: f}, nil
+}
+
+// Close releases the flock and removes the lease file.
+func (l *WriterLease) Close() error {
+	if l == nil {
+		return nil
+	}
+	var err error
+	if l.path != "" {
+		_ = os.Remove(l.path)
+	}
+	if l.file != nil {
+		err = l.file.Close()
+		l.file = nil
+	}
+	return err
+}
+
+// pandoWriters lists active background writers holding flock leases on store
+// under dataDir. Unlocked stale lease files from crashed writers are pruned
+// automatically. Any actively locked lease file (even if unreadable) counts as
+// an active writer so move fails closed.
 func pandoWriters(dataDir, store string) []string {
-	ents, err := os.ReadDir(procDir)
+	storeDir, err := StoreDir(dataDir, store)
 	if err != nil {
 		return nil
 	}
-	self := os.Getpid()
-	want := sameDir(dataDir)
+	wdir := filepath.Join(storeDir, writersDirName)
+	ents, err := os.ReadDir(wdir)
+	if err != nil {
+		return nil
+	}
 	var out []string
 	for _, e := range ents {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid == self {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".lock") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(procDir, e.Name(), "cmdline"))
-		if err != nil || len(raw) == 0 {
+		path := filepath.Join(wdir, e.Name())
+		f, lerr := lockDir(path)
+		if lerr == nil {
+			// Unlocked: the writer that created this file has exited.
+			_ = os.Remove(path)
+			_ = f.Close()
 			continue
 		}
-		argv := strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")
-		verb, dd, st, ok := writerArgs(argv)
-		if !ok || st != store {
+		if !errors.Is(lerr, ErrLocked) {
+			// Unreadable or unexpected error on a lease file: fail closed.
+			out = append(out, fmt.Sprintf("active writer (%s)", e.Name()))
 			continue
 		}
-		if dd == "" {
-			dd = procDataHome(e.Name())
+		raw, rerr := os.ReadFile(path)
+		var meta writerLeaseMeta
+		if rerr == nil && json.Unmarshal(raw, &meta) == nil && meta.PID > 0 {
+			verb := meta.Verb
+			if verb == "" {
+				verb = "pando writer"
+			}
+			out = append(out, fmt.Sprintf("PID %d: daisugi %s", meta.PID, verb))
+		} else {
+			out = append(out, fmt.Sprintf("active writer (%s)", e.Name()))
 		}
-		if dd != "" && sameDir(dd) != want {
-			continue
-		}
-		out = append(out, fmt.Sprintf("PID %d: daisugi %s", pid, verb))
 	}
 	return out
-}
-
-// writerArgs reads a command line. ok is true for a background writer; verb
-// names it, dd is its --data-dir and st its store.
-func writerArgs(argv []string) (verb, dd, st string, ok bool) {
-	if len(argv) < 2 || !strings.HasPrefix(filepath.Base(argv[0]), "daisugi") {
-		return "", "", "", false
-	}
-	st = DefaultStore
-	words := map[string]bool{}
-	for i := 1; i < len(argv); i++ {
-		a := argv[i]
-		switch {
-		case a == "--data-dir" && i+1 < len(argv):
-			i++
-			dd = argv[i]
-		case strings.HasPrefix(a, "--data-dir="):
-			dd = strings.TrimPrefix(a, "--data-dir=")
-		case a == "--store" && i+1 < len(argv):
-			i++
-			st = argv[i]
-		case strings.HasPrefix(a, "--store="):
-			st = strings.TrimPrefix(a, "--store=")
-		default:
-			words[a] = true
-		}
-	}
-	for _, ro := range []string{"--dry-run", "--trial", "--trial-stratified", "--show-profile", "--help", "-h"} {
-		if words[ro] {
-			return "", "", "", false
-		}
-	}
-	switch {
-	case words["pando"] && words["follow"]:
-		return "pando follow", dd, st, true
-	case words["pando"] && words["tend"]:
-		return "pando tend", dd, st, true
-	case words["hook"] && words["auto-tend"]:
-		return "hook auto-tend", dd, DefaultStore, true
-	}
-	return "", "", "", false
-}
-
-// procDataHome is the data home of process pid by the daisugi rule, from its
-// environment, or "" when that cannot be read.
-func procDataHome(pid string) string {
-	raw, err := os.ReadFile(filepath.Join(procDir, pid, "environ"))
-	if err != nil {
-		return ""
-	}
-	env := map[string]string{}
-	for _, kv := range bytes.Split(raw, []byte{0}) {
-		if k, v, ok := strings.Cut(string(kv), "="); ok {
-			env[k] = v
-		}
-	}
-	home := env["HOME"]
-	if home == "" && env["OPENDAISUGI_HOME"] == "" {
-		return ""
-	}
-	return datahome.Dir(func(k string) string { return env[k] }, home, func(p string) bool {
-		_, err := os.Stat(p)
-		return err == nil
-	})
-}
-
-// sameDir is dir made absolute, clean and with links resolved, for a
-// compare.
-func sameDir(dir string) string {
-	if abs, err := filepath.Abs(dir); err == nil {
-		dir = abs
-	}
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		return real
-	}
-	return filepath.Clean(dir)
 }

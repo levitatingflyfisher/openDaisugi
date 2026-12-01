@@ -15,6 +15,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from .datahome_compat import resolve_state_home
 from .hygiene import parse_json_safe, scrub_text, utc_now_iso
 from .pando_tree import resolve_pando_paths, validate_branch
 
@@ -56,11 +57,12 @@ def resolve_leads_dir(
     *,
     home_dir: Path | str | None = None,
     leads_dir: Path | str | None = None,
+    env: dict[str, str] | None = None,
 ) -> Path:
     if leads_dir is not None:
         return Path(leads_dir).expanduser()
-    base = Path(home_dir).expanduser() if home_dir is not None else Path.home()
-    return base / DEFAULT_LEADS_RELPATH
+    base = Path(home_dir).expanduser() if home_dir is not None else None
+    return resolve_state_home(env=env, home=base) / "opendaisugi" / "leads"
 
 
 def _count_notes_jsonl(notes_path: Path) -> int:

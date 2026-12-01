@@ -119,6 +119,8 @@ func (m *AgyModel) activeWall() []string {
 	return wall
 }
 
+func (m *AgyModel) PreservesHistoryPrefix() bool { return true }
+
 func (m *AgyModel) Next(history []Message) (Message, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
