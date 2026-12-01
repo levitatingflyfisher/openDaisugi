@@ -308,3 +308,101 @@ def test_js_syntax_and_zero_em_dashes_in_addon() -> None:
             text = path.read_text(encoding="utf-8")
             assert "\u2014" not in text, f"Em-dash found in {path.relative_to(ADDON_DIR)}"
             assert not re.search(r"/home/[a-z]+/", text), f"Absolute home path leaked in {path.name}"
+
+
+def _post(base: str, path: str, body: bytes, headers: dict[str, str]) -> int:
+    req = urllib.request.Request(f"{base}{path}", data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req) as resp:
+            return resp.status
+    except urllib.error.HTTPError as err:
+        return err.code
+
+
+@pytest.fixture()
+def dry_server():
+    server = sl.create_server("127.0.0.1", 0, dry_run=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}", server.server_address[1]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+SYNTH_BODY = json.dumps({"prompt": "Compare two UPS battery quotes under $320"}).encode("utf-8")
+
+
+def test_a_post_that_is_not_json_is_refused(dry_server) -> None:
+    """A web page can send text/plain to any address without asking first."""
+    base, port = dry_server
+    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {"Content-Type": "text/plain"}) == 415
+    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {"Content-Type": "application/x-www-form-urlencoded"}) == 415
+
+
+def test_a_post_from_another_origin_is_refused(dry_server) -> None:
+    base, port = dry_server
+    json_h = {"Content-Type": "application/json"}
+    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {**json_h, "Origin": "https://attacker.example"}) == 403
+    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {**json_h, "Origin": "null"}) == 403
+    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {**json_h, "Origin": f"http://127.0.0.1:{port + 1}"}) == 403
+    # The server's own page, by either loopback name, and a program that sends no Origin.
+    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {**json_h, "Origin": f"http://127.0.0.1:{port}"}) == 200
+    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {**json_h, "Origin": f"http://localhost:{port}"}) == 200
+    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, json_h) == 200
+
+
+def test_a_foreign_host_is_refused(dry_server) -> None:
+    """DNS rebinding: a name the attacker controls, pointed at 127.0.0.1."""
+    base, port = dry_server
+    foreign = {"Host": f"attacker.example:{port}"}
+    req = urllib.request.Request(f"{base}/api/liquid/surfaces", headers=foreign)
+    with pytest.raises(urllib.error.HTTPError) as err:
+        urllib.request.urlopen(req)
+    assert err.value.code == 403
+    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {"Content-Type": "application/json", **foreign}) == 403
+    # The test of the review: every check failing at once still gets no surface.
+    bad = {"Content-Type": "text/plain", "Origin": "https://attacker.example", **foreign}
+    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, bad) == 403
+    assert sl.allowed_hosts("0.0.0.0", 8098) == {"127.0.0.1:8098", "localhost:8098", "[::1]:8098"}
+    assert "192.168.1.5:8098" in sl.allowed_hosts("192.168.1.5", 8098)
+
+
+def test_live_synthesis_offers_sprig_no_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[list[str]] = []
+
+    class FakeProc:
+        returncode = 0
+        stdout = json.dumps({"answer": json.dumps(_base_spec())})
+        stderr = ""
+
+    def fake_run(cmd, *a, **kw):
+        seen.append(cmd)
+        return FakeProc()
+
+    monkeypatch.setattr(syn.shutil, "which", lambda _name: "/usr/bin/sprig")
+    monkeypatch.setattr(syn.subprocess, "run", fake_run)
+    syn.synthesize("Release check", dry_run=False)
+    cmd = seen[0]
+    assert cmd[cmd.index("--tools") + 1] == "none"
+    assert cmd.index("--tools") < len(cmd) - 1
+
+
+def test_synthesized_surfaces_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The server keeps the newest synthesized surfaces beside the demos, not all of them."""
+    monkeypatch.setattr(sl, "MAX_SYNTHESIZED", 2)
+    server = sl.create_server("127.0.0.1", 0, dry_run=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        for prompt in ("Compare two UPS battery quotes", "Rank three router models", "Plan a lab rack move"):
+            body = json.dumps({"prompt": prompt}).encode("utf-8")
+            assert _post(base, "/api/liquid/synthesize", body, {"Content-Type": "application/json"}) == 200
+        st = server.liquid_state
+        assert len(st.synthesized) == 2
+        assert len(st.specs) == len(st.demo_order) + 2
+    finally:
+        server.shutdown()
+        server.server_close()

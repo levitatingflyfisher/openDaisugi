@@ -158,6 +158,23 @@ def export_static_bundle(out_dir: Path, demos_dir: Path = DEMOS_DIR) -> dict[str
     return {"ok": True, "out_dir": str(out_dir), "files": exported, "surfaces": len(specs)}
 
 
+# The loopback names the server answers to. A browser sends Host and Origin
+# itself, so a page from any other site cannot pass for this one, and a name
+# that is pointed at 127.0.0.1 later (DNS rebinding) is refused too.
+LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
+# How many synthesized surfaces are kept beside the demos; the oldest goes first.
+MAX_SYNTHESIZED = 64
+
+
+def allowed_hosts(bind_host: str, port: int) -> frozenset[str]:
+    """The Host values this server answers: a loopback name or the address it
+    was bound to, with its port. A wildcard bind adds no name."""
+    names = set(LOOPBACK_NAMES)
+    if bind_host not in ("", "0.0.0.0", "::"):
+        names.add(f"[{bind_host}]" if ":" in bind_host else bind_host)
+    return frozenset(f"{n}:{port}" for n in names)
+
+
 class LiquidServerState:
     def __init__(self, demos_dir: Path = DEMOS_DIR, *, dry_run: bool = True, model: str = "gemini-4-neon") -> None:
         self.demos_dir = demos_dir
@@ -165,6 +182,7 @@ class LiquidServerState:
         self.model = model
         self.specs: dict[str, dict[str, Any]] = {}
         self.demo_order: list[str] = []
+        self.synthesized: list[str] = []
         for spec in load_demo_specs(demos_dir):
             sid = spec["surface_id"]
             self.specs[sid] = spec
@@ -210,7 +228,36 @@ def make_handler(state: LiquidServerState) -> type[BaseHTTPRequestHandler]:
                 raise LiquidCompileError("bad_request", "$", "JSON body must be an object.")
             return parsed
 
+        def _hosts(self) -> frozenset[str]:
+            host, port = self.server.server_address[:2]
+            return allowed_hosts(str(host), int(port))
+
+        def _refuse(self, code: int, what: str) -> None:
+            self._send_json(code, {"ok": False, "error": {"code": "refused", "message": what}})
+
+        def _host_ok(self) -> bool:
+            if self.headers.get("Host", "") in self._hosts():
+                return True
+            self._refuse(HTTPStatus.FORBIDDEN, "Unknown Host. Open this server by 127.0.0.1 or localhost.")
+            return False
+
+        def _post_ok(self) -> bool:
+            """A POST is JSON from this server's own page. A browser always sends
+            Origin with a POST; a request with none comes from a program, not a
+            web page."""
+            ctype = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+            if ctype != "application/json":
+                self._refuse(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Send application/json.")
+                return False
+            origin = self.headers.get("Origin")
+            if origin is not None and origin.removeprefix("http://") not in self._hosts():
+                self._refuse(HTTPStatus.FORBIDDEN, "Requests come from this server's own page only.")
+                return False
+            return True
+
         def do_GET(self) -> None:
+            if not self._host_ok():
+                return
             path = self.path.split("?", 1)[0]
             if path in ("/", "/index.html"):
                 self._send_bytes(HTTPStatus.OK, "text/html; charset=utf-8", state.gallery_html().encode("utf-8"))
@@ -246,6 +293,8 @@ def make_handler(state: LiquidServerState) -> type[BaseHTTPRequestHandler]:
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": {"code": "not_found", "message": "Route not found"}})
 
         def do_POST(self) -> None:
+            if not (self._host_ok() and self._post_ok()):
+                return
             path = self.path.split("?", 1)[0]
             if path == "/api/liquid/action":
                 try:
@@ -270,7 +319,14 @@ def make_handler(state: LiquidServerState) -> type[BaseHTTPRequestHandler]:
                         raise LiquidCompileError("bad_request", "$.prompt", "Prompt must not be empty.")
                     spec = synthesize(prompt, dry_run=state.dry_run, model=state.model)
                     index = validate_surface(spec)
-                    state.specs[spec["surface_id"]] = spec
+                    sid = spec["surface_id"]
+                    if sid not in state.demo_order:
+                        if sid in state.synthesized:
+                            state.synthesized.remove(sid)
+                        state.synthesized.append(sid)
+                        while len(state.synthesized) > MAX_SYNTHESIZED:
+                            state.specs.pop(state.synthesized.pop(0), None)
+                    state.specs[sid] = spec
                     fragment = render_surface_fragment(spec, headline_tag="h2")
                     self._send_json(
                         HTTPStatus.OK,
@@ -300,7 +356,9 @@ def create_server(
     model: str = "gemini-4-neon",
 ) -> ThreadingHTTPServer:
     state = LiquidServerState(DEMOS_DIR, dry_run=dry_run, model=model)
-    return ThreadingHTTPServer((host, port), make_handler(state))
+    server = ThreadingHTTPServer((host, port), make_handler(state))
+    server.liquid_state = state  # type: ignore[attr-defined]
+    return server
 
 
 def main(argv: list[str] | None = None) -> int:

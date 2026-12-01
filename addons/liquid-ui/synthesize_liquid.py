@@ -369,6 +369,9 @@ def synthesize_via_sprig_gemini(prompt: str, model: str = "gemini-4-neon") -> di
         "--model",
         model,
         "--json",
+        # The step needs JSON back and nothing else: no read, write, edit or bash.
+        "--tools",
+        "none",
         full_prompt,
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=False)
