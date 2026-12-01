@@ -117,11 +117,11 @@ cd clients/rust &amp;&amp; cargo build --release
 </tr>
 <tr>
 <td>Sprig Harness (<code>sprig</code>)</td>
-<td>Built-in harness from <code>scripts/install.sh</code>: <code>sprig &quot;task&quot;</code>, <code>sprig chat</code>, <code>sprig resume</code>, <code>sprig room</code>, <code>sprig doctor</code> (default <code>--route auto</code>, Warden + PandoR2 + Willow built in)</td>
+<td>Built-in zero-<code>agy</code> harness from <code>scripts/install.sh</code>: <code>GEMINI_API_KEY=... sprig --wire gemini &quot;task&quot;</code> (or offline <code>sprig --wire gemini --dry-run &quot;check status&quot;</code>), with Warden (<code>enforce</code> default), PandoR2, Willow, and <code>dagcompile</code> (ADR-0039) built in</td>
 </tr>
 <tr>
-<td>Coppice (<code>coppice</code>, <code>coppice web</code>)</td>
-<td>Calm 2-state terminal UI (<code>^K</code> palette, <code>^B</code> list, <code>^T</code> raw terminal) + unified web app (<strong>Workbench</strong>, <strong>Approvals</strong>, <strong>Rooms</strong>, <strong>Fleet</strong>, and embedded Kyoto Garden <strong>Canopy</strong> view)</td>
+<td>Coppice &amp; Canopy</td>
+<td><code>coppice</code> / <code>coppice web</code>, standalone Canopy (<code>isometric-canopy/canopy_daemon.py --dry-run</code>), and Flutter Android companion (<code>apps/canopy-app/</code>)</td>
 </tr>
 </tbody>
 </table>

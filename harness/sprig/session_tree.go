@@ -25,9 +25,9 @@ import (
 	"time"
 )
 
-// Usage mirrors daisugi's four token-usage buckets (fresh input, cache read,
-// cache write, output) so a session's cost is comparable across path D and E.
-type Usage struct{ Fresh, CacheRead, CacheWrite, Out int }
+// Usage mirrors daisugi's token-usage buckets (fresh input, cache read,
+// cache write, output, and reasoning thoughts) so a session's cost is comparable across wires.
+type Usage struct{ Fresh, CacheRead, CacheWrite, Out, Thoughts int }
 
 // ToolUse names one tool call an assistant turn requested, echoed onto the
 // "assistant" entry so a reader can see intent without joining to tool_call rows.
@@ -361,11 +361,15 @@ func (w *SessionWriter) OnAssistant(model, text string, u Usage, uses []ToolUse)
 	for _, x := range uses {
 		tu = append(tu, map[string]any{"id": x.ID, "name": x.Name})
 	}
+	usageRow := map[string]any{
+		"fresh": u.Fresh, "cacheRead": u.CacheRead, "cacheWrite": u.CacheWrite, "out": u.Out,
+	}
+	if u.Thoughts != 0 {
+		usageRow["thoughts"] = u.Thoughts
+	}
 	w.append("assistant", map[string]any{
 		"model": model, "text": text,
-		"usage": map[string]any{
-			"fresh": u.Fresh, "cacheRead": u.CacheRead, "cacheWrite": u.CacheWrite, "out": u.Out,
-		},
+		"usage":    usageRow,
 		"toolUses": tu,
 	})
 }
@@ -578,6 +582,7 @@ func HistoryFromEntries(entries []Entry) []Message {
 					CacheRead:  int(num(u["cacheRead"])),
 					CacheWrite: int(num(u["cacheWrite"])),
 					Out:        int(num(u["out"])),
+					Thoughts:   int(num(u["thoughts"])),
 				}
 			}
 			if raw, ok := e.Data["toolUses"].([]any); ok {

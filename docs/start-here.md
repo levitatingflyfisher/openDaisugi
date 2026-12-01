@@ -79,8 +79,8 @@ cd clients/rust && cargo build --release
 |---|---|
 | Claude Code, Codex, Hermes, OpenClaw, agy | `daisugi install` (auto-detected) |
 | pi / OpenCode | `daisugi install --harness pi` or `--harness opencode` (TS plugin talking to `daisugi warden serve`) |
-| Sprig Harness (`sprig`) | Built-in harness from `scripts/install.sh`: `sprig "task"`, `sprig chat`, `sprig resume`, `sprig room`, `sprig doctor` (default `--route auto`, Warden + Pando R2 + Willow built in) |
-| Coppice (`coppice`, `coppice web`) | Calm 2-state terminal UI (`^K` palette, `^B` list, `^T` raw terminal) + unified web app (**Workbench**, **Approvals**, **Rooms**, **Fleet**, and embedded Kyoto Garden **Canopy** view) |
+| Sprig Harness (`sprig`) | Built-in zero-`agy` harness from `scripts/install.sh`: `GEMINI_API_KEY=... sprig --wire gemini "task"` (or offline `sprig --wire gemini --dry-run "check status"`), with Warden (`enforce` default), Pando R2, Willow, and `dagcompile` (ADR-0039) built in |
+| Coppice & Canopy | `coppice` / `coppice web`, standalone Canopy (`isometric-canopy/canopy_daemon.py --dry-run`), and Flutter Android companion (`apps/canopy-app/`) |
 
 **Kernel fence (Go / Rust, Landlock):**
 

@@ -16405,3 +16405,33 @@ fails those cases on usage. The debt is open until the Rust port is built
 and compared again.
 
 Status: in force; the Rust half is open debt.
+
+## 2026-12-15: Wave 5 Go sprig additions and frozen Rust sprig-rs parity rulings (SP-R-8, SP-R-9)
+
+**SP-R-8 (ruling, Go; frozen gap, Rust): Wave 5 native Gemini wire, multimodal attachments, lazy skills, deterministic hooks, dry-run, and wire-aware context ceiling in `harness/sprig`.**
+Go `harness/sprig` adds the Wave 5 post-`agy` native Gemini stack:
+- `--wire gemini` and `--route gemini` (`model_gemini.go`, targeting `v1beta/models/{model}:generateContent` and `:streamGenerateContent?alt=sse`, default model `gemini-4-neon`).
+- `--thinking-level low|medium|high|xhigh` (default `high`, scrubbing `thought:true` parts and accounting `thought_tokens` in usage).
+- `--cached-content REF` and `--stream` (SSE streaming).
+- `--dry-run` (`dryrun_gemini.go`: deterministic in-process fake Gemini wire, zero API key and zero network, default `context_ceiling = 1000000`).
+- `--attach` / `--attach-b64 <mime>:<b64>` inline multimodal attachments with fail-closed validation.
+- `--skill-dir` / `--skills-dir` (`skills_lazy.go`: frontmatter-only index with on-demand `load_skill` tool).
+- `--hooks-config PATH` (`hooks_runner.go`: deterministic `pre_tool` and `post_tool` hook runner failing closed with exit 2 on schema error or hook denial).
+- Wire/model-aware `--max-context-tokens` (`context_ceiling.go`: `1,000,000` on `gemini-4-neon`, `180,000` on 200k Anthropic) and optional `--soft-compact-tokens` advisory rotation threshold.
+- Expanded `--json` output carrying integer `turns` and `model_turns`, plus `wire`, `thinking_level`, `dry_run`, `warden`, `trace`, and optional `hook_receipts` / `soft_compact_tokens`.
+- Both `sprig` (`cli.go:458`) and `sprig-mcp` (`cmd/sprig-mcp/main.go:24`) default the warden ON (`enforce` / `DaisugiWarden`, fail-closed; `--warden=off` or `--warden=false` opts out and is refused under `--warden-narrow` or a persona envelope).
+
+`harness/sprig-rs` is frozen at commit `7ee916b8` (2026-11-23) per `AGENTS.md` and carries none of these flags or wires: passing any Wave 5 flag to `sprig-rs` exits `2` (`unknown wire "gemini"` or unknown flag). `clients/sprig_compare.py` Go-vs-Rust comparisons apply only to the shared pre-Wave-5 baseline unless `sprig-rs` is explicitly unfrozen.
+
+Status: in force; the Rust half is a frozen gap.
+Retires when: `harness/sprig-rs` is unfrozen and implements the Wave 5 Gemini wire, flags, and `--json` schema, or `harness/sprig-rs` is retired.
+
+**SP-R-9 (ruling, Go; frozen gap, Rust): Pre-Wave-5 Dec 2026 Go sprig defaults vs frozen `harness/sprig-rs` (`7ee916b8`).**
+Between 2026-11-23 (`7ee916b8`) and Wave 5, Go `harness/sprig` landed several behavioral updates that frozen `harness/sprig-rs` does not carry, producing known baseline disagreements in `clients/sprig_compare.py` (228 non-security diffs across 354 cases audited 2026-12-15):
+- Default backend routing: Go defaults to `--route auto`, while frozen `sprig-rs` defaults to `claude-code`.
+- Help and usage exit codes: Go `--help` exits `0` with grouped help (`sprig help advanced`), and missing-task invocations exit `2`; frozen `sprig-rs` exits `2` on `--help` and `1` on missing task.
+- Session hygiene and safety: Go defaults `--resume` to `~/.local/state/sprig/sessions`, validates session IDs fail-closed against traversal/raw bytes, enforces OriginGuard, passes `--strict-mcp-config` with a neutral working directory on `claude -p`, and records `backend`, `baseUrl`, and `model` in session headers.
+- Note: Any API-key redaction leak on custom `--base-url` is a Go security bug (never an excused divergence) and must hold 0 leaks in `clients/sprig_compare.py`.
+
+Status: in force; the Rust half is a frozen gap.
+Retires when: `harness/sprig-rs` is unfrozen and updated to match Go `harness/sprig`, or `harness/sprig-rs` is retired.

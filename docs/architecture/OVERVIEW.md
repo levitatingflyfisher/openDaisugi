@@ -2,7 +2,7 @@
 
 > The one-page mental model of openDaisugi, then the diagrams that make it concrete.
 > For why each load-bearing decision was made, see [`docs/adr/`](../adr/). For status per
-> language, see [feature-status.md](../feature-status.md). Refreshed 2026-09-26.
+> language, see [feature-status.md](../feature-status.md). Refreshed 2026-12-15.
 
 ## What this is, in one paragraph
 
@@ -106,7 +106,7 @@ boundary where an unknown or failed answer means **deny**.
 | `daisugi-warden` | Go, Rust | The warden hook alone. About 32 MB in each language. |
 | `conform` | Go, Rust | The verifier conformance client ([conformance.md](../spec/conformance.md)). TypeScript and Lean 4 clients also exist (`clients/ts`, `clients/lean`). |
 | `coppice` | Go | The floor: client and server in one binary, the TUI, the web and phone client. Links libghostty-vt through cgo. |
-| `sprig`, `sprig-hook`, `sprig-mcp`, `weave` | Go, Rust | **Sprig Harness** (active native stateless CLI/API loop) and helpers. Checks every tool call with Warden Verifier by default (`--warden=false` opts out). |
+| `sprig`, `sprig-hook`, `sprig-mcp`, `weave` | Go, Rust (frozen) | **Sprig Harness** (active native stateless CLI/API loop) and helpers. Checks every tool call with Warden Verifier by default (`--warden=off` / `--warden=false` opts out; refused when narrowed). Go carries Wave 5 native `--wire gemini`, `--dry-run`, multimodal `--attach-b64`, lazy `--skill-dir`, `--hooks-config`, and wire-aware context ceilings; Rust `sprig-rs` is frozen at `7ee916b8` (`SP-R-8`). |
 
 The Go and Rust `daisugi` link Z3 5.1.0, tree-sitter and tree-sitter-bash statically, from
 pinned sources. Go builds them with `clients/go/scripts/native.sh`. Rust builds Z3 through the
@@ -125,9 +125,12 @@ boundaries.
    (`clients/<kind>_cases.py`) that runs the Python oracle and writes cases to
    `clients/fixtures/<kind>/`: a hook call and every stream, log and file after it; a CLI
    command and the tree after it; a router turn against a fake upstream and the bytes the
-   upstream got. Cases use fake paths, so they can be published. At HEAD: 1,310 warden, 472
-   CLI, 158 pathway CLI plus 24 find and 577 verify-message, 215 garden, 223 router.
-   These counts come from compares run before the Python security fixes of 2026-09-26 (f9e202e7, 92f87edf, 31871c4d, 6a0ad499, 1fad0036). Until the Go and Rust mirrors land, a live `--oracle` compare will show the ports behind on those rules.
+   upstream got. Cases use fake paths, so they can be published. Committed golden suites include
+   4,274 warden cases (expanded from the original 1,310), plus 609 CLI, 161 pathway CLI, 24 find,
+   577 verify-message, 228 garden, and 243 router cases. The 2026-09-26 security fixes (SEC-3
+   session binding, SEC-4 edited-call re-check, hard-deny rules) landed in Go and Rust with 0
+   disagreements; post-freeze December 2026 additions carry explicit frozen-Rust rulings in
+   [`clients/ADJUDICATIONS.md`](../../clients/ADJUDICATIONS.md).
 2. **Compare structurally.** `clients/<kind>_compare.py --binary B` runs a port over every
    case. Verdicts and files must match; wording may differ only where a ruling says so.
    `--oracle` reruns the oracle live to show the fixture is current. A guard checks that
@@ -180,7 +183,7 @@ Two facts to hold onto:
 The live warden is the same check on a one-step record: the hook turns a tool call into a
 record (`hook.py`), and `verify` checks it against the registered envelope: the `default`
 envelope, or the envelope of the session the hook is pinned to. A session id in the payload
-never selects an envelope (Python today; Go and Rust in progress).
+never selects an envelope (enforced across Python, Go, and Rust; SEC-3).
 
 ## The two loops
 
@@ -293,8 +296,8 @@ flowchart LR
 
 `envelope_subsumes` proves containment across shell, file, network, MCP and robot
 capabilities. With `trusted_signers`, an unsigned or untrusted contract is denied. The
-proposed delegation tree (design-delegation-tree.md (archived plan),
-Proposed) uses the same relation on every parent-to-child edge.
+delegation tree (`daisugi tree`, Built in Python, Go, and Rust) uses the same relation on
+every parent-to-child edge.
 
 ## Supervised execution
 
@@ -358,8 +361,8 @@ in an ADR.
    envelope.
 3. **The envelope is the ceiling of authority.** Reused pathways, delegated skills,
    sub-agents and MCP-supplied plans are bounded by the caller's envelope, never their own.
-   A payload's session id never selects an envelope (Python today; Go and Rust in
-   progress).
+   A payload's session id never selects an envelope (enforced across Python, Go, and Rust;
+   SEC-3).
 4. **daisugi stays importable alone.** It checks actions; it does not drive the model. The
    floor supervises; it does not decide ([ADR-0020](../adr/0020-layer-floor-loop.md)).
 5. **Provenance is enforceable.** Signed pathways and contracts verify against a local trust

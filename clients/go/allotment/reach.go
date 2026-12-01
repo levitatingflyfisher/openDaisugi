@@ -4,9 +4,9 @@ import "fmt"
 
 // Reach is a privacy class, ordered from the most private. A place has
 // one; a job has the least private class it may run in (ADR-0032). The
-// household's law (DomovoiDiscernment ADR-0004): moving work to a less
-// private place is the user's decision, every time. So a job never runs
-// past its reach, and there is no fallback to a place further out.
+// privacy invariant: moving work to a less private place is the user's
+// decision, every time. So a job never runs past its reach, and there
+// is no fallback to a place further out.
 type Reach int
 
 const (

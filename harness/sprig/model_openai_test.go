@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -181,5 +182,35 @@ func TestOpenAIAndAnthropicWireModelNormalization(t *testing.T) {
 		if got := anthropicWireModel(tc.in); got != tc.want {
 			t.Errorf("anthropic %q: got %q want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestOpenAIModelCustomBaseURLHoldsAndRedactsEnvKeyOn401(t *testing.T) {
+	const sentinel = "sk-SENTINEL-openai-env-key-redacted-error"
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("authorization")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("echo " + sentinel))
+	}))
+	defer srv.Close()
+
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("OPENAI_API_KEY", sentinel)
+
+	cli := &CLI{Version: "test", NewModel: DefaultNewModel}
+	var out, errb bytes.Buffer
+	code := cli.Run([]string{"--warden=off", "--wire", "openai", "--base-url", srv.URL, "--model", "m", "say hi"}, strings.NewReader(""), &out, &errb)
+	if code == 0 {
+		t.Fatalf("expected non-zero exit on 401, got 0")
+	}
+	if gotAuth != "Bearer "+sentinel {
+		t.Fatalf("custom base URL dropped OPENAI_API_KEY auth header: got %q, want %q", gotAuth, "Bearer "+sentinel)
+	}
+	if strings.Contains(errb.String(), sentinel) || strings.Contains(out.String(), sentinel) {
+		t.Fatalf("sentinel API key leaked on HTTP 401: stdout=%q stderr=%q", out.String(), errb.String())
+	}
+	if !strings.Contains(errb.String(), "echo [key]") {
+		t.Fatalf("expected [key] redaction in stderr, got %q", errb.String())
 	}
 }

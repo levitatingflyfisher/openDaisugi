@@ -3,7 +3,7 @@
 *Runtime assurance for the outputs of unverifiable models: separating what is
 allowed from what is decided.*
 
-**Status:** conceptual/strategic overview, refreshed 2026-09-26 for v0.43.0. For the
+**Status:** conceptual/strategic overview, refreshed 2026-12-15. For the
 invariants see [VISION.md](../VISION.md); for the mechanics,
 [architecture/OVERVIEW.md](architecture/OVERVIEW.md); for the formal semantics, the
 [yellow paper](spec/yellow-paper.md); for our terms in other fields' words,
@@ -210,7 +210,7 @@ openDaisugi splits into three cleanly decoupled layers ([ADR-0020](adr/0020-laye
 
 1. **Core substrate (`daisugi`):** **Warden Verifier** (Z3 runtime assurance and envelope checking), **Pando R2 Memory** (append-only verbatim logs folded into a reversible binary summary tree), **Gardener Script Compiler** (trace-to-script pathway compiler, separate from reinforcement learning or neural distillation), and **Daisugi Router** (cache-aware model routing). It imports nothing above it and plugs directly into Claude Code, Codex, pi, and OpenCode through hooks, extensions, and MCP.
 2. **Supervision and shared workspace (`Coppice Console` & `Canopy`):** **Coppice Console** is a clean Go supervision daemon for terminal, browser, and phone panes that reads every pane state from Warden Verifier first. **Canopy** adds a visual village and grid workspace where teammates and agents inspect repositories, Pando R2 Memory trees, and live rooms side by side.
-3. **Native stateless loop (`Sprig Harness`):** **Sprig Harness** is our active, first-class stateless CLI and API loop (`--wire anthropic|openai|claude-code|agy`, `--route auto`) built directly over Warden Verifier and Pando R2 Memory. It sits on top of the exact same boundary any third-party harness uses, so teams can mix Sprig Harness turns with Claude Code, Codex, pi, or OpenCode without lock-in.
+3. **Native stateless loop (`Sprig Harness`):** **Sprig Harness** is our active, first-class stateless CLI and API loop (`--wire gemini|anthropic|openai|claude-code|agy|opencode`, `--route auto|gemini|agy|claude|opencode|local`, plus offline `--dry-run`) built directly over Warden Verifier and Pando R2 Memory. It sits on top of the exact same boundary any third-party harness uses, so teams can mix Sprig Harness turns with Claude Code, Codex, pi, or OpenCode without lock-in.
 
 - **Beside external harnesses (Claude Code, Codex, OpenClaw, Hermes, Gas Town):** They own their interactive loop and skills while daisugi supplies checkable envelopes, proved delegation, fail-closed checks, and Pando R2 Memory. Policy engines such as AWS AgentCore on Cedar target a similar safety boundary (§10).
 - **Beside prompt caching:** Caching cuts the price of repeated context prefixes while Gardener Script Compiler removes repeated reasoning calls altogether by compiling proven traces into plain scripts. Both stack cleanly.
@@ -245,44 +245,53 @@ serves two applications of very different magnitude:
 
 ## 7. What is built, and what is not
 
-A white paper that overclaims is marketing. Honestly, as of v0.43.0 (2026-09-26):
+A white paper that overclaims is marketing. Honestly, as of 2026-12-15:
 
 **Built and tested.**
 
 - The spine: envelope → verify → supervise → journal → distill. Z3-backed checks
   cover shell, file, network, MCP and robot capabilities. Delegation subsumption,
   inheritance tightening, the supervisor with receipts and run integrity, pathway
-  distillation with signing, the forward orchestrator, and swarm airspace
-  deconfliction (analytic geometry, plan level). It runs as a library, as an MCP
-  server, or from the CLI, with no API key.
+  distillation with signing, the forward orchestrator, `daisugi weave` plan trees,
+  and swarm airspace deconfliction (analytic geometry, plan level). It runs as a
+  library, as an MCP server, or from the CLI, with no API key.
 - The call-time warden ([ADR-0007](adr/0007-call-time-gate.md)), audit mode by
-  default, with ask tiers and a resident process.
-- Security campaigns keep closing fail-opens. On 2026-09-26 alone: subsumption now
-  also checks stakes, custom step types and budgets, and a Z3 timeout there denies in
-  every mode; a hook payload's session id never selects an envelope; definition arguments
-  are substituted in one pass and escaped in regex fields, and no definition can shadow a
-  system word (commits `f9e202e7`, `31871c4d`, `92f87edf`).
+  default on `daisugi install` (enforce mode by default in `sprig` and `sprig-mcp`),
+  with ask tiers and a resident process (`daisugi warden serve`).
+- Security campaigns keep closing fail-opens. SEC-3 session binding (a hook payload's
+  session id never selects an envelope), SEC-4 edited-call re-checks, hard-deny rules,
+  subsumption checks on stakes, custom step types, and budgets (Z3 timeout denies in
+  every mode), and one-pass definition substitution all landed in Python, Go, and Rust
+  with 0 disagreements on committed warden and resident `sec3` cases.
+- **Ranking (`daisugi rank`) and the delegation tree (`daisugi tree`).** Ranking of
+  N attempts (Bradley-Terry fit, elimination, review queue, judge trust) and the
+  delegation tree (`edge_ok` proof on every parent-to-child edge, deadlines, tree
+  ledger, `tree run` branching, mixed-provider agent profiles, and coppice tree view)
+  are built and parity-tested in Python, Go, and Rust (181 rank cases, 252 tree cases,
+  0 disagreements; see [feature-status.md](feature-status.md)).
+- **Unified `dagcompile` (ADR-0039) and direct Gemini Sprig.** The 5-tier JIT + CPU-ARC
+  self-compiling DAG engine (`src/opendaisugi/dagcompile.py`, `clients/go/internal/dagcompile/`)
+  and Go `sprig --wire gemini` (`gemini-4-neon`, multimodal `--attach-b64`, lazy
+  `--skill-dir`, deterministic `--hooks-config`, wire-aware `1M` context ceiling,
+  offline `--dry-run`) are built and tested.
 - The router: whole-turn routing by rules or by NeMo Switchyard, a per-turn meter,
   and reuse of answers and pathways (ADR-0012, ADR-0015).
 - The three cost levers of ADR-0011, to the mechanism line: the deed ledger (v0.41),
   batch compilation with a net-token meter (v0.42), and the rationale store with
   constraint promotion (v0.43). The within-instance meter already reports the honest
-  finding: the win is the proven blast radius, not tokens ([roadmap.md](roadmap.md),
-  Stage 9).
+  finding: the win is the proven blast radius, not tokens ([roadmap.md](roadmap.md)).
 - **Three implementations.** Python is the oracle. Go and Rust each ship a
   standalone `daisugi` binary that never calls Python at run time. Both link a real
   Z3 (5.1.0, built from pinned source, linked statically) and parse shell with the
   same tree-sitter-bash grammar as the oracle ([clients/go/README.md](../clients/go/README.md),
   [clients/rust/README.md](../clients/rust/README.md)). The binaries are compared with
-  the oracle on committed golden cases: 1,310 warden cases, 472 CLI cases, 223 router
-  cases, 215 garden cases and 158 pathway command cases (the manifests in
-  `clients/fixtures/`), plus a local verifier corpus of 11,450 cases that is never
-  published because it holds real paths. The Rust README records 1,310 of 1,310 warden
-  cases and 11,450 of 11,450 corpus cases in agreement. Where a binary may differ from
-  the oracle, the ruling is in [clients/ADJUDICATIONS.md](../clients/ADJUDICATIONS.md).
-  Full parity is the goal (owner ruling, 2026-09-26), not yet the state: a few CLI
-  commands, and the parts that use pathways at run time and generate envelopes
-  (stage K of the port plan), still need Python.
+  the oracle on committed golden cases: **4,274** golden warden cases (expanded from the
+  original 1,310), plus 609 CLI, 243 router, 228 garden, 161 pathway CLI, 181 rank, and
+  252 tree cases (manifests in `clients/fixtures/`), alongside a local verifier corpus
+  of 11,450 cases that is never published because it holds real paths. Where a port
+  differs from the oracle or a frozen Rust port (`clients/rust`, `harness/sprig-rs`)
+  lags post-freeze Go additions, the ruling is recorded in
+  [clients/ADJUDICATIONS.md](../clients/ADJUDICATIONS.md).
 - **Install.** One script (`scripts/install.sh`) builds and installs `daisugi`,
   Coppice Console (`coppice`) and Sprig Harness (`sprig`). A floor then takes two commands: `daisugi install`, then
   `coppice` (or `coppice web` for a browser or a phone).
@@ -293,14 +302,13 @@ show that Warden Verifier is useful on real work: its false-deny rate, Daisugi R
 on real traffic, and Coppice Console across many projects are the next measurements (the
 "dogfood week" in the strategy notes (archived plan)).
 
-**Designed (unbuilt).** A router that learns from verified results
-(design-router.md (archived plan)). Grafts, a rewrite
-verdict proved at install (design-grafts.md (archived plan)).
-Ranking of N attempts as a primitive (design-ranking.md (archived plan)).
-Dialects (§9). The full edge rule for the delegation tree
-(design-delegation-tree.md (archived plan); part of it is
-built, see yellow paper §5.5). Advanced `weave` extensions remain Proposed
-([ADR-0022](adr/0022-weave-runner-for-verified-plan-trees.md)), while Sprig Harness is built and active across Go and Rust.
+**Designed (unbuilt or partial).** A router that learns from verified results
+(parts 1 to 3; design-router.md (archived plan)). Grafts beyond shape (c) deny-and-redirect:
+install-time proof, shapes (a) and (b), and automatic promotion (design-grafts.md (archived plan)).
+Mined population dialects beyond the built Stage 0 system dialect (§9).
+Advanced `weave` extensions remain Proposed
+([ADR-0022](adr/0022-weave-runner-for-verified-plan-trees.md)), while core `daisugi weave`
+and Sprig Harness are built and active.
 
 **Aspirational.** The *empirical* claim (what fraction of real usage is compilable,
 and how much compilation actually saves) has never been measured, though the

@@ -1,13 +1,13 @@
 {
   "name": "Canopy",
   "short_name": "Canopy",
-  "description": "Living 2.5D isometric workspace map for git repositories, agent sessions, Pando memory, and Pure Steward.",
+  "description": "Calm stream-first workspace, shared Willow rooms, Pando memory, and Kyoto workshop floor.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#F4EFE4",
-  "theme_color": "#F4EFE4",
+  "background_color": "#F7F4EE",
+  "theme_color": "#F7F4EE",
   "categories": ["developer", "productivity", "utilities"],
   "icons": [
     {

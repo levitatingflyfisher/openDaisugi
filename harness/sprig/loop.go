@@ -89,7 +89,11 @@ type Agent struct {
 	// emits a warning at 80% and triggers handoff/refusal at 100% before
 	// issuing another model call.
 	ContextCeiling int
-	// OnContextEvent receives structured context warning and ceiling events.
+	// SoftCompactTokens is an optional advisory compaction threshold (0 = off).
+	// When > 0 and ContextTokens reaches SoftCompactTokens, the loop emits a
+	// non-blocking "soft_compact_advisory" ContextEvent without halting the run.
+	SoftCompactTokens int
+	// OnContextEvent receives structured context warning, advisory, and ceiling events.
 	OnContextEvent func(ContextEvent)
 	// OnContextHandoff runs when ContextCeiling is reached, e.g. to flush a
 	// handoff summary into Pando before rotation.
@@ -116,6 +120,7 @@ type Agent struct {
 
 	clarified         bool // whether the current unclear reply has already been nudged
 	contextWarned     bool // whether the 80% context warning has already been emitted
+	softCompactSent   bool // whether the soft-compact advisory event has already been emitted
 	contextCeilSent   bool // whether the 100% context ceiling event has already been emitted
 	toolFoldStats     ToolFoldStats
 	mmFoldParts       int
@@ -128,7 +133,7 @@ func (a *Agent) TokensUsed() int {
 	n := 0
 	for _, m := range a.History {
 		if m.Role == "assistant" {
-			for _, c := range []int{m.Usage.Fresh, m.Usage.Out, m.Usage.CacheRead, m.Usage.CacheWrite} {
+			for _, c := range []int{m.Usage.Fresh, m.Usage.Out, m.Usage.CacheRead, m.Usage.CacheWrite, m.Usage.Thoughts} {
 				n = satAdd(n, c)
 			}
 		}
@@ -168,7 +173,34 @@ func (a *Agent) report(state string) {
 	}
 }
 
+func (a *Agent) maybeSoftCompactAdvisory() {
+	if a.SoftCompactTokens <= 0 || a.softCompactSent {
+		return
+	}
+	ctx := a.ContextTokens()
+	if ctx < a.SoftCompactTokens {
+		return
+	}
+	a.softCompactSent = true
+	pct := 0
+	if a.ContextCeiling > 0 {
+		pct = (ctx * 100) / a.ContextCeiling
+	}
+	if a.OnContextEvent != nil {
+		a.OnContextEvent(ContextEvent{
+			Event:       "soft_compact_advisory",
+			Tokens:      ctx,
+			Ceiling:     a.ContextCeiling,
+			SoftCompact: a.SoftCompactTokens,
+			Percent:     pct,
+			Action:      "advisory",
+		})
+	}
+	a.report("context:soft_compact")
+}
+
 func (a *Agent) maybeWarnContext() {
+	a.maybeSoftCompactAdvisory()
 	if a.ContextCeiling <= 0 || a.contextWarned {
 		return
 	}
@@ -284,7 +316,7 @@ func (a *Agent) RunWithParts(task string, parts []ContentPart) (string, error) {
 			a.report("failed")
 			return "", err
 		}
-		if u := msg.Usage; u.Fresh < 0 || u.Out < 0 || u.CacheRead < 0 || u.CacheWrite < 0 {
+		if u := msg.Usage; u.Fresh < 0 || u.Out < 0 || u.CacheRead < 0 || u.CacheWrite < 0 || u.Thoughts < 0 {
 			a.report("failed")
 			return "", errors.New("the model reported a negative token count")
 		}

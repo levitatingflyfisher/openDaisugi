@@ -38,9 +38,9 @@
     <a class="btn" href="start-here.html">Get started</a>
   </div>
   <details class="aside-fold band-fold">
-    <summary>Build requirements (Go, Rust, C) &amp; watch mode</summary>
+    <summary>Build requirements (Go, C) &amp; watch mode</summary>
     <div class="aside-body">
-      <p><strong>Linux toolchain.</strong> Needs <code>git</code> &middot; <code>Go</code> &middot; <code>Rust</code> &middot; <code>C compiler</code> &middot; <code>curl</code> &middot; <code>Python</code> on Linux.</p>
+      <p><strong>Linux toolchain.</strong> Needs <code>git</code> &middot; <code>Go</code> &middot; <code>C compiler</code> &middot; <code>curl</code> &middot; <code>Python</code> (<code>Rust</code> optional).</p>
       <p><strong>Watch mode by default.</strong> Logs every call it would refuse while letting it run, except standing rules that protect openDaisugi&rsquo;s own files.</p>
     </div>
   </details>
@@ -271,6 +271,28 @@
 
 <div class="col"><span class="rule" aria-hidden="true"><svg><use href="#brush"/></svg></span></div>
 
+<section id="sawtooth" class="col">
+  <p class="kicker sc">PandoR2 context sawtooth</p>
+  <h2>Low active context with exact verbatim recall.</h2>
+  <figure id="fig-sawtooth" class="wide sawtooth-fig">
+    <div id="pando-sawtooth-root" class="sawtooth-root"></div>
+    <noscript>
+      <div class="scroll"><table class="st-table">
+        <thead><tr><th>Strategy</th><th class="num">Active</th><th class="num">Recall</th><th class="num">Billed</th><th class="num">Cache</th></tr></thead>
+        <tbody>
+          <tr><td>Normal</td><td class="num">12k-375k</td><td class="num">100%</td><td class="num">932k</td><td class="num">96.7%</td></tr>
+          <tr><td>Auto-Compact</td><td class="num">12k-147k</td><td class="num">8%</td><td class="num">778k</td><td class="num">90.1%</td></tr>
+          <tr><td>Stateful+PandoR2</td><td class="num">12k-96k</td><td class="num">100%</td><td class="num">576k</td><td class="num">86.5%</td></tr>
+          <tr><td>Sprig+PandoR2</td><td class="num">13k-28k</td><td class="num">100%</td><td class="num">159k</td><td class="num">91.5%</td></tr>
+        </tbody>
+      </table></div>
+    </noscript>
+    <figcaption>60-turn replay (<code>bench/pando_sawtooth_bench.py</code>), 12 verbatim needles, Gemini 4 0.05x cached pricing; drag chart or slider to scrub.</figcaption>
+  </figure>
+</section>
+
+<div class="col"><span class="rule" aria-hidden="true"><svg><use href="#brush"/></svg></span></div>
+
 <div class="pairs">
 <section id="parts" class="col">
   <p class="kicker sc">Where it fits</p>
@@ -309,10 +331,9 @@
       <p><strong>Stateless rooms, zero lock server.</strong> <span class="od-tool">Sprig Harness</span> pairs <span class="od-tool">PandoR2 Memory</span> with <span class="od-tool">Willow Multiplayer</span> in one content-addressed CRDT tree. Offline branches merge cleanly, bots elect one responder per prompt, and every turn loads a 32 KiB view.</p>
       <p><strong>Any lab in one room.</strong> SHA-256 linked UTF-8 messages replace vendor thread IDs, letting Claude, GPT, Gemini, and local models collaborate under <span class="od-tool">Warden Verifier</span> rules.</p>
       <details class="aside-fold">
-        <summary>Scale ladder (15 to 1,000 peers), inspirations &amp; compatible tools</summary>
+        <summary>Scale ladder (15 to 1,000 peers) &amp; compatible tools</summary>
         <div class="aside-body">
           <p><strong>p99 partition heal:</strong> 15 peers 0.04 ms; 100 0.14 ms; 500 0.61 ms; 1,000 (200 people, 800 bots) 1.33 ms (22.6 KiB).</p>
-          <p><strong>Inspirations:</strong> <a href="https://github.com/VictorTaelin/OptMem">Victor Taelin</a> (OptMem/UniiChat), Grok Projects, <a href="https://willowprotocol.org">Willow Protocol</a>, <a href="https://doi.org/10.1145/3517209.3524042">Martin Kleppmann</a> (BFT-CRDTs), and <a href="https://zed.dev">Zed</a> channels.</p>
           <p><strong>Works with:</strong> <span class="od-tool">Coppice Console</span>, Canopy, <a href="https://zed.dev">Zed</a>, <a href="https://www.librechat.ai">LibreChat</a>, <a href="https://dust.tt">Dust</a>, <a href="https://cove.ai">Cove</a>, <a href="https://www.typingmind.com/teams">TypingMind Teams</a>, <a href="https://poe.com">Poe</a>.</p>
         </div>
       </details>
@@ -355,15 +376,7 @@
 <section id="try" class="col install">
   <p class="kicker sc">Install</p>
   <h2>Install openDaisugi on Linux.</h2>
-  <p class="lead">Six steps on Linux. The first build compiles Z3, which happens once.</p>
-
-  <details class="aside-fold">
-    <summary>Build requirements (Go 1.21+, Rust, C) &amp; watch-mode defaults</summary>
-    <div class="aside-body">
-      <p><strong>Required toolchain.</strong> Linux with <code>git</code> &middot; <code>Go 1.21+</code> &middot; <code>Rust</code> &middot; <code>C compiler</code> &middot; <code>curl</code> &middot; <code>Python</code>. Older Debian and Ubuntu ship Go below 1.21; install a newer Go from <code>go.dev/dl</code> first.</p>
-      <p><strong>Watch-mode start.</strong> The installer asks before editing configs, and <span class="od-tool">Warden Verifier</span> logs refusals without blocking until you enforce. <a href="start-here.html">What it touches</a>.</p>
-    </div>
-  </details>
+  <p class="lead">Six steps on Linux (Go 1.21+, C compiler; Rust optional). The first build compiles Z3 once, and the installer asks before editing configs (<a href="start-here.html">what it touches</a>).</p>
 
   <div class="g2">
   <ol class="steps">
@@ -533,5 +546,6 @@ rm ~/.local/bin/coppice ~/.local/bin/sprig ~/.local/bin/daisugi</code></pre></di
   }catch(e){}
 })();
 </script>
+<script defer src="assets/pando-sawtooth.js"></script>
 </body>
 </html>

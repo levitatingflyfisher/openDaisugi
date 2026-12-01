@@ -69,6 +69,14 @@ type ModelOptions struct {
 	AllowRestrictedOriginWeights bool
 	// MediaGuard carries fail-closed media egress policy for API wires.
 	MediaGuard *MediaGuard
+	// ThinkingLevel is --thinking-level (low|medium|high|xhigh, default high on gemini).
+	ThinkingLevel string
+	// CachedContent is --cached-content: optional Gemini cachedContents/... handle.
+	CachedContent string
+	// Stream enables streaming wire responses (:streamGenerateContent?alt=sse on gemini).
+	Stream bool
+	// DryRun runs a deterministic in-process fake Gemini wire with zero API key / network.
+	DryRun bool
 }
 
 // Wires are the model wires --wire takes, in the order the help names them.
@@ -84,6 +92,7 @@ var usageKeys = []struct {
 	{"output_tokens", func(u Usage) int { return u.Out }},
 	{"cache_read_input_tokens", func(u Usage) int { return u.CacheRead }},
 	{"cache_creation_input_tokens", func(u Usage) int { return u.CacheWrite }},
+	{"thought_tokens", func(u Usage) int { return u.Thoughts }},
 }
 
 // usageSum adds the token counts of every assistant turn. A count no turn
@@ -245,7 +254,7 @@ Examples:
   sprig --json "list TODOs" | jq -r .answer
 
 Run & Routing:
-  --route MODE       Backend: auto, agy, claude, opencode, local (default: auto)
+  --route MODE       Backend: auto, gemini, agy, claude, opencode, local (default: auto)
   -m, --model NAME   Model override (local defaults: gemma4:e4b, llama-3.2-vision, pixtral)
   --attach REF       Attach image/media file path or media://sha256:... handle (repeatable)
   --profile NAME     Load a built-in (default, freehand) or config.yaml profile
@@ -274,11 +283,16 @@ func printAdvancedHelp(w io.Writer) {
 	fmt.Fprint(w, `sprig advanced - plumbing flags and environment variables
 
 Routing & API:
-  --wire NAME            Deprecated alias for --route (claude-code, anthropic, openai, gemini, agy, opencode)
+  --wire NAME            Direct wire (claude-code, anthropic, openai, gemini, agy, opencode)
   --base-url URL         Override endpoint for anthropic, openai, or gemini wire
+  --thinking-level LVL   Gemini reasoning depth: low, medium, high, xhigh (default: high)
+  --cached-content REF   Optional Gemini cachedContents/... prefix handle
+  --stream               Use streaming API endpoint (:streamGenerateContent?alt=sse)
+  --dry-run              Run deterministic in-process fake Gemini wire (zero API key/network)
   --key-fd N             Read provider key from file descriptor N (>=3); ignores env keys
   --system-file PATH     Replace sprig's system prompt with file bytes
   --attach REF           Attach image/audio/video/PDF path or media://sha256:... handle (repeatable)
+  --attach-b64 SPEC      Attach inline base64 payload as <mime>:<b64> or data URI (repeatable)
   --private-media        Mark attached media private (local-only; hard-blocked from cloud wires)
   --raw-video            Send raw video on video-capable wires instead of 3x3 storyboards
   --mm-fold-after N      Fold visual turns older than N turns (MM-ContextFold, default: 4, 0=off)
@@ -302,10 +316,14 @@ Warden, MCP & Limits:
   --warden-narrow PATH   A second envelope every call must also pass (set by a parent)
   --mcp-config JSON      MCP server config file or inline JSON (stdio or Streamable HTTP)
   --mcp-lean             Strip verbose MCP tool descriptions (env: SPRIG_MCP_LEAN)
+  --skill-dir DIR        Skill directory to scan for SKILL.md frontmatter (alias: --skills-dir)
   --skills-dir DIR       Skill directory to scan for SKILL.md frontmatter (repeatable)
+  --hooks-config PATH    Deterministic pre_tool/post_tool hook config JSON (fail-closed)
   --no-agents-md         Disable automatic hierarchical AGENTS.md loading
   --max-tokens N         Token budget across the run (-1 = unlimited)
-  --context-ceiling N    Hard single-turn context ceiling (env: SPRIG_CONTEXT_CEILING)
+  --max-context-tokens N Hard single-turn context ceiling (default: 1000000 gemini, 180000/950000 anthropic, 240000 openai)
+  --context-ceiling N    Alias for --max-context-tokens (env: SPRIG_CONTEXT_CEILING)
+  --soft-compact-tokens N Advisory Pando zoom rotation threshold (recommended: 160000 on gemini-4-neon; default: 0 = off)
   --step-timeout SEC     Kill a bash tool call past N seconds (env: SPRIG_STEP_TIMEOUT_S)
   --scrub-env LIST       Comma-separated extra env vars scrubbed from child processes
   --tree-cmd CMD         Command used by the spawn tool (daisugi tree run)
@@ -442,6 +460,8 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	maxTurns := fs.Int("max-turns", 20, "stop after N model turns")
 	maxTokens := fs.Int("max-tokens", -1, "token budget across the run (-1 = unlimited)")
 	contextCeiling := fs.Int("context-ceiling", contextCeilingFromEnv(), "hard single-turn context ceiling")
+	maxContextTokens := fs.Int("max-context-tokens", -1, "hard single-turn context ceiling (wire/model-aware default)")
+	softCompactTokens := fs.Int("soft-compact-tokens", 0, "advisory soft compaction token threshold (0 = off)")
 	mcpLean := fs.Bool("mcp-lean", mcpLeanFromEnv(), "strip verbose MCP tool descriptions")
 	wardenCmd := fs.String("warden-cmd", DefaultWardenCmd(), "the warden command")
 	sessionDir := fs.String("session-dir", "", "session tree directory")
@@ -453,8 +473,13 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	modelName := fs.String("model", "", "model override")
 	modelShort := fs.String("m", "", "model override")
 	keyFd := fs.Int("key-fd", -1, "read provider key from fd")
-	wire := fs.String("wire", "", "deprecated alias for --route")
-	routeFlag := fs.String("route", "", "backend router: auto, agy, claude, opencode, local")
+	wire := fs.String("wire", "", "model wire: gemini, anthropic, openai, claude-code, agy, opencode")
+	routeFlag := fs.String("route", "", "backend router: auto, gemini, agy, claude, opencode, local")
+	thinkingLevelFlag := fs.String("thinking-level", "", "Gemini thinking_level: low, medium, high, xhigh (default: high)")
+	cachedContentFlag := fs.String("cached-content", "", "optional Gemini cachedContents/... handle")
+	streamFlag := fs.Bool("stream", false, "stream responses over SSE (:streamGenerateContent?alt=sse)")
+	dryRunFlag := fs.Bool("dry-run", false, "run deterministic in-process fake Gemini wire (zero API key/network)")
+	hooksConfigFlag := fs.String("hooks-config", "", "deterministic pre_tool/post_tool hook config JSON file")
 	profileFlag := fs.String("profile", "", "agent profile from config.yaml")
 	personaFlag := fs.String("persona", "", "stateless SoulSpec persona slug")
 	wardenNarrow := fs.String("warden-narrow", "", "a second envelope file every call must also pass")
@@ -464,8 +489,11 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	mcpConfig := fs.String("mcp-config", "", "MCP servers JSON or path")
 	skillsDirs := &multiStringFlag{}
 	fs.Var(skillsDirs, "skills-dir", "skill directory to scan for SKILL.md frontmatter (repeatable)")
+	fs.Var(skillsDirs, "skill-dir", "skill directory to scan for SKILL.md frontmatter (repeatable)")
 	attachRefs := &repeatStringFlag{}
 	fs.Var(attachRefs, "attach", "attach file path or media://sha256:... handle (repeatable)")
+	attachB64Refs := &repeatStringFlag{}
+	fs.Var(attachB64Refs, "attach-b64", "attach inline base64 payload as <mime>:<b64> or data URI (repeatable)")
 	privateMedia := fs.Bool("private-media", false, "tag attached media private (local-only; hard-blocked from cloud wires)")
 	rawVideo := fs.Bool("raw-video", false, "pass raw video directly on video-capable wires instead of 3x3 storyboards")
 	mmFoldAfter := fs.Int("mm-fold-after", DefaultMMFoldAfter, "fold visual turns older than N turns (MM-ContextFold; 0 disables)")
@@ -612,11 +640,44 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	SetScrubEnv(scrubList)
 
 	toolsExplicit := false
+	contextCeilingExplicit := false
+	maxContextExplicit := false
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "tools" {
+		switch f.Name {
+		case "tools":
 			toolsExplicit = true
+		case "context-ceiling":
+			contextCeilingExplicit = true
+		case "max-context-tokens":
+			maxContextExplicit = true
 		}
 	})
+	if maxContextExplicit && *maxContextTokens < 0 {
+		fmt.Fprintln(stderr, "sprig: --max-context-tokens must be >= 0")
+		return 2
+	}
+	if *softCompactTokens < 0 {
+		fmt.Fprintln(stderr, "sprig: --soft-compact-tokens must be >= 0")
+		return 2
+	}
+	effectiveThinkingLevel := ""
+	if strings.TrimSpace(*thinkingLevelFlag) != "" {
+		tl, terr := NormalizeThinkingLevel(*thinkingLevelFlag)
+		if terr != nil {
+			fmt.Fprintln(stderr, "sprig:", terr)
+			return 2
+		}
+		effectiveThinkingLevel = tl
+	}
+	var hooksRunner *HooksRunner
+	if strings.TrimSpace(*hooksConfigFlag) != "" {
+		var herr error
+		hooksRunner, herr = LoadHooksConfig(*hooksConfigFlag)
+		if herr != nil {
+			fmt.Fprintln(stderr, "sprig:", herr)
+			return 2
+		}
+	}
 	effectiveTools := *tools
 	if !toolsExplicit && prof != nil && prof.Tools != "" {
 		effectiveTools = prof.Tools
@@ -772,10 +833,15 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		resolvedModel = decision.Model
 	case w != "":
 		resolvedBackend = RouteForWire(w)
+	case *dryRunFlag:
+		w = "gemini"
+		resolvedBackend = "gemini"
 	case os.Getenv("SPRIG_BACKEND") != "":
 		switch os.Getenv("SPRIG_BACKEND") {
 		case "api":
 			w = "anthropic"
+		case "gemini":
+			w = "gemini"
 		case "agy":
 			w = "agy"
 		case "opencode":
@@ -856,6 +922,12 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	if resolvedModel == "" && prof != nil {
 		resolvedModel = prof.Model
 	}
+	if w == "gemini" && resolvedModel == "" {
+		resolvedModel = DefaultGeminiModel
+	}
+	if (w == "gemini" || *dryRunFlag) && effectiveThinkingLevel == "" {
+		effectiveThinkingLevel = DefaultGeminiThinkingLevel
+	}
 	if err := CheckModelOrigin(resolvedModel, *allowRestrictedOrigin); err != nil {
 		fmt.Fprintln(stderr, "sprig:", err)
 		return 1
@@ -865,12 +937,23 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	}
 
 	var attachedParts []ContentPart
-	if len(attachRefs.values) > 0 {
+	if len(attachRefs.values) > 0 || len(attachB64Refs.values) > 0 {
 		mediaDir := DefaultMediaDir()
 		for _, spec := range attachRefs.values {
 			part, aerr := ResolveAttachment(mediaDir, spec)
 			if aerr != nil {
 				fmt.Fprintf(stderr, "sprig: --attach %q: %v\n", spec, aerr)
+				return 2
+			}
+			if *privateMedia {
+				part.Sensitivity = "private"
+			}
+			attachedParts = append(attachedParts, part)
+		}
+		for _, spec := range attachB64Refs.values {
+			part, aerr := ResolveBase64Attachment(mediaDir, spec)
+			if aerr != nil {
+				fmt.Fprintf(stderr, "sprig: --attach-b64: %v\n", aerr)
 				return 2
 			}
 			if *privateMedia {
@@ -1013,7 +1096,9 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	}
 	opts := ModelOptions{Model: resolvedModel, Tools: wall, Key: key, KeySet: keySet,
 		Wire: w, BaseURL: resolvedBase, NoTools: noTools, System: system, SystemSet: systemSet,
-		AllowRestrictedOriginWeights: *allowRestrictedOrigin, MediaGuard: mediaGuard}
+		AllowRestrictedOriginWeights: *allowRestrictedOrigin, MediaGuard: mediaGuard,
+		ThinkingLevel: effectiveThinkingLevel, CachedContent: strings.TrimSpace(*cachedContentFlag),
+		Stream: *streamFlag, DryRun: *dryRunFlag}
 	var memDefs []MCPToolDef
 	var memTools map[string]Tool
 	if mem != nil {
@@ -1227,10 +1312,17 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	}
 	exec := NewExecutor(toolMap, warden)
 	exec.SessionObserver = obs
+	exec.Hooks = hooksRunner
+	effectiveContextCeiling := contextCeilingForEnv(w, resolvedModel)
+	if maxContextExplicit {
+		effectiveContextCeiling = max(*maxContextTokens, 0)
+	} else if contextCeilingExplicit {
+		effectiveContextCeiling = max(*contextCeiling, 0)
+	}
 	handoffLogged := false
 	var fhMeter *FreeHandMeter
 	if prof != nil && prof.FreeHand {
-		ctxWindow := max(*contextCeiling, 0)
+		ctxWindow := effectiveContextCeiling
 		if ctxWindow == 0 {
 			ctxWindow = FreeHandDefaultContextWindow
 		}
@@ -1243,7 +1335,8 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		Model: model, Exec: exec, MaxTurns: *maxTurns,
 		SessionObserver: obs, SeedHistory: seedHistory,
 		MaxTokens: *maxTokens, CapTokens: *maxTokens >= 0,
-		ContextCeiling: max(*contextCeiling, 0),
+		ContextCeiling:    effectiveContextCeiling,
+		SoftCompactTokens: max(*softCompactTokens, 0),
 		OnContextEvent: func(ev ContextEvent) {
 			if b, jerr := json.Marshal(ev); jerr == nil {
 				fmt.Fprintf(stderr, "sprig: %s\n", b)
@@ -1317,8 +1410,46 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		if n, ok := model.(interface{ ModelName() string }); ok {
 			name = n.ModelName()
 		}
+		usage := usageSum(agent.History)
 		doc := map[string]any{"answer": answer, "turns": len(agent.History),
-			"model_turns": agent.ModelTurns(), "model": name, "usage": usageSum(agent.History)}
+			"model_turns": agent.ModelTurns(), "model": name, "usage": usage}
+		if w == "gemini" || *dryRunFlag {
+			if name == "" {
+				doc["model"] = resolvedModel
+			}
+			doc["wire"] = w
+			doc["thinking_level"] = effectiveThinkingLevel
+			doc["dry_run"] = *dryRunFlag
+			usage["context_ceiling"] = effectiveContextCeiling
+			if _, ok := usage["input_tokens"]; !ok {
+				usage["input_tokens"] = 0
+			}
+			if _, ok := usage["output_tokens"]; !ok {
+				usage["output_tokens"] = 0
+			}
+			if _, ok := usage["cache_read_input_tokens"]; !ok {
+				usage["cache_read_input_tokens"] = 0
+			}
+			if _, ok := usage["thought_tokens"]; !ok {
+				usage["thought_tokens"] = 0
+			}
+			if *softCompactTokens > 0 {
+				usage["soft_compact_tokens"] = *softCompactTokens
+			}
+			verdict := "allow"
+			if exec.WardenDenied {
+				verdict = "deny"
+			}
+			doc["warden"] = map[string]any{
+				"verdict": verdict,
+				"checks":  exec.WardenChecks,
+				"denies":  exec.WardenDenies,
+			}
+			doc["trace"] = buildJSONTrace(agent.History)
+			if len(exec.HookReceipts) > 0 {
+				doc["hook_receipts"] = exec.HookReceipts
+			}
+		}
 		if emitTelemetry {
 			doc["harness_telemetry"] = agent.HarnessStats()
 		}
@@ -1388,4 +1519,54 @@ func stepCapFromEnv() int {
 		return 0
 	}
 	return n
+}
+
+// buildJSONTrace converts Agent.History into a compact, deterministic JSON trace
+// emitted on --wire gemini --json and --dry-run --json without leaking raw media bytes.
+func buildJSONTrace(history []Message) []map[string]any {
+	trace := make([]map[string]any, 0, len(history))
+	for idx, m := range history {
+		entry := map[string]any{
+			"turn": idx + 1,
+			"role": m.Role,
+		}
+		if m.Text != "" {
+			entry["text"] = truncateRunes(m.Text, 300)
+		}
+		if m.Model != "" {
+			entry["model"] = m.Model
+		}
+		if len(m.Parts) > 0 {
+			atts := make([]map[string]any, 0, len(m.Parts))
+			for _, p := range m.Parts {
+				atts = append(atts, map[string]any{
+					"type":         p.Type,
+					"mime":         p.MIME,
+					"bytes":        p.Bytes,
+					"media_handle": p.MediaHandle,
+				})
+			}
+			entry["attachments"] = atts
+		}
+		if len(m.Calls) > 0 {
+			calls := make([]map[string]any, 0, len(m.Calls))
+			for _, c := range m.Calls {
+				calls = append(calls, map[string]any{
+					"id":   c.ID,
+					"name": c.Name,
+				})
+			}
+			entry["calls"] = calls
+		}
+		if m.Role == "assistant" && (m.Usage != (Usage{})) {
+			entry["usage"] = map[string]int{
+				"input_tokens":            m.Usage.Fresh,
+				"output_tokens":           m.Usage.Out,
+				"cache_read_input_tokens": m.Usage.CacheRead,
+				"thought_tokens":          m.Usage.Thoughts,
+			}
+		}
+		trace = append(trace, entry)
+	}
+	return trace
 }

@@ -1,13 +1,17 @@
 package sprig
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 )
@@ -15,24 +19,49 @@ import (
 const (
 	// DefaultGeminiBase is the official Google Gemini REST API base URL.
 	DefaultGeminiBase = "https://generativelanguage.googleapis.com"
-	// DefaultGeminiModel is the default model for --wire gemini.
-	DefaultGeminiModel = "gemini-2.5-flash"
+	// DefaultGeminiModel is the default frontier model for --wire gemini.
+	DefaultGeminiModel = "gemini-4-neon"
+	// DefaultGeminiThinkingLevel is the default reasoning depth for --wire gemini.
+	DefaultGeminiThinkingLevel = "high"
 	// GeminiInlineMaxBytes is the threshold above which media uploads use the
 	// official Gemini Files API instead of inlineData base64 blocks.
 	GeminiInlineMaxBytes = 10 << 20 // 10 MiB
 )
 
+// ValidThinkingLevels are the supported values for --thinking-level on --wire gemini.
+var ValidThinkingLevels = []string{"low", "medium", "high", "xhigh"}
+
+// NormalizeThinkingLevel validates and normalizes a Gemini thinking_level value.
+// An empty string resolves to DefaultGeminiThinkingLevel ("high").
+func NormalizeThinkingLevel(raw string) (string, error) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return DefaultGeminiThinkingLevel, nil
+	}
+	if !slices.Contains(ValidThinkingLevels, s) {
+		return "", fmt.Errorf("invalid --thinking-level %q; expected one of %s", raw, strings.Join(ValidThinkingLevels, ", "))
+	}
+	return s, nil
+}
+
 // GeminiModel drives Google Gemini models directly over the official
-// generateContent REST API using GEMINI_API_KEY or GOOGLE_API_KEY (never OAuth
-// piggybacking). Supports native multimodal inlineData (images, audio, PDFs,
-// video), Files API uploads for media > 10 MiB, native function declarations,
-// OriginGuard, and fail-closed MediaGuard checks before serialization.
+// generateContent / streamGenerateContent REST API using GEMINI_API_KEY or
+// GOOGLE_API_KEY (never OAuth piggybacking). Supports generationConfig
+// thinkingConfig.thinkingLevel, optional cachedContent prefix handles, native
+// multimodal inlineData (images, audio, PDFs, video), Files API uploads for
+// media > 10 MiB, native function declarations, SSE streaming, OriginGuard,
+// and fail-closed MediaGuard checks strictly before serialization.
 type GeminiModel struct {
 	APIKey           string
 	Model            string
 	BaseURL          string
 	Timeout          time.Duration
 	MaxTokens        int
+	ThinkingLevel    string // low | medium | high | xhigh (default: high)
+	CachedContent    string // optional Gemini cachedContents/... handle
+	Stream           bool   // use :streamGenerateContent?alt=sse
+	OnTextDelta      func(delta string)
+	DryRun           bool
 	InlineLimitBytes int // defaults to GeminiInlineMaxBytes (10 MiB)
 	Tools            []string
 	NoTools          bool
@@ -85,14 +114,14 @@ func newGeminiModelChecked(key string, keySet bool, base, model string, allowRes
 	if base == "" {
 		base = DefaultGeminiBase
 	}
-	if !keySet && isDefaultBase {
+	if !keySet {
 		key = strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
 		if key == "" {
 			key = strings.TrimSpace(os.Getenv("GOOGLE_API_KEY"))
 		}
 	}
 	if key == "" && isDefaultBase {
-		return nil, fmt.Errorf("the gemini wire needs GEMINI_API_KEY or GOOGLE_API_KEY (or --key-fd); set a key or pass --base-url for a local mock")
+		return nil, fmt.Errorf("the gemini wire needs GEMINI_API_KEY or GOOGLE_API_KEY (or --key-fd); set a key, pass --base-url for a local mock, or use --dry-run")
 	}
 	if model == "" {
 		model = strings.TrimSpace(os.Getenv("SPRIG_MODEL"))
@@ -108,7 +137,8 @@ func newGeminiModelChecked(key string, keySet bool, base, model string, allowRes
 		Model:            model,
 		BaseURL:          base,
 		Timeout:          120 * time.Second,
-		MaxTokens:        4096,
+		MaxTokens:        8192,
+		ThinkingLevel:    DefaultGeminiThinkingLevel,
 		InlineLimitBytes: GeminiInlineMaxBytes,
 	}, nil
 }
@@ -129,9 +159,13 @@ func (m *GeminiModel) timeout() time.Duration {
 
 func (m *GeminiModel) maxTokens() int {
 	if m.MaxTokens == 0 {
-		return 4096
+		return 8192
 	}
 	return m.MaxTokens
+}
+
+func (m *GeminiModel) effectiveThinkingLevel() (string, error) {
+	return NormalizeThinkingLevel(m.ThinkingLevel)
 }
 
 func (m *GeminiModel) doHTTP(req *http.Request) (*http.Response, error) {
@@ -159,12 +193,16 @@ func (m *GeminiModel) geminiToolDeclarations(wall []string) []map[string]any {
 			})
 		}
 	}
-	for _, e := range m.Extra {
-		decls = append(decls, map[string]any{
-			"name":        e.Name,
-			"description": e.Description,
-			"parameters":  e.Schema,
-		})
+	if len(m.Extra) > 0 {
+		extra := append([]MCPToolDef(nil), m.Extra...)
+		sort.SliceStable(extra, func(i, j int) bool { return extra[i].Name < extra[j].Name })
+		for _, e := range extra {
+			decls = append(decls, map[string]any{
+				"name":        e.Name,
+				"description": e.Description,
+				"parameters":  e.Schema,
+			})
+		}
 	}
 	return decls
 }
@@ -317,7 +355,11 @@ func (m *GeminiModel) buildGeminiParts(text string, parts []ContentPart, mediaDi
 
 func (m *GeminiModel) buildContents(history []Message, mediaDir string) ([]map[string]any, error) {
 	var contents []map[string]any
-	var callNames []string
+	type callRef struct {
+		id   string
+		name string
+	}
+	var callRefs []callRef
 	nRes := 0
 
 	for i := 0; i < len(history); {
@@ -341,12 +383,16 @@ func (m *GeminiModel) buildContents(history []Message, mediaDir string) ([]map[s
 				parts = append(parts, map[string]any{"text": msg.Text})
 			}
 			for _, c := range msg.Calls {
-				callNames = append(callNames, c.Name)
+				callRefs = append(callRefs, callRef{id: c.ID, name: c.Name})
+				fc := map[string]any{
+					"name": c.Name,
+					"args": nonNilInput(c.Input),
+				}
+				if c.ID != "" {
+					fc["id"] = c.ID
+				}
 				parts = append(parts, map[string]any{
-					"functionCall": map[string]any{
-						"name": c.Name,
-						"args": nonNilInput(c.Input),
-					},
+					"functionCall": fc,
 				})
 			}
 			if len(parts) == 0 {
@@ -359,16 +405,24 @@ func (m *GeminiModel) buildContents(history []Message, mediaDir string) ([]map[s
 			for i < len(history) && history[i].Role == "tool" {
 				tm := history[i]
 				toolName := "tool"
-				if nRes < len(callNames) && callNames[nRes] != "" {
-					toolName = callNames[nRes]
+				toolID := ""
+				if nRes < len(callRefs) {
+					if callRefs[nRes].name != "" {
+						toolName = callRefs[nRes].name
+					}
+					toolID = callRefs[nRes].id
+				}
+				fr := map[string]any{
+					"name": toolName,
+					"response": map[string]any{
+						"output": tm.Text,
+					},
+				}
+				if toolID != "" {
+					fr["id"] = toolID
 				}
 				parts = append(parts, map[string]any{
-					"functionResponse": map[string]any{
-						"name": toolName,
-						"response": map[string]any{
-							"output": tm.Text,
-						},
-					},
+					"functionResponse": fr,
 				})
 				if len(tm.Parts) > 0 {
 					extraParts, err := m.buildGeminiParts("", tm.Parts, mediaDir)
@@ -388,11 +442,16 @@ func (m *GeminiModel) buildContents(history []Message, mediaDir string) ([]map[s
 	return contents, nil
 }
 
-// Next sends history to the Gemini generateContent REST API after enforcing
-// OriginGuard and MediaGuard strictly before outbound wire serialization.
+// Next sends history to the Gemini generateContent (or streamGenerateContent)
+// REST API after enforcing OriginGuard, thinking_level validation, KV prefix
+// stability tracking, and fail-closed MediaGuard strictly before serialization.
 func (m *GeminiModel) Next(history []Message) (Message, error) {
 	wireModel, system, decls := m.prefixParts()
 	if err := CheckModelOrigin(wireModel, m.effectiveGuard().AllowRestrictedOrigin); err != nil {
+		return Message{}, err
+	}
+	thinkingLevel, err := m.effectiveThinkingLevel()
+	if err != nil {
 		return Message{}, err
 	}
 
@@ -403,7 +462,12 @@ func (m *GeminiModel) Next(history []Message) (Message, error) {
 		return Message{}, err
 	}
 
-	prefixHash := ComputePrefixHash(wireModel, system, decls)
+	cachedHandle := strings.TrimSpace(m.CachedContent)
+	prefixSystem := system
+	if cachedHandle != "" {
+		prefixSystem = cachedHandle + "\n" + system
+	}
+	prefixHash := ComputePrefixHash(wireModel, prefixSystem, decls)
 	if err := m.prefix.observe(prefixHash, m.StrictPrefixAssert, m.OnPrefixDrift); err != nil {
 		return Message{}, err
 	}
@@ -413,13 +477,21 @@ func (m *GeminiModel) Next(history []Message) (Message, error) {
 		return Message{}, err
 	}
 
-	reqPayload := map[string]any{
-		"contents": contents,
-		"generationConfig": map[string]any{
-			"maxOutputTokens": m.maxTokens(),
+	genConfig := map[string]any{
+		"maxOutputTokens": m.maxTokens(),
+		"thinkingConfig": map[string]any{
+			"thinkingLevel": thinkingLevel,
 		},
 	}
-	if strings.TrimSpace(system) != "" {
+
+	reqPayload := map[string]any{
+		"contents":         contents,
+		"generationConfig": genConfig,
+	}
+	if cachedHandle != "" {
+		reqPayload["cachedContent"] = cachedHandle
+	}
+	if strings.TrimSpace(system) != "" && (cachedHandle == "" || m.SystemSet) {
 		reqPayload["systemInstruction"] = map[string]any{
 			"parts": []map[string]any{{"text": system}},
 		}
@@ -435,12 +507,19 @@ func (m *GeminiModel) Next(history []Message) (Message, error) {
 		return Message{}, err
 	}
 
-	endpoint := strings.TrimRight(m.BaseURL, "/") + "/v1beta/models/" + url.PathEscape(wireModel) + ":generateContent"
+	action := ":generateContent"
+	if m.Stream {
+		action = ":streamGenerateContent?alt=sse"
+	}
+	endpoint := strings.TrimRight(m.BaseURL, "/") + "/v1beta/models/" + url.PathEscape(wireModel) + action
 	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return Message{}, fmt.Errorf("%s", Redact(err.Error(), m.APIKey))
 	}
 	req.Header.Set("content-type", "application/json")
+	if m.Stream {
+		req.Header.Set("accept", "text/event-stream")
+	}
 	if m.APIKey != "" {
 		req.Header.Set("x-goog-api-key", m.APIKey)
 	}
@@ -450,38 +529,72 @@ func (m *GeminiModel) Next(history []Message) (Message, error) {
 		return Message{}, fmt.Errorf("%s", Redact(err.Error(), m.APIKey))
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		data, rerr := readBody(resp.Body, "gemini")
+		if rerr != nil {
+			return Message{}, fmt.Errorf("%s", Redact(rerr.Error(), m.APIKey))
+		}
+		return Message{}, fmt.Errorf("gemini api %d: %s", resp.StatusCode, Redact(strings.TrimSpace(string(data)), m.APIKey))
+	}
+	if m.Stream {
+		msg, serr := parseGeminiStreamResponse(resp.Body, wireModel, m.OnTextDelta)
+		if serr != nil {
+			return Message{}, fmt.Errorf("%s", Redact(serr.Error(), m.APIKey))
+		}
+		return msg, nil
+	}
 	data, err := readBody(resp.Body, "gemini")
 	if err != nil {
 		return Message{}, fmt.Errorf("%s", Redact(err.Error(), m.APIKey))
 	}
-	if resp.StatusCode != http.StatusOK {
-		return Message{}, fmt.Errorf("gemini api %d: %s", resp.StatusCode, Redact(strings.TrimSpace(string(data)), m.APIKey))
-	}
 	return parseGeminiResponse(data, wireModel)
 }
 
-func parseGeminiResponse(data []byte, fallbackModel string) (Message, error) {
-	var parsed struct {
-		ModelVersion string `json:"modelVersion"`
-		Candidates   []struct {
-			Content struct {
-				Role  string `json:"role"`
-				Parts []struct {
-					Text         string `json:"text"`
-					FunctionCall *struct {
-						ID   string         `json:"id"`
-						Name string         `json:"name"`
-						Args map[string]any `json:"args"`
-					} `json:"functionCall"`
-				} `json:"parts"`
-			} `json:"content"`
-		} `json:"candidates"`
-		UsageMetadata struct {
-			PromptTokenCount        int `json:"promptTokenCount"`
-			CachedContentTokenCount int `json:"cachedContentTokenCount"`
-			CandidatesTokenCount    int `json:"candidatesTokenCount"`
-		} `json:"usageMetadata"`
+type geminiAPIResponse struct {
+	ModelVersion string `json:"modelVersion"`
+	Candidates   []struct {
+		Content struct {
+			Role  string `json:"role"`
+			Parts []struct {
+				Text         string `json:"text"`
+				Thought      bool   `json:"thought"`
+				FunctionCall *struct {
+					ID   string         `json:"id"`
+					Name string         `json:"name"`
+					Args map[string]any `json:"args"`
+				} `json:"functionCall"`
+			} `json:"parts"`
+		} `json:"content"`
+	} `json:"candidates"`
+	UsageMetadata *struct {
+		PromptTokenCount        int `json:"promptTokenCount"`
+		CachedContentTokenCount int `json:"cachedContentTokenCount"`
+		CandidatesTokenCount    int `json:"candidatesTokenCount"`
+		ThoughtsTokenCount      int `json:"thoughtsTokenCount"`
+	} `json:"usageMetadata"`
+}
+
+func usageFromGeminiMeta(parsed *geminiAPIResponse) (Usage, bool) {
+	if parsed == nil || parsed.UsageMetadata == nil {
+		return Usage{}, false
 	}
+	u := parsed.UsageMetadata
+	fresh := u.PromptTokenCount
+	cached := u.CachedContentTokenCount
+	if fresh > 0 && cached > 0 {
+		fresh = max(0, fresh-cached)
+	}
+	return Usage{
+		Fresh:     fresh,
+		CacheRead: cached,
+		Out:       u.CandidatesTokenCount,
+		Thoughts:  u.ThoughtsTokenCount,
+	}, true
+}
+
+func parseGeminiResponse(data []byte, fallbackModel string) (Message, error) {
+	var parsed geminiAPIResponse
 	if err := json.Unmarshal(data, &parsed); err != nil {
 		return Message{}, fmt.Errorf("bad gemini response: %w", err)
 	}
@@ -489,16 +602,7 @@ func parseGeminiResponse(data []byte, fallbackModel string) (Message, error) {
 	if modelName == "" {
 		modelName = fallbackModel
 	}
-	fresh := parsed.UsageMetadata.PromptTokenCount
-	cached := parsed.UsageMetadata.CachedContentTokenCount
-	if fresh > 0 && cached > 0 {
-		fresh = max(0, fresh-cached)
-	}
-	usage := Usage{
-		Fresh:     fresh,
-		CacheRead: cached,
-		Out:       parsed.UsageMetadata.CandidatesTokenCount,
-	}
+	usage, _ := usageFromGeminiMeta(&parsed)
 
 	var calls []ToolCall
 	var text strings.Builder
@@ -515,11 +619,124 @@ func parseGeminiResponse(data []byte, fallbackModel string) (Message, error) {
 					Input: nonNilInput(part.FunctionCall.Args),
 				})
 			}
-			if part.Text != "" {
+			if part.Text != "" && !part.Thought {
 				text.WriteString(part.Text)
 			}
 		}
 	}
+	if len(calls) > 0 {
+		return Message{Role: "assistant", Calls: calls, Model: modelName, Usage: usage}, nil
+	}
+	return Message{Role: "assistant", Text: strings.TrimSpace(text.String()), Model: modelName, Usage: usage}, nil
+}
+
+// parseGeminiStreamResponse parses a Gemini :streamGenerateContent?alt=sse
+// response (SSE "data: {...}" frames, or a fallback JSON array / single JSON object)
+// and aggregates text deltas, function calls, modelVersion, and usageMetadata.
+func parseGeminiStreamResponse(r io.Reader, fallbackModel string, onDelta func(string)) (Message, error) {
+	raw, err := readBody(r, "gemini")
+	if err != nil {
+		return Message{}, err
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return Message{}, fmt.Errorf("bad gemini stream: empty response")
+	}
+
+	var chunks []geminiAPIResponse
+	if trimmed[0] == '[' {
+		if err := json.Unmarshal(trimmed, &chunks); err != nil {
+			return Message{}, fmt.Errorf("bad gemini stream array: %w", err)
+		}
+	} else if trimmed[0] == '{' {
+		var single geminiAPIResponse
+		if err := json.Unmarshal(trimmed, &single); err != nil {
+			return Message{}, fmt.Errorf("bad gemini stream json: %w", err)
+		}
+		chunks = append(chunks, single)
+	} else {
+		sc := bufio.NewScanner(bytes.NewReader(raw))
+		sc.Buffer(make([]byte, 0, 64*1024), 8<<20)
+		var eventBuf strings.Builder
+		flushEvent := func() error {
+			payload := strings.TrimSpace(eventBuf.String())
+			eventBuf.Reset()
+			if payload == "" || payload == "[DONE]" {
+				return nil
+			}
+			var chunk geminiAPIResponse
+			if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
+				return fmt.Errorf("bad gemini SSE chunk: %w", err)
+			}
+			chunks = append(chunks, chunk)
+			return nil
+		}
+		for sc.Scan() {
+			line := sc.Text()
+			if strings.TrimSpace(line) == "" {
+				if err := flushEvent(); err != nil {
+					return Message{}, err
+				}
+				continue
+			}
+			if dataLine, ok := strings.CutPrefix(line, "data:"); ok {
+				if eventBuf.Len() > 0 {
+					eventBuf.WriteByte('\n')
+				}
+				eventBuf.WriteString(strings.TrimSpace(dataLine))
+			}
+		}
+		if err := sc.Err(); err != nil {
+			return Message{}, fmt.Errorf("bad gemini SSE stream: %w", err)
+		}
+		if err := flushEvent(); err != nil {
+			return Message{}, err
+		}
+	}
+
+	if len(chunks) == 0 {
+		return Message{}, fmt.Errorf("bad gemini stream: no data chunks")
+	}
+
+	modelName := fallbackModel
+	var usage Usage
+	var calls []ToolCall
+	var text strings.Builder
+	callIdx := 0
+
+	for i := range chunks {
+		ch := &chunks[i]
+		if mv := strings.TrimSpace(ch.ModelVersion); mv != "" {
+			modelName = mv
+		}
+		if u, ok := usageFromGeminiMeta(ch); ok {
+			usage = u
+		}
+		if len(ch.Candidates) == 0 {
+			continue
+		}
+		for _, part := range ch.Candidates[0].Content.Parts {
+			if part.FunctionCall != nil && part.FunctionCall.Name != "" {
+				id := part.FunctionCall.ID
+				if id == "" {
+					id = fmt.Sprintf("gemini_call_%d", callIdx)
+				}
+				callIdx++
+				calls = append(calls, ToolCall{
+					ID:    id,
+					Name:  part.FunctionCall.Name,
+					Input: nonNilInput(part.FunctionCall.Args),
+				})
+			}
+			if part.Text != "" && !part.Thought {
+				text.WriteString(part.Text)
+				if onDelta != nil {
+					onDelta(part.Text)
+				}
+			}
+		}
+	}
+
 	if len(calls) > 0 {
 		return Message{Role: "assistant", Calls: calls, Model: modelName, Usage: usage}, nil
 	}

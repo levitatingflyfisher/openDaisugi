@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -216,5 +217,37 @@ func TestAPIModelNamesARefusalWithNoReason(t *testing.T) {
 	_, err := m.Next([]Message{{Role: "user", Text: "q"}})
 	if err == nil || !strings.Contains(err.Error(), "mistral-large-latest refused this request and gave no reason") || !strings.Contains(err.Error(), "SPRIG_MODEL") {
 		t.Fatalf("error does not explain the refusal: %v", err)
+	}
+}
+
+func TestAPIModelCustomBaseURLHoldsAndRedactsEnvKeyOn401(t *testing.T) {
+	const sentinel = "sk-SENTINEL-cli-env-key-redacted-error"
+	var gotHeader string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHeader = r.Header.Get("x-api-key")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("echo " + sentinel))
+	}))
+	defer srv.Close()
+
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("SPRIG_BACKEND", "api")
+	t.Setenv("ANTHROPIC_BASE_URL", srv.URL)
+	t.Setenv("ANTHROPIC_API_KEY", sentinel)
+
+	cli := &CLI{Version: "test", NewModel: DefaultNewModel}
+	var out, errb bytes.Buffer
+	code := cli.Run([]string{"--warden=off", "say hi"}, strings.NewReader(""), &out, &errb)
+	if code == 0 {
+		t.Fatalf("expected non-zero exit on 401, got 0")
+	}
+	if gotHeader != sentinel {
+		t.Fatalf("custom base URL dropped ANTHROPIC_API_KEY header: got %q, want %q", gotHeader, sentinel)
+	}
+	if strings.Contains(errb.String(), sentinel) || strings.Contains(out.String(), sentinel) {
+		t.Fatalf("sentinel API key leaked on HTTP 401: stdout=%q stderr=%q", out.String(), errb.String())
+	}
+	if !strings.Contains(errb.String(), "echo [key]") {
+		t.Fatalf("expected [key] redaction in stderr, got %q", errb.String())
 	}
 }

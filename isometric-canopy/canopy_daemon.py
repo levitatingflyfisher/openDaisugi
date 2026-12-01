@@ -44,10 +44,14 @@ import argparse
 import concurrent.futures
 import gzip
 import hashlib
+import hmac
 import json
 import mimetypes
 import os
+import queue
 import re
+import secrets
+import select
 import socket
 import sys
 import tempfile
@@ -72,8 +76,10 @@ from canopy_core import (  # noqa: E402
     DEFAULT_TURN_TIMEOUT_SEC,
     DEFAULT_VOICE_URL,
     DEFAULT_WARDEN_MODE,
+    MAX_MULTIMODAL_BYTES,
     MAX_VOICE_AUDIO_BYTES,
     AgyStreamParser,
+    CanopyV1Engine,
     ChatHistoryStore,
     ChatJobManager,
     FocusStore,
@@ -110,11 +116,27 @@ from canopy_core import (  # noqa: E402
     summarize_stateless_leads,
     utc_now_iso,
     verify_installed_harnesses,
+    ws_accept_key,
+    ws_encode_frame,
+    ws_read_client_frame,
 )
 
 DEFAULT_WEB_DIR = SCRIPT_DIR / "web"
 DEFAULT_SNAPSHOT_PATH = DEFAULT_WEB_DIR / "demo-snapshot.json"
 MAX_HTTP_POST_BYTES = 65536
+MAX_V1_MULTIMODAL_HTTP_BYTES = 14 * 1024 * 1024  # 14 MiB base64 JSON envelope
+STRICT_CANOPY_CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data: blob:; "
+    "media-src 'self' data: blob:; "
+    "connect-src 'self' ws: wss:; "
+    "font-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'self'"
+)
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("application/javascript; charset=utf-8", ".js")
@@ -292,10 +314,38 @@ def discover_local_willow_rooms(
     return rooms
 
 
+def _is_loopback_host(host: str) -> bool:
+    h = (host or "").strip().lower().strip("[]")
+    return h in ("127.0.0.1", "localhost", "::1")
+
+
+def _origin_is_allowed(origin: str, allowed_origins: set[str]) -> bool:
+    orig = (origin or "").strip().rstrip("/")
+    if not orig:
+        return False
+    if orig in allowed_origins:
+        return True
+    try:
+        parsed = urllib.parse.urlparse(orig)
+    except Exception:
+        return False
+    if parsed.scheme not in ("http", "https"):
+        return False
+    return _is_loopback_host(parsed.hostname or "")
+
+
 class CanopyThreadingHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
     request_queue_size = 64
+
+    def server_bind(self) -> None:
+        # Skip blocking reverse-DNS socket.getfqdn() lookup (saves 5-10s offline/sandboxed).
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.socket.bind(self.server_address)
+        host, port = self.server_address[:2]
+        self.server_name = str(host or "127.0.0.1")
+        self.server_port = int(self.socket.getsockname()[1])
 
 
 class CanopyDaemonContext:
@@ -318,6 +368,10 @@ class CanopyDaemonContext:
         warden_mode: str = DEFAULT_WARDEN_MODE,
         allow_live_ls: bool = False,
         enable_local_tts: bool = True,
+        dry_run: bool = False,
+        api_token: str | None = None,
+        require_auth: bool = False,
+        allowed_origins: list[str] | None = None,
         silent: bool = False,
     ) -> None:
         self.root_dir = root_dir.expanduser().resolve(strict=False)
@@ -336,8 +390,22 @@ class CanopyDaemonContext:
         self.warden_mode = normalize_warden_mode(warden_mode)
         self.allow_live_ls = bool(allow_live_ls)
         self.enable_local_tts = bool(enable_local_tts)
+        self.dry_run = bool(dry_run)
+        self.api_token = (api_token or "").strip() or None
+        self.require_auth = bool(require_auth or self.api_token)
+        self.allowed_origins: set[str] = {
+            o.strip().rstrip("/") for o in (allowed_origins or []) if o and o.strip()
+        }
         self.local_tts = LocalKokoroWorker()
         self.silent = silent
+        host_label = urllib.parse.urlparse(self.base_url).netloc or "127.0.0.1:8096"
+        self.v1 = CanopyV1Engine(
+            root_dir=self.root_dir,
+            host_label=host_label,
+            dry_run=self.dry_run,
+            warden_mode=self.warden_mode,
+            world_provider=lambda: self.get_world(refresh=False, allow_stale=True),
+        )
         self._lock = threading.Lock()
         self._bg_pool = concurrent.futures.ThreadPoolExecutor(
             max_workers=6,
@@ -960,12 +1028,42 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             sys.stderr.write(f"[canopy-daemon] {self.address_string()} - {format % args}\n")
 
         def _send_cors_headers(self) -> None:
-            self.send_header("Access-Control-Allow-Origin", "*")
+            origin = (self.headers.get("Origin") or "").strip().rstrip("/")
+            if origin and _origin_is_allowed(origin, ctx.allowed_origins):
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header(
                 "Access-Control-Allow-Headers",
                 "Content-Type, Accept, Authorization, X-Requested-With, Last-Event-ID",
             )
+
+        def _check_bearer_auth(self, query: dict[str, list[str]] | None = None) -> bool:
+            if not ctx.require_auth:
+                return True
+            expected = ctx.api_token or ""
+            if not expected:
+                return False
+            auth_hdr = (self.headers.get("Authorization") or "").strip()
+            candidate = ""
+            if auth_hdr.lower().startswith("bearer "):
+                candidate = auth_hdr[7:].strip()
+            elif query and query.get("token"):
+                candidate = str(query["token"][0] or "").strip()
+            if candidate and hmac.compare_digest(candidate, expected):
+                return True
+            self._send_json(
+                HTTPStatus.UNAUTHORIZED,
+                {
+                    "ok": False,
+                    "error": {
+                        "code": "unauthorized",
+                        "message": "Valid Authorization: Bearer <token> required.",
+                        "warden_verdict": None,
+                    },
+                },
+            )
+            return False
 
         def _stream_chat_job_sse(self, job_id: str, query: dict[str, list[str]]) -> None:
             code, err_msg = ctx.chat_jobs.has_job(job_id)
@@ -1051,6 +1149,7 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             etag: str | None = None,
             content_encoding: str | None = None,
             vary_encoding: bool = False,
+            extra_headers: dict[str, str] | None = None,
         ) -> None:
             self.send_response(status)
             self._send_cors_headers()
@@ -1062,9 +1161,173 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 self.send_header("Content-Encoding", content_encoding)
             if vary_encoding:
                 self.send_header("Vary", "Accept-Encoding")
+            if extra_headers:
+                for hk, hv in extra_headers.items():
+                    self.send_header(hk, hv)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+
+        def _stream_v1_sse(self, query: dict[str, list[str]]) -> None:
+            raw_since = self.headers.get("Last-Event-ID") or query.get("since", ["0"])[0]
+            try:
+                since = max(0, int(str(raw_since).strip()))
+            except ValueError:
+                since = 0
+            room = query.get("room", [""])[0]
+            repo = query.get("repo", [""])[0]
+            priority = query.get("priority", [""])[0]
+            status_f = query.get("status", [""])[0]
+            once = query.get("once", ["0"])[0].lower() in ("1", "true", "yes")
+
+            sub_id, q = ctx.v1.subscribe()
+            try:
+                self.send_response(HTTPStatus.OK)
+                self._send_cors_headers()
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "keep-alive")
+                self.send_header("X-Accel-Buffering", "no")
+                self.end_headers()
+                self.close_connection = True
+                try:
+                    self.connection.settimeout(None)
+                except OSError:
+                    pass
+
+                initial = ctx.v1.get_stream(
+                    room=room, repo=repo, priority=priority, status=status_f, since=since, limit=50
+                )
+                for it in initial.get("items", []):
+                    frame = (
+                        f"id: {it['seq']}\n"
+                        f"event: stream_item\n"
+                        f"data: {json.dumps(it, ensure_ascii=False)}\n\n"
+                    ).encode("utf-8")
+                    self.wfile.write(frame)
+                self.wfile.flush()
+                if once:
+                    return
+
+                while True:
+                    try:
+                        ev = q.get(timeout=15.0)
+                    except queue.Empty:
+                        self.wfile.write(b": heartbeat\n\n")
+                        self.wfile.flush()
+                        continue
+                    ev_type = str(ev.get("type") or "stream_item")
+                    seq = ev.get("seq", 0)
+                    frame = (
+                        f"id: {seq}\n"
+                        f"event: {ev_type}\n"
+                        f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+                    ).encode("utf-8")
+                    self.wfile.write(frame)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
+            finally:
+                ctx.v1.unsubscribe(sub_id)
+
+        def _handle_v1_websocket(self) -> None:
+            ws_key = (self.headers.get("Sec-WebSocket-Key") or "").strip()
+            upgrade = (self.headers.get("Upgrade") or "").strip().lower()
+            if upgrade != "websocket" or not ws_key:
+                self._send_json(
+                    HTTPStatus.UPGRADE_REQUIRED,
+                    {
+                        "ok": False,
+                        "error": {
+                            "code": "websocket_upgrade_required",
+                            "message": "Expected WebSocket upgrade headers; use GET /api/v1/stream?sse=1 for SSE fallback.",
+                            "warden_verdict": None,
+                        },
+                    },
+                )
+                return
+
+            accept = ws_accept_key(ws_key)
+            resp = (
+                "HTTP/1.1 101 Switching Protocols\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+            ).encode("ascii")
+            self.wfile.write(resp)
+            self.wfile.flush()
+            self.close_connection = True
+
+            sub_id, q = ctx.v1.subscribe()
+            try:
+                # Emit initial state_delta immediately on connect
+                init_frame = {
+                    "v": 1,
+                    "type": "state_delta",
+                    "seq": ctx.v1.get_stream(limit=1)["head_seq"],
+                    "ts": utc_now_iso(),
+                    "payload": ctx.v1.get_state(),
+                }
+                self.wfile.write(ws_encode_frame(json.dumps(init_frame, ensure_ascii=False).encode("utf-8")))
+                self.wfile.flush()
+
+                sock = self.connection
+                last_ping = time.monotonic()
+                while True:
+                    # Drain outbound event queue
+                    while True:
+                        try:
+                            ev = q.get_nowait()
+                        except queue.Empty:
+                            break
+                        self.wfile.write(ws_encode_frame(json.dumps(ev, ensure_ascii=False).encode("utf-8")))
+                        self.wfile.flush()
+
+                    # Poll inbound socket briefly
+                    readable, _, _ = select.select([sock], [], [], 0.15)
+                    if readable:
+                        frame = ws_read_client_frame(self.rfile)
+                        if frame is None:
+                            break
+                        opcode, payload = frame
+                        if opcode == 0x8:  # Close
+                            self.wfile.write(ws_encode_frame(b"", opcode=0x8))
+                            self.wfile.flush()
+                            break
+                        if opcode == 0x9:  # Ping -> Pong
+                            self.wfile.write(ws_encode_frame(payload, opcode=0xA))
+                            self.wfile.flush()
+                            continue
+                        if opcode == 0x1:  # Client JSON frame
+                            try:
+                                msg = json.loads(payload.decode("utf-8"))
+                            except Exception:
+                                msg = {}
+                            mtype = str(msg.get("type") or "").lower()
+                            if mtype == "ping":
+                                hb = {"v": 1, "type": "heartbeat", "seq": ctx.v1.get_stream(limit=1)["head_seq"], "ts": utc_now_iso(), "payload": {"pong": True}}
+                                self.wfile.write(ws_encode_frame(json.dumps(hb).encode("utf-8")))
+                                self.wfile.flush()
+                            elif mtype == "subscribe":
+                                since_v = int(msg.get("since") or 0)
+                                backlog = ctx.v1.get_stream(since=since_v, limit=50)
+                                for it in backlog.get("items", []):
+                                    ev = {"v": 1, "type": "stream_item", "seq": it["seq"], "ts": it["ts"], "payload": it}
+                                    self.wfile.write(ws_encode_frame(json.dumps(ev, ensure_ascii=False).encode("utf-8")))
+                                self.wfile.flush()
+                            elif mtype == "focus" and msg.get("repo"):
+                                ctx.focus_store.update(repo_id=str(msg["repo"]), source="gui")
+
+                    now = time.monotonic()
+                    if now - last_ping >= 20.0:
+                        last_ping = now
+                        hb = {"v": 1, "type": "heartbeat", "seq": ctx.v1.get_stream(limit=1)["head_seq"], "ts": utc_now_iso(), "payload": {"alive": True}}
+                        self.wfile.write(ws_encode_frame(json.dumps(hb).encode("utf-8")))
+                        self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
+            finally:
+                ctx.v1.unsubscribe(sub_id)
 
         def _read_raw_body(self, max_bytes: int) -> tuple[bytes | None, tuple[int, dict[str, Any]] | None]:
             try:
@@ -1081,8 +1344,8 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             raw = self.rfile.read(length) if length > 0 else b""
             return raw, None
 
-        def _read_json_body(self) -> tuple[dict[str, Any] | None, tuple[int, dict[str, Any]] | None]:
-            raw, err = self._read_raw_body(MAX_HTTP_POST_BYTES)
+        def _read_json_body(self, max_bytes: int = MAX_HTTP_POST_BYTES) -> tuple[dict[str, Any] | None, tuple[int, dict[str, Any]] | None]:
+            raw, err = self._read_raw_body(max_bytes)
             if err is not None:
                 return None, err
             assert raw is not None
@@ -1153,6 +1416,13 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
 
             use_gzip = gz_data is not None and self._accepts_gzip()
             body = gz_data if use_gzip and gz_data is not None else raw_data
+            extra_hdrs: dict[str, str] | None = None
+            if resolved.name == "index.html":
+                extra_hdrs = {
+                    "Content-Security-Policy": STRICT_CANOPY_CSP,
+                    "X-Content-Type-Options": "nosniff",
+                    "Referrer-Policy": "no-referrer",
+                }
             self._send_bytes(
                 HTTPStatus.OK,
                 body,
@@ -1161,6 +1431,7 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 etag=etag,
                 content_encoding="gzip" if use_gzip else None,
                 vary_encoding=(suffix in COMPRESSIBLE_STATIC_SUFFIXES),
+                extra_headers=extra_hdrs,
             )
 
         def do_OPTIONS(self) -> None:
@@ -1173,6 +1444,81 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             parsed = urllib.parse.urlparse(self.path)
             route = parsed.path
             query = urllib.parse.parse_qs(parsed.query)
+
+            if route.startswith("/api/") or route.startswith("/ws/"):
+                if not self._check_bearer_auth(query):
+                    return
+
+            # --- Canonical openDaisugi v1 Contract Routes ---
+            if route == "/ws/v1/events":
+                self._handle_v1_websocket()
+                return
+
+            if route == "/api/v1/state":
+                self._send_json(HTTPStatus.OK, ctx.v1.get_state())
+                return
+
+            if route == "/api/v1/stream":
+                accept_hdr = (self.headers.get("Accept") or "").lower()
+                want_sse = query.get("sse", ["0"])[0].lower() in ("1", "true", "yes") or "text/event-stream" in accept_hdr
+                if want_sse:
+                    self._stream_v1_sse(query)
+                    return
+                try:
+                    since_v = int(query.get("since", ["0"])[0])
+                    limit_v = int(query.get("limit", ["50"])[0])
+                except ValueError:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"ok": False, "error": {"code": "invalid_query", "message": "Invalid since or limit.", "warden_verdict": None}},
+                    )
+                    return
+                payload = ctx.v1.get_stream(
+                    room=query.get("room", [""])[0],
+                    repo=query.get("repo", [""])[0],
+                    priority=query.get("priority", [""])[0],
+                    status=query.get("status", [""])[0],
+                    since=since_v,
+                    limit=limit_v,
+                )
+                self._send_json(HTTPStatus.OK, payload)
+                return
+
+            if route.startswith("/api/v1/multimodal/"):
+                att_id = route[len("/api/v1/multimodal/") :].strip("/")
+                hit = ctx.v1.get_attachment_bytes(att_id) if att_id and "/" not in att_id else None
+                if hit is None:
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND,
+                        {"ok": False, "error": {"code": "attachment_not_found", "message": "Attachment not found.", "warden_verdict": None}},
+                    )
+                    return
+                raw_att, mime_att = hit
+                self._send_bytes(
+                    HTTPStatus.OK,
+                    raw_att,
+                    mime_att,
+                    cache_control="private, max-age=3600",
+                    extra_headers={"X-Content-Type-Options": "nosniff"},
+                )
+                return
+
+            if route == "/api/v1/swarm":
+                try:
+                    since_v = int(query.get("since", ["0"])[0])
+                except ValueError:
+                    since_v = 0
+                room_q = query.get("room", ["#swarm"])[0]
+                self._send_json(HTTPStatus.OK, ctx.v1.get_swarm(room=room_q, since=since_v))
+                return
+
+            if route == "/api/v1/dryrun":
+                self._send_json(HTTPStatus.OK, ctx.v1.get_dryrun())
+                return
+
+            if route == "/api/v1/notes":
+                self._send_json(HTTPStatus.OK, ctx.v1.get_notes(repo=query.get("repo", [""])[0]))
+                return
 
             if route == "/api/health":
                 self._send_json(HTTPStatus.OK, ctx.get_health())
@@ -1405,6 +1751,71 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
         def do_POST(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
             route = parsed.path
+            query = urllib.parse.parse_qs(parsed.query)
+
+            if route.startswith("/api/") or route.startswith("/ws/"):
+                if not self._check_bearer_auth(query):
+                    return
+
+            # --- Canonical openDaisugi v1 Contract Routes ---
+            if route == "/api/v1/chat":
+                body, err = self._read_json_body(max_bytes=MAX_V1_MULTIMODAL_HTTP_BYTES)
+                if err is not None:
+                    self._send_json(err[0], err[1])
+                    return
+                assert body is not None
+                status, payload = ctx.v1.handle_chat(body)
+                self._send_json(status, payload)
+                return
+
+            if route == "/api/v1/multimodal":
+                body, err = self._read_json_body(max_bytes=MAX_V1_MULTIMODAL_HTTP_BYTES)
+                if err is not None:
+                    self._send_json(err[0], err[1])
+                    return
+                assert body is not None
+                status, payload = ctx.v1.upload_multimodal(body)
+                self._send_json(status, payload)
+                return
+
+            if route == "/api/v1/triage":
+                body, err = self._read_json_body()
+                if err is not None:
+                    self._send_json(err[0], err[1])
+                    return
+                assert body is not None
+                status, payload = ctx.v1.handle_triage(body)
+                self._send_json(status, payload)
+                return
+
+            if route == "/api/v1/swarm":
+                body, err = self._read_json_body()
+                if err is not None:
+                    self._send_json(err[0], err[1])
+                    return
+                assert body is not None
+                status, payload = ctx.v1.handle_swarm(body)
+                self._send_json(status, payload)
+                return
+
+            if route == "/api/v1/dryrun":
+                body, err = self._read_json_body()
+                if err is not None:
+                    self._send_json(err[0], err[1])
+                    return
+                assert body is not None
+                status, payload = ctx.v1.handle_dryrun(body)
+                self._send_json(status, payload)
+                return
+
+            if route == "/api/v1/notes":
+                body, err = self._read_json_body()
+                if err is not None:
+                    self._send_json(err[0], err[1])
+                    return
+                assert body is not None
+                self._send_json(HTTPStatus.OK, ctx.v1.upsert_note(body))
+                return
 
             if route == "/api/willow/room":
                 body, err = self._read_json_body()
@@ -2738,10 +3149,13 @@ def main() -> int:
     )
     parser.add_argument(
         "--warden",
-        choices=("off", "enforce"),
+        choices=("audit", "enforce", "off"),
         default=os.environ.get("CANOPY_WARDEN", DEFAULT_WARDEN_MODE),
-        help="Default Warden mode for stateless harness turns: off (default) | enforce",
+        help="Default Warden mode for stateless harness turns: audit (default) | enforce | off",
     )
+    parser.add_argument("--token", default=os.environ.get("CANOPY_TOKEN"), help="Bearer token for /api/* and /ws/* (auto-generated and required on non-loopback hosts)")
+    parser.add_argument("--allow-origin", action="append", default=[], help="Additional allowed CORS origin (loopback origins are always allowed; wildcard * is disabled)")
+    parser.add_argument("--dry-run", "--sandbox", dest="dry_run", action="store_true", help="Run in zero-API-cost simulated sandbox mode with seeded Kyoto workshop stream, swarm, and multimodal responses")
     parser.add_argument("--live-agy", action="store_true", help="Enable live Antigravity ConversationService / agy forwarding when ANTIGRAVITY_LS_ADDRESS is present")
     parser.add_argument("--warm-tts", action="store_true", help="Pre-warm built-in local Kokoro-82M TTS worker on startup")
     parser.add_argument("--verify-harnesses", action="store_true", help="Verify real installed harness binaries (--help) against build_harness_argv flag contracts and exit")
@@ -2776,6 +3190,13 @@ def main() -> int:
         return run_self_test(root_path, web_path)
 
     allow_live_ls = bool(args.live_agy or os.environ.get("ANTIGRAVITY_LS_ADDRESS"))
+    is_loopback = _is_loopback_host(args.host)
+    api_token = (args.token or "").strip() or None
+    require_auth = bool(api_token) or (not is_loopback)
+    if require_auth and not api_token:
+        api_token = secrets.token_urlsafe(24)
+        print("Notice: non-loopback bind requires bearer auth; generated ephemeral CANOPY_TOKEN for this session.")
+
     ctx = CanopyDaemonContext(
         root_dir=root_path,
         web_dir=web_path,
@@ -2789,12 +3210,18 @@ def main() -> int:
         default_harness=args.default_harness,
         warden_mode=args.warden,
         allow_live_ls=allow_live_ls,
+        dry_run=bool(args.dry_run),
+        api_token=api_token,
+        require_auth=require_auth,
+        allowed_origins=list(args.allow_origin or []),
     )
-    ctx.start_background_warmer(interval_sec=20.0, seed_fast=True)
+    if not args.dry_run:
+        ctx.start_background_warmer(interval_sec=20.0, seed_fast=True)
     if args.warm_tts:
         ctx.local_tts.warm_async()
     server = CanopyThreadingHTTPServer((args.host, args.port), make_handler_class(ctx))
-    print(f"Canopy Pristine v{CANOPY_VERSION} daemon listening on http://{args.host}:{args.port}/")
+    mode_tag = "sandbox (--dry-run)" if args.dry_run else "live"
+    print(f"Canopy daemon ({mode_tag}) listening on http://{args.host}:{args.port}/")
     print(f"Workspace root: {ctx.root_dir}")
     print(f"Static PWA dir: {ctx.web_dir}")
     print(f"Focus state:    {ctx.focus_store.focus_path}")

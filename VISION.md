@@ -146,11 +146,11 @@ Breaking one is a design regression, not a feature.
    never prove the model understood you wanted the fork and not the spoon. This gap does not
    close. It gets bounded.
 
-## Honest scorecard (first written 2026-09-26, updated 2026-11-10)
+## Honest scorecard (first written 2026-09-26, updated 2026-12-15)
 
 This code and its comments were written by an AI assistant. Treat them as what exists now, not as
-gospel. Verify a claim before you rely on it. The numbers under "Built and tested" are as committed on
-2026-09-26.
+gospel. Verify a claim before you rely on it. For the latest per-language matrix see
+[docs/feature-status.md](docs/feature-status.md).
 
 ### Built and tested
 
@@ -159,8 +159,9 @@ gospel. Verify a claim before you rely on it. The numbers under "Built and teste
   router and the Switchyard router client, the MCP server. Measured on a benchmark-generated
   journal: the symbolic guard runs a sub-4 ms median with a 0% timeout rate.
 - **Standalone checks in Go and Rust.** No Python at run time. Real Z3 5.1.0 linked statically,
-  tree-sitter-bash for shell. 1,310 warden cases with 0 disagreements in both, measured before the
-  security queue below. Cold call p50: Go 8.8 ms, Rust 6.1 ms, Python about 430 ms.
+  tree-sitter-bash for shell. 4,274 tri-parity golden warden cases (expanded from the original
+  1,310) with 0 disagreements across the baseline suites. Cold call p50: Go 8.8 ms, Rust 6.1 ms,
+  Python about 430 ms.
 - **Shell file accesses face the file scopes.** The warden places the operands of a closed
   table of commands (`cp`, `tee`, `sed -i`, `tar`, `cat`, `grep -r`, `find`, `xargs` and
   more) against `file_read` and `file_write`. A tree needs a covering `/**` glob, a relative
@@ -182,10 +183,14 @@ gospel. Verify a claim before you rely on it. The numbers under "Built and teste
   project picker; ready prompts that wait for a loop to be ready and refuse on a question; voice;
   a steward that starts and directs agents. The part 1 tasks are merged. The hand checks in
   RESUME.md (archived plan) wait for a person.
-- **A first security queue, in the Python oracle.** A payload's session id never selects an
-  envelope; an operator's edited call passes the whole warden again; subsumption checks stakes,
-  custom steps and budgets; no agent can run `daisugi rank record`; definitions substitute
-  structurally and system words cannot be redefined. The Go and Rust mirrors of these fixes are in progress, not committed.
+- **Security queue (SEC-3, SEC-4, hard-deny rules), landed in Python, Go, and Rust.** A
+  payload's session id never selects an envelope (SEC-3); an operator's edited call passes the
+  whole warden again (SEC-4); subsumption checks stakes, custom steps and budgets; no agent can
+  run `daisugi rank record`; definitions substitute structurally and system words cannot be
+  redefined. All of these landed in Python, Go, and Rust with 0 disagreements on committed warden
+  and resident `sec3` cases ([docs/feature-status.md](docs/feature-status.md)). Post-freeze
+  December 2026 additions (`EA-1`, `PE-1`, Wave 5 Go `sprig`) carry explicit frozen-Rust rulings
+  in [clients/ADJUDICATIONS.md](clients/ADJUDICATIONS.md).
 - **Our own model client** (`llm_client.py`) in place of litellm and instructor: the Anthropic
   Messages API and OpenAI-compatible chat completions (Ollama, llamafile), with the same request
   bytes in Python, Go and Rust (rulings LLM-1 to LLM-15). The lock lost 15 packages.
@@ -201,7 +206,10 @@ gospel. Verify a claim before you rely on it. The numbers under "Built and teste
   ([ADR-0022](docs/adr/0022-weave-runner-for-verified-plan-trees.md)).
 - **Stage K** (orchestrator, supervisor, decomposer) in Go and Rust, and **a Rust coppice** in
   `harness/coppice-rs`.
-- **The steward as one long chat**, in Go, opt-in.
+- **Unified `dagcompile` (ADR-0039)** in Python and Go, **native `--wire gemini` + `--dry-run`**
+  in Go `sprig`, **Canopy v1** (`isometric-canopy/` + Flutter `apps/canopy-app/`), and native
+  lazy-loaded swarm/Kaggle skills (`skills/daisugi-*`).
+- **The steward as a pane** in Go coppice (chat mode was removed from Go coppice).
 
 ### Designed or built in part
 

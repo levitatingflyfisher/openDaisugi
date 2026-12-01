@@ -84,8 +84,7 @@ func NewOpenAIModel(key string, keySet bool, base, model string) (*OpenAIModel, 
 }
 
 func newOpenAIModelChecked(key string, keySet bool, base, model string, allowRestricted bool) (*OpenAIModel, error) {
-	isDefaultBase := base == "" || strings.TrimRight(base, "/") == DefaultOpenAIBase
-	if !keySet && isDefaultBase {
+	if !keySet {
 		key = os.Getenv("OPENAI_API_KEY")
 	}
 	if base == "" {

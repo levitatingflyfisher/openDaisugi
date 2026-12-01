@@ -33,6 +33,7 @@ type HarnessTelemetry struct {
 	InputCacheReadTokens     int           `json:"input_cache_read_tokens"`
 	InputCacheWriteTokens    int           `json:"input_cache_write_tokens"`
 	OutputTokens             int           `json:"output_tokens"`
+	ThoughtTokens            int           `json:"thought_tokens,omitempty"`
 	CachedTokenSharePct      float64       `json:"cached_token_share_pct"`
 	ToolFoldCalls            int           `json:"tool_fold_calls"`
 	ToolFoldTokensBefore     int           `json:"tool_fold_tokens_before"`
@@ -56,7 +57,7 @@ func EstimateUsageCostUSD(u Usage, tier PreTriageTier) float64 {
 	}
 	fresh := float64(u.Fresh+u.CacheWrite) * rates.FreshPer1M
 	cached := float64(u.CacheRead) * rates.CachedPer1M
-	out := float64(u.Out) * rates.OutPer1M
+	out := float64(u.Out+u.Thoughts) * rates.OutPer1M
 	cost := (fresh + cached + out) / 1_000_000.0
 	return math.Round(cost*1e6) / 1e6
 }
@@ -117,6 +118,7 @@ func (a *Agent) HarnessStats() HarnessTelemetry {
 		totalUsage.CacheRead = satAdd(totalUsage.CacheRead, m.Usage.CacheRead)
 		totalUsage.CacheWrite = satAdd(totalUsage.CacheWrite, m.Usage.CacheWrite)
 		totalUsage.Out = satAdd(totalUsage.Out, m.Usage.Out)
+		totalUsage.Thoughts = satAdd(totalUsage.Thoughts, m.Usage.Thoughts)
 		if m.Model != "" {
 			lastModel = m.Model
 		}
@@ -127,6 +129,7 @@ func (a *Agent) HarnessStats() HarnessTelemetry {
 		InputCacheReadTokens:  totalUsage.CacheRead,
 		InputCacheWriteTokens: totalUsage.CacheWrite,
 		OutputTokens:          totalUsage.Out,
+		ThoughtTokens:         totalUsage.Thoughts,
 		ToolFoldCalls:         a.toolFoldStats.FoldedCalls,
 		ToolFoldTokensBefore:  a.toolFoldStats.EstimatedTokensBefore,
 		ToolFoldTokensAfter:   a.toolFoldStats.EstimatedTokensAfter,

@@ -44,7 +44,7 @@ SPRITES_CATALOG: dict[str, dict[str, str]] = {
     "b03": {
         "id": "b03",
         "file": "assets/sprites/b03.png",
-        "name": "Hearth Villa",
+        "name": "Timber Villa",
         "role": "Primary applications, product frontends, and household apps",
         "traditions": "Tuscan hilltop stone villa + Japandi timber engawa + warm terracotta roof",
     },

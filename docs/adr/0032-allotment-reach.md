@@ -13,11 +13,10 @@ the cards, and claims the best one (ADR-0031, point 14). Nothing says which mach
 go to. Today every peer is a machine of the household on its tailnet, so this has not
 mattered. It will: the long-run plan has rented cards and cloud models in the same ledger.
 
-The household's apps already have a law for this. DomovoiDiscernment ADR-0004: "a degradation
-from a private tier to a less private one is a user decision, every time." No fallback chain,
-no "smart" routing, so that "what leaves your device" stays statically true. The owner's own
-words on a barcode lookup (1 August 2026): "why the freak would barcode lookup touch the
-network? how is that 'local first' to you?"
+Local-first software depends on a strict privacy invariant: a degradation from a private
+tier to a less private one must be an explicit user decision, every time. No silent fallback
+chain, no "smart" routing, so that "what leaves your device" stays statically true. A local
+lookup should never silently touch the network when a local-only boundary was promised.
 
 A ledger that picks a place by free memory and resident models would break that law the first
 time a less private card was the freest.

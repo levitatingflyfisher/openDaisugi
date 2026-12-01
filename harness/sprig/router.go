@@ -9,7 +9,7 @@ import (
 )
 
 // Routes are the valid values for --route.
-var Routes = []string{"auto", "agy", "claude", "opencode", "local"}
+var Routes = []string{"auto", "gemini", "agy", "claude", "opencode", "local"}
 
 // DefaultLocalBaseURL is the loopback OpenAI-compatible endpoint used by
 // --route local when neither --base-url nor SPRIG_LOCAL_BASE_URL/OLLAMA_BASE_URL
@@ -94,6 +94,8 @@ func ResolveRoute(route, baseURL, model string, probe RouteProbe) (RouteDecision
 // BackendFixHint returns a concise 1-line install/setup hint for a backend.
 func BackendFixHint(backend string) string {
 	switch backend {
+	case "gemini":
+		return "gemini: set GEMINI_API_KEY (or pass --key-fd 3) for direct Gemini REST API"
 	case "agy":
 		return "agy: install Antigravity CLI and ensure 'agy' is on PATH"
 	case "claude":
@@ -127,6 +129,8 @@ func FormatAutoRouteFailure(tried []string) string {
 // when one exists, or "" for direct API wires like anthropic.
 func RouteForWire(wire string) string {
 	switch strings.ToLower(strings.TrimSpace(wire)) {
+	case "gemini":
+		return "gemini"
 	case "agy":
 		return "agy"
 	case "claude-code", "claude":
@@ -155,6 +159,10 @@ func ResolvePinnedRoute(explicitRoute, pinnedBackend, baseURL, model string, pro
 
 func probeBackend(backend, baseURL string, probe RouteProbe) (bool, string) {
 	switch backend {
+	case "gemini":
+		if strings.TrimSpace(probe.getenv("GEMINI_API_KEY")) != "" || strings.TrimSpace(probe.getenv("GOOGLE_API_KEY")) != "" {
+			return true, "auto selected gemini (GEMINI_API_KEY set)"
+		}
 	case "agy":
 		if _, err := probe.lookPath("agy"); err == nil {
 			return true, "auto selected agy (binary on PATH)"
@@ -207,6 +215,11 @@ func buildRouteDecision(route, backend, baseURL, model string, probe RouteProbe,
 		Reason:  reason,
 	}
 	switch backend {
+	case "gemini":
+		d.Wire = "gemini"
+		if d.Model == "" {
+			d.Model = DefaultGeminiModel
+		}
 	case "agy":
 		d.Wire = "agy"
 		if route == "auto" {

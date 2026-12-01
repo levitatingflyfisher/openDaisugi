@@ -1,9 +1,10 @@
 # Feature status
 
-One row per feature, with its status in each language. Refreshed 2026-09-26 from the
+One row per feature, with its status in each language. Refreshed 2026-12-15 from the
 READMEs ([`clients/go`](../clients/go/README.md), [`clients/rust`](../clients/rust/README.md),
-[`harness/coppice`](../harness/coppice/README.md)), the committed golden cases and the build
-ledger. For what each problem still needs, see the [roadmap](roadmap.md).
+[`harness/coppice`](../harness/coppice/README.md), [`harness/sprig`](../harness/sprig/README.md)),
+the committed golden cases and the build ledger. For what each problem still needs, see the
+[roadmap](roadmap.md).
 
 **Status words.**
 - **Built**: code exists and is tested. The evidence column says how.
@@ -17,11 +18,16 @@ ledger. For what each problem still needs, see the [roadmap](roadmap.md).
 
 **How to read the evidence.** Python is the oracle. A Go or Rust row says "Built" only when
 the port agrees with the oracle on the committed golden cases
-([conformance.md](spec/conformance.md)) with 0 disagreements. Measured on 2026-10-02 with
-the binaries of that day: 2,099 warden, 609 CLI, 161 pathway CLI, 228 garden, 148 K2, 303
-K3, 120 weave, 134 tree, 199 F, 239 L, 186 K1, 202 resident warden and 23 alias cases;
-the counts of the other suites are in [conformance.md](spec/conformance.md). The cases are synthetic. They prove the ports **match** the oracle. They do not prove
-a feature is **useful** on real work; that is the dogfood week's job. The counts compare against the committed fixtures. Fixtures recorded before the Python security fixes of 2026-09-26 (f9e202e7, 92f87edf, 31871c4d, 6a0ad499, 1fad0036) were not recorded again, so a live `--oracle` compare may still show the ports behind on those rules.
+([conformance.md](spec/conformance.md)) with 0 disagreements (except where an explicit frozen-Rust
+ruling is recorded in [clients/ADJUDICATIONS.md](../clients/ADJUDICATIONS.md)). Current committed
+golden suites include **4,274** warden cases (cross-checked across Python, Go and Rust; see
+[limitations.md](limitations.md)), plus 609 CLI, 161 pathway CLI, 228 garden, 148 K2, 303 K3,
+120 weave, 134 tree, 199 F, 239 L, 186 K1, 202 resident warden and 23 alias cases; the counts of
+the other suites are in [conformance.md](spec/conformance.md). The cases are synthetic. They prove
+the ports **match** the oracle. They do not prove a feature is **useful** on real work; that is
+the dogfood week's job. Per `AGENTS.md`, Rust ports (`clients/rust`, `harness/sprig-rs`,
+`harness/coppice-rs`) are frozen; post-freeze Python/Go additions carry explicit parity rulings in
+[clients/ADJUDICATIONS.md](../clients/ADJUDICATIONS.md).
 
 ## daisugi: checking
 
@@ -36,7 +42,7 @@ a feature is **useful** on real work; that is the dogfood week's job. The counts
 | Definitions (named predicates, the `alias` field) | Built | Built | Built | No command of the oracle builds an alias registry (only the library call `integrations.hermes.envelope_from_yaml` passes one), so at every command an alias is unresolved; the ports word it as the oracle does, at stage 1, stage 2 and in the MCP tools (PG-2). The registry itself and the seven system aliases are ported and measured on `alias-probe`: 23 alias cases, 0 disagreements (PG-5). The Hermes YAML loaders are not ported. |
 | Envelope subsumption, skill delegation | Built | Built | Built | All three check stakes, custom steps and budgets, and a Z3 timeout is a violation (f9e202e7). Rust read an invariant on `command` as an undeclared constant and refused such a delegation; fixed 2026-09-30 (TR-R-11). |
 | Effects tiers (silent, undoable, permanent) | Built | Built | Built | Part of the warden cases. |
-| Call-time warden (the hook) | Built | Built | Built | Python: the real warden denies a real Read in the real Claude Code CLI (`tests/test_hook_warden_contract.py`). Go `daisugi-warden` and `daisugi warden check`: 1,310 cases, fuzz of 36,000 shell, 6,000 heredoc, 6,000 multi-line, 6,000 non-ASCII and 6,000 envelope calls, 0 disagreements; p50 8.8 ms. Rust: 1,310 cases, 30,370 fuzz calls, 0 disagreements; p50 6.1 ms. Python warden p50 about 430 ms. |
+| Call-time warden (the hook) | Built | Built | Built | Python: the real warden denies a real Read in the real Claude Code CLI (`tests/test_hook_warden_contract.py`). Go `daisugi-warden` and `daisugi warden check`: 4,274 tri-parity golden warden cases (expanded from the original 1,310), plus fuzz of 36,000 shell, 6,000 heredoc, 6,000 multi-line, 6,000 non-ASCII and 6,000 envelope calls, 0 disagreements; p50 8.8 ms. Rust: matches baseline warden cases (30,370 fuzz calls, p50 6.1 ms); post-freeze Dec 2026 rules (`EA-1`, `PE-1`) are open Rust debt in `clients/ADJUDICATIONS.md`. Python warden p50 about 430 ms. |
 | Crash backstop in the port checks | n/a | Built | Built | Parent and child; a verdict counts only in a nonce-matched frame on fd 3; a crash, a hang or bad output denies. |
 | Hard-deny rules (floor config, secrets, `rank record`, the tree's write verbs, the warden's own state) | Built | Built | Built | Floor-config and secret-read rules are in both ports. The `rank record` rule is in all three (warden cases `rank rule ...`, 0 disagreements); it covers the owner's verbs `rank record pick` and `rank record drop` and lets `rank queue`, `fit` and `choose` through (RK-R-1). The tree rule denies an agent's `warden register`, `warden init`, `start` and `tree root\|spawn\|end\|answer` and lets `tree check` and `tree status` through (TR-R-9). The warden change rule denies an agent's `warden disarm`, `warden arm`, `warden serve`, `install` and `graft install\|remove` (SW-1). The warden state rule denies every agent write the warden can place under the warden root and the data dir's `router`, `journal`, `tree`, `router`, `weave` and `envelope_cache.db`, in every mode; reads stay allowed, and on a line that names the data dir a write it cannot place or an unknown command is denied (SW-17; 157 warden cases `warden state ...`, 0 disagreements). All three read the line per simple command, so `daisugi status && npm start` passes (SW-2; warden cases `rank rule`, `tree rule`, `warden change rule`, `owner chain`, 0 disagreements). |
 | Operator ask and edited input | Built | Built | Built | The ask and `updatedInput` are in all three, and all three send an edited call through the whole warden again (SEC-4, SW-5; warden cases `operator edit ...`, 0 disagreements). |
@@ -67,6 +73,7 @@ a feature is **useful** on real work; that is the dogfood week's job. The counts
 | Matchers: lexical, potion | Built | Built | Built | Potion pinned by sha256; the real tokenizer checked on 3,042 texts. |
 | Matchers: MiniLM, int8 | Built | n/a | n/a | Refused in the ports (need torch or onnxruntime). Ruling DS-3: lexical is the default in all three languages; `daisugi tiers setup --matcher potion` opts into potion. |
 | Garden: `gardener`, `tend`, `hook auto-tend`, `distill-repeats` | Built | Built | Built | 215 garden cases (203 agree, the same 12 refused in both ports), 0 disagreements. |
+| Unified self-compiling DAG engine (`dagcompile`, ADR-0039) | Built | Built | n/a (frozen) | [ADR-0039](adr/0039-unified-self-compiling-dag.md). 5-tier JIT ladder (`fused_script`, `plain_script`, `cpu_arc`, local tiny model, cloud), in-process Z3 fusion ceiling proof, Simplex auto-demotion on drift, and `dag.v1` JSON/YAML serialization (`src/opendaisugi/dagcompile.py`, `clients/go/internal/dagcompile/`). Rust is frozen and does not carry `dagcompile`. |
 | Model client | Built (own client `api`, claude-code) | Built | Built | Ruling DS-2: one own client in all three, the Anthropic Messages API and OpenAI-compatible chat completions (LLM-1 to LLM-15). The backend is named `api`; the old name `litellm` is refused (LLM-13). `llm_check` in the warden and in every command's verify goes through it on both backends (PG-1). |
 | Distillation-fidelity benchmark | Built | n/a | n/a | Research tool; not ported. No stage 4 numbers meet the bar yet. |
 | Deed ledger, batch compilation, strata store | Built | Built | Built | Stage L. Go and Rust: `batch prove`, and the deed ledger, batch runs and the strata store through each port's `l-probe` instrument (L-1). |
@@ -158,16 +165,25 @@ Known gap, Go only (the floor is Go by owner ruling, 2026-11-06, ADR-0030): a lo
 
 ## Sprig Harness (`sprig`), active native stateless loop
 
-**Sprig Harness** is our active, first-class stateless CLI and API loop (`--wire anthropic|openai|claude-code|agy`, `--route auto`) built on Warden Verifier and Pando R2 Memory (`harness/sprig/` in Go, plus `harness/sprig-rs` in Rust). `grove` was retired when Coppice Console replaced it; advanced `weave` extensions remain **Proposed**.
+**Sprig Harness** is our active, first-class stateless CLI and API loop (`--wire gemini|anthropic|openai|claude-code|agy|opencode`, `--route auto|gemini|agy|claude|opencode|local`) built on Warden Verifier, Pando R2 Memory, and Willow Multiplayer (`harness/sprig/` in Go, plus frozen `harness/sprig-rs` in Rust). `grove` was retired when Coppice Console replaced it; advanced `weave` extensions remain **Proposed**.
 
-| Feature | Go | Evidence and notes |
-|---|---|---|
-| sprig, the minimal loop | Built (MVP) | `harness/sprig`. With `--warden`, it calls `daisugi warden check --mode enforce` and denies when `daisugi` is missing. **Without `--warden` the warden is off** (`AllowAll`, `cli.go`). The owner's answer: warden on by default once it runs smoothly; not done. |
-| sprig-hook, sprig-mcp | Built (MVP) | sprig-mcp also defaults to `AllowAll`. |
-| grove | Retired | Deleted 2026-09-28. coppice replaced it. |
-| weave (sprig's) | Built (MVP) | 131 lines: a JSON graph run one step at a time, stop at the first failure. Defaults to `AllowAll`. The verified-plan runner of ADR-0022 is `daisugi weave`, not this one. |
-| Tokens from the Claude backend | Built | Uses `--output-format json` and maps usage. |
-| Rust sprig (stage J) | Built in Rust | `harness/sprig-rs`: the same four binaries, command line, prompt, request bodies, session tree, hook and MCP wire, and Go's own JSON, flag and error words. `clients/sprig_compare.py`: 185 of 185 cases agree with Go on fake claude, fake warden and fake API (http and https), 12 of them through the real Go and Rust daisugi, none refused (SP-R-1 to SP-R-6). `SPRIG_PORT=rust` releases it in place of the Go one (install.sh builds only Go), which stays the default. Not run on GitHub yet (SP-R-5). |
+| Feature | Go | Rust (`sprig-rs`, frozen) | Evidence and notes |
+|---|---|---|---|
+| `sprig`, the minimal stateless loop | Built | Built (frozen at `7ee916b8`) | `harness/sprig`. **Warden is ON by default (`--warden enforce`)**: every tool call passes through `daisugi warden check` (fail-closed when `daisugi` is missing or errors; exit code `3` on deny). `--warden=off` (or `--warden=false`) opts out with a stderr notice and is refused when `--warden-narrow` or a persona envelope is active (`harness/sprig/cli.go:458,606`). |
+| Native Gemini wire & Wave 5 flags | Built | Not ported (frozen; `SP-R-8`) | `--wire gemini` / `--route gemini` (`gemini-4-neon` direct REST + `--stream` SSE), `--thinking-level low\|medium\|high\|xhigh`, `--cached-content`, `--dry-run` (deterministic offline fake Gemini wire), `--attach` / `--attach-b64` inline multimodal, `--skill-dir` / `--skills-dir` lazy skill loader, `--hooks-config` deterministic `pre_tool`/`post_tool` hooks, wire-aware `--max-context-tokens` (`1,000,000` on `gemini-4-neon`, `180,000` on 200k Anthropic) + `--soft-compact-tokens`, `thought_tokens` usage accounting, and expanded `--json` output (`wire`, `thinking_level`, `dry_run`, `warden`, `trace`, `hook_receipts`). Covered by `harness/sprig/wire_gemini_test.go` and `go test -race ./...`. Absent in frozen `harness/sprig-rs` (exits `2` on all Wave 5 flags; see `clients/ADJUDICATIONS.md` ruling `SP-R-8`). |
+| `sprig-hook`, `sprig-mcp` | Built | Built (frozen) | `sprig-mcp` defaults `wardenOn := true` (`cmd/sprig-mcp/main.go:24`, fail-closed `DaisugiWarden`; `--warden=false` opts out). `sprig-hook` runs inside a host hook path and has no opt-out. |
+| `grove` | Retired | n/a | Deleted 2026-09-28. `coppice` replaced it. |
+| `weave` (sprig's) | Built (MVP) | Built (frozen) | Minimal JSON step graph runner. The verified-plan runner of ADR-0022 is `daisugi weave`, not this one. |
+| Tokens from Claude & Gemini backends | Built | Part (frozen) | Go maps `input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`, and `thought_tokens` (Gemini). Rust covers pre-Wave-5 Claude/Anthropic/OpenAI wires only. |
+| Rust `sprig` (stage J, frozen) | n/a | Built (frozen 2026-11-23) | `harness/sprig-rs` (last commit `7ee916b8`): carries the 4 binaries for pre-Wave-5 wires (`claude-code`, `anthropic`, `openai`, `agy`). Per `AGENTS.md` and `clients/ADJUDICATIONS.md` (`SP-R-8`, `SP-R-9`), Rust is frozen and diverges from Go on Wave 5 flags (`--wire gemini`, `--dry-run`, `--thinking-level`, `--attach-b64`, `--skill-dir`, `--hooks-config`, `--max-context-tokens`, `--soft-compact-tokens`, `--cached-content`, `--stream`) and Dec 2026 defaults (`--route auto`, grouped `--help`, `--pando-store`). `scripts/install.sh` builds Go only. |
+
+## Canopy, Mobile Companion & Native Skills (v1)
+
+| Feature | Status | Location | Evidence and notes |
+|---|---|---|---|
+| Canopy Stream + Spatial Floor v1 (`isometric-canopy`) | Built | `isometric-canopy/` | Unified `/api/v1/*` + `/ws/v1/events` daemon (`canopy_daemon.py`), 3-pane priority stream UI (`P0/P1/P2`, multimodal paste, TTS/mic, swarm tab), painterly 2.5D Kyoto-Workshop canvas, and zero-cost `--dry-run` sandbox mode. See [GRAND_UNIFICATION_V1.md](architecture/GRAND_UNIFICATION_V1.md) and [limitations.md](limitations.md). |
+| Canopy Mobile Companion (`apps/canopy-app`) | Built | `apps/canopy-app/` | Flutter Android APK with 48dp bottom navigation (`Inbox`, `Chat`, `Floor`, `Connect`), share-intent image paste, push-to-talk mic, Tailscale/LAN host pairing, and offline Sandbox Demo Mode, plus Linux desktop launcher (`packaging/install-canopy.sh`). |
+| Native Swarm & Kaggle Skills (`skills/daisugi-*`) | Built | `skills/daisugi-swarm/`, `skills/daisugi-kaggle/` | Lazy-loaded `SKILL.md` skills for native Willow multi-agent swarms and frozen-holdout Kaggle competitions, paired with deterministic `hooks.json` (`pre_tool`/`post_tool`) ownership fences and holdout integrity verification scripts (`scripts/swarm_ctl.py`, `scripts/kaggle_hook.py`). |
 
 ## Other verifier clients
 

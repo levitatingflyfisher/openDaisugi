@@ -35,11 +35,11 @@ from typing import Any, Callable
 from .hygiene import parse_json_safe, run_cmd, scrub_markdown, scrub_stream_delta, scrub_text, utc_now_iso
 from .pando_tree import pando_tree, validate_branch, validate_store
 
-DEFAULT_WARDEN_MODE = "off"
-VALID_WARDEN_MODES = ("off", "enforce")
+DEFAULT_WARDEN_MODE = "audit"
+VALID_WARDEN_MODES = ("audit", "enforce", "off")
 DEFAULT_PANDO_VIEW_CAP_BYTES = 24 * 1024  # ~24 KiB crisp stateless context
 DEFAULT_TURN_TIMEOUT_SEC = 600.0
-AUTO_PREFERENCE_ORDER = ("agy", "sprig", "claude", "codex", "pi", "omp", "opencode", "sprig-openai", "sprig-anthropic")
+AUTO_PREFERENCE_ORDER = ("sprig-gemini", "sprig", "agy", "claude", "codex", "pi", "omp", "opencode", "sprig-openai", "sprig-anthropic")
 _VERIFY_CACHE_TTL_SEC = 600.0
 _VERIFY_CACHE_LOCK = threading.Lock()
 _VERIFY_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -115,6 +115,18 @@ BUILTIN_HARNESSES: dict[str, dict[str, Any]] = {
         "model_flag": "--model",
         "prompt_mode": "arg",
         "supports_settings": False,
+        "source": "builtin",
+    },
+    "sprig-gemini": {
+        "id": "sprig-gemini",
+        "label": "Sprig Native (Gemini)",
+        "binary": "sprig",
+        "argv": ["sprig", "--wire", "gemini", "--model", "gemini-4-neon"],
+        "stream_mode": "raw_lines",
+        "model_flag": "--model",
+        "prompt_mode": "arg",
+        "supports_settings": False,
+        "supports_sprig_warden": True,
         "source": "builtin",
     },
     "sprig": {

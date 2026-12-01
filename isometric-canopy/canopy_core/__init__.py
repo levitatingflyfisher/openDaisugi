@@ -105,12 +105,22 @@ from .stateless_leads import (
     resolve_stateless_lead,
     summarize_stateless_leads,
 )
+from .v1_engine import (
+    ALLOWED_MULTIMODAL_MIMES,
+    MAX_MULTIMODAL_BYTES,
+    CanopyV1Engine,
+    ws_accept_key,
+    ws_encode_frame,
+    ws_read_client_frame,
+)
 
 __all__ = [
+    "ALLOWED_MULTIMODAL_MIMES",
     "BUILTIN_HARNESSES",
     "BUILTIN_VOICES",
     "CANOPY_VERSION",
     "CANONICAL_FOCUS_VERSION",
+    "CanopyV1Engine",
     "DEFAULT_KOKORO_URL",
     "DEFAULT_TURN_TIMEOUT_SEC",
     "DEFAULT_VOICE_ID",
@@ -119,6 +129,7 @@ __all__ = [
     "HARD_STEWARD_CAP_BYTES",
     "HARNESS_NAMES",
     "LocalKokoroWorker",
+    "MAX_MULTIMODAL_BYTES",
     "MAX_SEND_BYTES",
     "MAX_VOICE_AUDIO_BYTES",
     "SPRITES_CATALOG",
@@ -190,4 +201,7 @@ __all__ = [
     "validate_store",
     "verify_installed_harnesses",
     "verify_single_harness",
+    "ws_accept_key",
+    "ws_encode_frame",
+    "ws_read_client_frame",
 ]

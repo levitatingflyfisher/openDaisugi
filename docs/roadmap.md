@@ -1,4 +1,4 @@
-# openDaisugi Family Roadmap (2026-11-23)
+# openDaisugi Family Roadmap (2026-12-15)
 
 - **Category:** Core Platform
 - **Role / Scope:** openDaisugi Core, dagcompile, pando, coppice, sprig & BitterPhoenix
@@ -18,7 +18,7 @@
 ## 2. P0 Immediate (Next 72 Hours to 7 Days)
 
 - Complete running parity & lean-pando dispatches (Pando 4-way, Rust parity + golden `probes.json`/prompt drift fix, Go parity + native Gemini wire + sprig `m.Line` hook) and merge Wave 6B + Wave 7 branches cleanly into `openDaisugi/master`.
-- Implement top 3 token-efficiency fixes: hard 150k context ceiling in `coppice`/`sprig` (warn 130k, force handoff + `/clear` 150k), keep `mcp-lean` (<6 KiB) enforced, and eliminate cold prefix thrash from throwaway neutral subprocess calls (`--strict-mcp-config`, deterministic neutral CWD, and `DAISUGI_PANDO_SKIP=1`).
+- Implement wire-aware stateless zoom-compaction defaults in `coppice`/`sprig` (replacing any hard 150k cap): keep native hard ceilings (`1,000,000` on `--wire gemini` / `gemini-4-neon`, `180,000` on 200k-class Anthropic models, `240,000` on frontier OpenAI), pair them with a `48,000`-token stateless working target and a `160,000`-token advisory `--soft-compact-tokens` Pando zoom rotation trigger (with `0` disabling advisories for large single-shot audits), keep `mcp-lean` (<6 KiB) and ingestion-time lossless `tool_fold` (`expand_ref`) enforced, and eliminate cold prefix thrash from throwaway neutral subprocess calls (`--strict-mcp-config`, deterministic neutral CWD, and `DAISUGI_PANDO_SKIP=1`; see [stateless-zoom-compaction-2026-12.md](research/stateless-zoom-compaction-2026-12.md)).
 - Rename the public robot scene to civilian wording and re-render on master.
 - Built (2026-12): `daisugi job run --profile`/`--fallback-profiles` and a step's `profiles`, on the claude-code, agy, anthropic and openai wires, with Python and Go parity cases ([how-to](how-to/jobs.md#profiles-and-fallback)).
 
@@ -44,4 +44,4 @@
 
 - 48/48 cells in `run_tri_parity.py` pass across Python, Go (`-race`), and Rust with 0 disagreements; 45/45 modular matrix cells pass; warden check stays <10 ms p50 (Go/Rust).
 - 7-day dogfood audit log reports measured false-deny rate, 0 healthy-job allotment kills, and measured billed-cost reduction on held-out tasks.
-- Cleanroom blank-HOME smoke test reaches first warden decision in <1 s with zero network calls and zero leaks.
+- Cleanroom blank-HOME verification run reaches first warden decision in <1 s with zero network calls and zero leaks.

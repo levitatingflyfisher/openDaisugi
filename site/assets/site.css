@@ -602,3 +602,50 @@ details.aside-fold .aside-body pre{margin:.4rem 0 0}
 /* 8 and 9. Commands wrap instead of hiding their ends: the one-line install on a phone, the steps on desktop. */
 @media (max-width:47.99rem){.band pre.oneline{white-space:pre-wrap;overflow-wrap:anywhere}}
 #try pre{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* PandoR2 60-turn sawtooth interactive figure (warm paper, hairline controls) */
+.sawtooth-fig{margin:1.2rem 0 0}
+.sawtooth-root{display:grid;gap:.65rem}
+.st-controls{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem 1rem;padding-bottom:.45rem;border-bottom:1px solid var(--line)}
+.st-play{min-height:2.5rem;min-width:5.2rem;padding:.35rem .95rem;border:1px solid var(--cedar);border-radius:3px;background:var(--cedar);color:var(--paper);font:600 .88rem/1.2 var(--sans);cursor:pointer;flex:none}
+.st-play:hover{background:color-mix(in srgb,var(--cedar) 86%,var(--ink))}
+.st-scrub-wrap{display:flex;align-items:center;gap:.75rem;flex:1 1 13rem;min-width:0}
+.st-turn-readout{font:600 .84rem/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap;min-width:6.4rem}
+.st-scrubber{flex:1 1 auto;min-width:7rem;height:2.5rem;margin:0;accent-color:var(--cedar);cursor:pointer;background:transparent}
+.st-toggles{display:flex;flex-wrap:wrap;gap:.35rem .5rem}
+.st-toggle{display:inline-flex;align-items:center;gap:.42rem;min-height:2.2rem;padding:.24rem .62rem;border:1px solid var(--line);border-radius:3px;background:var(--paper-2);color:var(--ink);font:500 .8rem/1.2 var(--sans);cursor:pointer;transition:opacity .15s,border-color .15s}
+.st-toggle:hover,.st-toggle.is-active{border-color:var(--ink)}
+.st-toggle.is-off{opacity:.42;text-decoration:line-through}
+.st-toggle.is-dim{opacity:.48}
+.st-swatch{display:inline-block;width:1rem;height:0;border-top:2.5px solid var(--muted);flex:none}
+.st-canvas-wrap{border:1px solid var(--line);border-radius:4px;background:var(--paper-2);overflow:hidden}
+.st-canvas{display:block;width:100%;touch-action:none;cursor:ew-resize}
+.st-callout{margin:0;padding:.4rem .75rem;border-left:3px solid var(--cedar);background:var(--paper-2);font:.86rem/1.42 var(--sans);color:var(--ink);font-variant-numeric:tabular-nums}
+.st-callout.is-cliff{border-left-color:var(--seal)}
+.st-readout-wrap{overflow-x:auto}
+.st-table{width:100%;min-width:0;border-collapse:collapse;font:.84rem/1.38 var(--sans);font-variant-numeric:tabular-nums}
+.st-table th{font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;font-variant-caps:normal;color:var(--muted);padding:.4rem .45rem .35rem 0;border-bottom:1px solid var(--ink)}
+.st-table td{padding:.38rem .45rem .38rem 0;border-bottom:1px solid var(--line);vertical-align:middle}
+.st-table .num{text-align:right;white-space:nowrap;font-family:var(--mono);font-size:.8rem}
+.st-table tr{transition:opacity .15s,background .15s}
+.st-table tr.is-active{background:color-mix(in srgb,var(--cedar) 8%,transparent)}
+.st-table tr.is-dim{opacity:.42}
+.st-table tr.is-off{opacity:.35;text-decoration:line-through}
+.st-dot{display:inline-block;width:.52rem;height:.52rem;border-radius:50%;margin-right:.42rem;vertical-align:middle}
+.st-c-recall.is-loss{color:var(--seal);font-weight:600}
+.st-c-active.is-best,.st-c-billed.is-best{color:var(--cedar);font-weight:600}
+.st-narrow-only{display:none}
+@media (max-width:47.99rem){
+  .st-wide-only{display:none}
+  .st-narrow-only{display:inline}
+  .st-play{min-height:2.75rem}
+  .st-scrubber{height:2.75rem}
+  .st-toggle{min-height:2.4rem;font-size:.75rem;padding:.2rem .48rem}
+  .st-callout{font-size:.8rem;padding:.35rem .6rem}
+  .st-table{font-size:.74rem}
+  .st-table th{font-size:.64rem;padding:.32rem .22rem .28rem 0}
+  .st-table td{padding:.32rem .22rem .32rem 0}
+  .st-table .num{font-size:.7rem;padding-left:.25rem}
+  .st-table td:last-child,.st-table th:last-child{padding-right:0}
+  .st-dot{width:.44rem;height:.44rem;margin-right:.28rem}
+}

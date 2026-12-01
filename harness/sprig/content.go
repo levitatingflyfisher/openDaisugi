@@ -121,8 +121,14 @@ func sniffMediaType(data []byte, mimeHint string) (partType, mimeType, ext strin
 	if len(data) >= 12 && bytes.Equal(data[0:4], []byte("RIFF")) && bytes.Equal(data[8:12], []byte("WAVE")) {
 		return "audio", "audio/wav", ".wav", true
 	}
+	if len(data) >= 4 && bytes.Equal(data[:4], []byte("OggS")) {
+		return "audio", "audio/ogg", ".ogg", true
+	}
 	if bytes.HasPrefix(data, []byte("ID3")) ||
 		(data[0] == 0xff && (data[1] == 0xfb || data[1] == 0xf3 || data[1] == 0xf2 || data[1] == 0xfa)) {
+		if strings.EqualFold(strings.TrimSpace(mimeHint), "audio/mp3") {
+			return "audio", "audio/mp3", ".mp3", true
+		}
 		return "audio", "audio/mpeg", ".mp3", true
 	}
 	if bytes.Equal(data[:4], []byte{0x1a, 0x45, 0xdf, 0xa3}) {
@@ -132,6 +138,11 @@ func sniffMediaType(data []byte, mimeHint string) (partType, mimeType, ext strin
 		return "video", "video/webm", ".webm", true
 	}
 	if len(data) >= 12 && bytes.Equal(data[4:8], []byte("ftyp")) {
+		brand := string(data[8:12])
+		lowHint := strings.ToLower(strings.TrimSpace(mimeHint))
+		if brand == "M4A " || brand == "M4B " || lowHint == "audio/m4a" || lowHint == "audio/mp4" || lowHint == "audio/x-m4a" {
+			return "audio", "audio/m4a", ".m4a", true
+		}
 		return "video", "video/mp4", ".mp4", true
 	}
 	return "", "", "", false
@@ -453,7 +464,91 @@ func ResolveAttachment(mediaDir, spec string) (ContentPart, error) {
 	if err != nil {
 		return ContentPart{}, fmt.Errorf("cannot read attachment %q: %w", trimmed, err)
 	}
-	return StoreMediaBytes(mediaDir, data, "", filepath.Base(trimmed))
+	hint := mimeHintFromFilename(trimmed)
+	return StoreMediaBytes(mediaDir, data, hint, filepath.Base(trimmed))
+}
+
+func mimeHintFromFilename(path string) string {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".m4a":
+		return "audio/m4a"
+	case ".ogg", ".oga":
+		return "audio/ogg"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".wav":
+		return "audio/wav"
+	case ".webp":
+		return "image/webp"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".png":
+		return "image/png"
+	default:
+		return ""
+	}
+}
+
+// ResolveBase64Attachment decodes an inline base64 attachment specification
+// in either "<mime>:<base64>" or "data:<mime>;base64,<base64>" form, verifies
+// magic bytes (and strips EXIF for images), stores it content-addressed under
+// mediaDir, and returns a clean ContentPart.
+func ResolveBase64Attachment(mediaDir, spec string) (ContentPart, error) {
+	trimmed := strings.TrimSpace(spec)
+	if trimmed == "" {
+		return ContentPart{}, errors.New("base64 attachment spec is empty")
+	}
+	var mimeType, b64Payload string
+	if strings.HasPrefix(strings.ToLower(trimmed), "data:") {
+		rest := trimmed[len("data:"):]
+		meta, payload, ok := strings.Cut(rest, ",")
+		if !ok {
+			return ContentPart{}, errors.New("invalid data URI attachment: expected data:<mime>;base64,<data>")
+		}
+		if !strings.Contains(strings.ToLower(meta), ";base64") {
+			return ContentPart{}, errors.New("data URI attachment must be base64-encoded")
+		}
+		mimeType = strings.TrimSpace(strings.SplitN(meta, ";", 2)[0])
+		b64Payload = payload
+	} else {
+		var ok bool
+		mimeType, b64Payload, ok = strings.Cut(trimmed, ":")
+		if !ok {
+			return ContentPart{}, errors.New("invalid --attach-b64 format: expected <mime>:<base64>")
+		}
+	}
+	mimeType = strings.ToLower(strings.TrimSpace(mimeType))
+	if mimeType == "image/jpg" {
+		mimeType = "image/jpeg"
+	}
+	if mimeType == "audio/x-m4a" {
+		mimeType = "audio/m4a"
+	}
+	if mimeType == "" || !strings.Contains(mimeType, "/") {
+		return ContentPart{}, fmt.Errorf("invalid --attach-b64 mime type %q", mimeType)
+	}
+	cleanB64 := strings.Join(strings.Fields(b64Payload), "")
+	if cleanB64 == "" {
+		return ContentPart{}, errors.New("--attach-b64 payload is empty")
+	}
+	raw, err := base64.StdEncoding.DecodeString(cleanB64)
+	if err != nil {
+		raw, err = base64.RawStdEncoding.DecodeString(cleanB64)
+		if err != nil {
+			return ContentPart{}, fmt.Errorf("invalid base64 in --attach-b64: %w", err)
+		}
+	}
+	if len(raw) == 0 {
+		return ContentPart{}, errors.New("--attach-b64 decoded to zero bytes")
+	}
+	if mediaDir == "" {
+		mediaDir = DefaultMediaDir()
+	}
+	ext := "bin"
+	if _, sub, ok := strings.Cut(mimeType, "/"); ok && sub != "" {
+		ext = sub
+	}
+	return StoreMediaBytes(mediaDir, raw, mimeType, "inline."+ext)
 }
 
 func loadStoredMediaPart(mediaDir, hexSum string) (ContentPart, error) {
@@ -491,7 +586,9 @@ func loadStoredMediaPart(mediaDir, hexSum string) (ContentPart, error) {
 		{".gif", "image/gif", "image"},
 		{".pdf", "application/pdf", "file"},
 		{".wav", "audio/wav", "audio"},
+		{".ogg", "audio/ogg", "audio"},
 		{".mp3", "audio/mpeg", "audio"},
+		{".m4a", "audio/m4a", "audio"},
 		{".webm", "video/webm", "video"},
 		{".mp4", "video/mp4", "video"},
 	} {

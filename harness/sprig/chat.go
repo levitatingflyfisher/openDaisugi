@@ -228,8 +228,11 @@ func shortSessionID(id string) string {
 func flagTakesValue(f string) bool {
 	switch f {
 	case "--route", "-route", "--wire", "-wire", "-m", "--model", "-model",
-		"--profile", "-profile", "--max-turns", "--max-tokens", "--context-ceiling",
-		"--warden-cmd", "--session-dir", "--session", "--resume", "--tools",
+		"--profile", "-profile", "--persona", "--max-turns", "--max-tokens",
+		"--context-ceiling", "--max-context-tokens", "--soft-compact-tokens",
+		"--thinking-level", "--cached-content", "--hooks-config",
+		"--attach", "--attach-b64", "--skill-dir", "--skills-dir",
+		"--warden-cmd", "--warden-narrow", "--session-dir", "--session", "--resume", "--tools",
 		"--system-file", "--key-fd", "--base-url", "--tree-cmd", "--spawn-keys-fd",
 		"--mcp-config", "--step-timeout", "--scrub-env", "--pando", "--pando-store",
 		"--pando-line", "--room", "--title":

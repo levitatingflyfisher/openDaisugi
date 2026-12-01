@@ -97,8 +97,8 @@ The predicate algebra (see [concepts.md](concepts.md)) can express a lot,
 but not everything:
 
 - **No recursion or fixpoint.** You cannot express "for all states
-  reachable by executing this plan…" — only "for all steps in the
-  written plan."
+  reachable by executing this plan..." (only "for all steps in the
+  written plan").
 - **No unbounded quantification.** `ForallSteps` unrolls over the
   plan's concrete steps. If your plan has 5 steps, the quantifier
   becomes a conjunction of 5 clauses. Reasoning about "any plan the
@@ -130,7 +130,7 @@ What raises `UnsupportedRegexError`:
 - Word boundaries (`\b`, `\B`)
 
 When a regex fails to translate, the caller may choose to treat that
-invariant as a soft node (see below) — but static verification cannot
+invariant as a soft node (see below), though static verification cannot
 prove anything about that step symbolically.
 
 ## Soft nodes
@@ -145,8 +145,8 @@ become free Z3 `Bool` variables. That has three consequences:
    the step actually runs. If your pipeline skips Stage 2, a soft
    constraint is effectively unchecked.
 3. **Subsumption is optimistic for soft nodes.** In
-   `envelope_subsumes`, soft-node Bools are assumed true — the most
-   permissive interpretation. This is the right stance for proving
+   `envelope_subsumes`, soft-node Bools are assumed true (the most
+   permissive interpretation). This is the right stance for proving
    "outer ⊨ inner" (we want to find counterexamples that don't depend
    on soft behavior), but it means soft nodes cannot block a
    delegation that would otherwise succeed.
@@ -173,14 +173,14 @@ verifies embedded commands against the same allowlist:
 
 - ``sh -c "rm -rf /home"`` → extracts ``rm -rf /home`` → ``rm`` is
   checked against the allowlist (fails if not present).
-- ``xargs rm``, ``find -exec rm {} +``, ``env PATH=/bin rm`` —
-  equivalent: inner command verified at depth 1.
+- ``xargs rm``, ``find -exec rm {} +``, ``env PATH=/bin rm``:
+  equivalent, inner command verified at depth 1.
 - Nested: ``bash -c "sh -c 'rm'"`` verified at depth 2.
 - Recursion depth capped at 4 to bound pathological nesting.
 
 **What remains under policy.** Opaque interpreters (``python``,
 ``perl``, ``ruby``, ``node``, ``awk``, ``sed``, ``make``) interpret a
-different language than shell — their payloads cannot be parsed as
+different language than shell, so their payloads cannot be parsed as
 shell commands. ``Envelope.shell_interpreter_policy`` governs how
 verify handles them:
 
@@ -193,12 +193,12 @@ verify handles them:
   when the inner allowlist admits any interpreter, tractable or not,
   with ``outer_violation == "shell_interpreter_policy"``.
 - **`"allow"`.** Opaque interpreters pass both verify and
-  subsumption without surfacing — the user has considered them and
-  accepts residual risk.
+  subsumption without surfacing (the user has considered them and
+  accepts residual risk).
 
 **Subsumption still uses the surface model.** Recursion happens at
 verify time against concrete plans. Subsumption (envelope-vs-envelope)
-can't recurse because the command strings are symbolic — Z3 can't
+can't recurse because the command strings are symbolic: Z3 can't
 parse an unknown string as a shell command. Subsumption continues to
 flag interpreter presence in either allowlist per the v0.13 policy.
 
@@ -305,7 +305,7 @@ be complete. The file boundary is the kernel fence (`docs/how-to/fence.md`).
   Basic Multilingual Plane (`0x00-0xFFFF`) minus newline as the
   alphabet for `.` and negated character classes. This matches
   Python's `re` over BMP. Supplementary-plane codepoints
-  (`0x10000-0x10FFFF` — emoji, ancient scripts, CJK extension B+) are
+  (`0x10000-0x10FFFF`: emoji, ancient scripts, CJK extension B+) are
   outside Z3's string sort and silently disappear from membership
   checks. If a regex authored in the envelope or used at runtime
   contains supplementary-plane characters, results may diverge from
@@ -423,15 +423,35 @@ cooperative, and these are its limits:
 - **Nothing is measured on real work.** Every test is against synthetic traces and a stub model
   server. The default timings are estimates.
 
+## Canopy daemon and skill hook boundaries
+
+- **`isometric-canopy/canopy_daemon.py` HTTP/WebSocket surface.** The Canopy v1 daemon serves
+  `/api/v1/*` and `/ws/v1/events` for the browser UI and Flutter companion. Non-loopback bindings
+  must use bearer authentication (`--token` / `CANOPY_TOKEN`) behind TLS (Tailscale or a reverse
+  proxy), and loopback CORS should stay restricted rather than wildcard `*`. On loopback without a
+  token, any local process running as the same user can reach the daemon. In `--dry-run` mode,
+  simulated proofs are explicitly marked `mode: "dryrun"` and perform no real Z3 verification; in
+  live mode, triage `approve`/`deny` actions require a real `coppice` operator socket or
+  `daisugi warden` ask record rather than an in-memory dictionary update.
+- **Shell inspection in `kaggle_hook.py` and `daisugi-swarm` `hooks.json`.** Pre-tool hooks in
+  `skills/daisugi-kaggle/scripts/kaggle_hook.py` and `skills/daisugi-swarm/scripts/swarm_ctl.py`
+  block direct writes to frozen holdouts and unowned paths via tool-argument and shell-command
+  checks, but they are not a full POSIX shell parser. Relative paths, symlink indirection, or
+  opaque interpreters (`python -c`, `node -e`) can bypass string-level shell inspection. For real
+  enforcement, always pair skill `hooks.json` with `daisugi warden` and OS-level kernel fencing
+  (`daisugi fence` Landlock + read-only filesystem permissions on frozen holdouts), treating
+  `verify_manifest` cryptographic checksum verification as the authoritative tamper-detection
+  backstop.
+
 ## Planned, not shipped
 
 These are named in specs and tracked in CHANGELOG but do not work today:
 
-- **Arithmetic-over-paths** — e.g. `sum(step.tokens) < budget`. The
+- **Arithmetic-over-paths** (for example `sum(step.tokens) < budget`). The
   v0.15 `length_range` operator covers the common case (string/list
   length bounds); arbitrary numeric arithmetic across paths is still
   future work.
-- **Real-time plan refinement loops beyond basic CEGAR** — v0.2.0
+- **Real-time plan refinement loops beyond basic CEGAR:** v0.2.0
   shipped a one-shot refinement; multi-round is future work.
 
 If any of the above is a hard requirement, opendaisugi is not ready

@@ -88,10 +88,10 @@ func NewAPIModel() (*APIModel, error) { return NewAPIModelFor("", false, "") }
 const DefaultAnthropicBase = "https://api.anthropic.com"
 
 // NewAPIModelFor is NewAPIModel with the key and the base given. With
-// keySet, key is the key and no key is read from the environment. base
-// is --base-url; "" falls back to ANTHROPIC_BASE_URL, then the default.
-// A key is required only for the default base: a local server gets no
-// x-api-key header.
+// keySet, key is the key and no key is read from the environment; else
+// ANTHROPIC_API_KEY is read. base is --base-url; "" falls back to
+// ANTHROPIC_BASE_URL, then the default. A key is required only for the
+// default base: a local server with no env key gets no x-api-key header.
 func NewAPIModelFor(key string, keySet bool, base string) (*APIModel, error) {
 	return newAPIModelForChecked(key, keySet, base, false)
 }
@@ -104,7 +104,7 @@ func newAPIModelForChecked(key string, keySet bool, base string, allowRestricted
 	if base == "" {
 		base = DefaultAnthropicBase
 	}
-	if !keySet && base == DefaultAnthropicBase {
+	if !keySet {
 		key = os.Getenv("ANTHROPIC_API_KEY")
 	}
 	if key == "" && base == DefaultAnthropicBase {
@@ -630,7 +630,24 @@ func DefaultNewModel(o ModelOptions) (Model, error) {
 		m.MediaGuard = o.MediaGuard
 		return m, nil
 	case "gemini":
-		m, err := newGeminiModelChecked(o.Key, o.KeySet, o.BaseURL, o.Model, o.AllowRestrictedOriginWeights)
+		var (
+			m   *GeminiModel
+			err error
+		)
+		if o.DryRun {
+			m, err = NewDryRunGeminiModel(o.Model, o.ThinkingLevel, o.CachedContent, o.Stream, o.AllowRestrictedOriginWeights)
+		} else {
+			m, err = newGeminiModelChecked(o.Key, o.KeySet, o.BaseURL, o.Model, o.AllowRestrictedOriginWeights)
+			if err == nil {
+				tl, terr := NormalizeThinkingLevel(o.ThinkingLevel)
+				if terr != nil {
+					return nil, terr
+				}
+				m.ThinkingLevel = tl
+				m.CachedContent = strings.TrimSpace(o.CachedContent)
+				m.Stream = o.Stream
+			}
+		}
 		if err != nil {
 			return nil, err
 		}

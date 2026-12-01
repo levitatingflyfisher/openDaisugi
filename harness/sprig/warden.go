@@ -8,6 +8,7 @@ package sprig
 
 import (
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -80,10 +81,20 @@ type Executor struct {
 	// being written, checked before every call.
 	SessionObserver SessionObserver
 
-	// WardenDenied records whether the warden explicitly denied at least one
-	// tool call during this run (distinct from unknown-tool rejections).
+	// Hooks optionally runs deterministic pre_tool and post_tool hooks
+	// (--hooks-config) in addition to the external Warden.
+	Hooks *HooksRunner
+
+	// WardenDenied records whether the warden (or a fail-closed pre_tool hook)
+	// explicitly denied at least one tool call during this run (distinct from
+	// unknown-tool rejections).
 	WardenDenied     bool
 	WardenDenyReason string
+	WardenChecks     int
+	WardenDenies     int
+	HookReceipts     []HookReceipt
+
+	mu sync.Mutex
 }
 
 func NewExecutor(tools map[string]Tool, warden Warden) *Executor {
@@ -110,10 +121,34 @@ func (e *Executor) Execute(call ToolCall) Result {
 	// A tool with no effect in the world (help) is not the warden's to
 	// judge; it still reaches the session tree below.
 	if u, free := tool.(interface{ Unwardened() bool }); !free || !u.Unwardened() {
+		e.mu.Lock()
+		e.WardenChecks++
+		e.mu.Unlock()
 		if v := e.warden.Check(call); !v.Allow {
+			e.mu.Lock()
 			e.WardenDenied = true
+			e.WardenDenies++
 			e.WardenDenyReason = v.Reason
+			e.mu.Unlock()
 			res := Result{ID: call.ID, Allowed: false, Reason: v.Reason}
+			e.reportVerdictAndResult(call.ID, res, t0)
+			return res
+		}
+	}
+	if e.Hooks != nil {
+		allow, hookReason, recs := e.Hooks.RunPreTool(call)
+		if len(recs) > 0 {
+			e.mu.Lock()
+			e.HookReceipts = append(e.HookReceipts, recs...)
+			e.mu.Unlock()
+		}
+		if !allow {
+			e.mu.Lock()
+			e.WardenDenied = true
+			e.WardenDenies++
+			e.WardenDenyReason = hookReason
+			e.mu.Unlock()
+			res := Result{ID: call.ID, Allowed: false, Reason: hookReason}
 			e.reportVerdictAndResult(call.ID, res, t0)
 			return res
 		}
@@ -130,6 +165,13 @@ func (e *Executor) Execute(call ToolCall) Result {
 		out, err = tool.Run(call.Input)
 	}
 	res := Result{ID: call.ID, Allowed: true, Output: out, Parts: parts, Err: err}
+	if e.Hooks != nil {
+		if recs := e.Hooks.RunPostTool(call, res); len(recs) > 0 {
+			e.mu.Lock()
+			e.HookReceipts = append(e.HookReceipts, recs...)
+			e.mu.Unlock()
+		}
+	}
 	if e.SessionObserver != nil {
 		e.SessionObserver.OnToolResult(call.ID, err == nil, resultText(res))
 	}
