@@ -55,12 +55,12 @@ func agyJSONLine(t *testing.T, obj map[string]any) string {
 func TestAgySourceParsesUserAndPlannerAndSkipsNoise(t *testing.T) {
 	brain := t.TempDir()
 	storeDir := filepath.Join(t.TempDir(), "pando", "work")
-	ts0 := "2026-11-23T05:47:57Z"
-	ts1 := "2026-11-23T05:48:01Z"
-	ts2 := "2026-11-23T05:48:05Z"
-	ts3 := "2026-11-23T05:48:09Z"
-	ts4 := "2026-11-23T05:48:12Z"
-	ts5 := "2026-11-23T05:48:15Z"
+	ts0 := "2026-11-01T00:00:01Z"
+	ts1 := "2026-11-01T00:00:02Z"
+	ts2 := "2026-11-01T00:00:03Z"
+	ts3 := "2026-11-01T00:00:04Z"
+	ts4 := "2026-11-01T00:00:05Z"
+	ts5 := "2026-11-01T00:00:06Z"
 
 	convID := "54989cb6-da8e-4b45-bd1d-ab80b5353078"
 	writeAgyTranscript(t, brain, convID,
@@ -159,7 +159,7 @@ func TestAgySourceIncludeSystemOptional(t *testing.T) {
 	writeAgyTranscript(t, brain, "conv-sys",
 		agyJSONLine(t, map[string]any{
 			"step_index": 0, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "status": "DONE",
-			"created_at": "2026-11-23T06:00:00Z", "content": "System notice.",
+			"created_at": "2026-11-01T06:00:00Z", "content": "System notice.",
 		}),
 	)
 	ctx := context.Background()
@@ -185,11 +185,11 @@ func TestAgySourceIdempotentOnRepeatedPolls(t *testing.T) {
 	storeDir := filepath.Join(t.TempDir(), "pando", "work")
 	writeAgyTranscript(t, brain, "conv-idem",
 		agyJSONLine(t, map[string]any{
-			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-23T07:00:00Z",
+			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-01T07:00:00Z",
 			"content": "<USER_REQUEST>\nHello once.\n</USER_REQUEST>",
 		}),
 		agyJSONLine(t, map[string]any{
-			"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-11-23T07:00:02Z",
+			"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-11-01T07:00:02Z",
 			"content": "Hi there.",
 		}),
 	)
@@ -315,13 +315,13 @@ func TestAgySourceHandlesPartialAndCorruptJSONLGracefully(t *testing.T) {
 
 	p := writeAgyTranscript(t, brain, "conv-partial",
 		agyJSONLine(t, map[string]any{
-			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-23T08:00:00Z",
+			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-01T08:00:00Z",
 			"content": "<USER_REQUEST>\nStart task.\n</USER_REQUEST>",
 		}),
 		// Corrupt line in the middle should be skipped without aborting the file.
 		"{corrupt mid-file json",
 		agyJSONLine(t, map[string]any{
-			"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-11-23T08:00:05Z",
+			"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-11-01T08:00:05Z",
 			"content": "Working on it.",
 		}),
 	)
@@ -349,7 +349,7 @@ func TestAgySourceHandlesPartialAndCorruptJSONLGracefully(t *testing.T) {
 	}
 
 	// Finish writing the partial 3rd line.
-	appendAgyRaw(t, p, `NSE","created_at":"2026-11-23T08:00:10Z","content":"Completed cleanly."}`+"\n")
+	appendAgyRaw(t, p, `NSE","created_at":"2026-11-01T08:00:10Z","content":"Completed cleanly."}`+"\n")
 
 	n, err = src.Poll(ctx, c, time.Time{})
 	if err != nil {
@@ -390,35 +390,35 @@ func TestAgySourceHonorsSkipSessionsCompactorMarkerAndMissingDir(t *testing.T) {
 	brain := t.TempDir()
 	pSkipPath := writeAgyTranscript(t, brain, "conv-skip-path",
 		agyJSONLine(t, map[string]any{
-			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-23T09:00:00Z",
+			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-01T09:00:00Z",
 			"content": "<USER_REQUEST>\nSkip by path.\n</USER_REQUEST>",
 		}),
 	)
 	writeAgyTranscript(t, brain, "conv-skip-id",
 		agyJSONLine(t, map[string]any{
-			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-23T09:00:01Z",
+			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-01T09:00:01Z",
 			"content": "<USER_REQUEST>\nSkip by id.\n</USER_REQUEST>",
 		}),
 	)
 	writeAgyTranscript(t, brain, "conv-skip-prefixed",
 		agyJSONLine(t, map[string]any{
-			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-23T09:00:02Z",
+			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-01T09:00:02Z",
 			"content": "<USER_REQUEST>\nSkip by prefixed id.\n</USER_REQUEST>",
 		}),
 	)
 	writeAgyTranscript(t, brain, "conv-compactor",
 		agyJSONLine(t, map[string]any{
-			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-23T09:00:03Z",
+			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-01T09:00:03Z",
 			"content": "<USER_REQUEST>\n" + CompactorMarker + "\n<message>hello</message>\n</USER_REQUEST>",
 		}),
 		agyJSONLine(t, map[string]any{
-			"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-11-23T09:00:04Z",
+			"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-11-01T09:00:04Z",
 			"content": "Compactor summary.",
 		}),
 	)
 	writeAgyTranscript(t, brain, "conv-keep",
 		agyJSONLine(t, map[string]any{
-			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-23T09:00:05Z",
+			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-01T09:00:05Z",
 			"content": "<USER_REQUEST>\nKeep this one.\n</USER_REQUEST>",
 		}),
 	)
@@ -449,7 +449,7 @@ func TestAgySourceTagsSubagentConversationsWithParent(t *testing.T) {
 
 	writeAgyTranscript(t, brain, convID,
 		agyJSONLine(t, map[string]any{
-			"step_index": 0, "type": "PLANNER_RESPONSE", "created_at": "2026-11-23T10:00:00Z",
+			"step_index": 0, "type": "PLANNER_RESPONSE", "created_at": "2026-11-01T10:00:00Z",
 			"content": "Subagent report ready.",
 		}),
 	)
@@ -582,7 +582,7 @@ func TestAgySourceConcurrentCursorReadsRaceSafe(t *testing.T) {
 	storeDir := filepath.Join(t.TempDir(), "pando", "work")
 	p := writeAgyTranscript(t, brain, "conv-race",
 		agyJSONLine(t, map[string]any{
-			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-23T11:00:00Z",
+			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-11-01T11:00:00Z",
 			"content": "<USER_REQUEST>\nRace check.\n</USER_REQUEST>",
 		}),
 	)
@@ -608,7 +608,7 @@ func TestAgySourceConcurrentCursorReadsRaceSafe(t *testing.T) {
 			t.Fatalf("Poll %d: %v", i, err)
 		}
 		appendAgyRaw(t, p, agyJSONLine(t, map[string]any{
-			"step_index": i + 1, "type": "PLANNER_RESPONSE", "created_at": "2026-11-23T11:00:01Z",
+			"step_index": i + 1, "type": "PLANNER_RESPONSE", "created_at": "2026-11-01T11:00:01Z",
 			"content": "Reply",
 		})+"\n")
 	}
