@@ -42,6 +42,8 @@ The fields:
 - `key_env`: the name of the variable that holds the key. Leave it out for
   a server that needs no key. A claude-code profile takes no `base_url`
   and no `key_env`.
+  A `base_url` that is not the provider's own host needs a `key_env`: a key
+  such as `OPENAI_API_KEY` in your shell does not go there by itself.
 - `max_tokens`: the most tokens one `daisugi pando tend` summary call may
   produce, from 1 to 1000000. Leave it out and a local model gets none (it
   is free, and a cap cuts a thinking model off before it writes the line),

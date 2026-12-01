@@ -51,12 +51,14 @@ func Clean(s string) string {
 
 func fail(s string) *Error { return &Error{Clean(s)} }
 
-// Wire is where one call goes: Kind is "messages", "chat", or "gemini".
+// Wire is where one call goes: Kind is "messages", "chat", or "gemini". Held
+// says which key from the environment the call goes without, and why.
 type Wire struct {
 	Kind    string
 	Model   string
 	URL     string
 	Headers [][2]string
+	Held    string
 }
 
 // Message is one chat message with string content.
@@ -69,6 +71,56 @@ func first(getenv func(string) (string, bool), names ...string) string {
 		}
 	}
 	return ""
+}
+
+// Scheme, host and port of a base URL, read the same way in every port. An
+// address it does not match (a user name, a backslash, a space) is no host
+// that an environment key may go to.
+var (
+	baseRE     = regexp.MustCompile(`^([Hh][Tt][Tt][Pp][Ss]?)://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?(?:[/?#]|\z)`)
+	loopbackRE = regexp.MustCompile(`^(?:localhost|127(?:\.[0-9]{1,3}){3}|\[::1\])\z`)
+)
+
+// keylessHost is llm_client._keyless_host: the host that a key from the
+// environment must not go to, or "". The key goes to its provider's own host
+// over https. It also goes with a base URL from the same environment, over
+// https or to this machine. A base URL from a profile or a config needs a key
+// named beside it.
+func keylessHost(provider, callBase, envBase string) string {
+	base := callBase
+	if base == "" {
+		base = envBase
+	}
+	if base == "" {
+		return ""
+	}
+	m := baseRE.FindStringSubmatch(base)
+	if m == nil {
+		return "that address"
+	}
+	https, host, port := strings.EqualFold(m[1], "https"), strings.ToLower(m[2]), m[3]
+	ok := https || loopbackRE.MatchString(host)
+	if callBase != "" {
+		ok = https && host == provider && (port == "" || port == ":443")
+	}
+	if ok {
+		return ""
+	}
+	return host + port
+}
+
+// envKey is llm_client._env_key: the first key set among names, with its
+// value ("" when it must not go to host) and the sentence that says so.
+func envKey(getenv func(string) (string, bool), host string, names ...string) (name, value, held string) {
+	for _, n := range names {
+		if v, _ := getenv(n); v != "" {
+			if host == "" {
+				return n, v, ""
+			}
+			return n, "", n + " is not sent to " + host + ": set key_env or api_key for that host"
+		}
+	}
+	return "", "", ""
 }
 
 func join(base, suffix string) string {
@@ -153,34 +205,52 @@ func ResolveWire(model, baseURL, apiKey string, getenv func(string) (string, boo
 		return b
 	}
 	if strings.HasPrefix(model, "anthropic/") || strings.HasPrefix(model, "claude") {
-		base := or(baseURL, first(getenv, "ANTHROPIC_API_BASE", "ANTHROPIC_BASE_URL"))
+		envBase := first(getenv, "ANTHROPIC_API_BASE", "ANTHROPIC_BASE_URL")
+		base := or(baseURL, envBase)
 		url := join(or(base, "https://api.anthropic.com"), "/v1/messages")
 		h = append(h, [2]string{"anthropic-version", "2023-06-01"})
-		if key := or(apiKey, first(getenv, "ANTHROPIC_API_KEY")); key != "" {
-			h = append(h, [2]string{"x-api-key", key})
-		} else if tok := first(getenv, "ANTHROPIC_AUTH_TOKEN"); tok != "" {
-			h = append(h, [2]string{"authorization", "Bearer " + tok})
-		} else {
-			return nil, fail(noKeyText)
+		name, key, held := "ANTHROPIC_API_KEY", apiKey, ""
+		if key == "" {
+			name, key, held = envKey(getenv, keylessHost("api.anthropic.com", baseURL, envBase),
+				"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 		}
-		return &Wire{"messages", strings.TrimPrefix(model, "anthropic/"), url, h}, nil
-	}
-	if strings.HasPrefix(model, "openai/") {
-		base := or(baseURL, first(getenv, "OPENAI_API_BASE", "OPENAI_BASE_URL"))
-		url := join(or(base, "https://api.openai.com/v1"), "/chat/completions")
-		if key := or(apiKey, first(getenv, "OPENAI_API_KEY")); key != "" {
+		switch {
+		case key == "":
+			return nil, fail(or(held, noKeyText))
+		case name == "ANTHROPIC_API_KEY":
+			h = append(h, [2]string{"x-api-key", key})
+		default:
 			h = append(h, [2]string{"authorization", "Bearer " + key})
 		}
-		return &Wire{"chat", strings.TrimPrefix(model, "openai/"), url, h}, nil
+		return &Wire{"messages", strings.TrimPrefix(model, "anthropic/"), url, h, ""}, nil
+	}
+	if strings.HasPrefix(model, "openai/") {
+		envBase := first(getenv, "OPENAI_API_BASE", "OPENAI_BASE_URL")
+		base := or(baseURL, envBase)
+		url := join(or(base, "https://api.openai.com/v1"), "/chat/completions")
+		key, held := apiKey, ""
+		if key == "" {
+			_, key, held = envKey(getenv, keylessHost("api.openai.com", baseURL, envBase), "OPENAI_API_KEY")
+		}
+		if key != "" {
+			h = append(h, [2]string{"authorization", "Bearer " + key})
+		}
+		return &Wire{"chat", strings.TrimPrefix(model, "openai/"), url, h, held}, nil
 	}
 	if strings.HasPrefix(model, "gemini/") {
 		name := strings.TrimPrefix(strings.TrimPrefix(model, "gemini/"), "models/")
-		base := or(baseURL, first(getenv, "GEMINI_API_BASE", "GEMINI_BASE_URL"))
+		envBase := first(getenv, "GEMINI_API_BASE", "GEMINI_BASE_URL")
+		base := or(baseURL, envBase)
 		url := geminiURL(or(base, "https://generativelanguage.googleapis.com"), name)
-		if key := or(apiKey, first(getenv, "GEMINI_API_KEY", "GOOGLE_API_KEY")); key != "" {
+		key, held := apiKey, ""
+		if key == "" {
+			_, key, held = envKey(getenv, keylessHost("generativelanguage.googleapis.com", baseURL, envBase),
+				"GEMINI_API_KEY", "GOOGLE_API_KEY")
+		}
+		if key != "" {
 			h = append(h, [2]string{"x-goog-api-key", key})
 		}
-		return &Wire{"gemini", name, url, h}, nil
+		return &Wire{"gemini", name, url, h, held}, nil
 	}
 	for _, prefix := range []string{"ollama/", "ollama_chat/"} {
 		if strings.HasPrefix(model, prefix) {
@@ -188,7 +258,7 @@ func ResolveWire(model, baseURL, apiKey string, getenv func(string) (string, boo
 			if apiKey != "" {
 				h = append(h, [2]string{"authorization", "Bearer " + apiKey})
 			}
-			return &Wire{"chat", strings.TrimPrefix(model, prefix), ollamaURL(or(base, "http://localhost:11434")), h}, nil
+			return &Wire{"chat", strings.TrimPrefix(model, prefix), ollamaURL(or(base, "http://localhost:11434")), h, ""}, nil
 		}
 	}
 	return nil, fail("no model wire for " + pystr.Repr(model) +
@@ -377,7 +447,11 @@ func unreadable(text string) *Error {
 // ReadReply is llm_client.read_reply.
 func ReadReply(w *Wire, status int, text string) (*Reply, *Error) {
 	if status < 200 || status > 299 {
-		return nil, fail(fmt.Sprintf("the model server answered HTTP %d: %s", status, pystr.Slice(Clean(text), 0, 500)))
+		why := ""
+		if w.Held != "" && (status == 401 || status == 403) {
+			why = " (" + w.Held + ")"
+		}
+		return nil, fail(fmt.Sprintf("the model server answered HTTP %d%s: %s", status, why, pystr.Slice(Clean(text), 0, 500)))
 	}
 	v, derr := pyjson.LoadsPy(text, 900)
 	o, ok := v.(*pyjson.Object)

@@ -19,7 +19,7 @@ func TestGeminiResolveWireAndURLs(t *testing.T) {
 		{"gemini/gemini-2.5-pro", "http://127.0.0.1:9000/v1beta/models", "gemini-2.5-pro", "http://127.0.0.1:9000/v1beta/models/gemini-2.5-pro:generateContent"},
 		{"gemini/gemini-2.5-pro", "http://127.0.0.1:9000/v1beta/models/custom:generateContent", "gemini-2.5-pro", "http://127.0.0.1:9000/v1beta/models/custom:generateContent"},
 	} {
-		w, e := ResolveWire(tc.model, tc.base, "", env(map[string]string{"GEMINI_API_KEY": "gkey-1"}))
+		w, e := ResolveWire(tc.model, tc.base, "gkey-1", env(nil))
 		if e != nil {
 			t.Fatalf("%v: unexpected error %v", tc, e)
 		}

@@ -226,7 +226,7 @@ def test_the_wire_follows_the_model_name():
     ],
 )
 def test_urls(model, base, url):
-    assert resolve_wire(model, base_url=base, env={"ANTHROPIC_API_KEY": "k"}).url == url
+    assert resolve_wire(model, base_url=base, api_key="k", env={}).url == url
 
 
 def test_credentials():
@@ -301,7 +301,7 @@ def test_json_mode_system_is_instructors_text():
 
 
 def _structured(url, response_model, max_retries, model="anthropic/claude-x", **kw):
-    client = ModelClient(env={"ANTHROPIC_API_KEY": "sk-test", "OPENDAISUGI_LLM_TIMEOUT": "5"})
+    client = ModelClient(env={"OPENDAISUGI_LLM_TIMEOUT": "5"})
     return asyncio.run(
         client.chat.completions.create(
             model=model,
@@ -309,6 +309,7 @@ def _structured(url, response_model, max_retries, model="anthropic/claude-x", **
             messages=[{"role": "system", "content": "S"}, {"role": "user", "content": "go"}],
             max_retries=max_retries,
             base_url=url,
+            api_key="sk-test" if model.startswith("anthropic/") else None,
             **kw,
         )
     )

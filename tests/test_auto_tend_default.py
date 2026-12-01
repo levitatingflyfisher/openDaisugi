@@ -136,7 +136,11 @@ def test_a_local_run_pins_its_backend_and_its_host(tmp_path):
     env = auto_tend.model_env(TendModel("ollama/q", "http://h:11434", True, "x"))
     assert env == {"OPENDAISUGI_LLM_BACKEND": "api", "OLLAMA_API_BASE": "http://h:11434"}
     env = auto_tend.model_env(TendModel("openai/m", "http://h:8080/v1", True, "x"))
-    assert env == {"OPENDAISUGI_LLM_BACKEND": "api", "OPENAI_API_BASE": "http://h:8080/v1"}
+    assert env == {
+        "OPENDAISUGI_LLM_BACKEND": "api",
+        "OPENAI_API_BASE": "http://h:8080/v1",
+        "OPENAI_API_KEY": "",
+    }
     assert auto_tend.model_env(TendModel("anthropic/x", None, False, "paid")) == {}
 
 

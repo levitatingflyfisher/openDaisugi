@@ -109,6 +109,10 @@ def model_env(choice: TendModel) -> dict[str, str]:
     if choice.base_url:
         key = "OPENAI_API_BASE" if choice.model.startswith("openai/") else "OLLAMA_API_BASE"
         env[key] = choice.base_url
+        if key == "OPENAI_API_BASE":
+            # The address is the config's, so the environment's own key, which
+            # nobody named for it, does not go along.
+            env["OPENAI_API_KEY"] = ""
     return env
 
 

@@ -96,6 +96,11 @@ func modelEnv(m tendModel) map[string]string {
 			key = "OPENAI_API_BASE"
 		}
 		env[key] = m.BaseURL
+		if key == "OPENAI_API_BASE" {
+			// The address is the config's, so the environment's own key,
+			// which nobody named for it, does not go along.
+			env["OPENAI_API_KEY"] = ""
+		}
 	}
 	return env
 }

@@ -3758,6 +3758,16 @@ ANTHROPIC_AUTH_TOKEN is set`. An empty `ANTHROPIC_API_KEY` counts as unset
 for `openai/` only, a non-empty `OPENAI_API_KEY`, sent as `authorization:
 Bearer <key>`; else no credential header. Ollama gets only the call's key.
 
+A key from the environment goes only where it was meant to go. With a base
+URL from the call (a profile or a config), it goes to the provider's own
+host over https and to no other. With a base URL from the environment, the
+same provider's key goes along, over https or to a loopback host. The host
+is compared whole, and an address with a user name or an odd character
+gets no key. A held key stops a Messages call with `<NAME> is not sent to
+<host>: set key_env or api_key for that host`. A chat or Gemini call goes
+out with no key, since a local server may need none, and a 401 or 403 then
+carries that sentence. `ANTHROPIC_AUTH_TOKEN` follows the same rule.
+
 Status: in force.
 Retires when: does not retire.
 
