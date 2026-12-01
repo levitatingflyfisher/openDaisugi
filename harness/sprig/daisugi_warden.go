@@ -72,9 +72,10 @@ type DaisugiWarden struct {
 // file_path, cmd and command, so only the name needs translating.
 var wardenVocabulary = map[string]string{
 	"read": "Read", "write": "Write", "edit": "Edit", "bash": "Bash",
-	// spawn is an MCP-style tool to the warden: the envelope admits it only
-	// when mcp_allowlist names sprig/spawn.
-	"spawn": "mcp__sprig__spawn",
+	// spawn and read_skill are MCP-style tools to the warden: the envelope
+	// admits them only when mcp_allowlist names them (fail-closed otherwise).
+	"spawn":      "mcp__sprig__spawn",
+	"read_skill": "mcp__sprig__read_skill",
 }
 
 func wardenToolName(name string) string {

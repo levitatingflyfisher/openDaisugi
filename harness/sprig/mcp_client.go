@@ -30,12 +30,16 @@ const mcpMaxMessage = 32 << 20
 // mcpCallTimeout is how long one request waits for its answer.
 var mcpCallTimeout = 30 * time.Second
 
-// MCPServerSpec is one stdio server of a config.
+// MCPServerSpec is one stdio or Streamable HTTP server of a config.
 type MCPServerSpec struct {
-	Name    string
-	Command string
-	Args    []string
-	Env     []string // NAME=value, sorted by name
+	Name          string
+	Type          string            // "stdio" or "http"
+	Command       string
+	Args          []string
+	Env           []string          // NAME=value, sorted by name (stdio only)
+	URL           string            // http(s):// endpoint (Streamable HTTP)
+	Headers       map[string]string // optional HTTP headers (never leaked to child envs)
+	HeaderEnvVars []string          // env vars referenced in Headers via ${VAR}
 }
 
 // MCPToolDef is one tool as the model sees it.
@@ -47,7 +51,8 @@ type MCPToolDef struct {
 
 // ParseMCPConfig reads a --mcp-config value: inline JSON when it starts
 // with "{", else the path of a file. It returns the servers by name, and
-// the JSON text itself. Only stdio servers are taken.
+// the JSON text itself. Both stdio ("command") and Streamable HTTP ("url")
+// servers are accepted; legacy SSE ("type":"sse") is rejected.
 func ParseMCPConfig(value string) ([]MCPServerSpec, string, error) {
 	text := strings.TrimSpace(value)
 	if !strings.HasPrefix(text, "{") {
@@ -61,7 +66,7 @@ func ParseMCPConfig(value string) ([]MCPServerSpec, string, error) {
 		Servers map[string]json.RawMessage `json:"mcpServers"`
 	}
 	if err := json.Unmarshal([]byte(text), &doc); err != nil || doc.Servers == nil {
-		return nil, "", errors.New(`--mcp-config: want {"mcpServers": {name: {command, args, env}}}`)
+		return nil, "", errors.New(`--mcp-config: want {"mcpServers": {name: {command|url, ...}}}`)
 	}
 	names := make([]string, 0, len(doc.Servers))
 	for n := range doc.Servers {
@@ -75,17 +80,68 @@ func ParseMCPConfig(value string) ([]MCPServerSpec, string, error) {
 			Command *string           `json:"command"`
 			Args    []string          `json:"args"`
 			Env     map[string]string `json:"env"`
+			URL     *string           `json:"url"`
+			Headers map[string]string `json:"headers"`
 		}
 		if err := json.Unmarshal(doc.Servers[name], &s); err != nil {
-			return nil, "", fmt.Errorf("--mcp-config: server %q: want command, args and env", name)
+			return nil, "", fmt.Errorf("--mcp-config: server %q: invalid server object", name)
 		}
-		if (s.Type != nil && *s.Type != "stdio") || s.Command == nil {
-			return nil, "", fmt.Errorf("--mcp-config: server %q is not a stdio server; only command servers run", name)
+		srvType := ""
+		if s.Type != nil {
+			srvType = strings.ToLower(strings.TrimSpace(*s.Type))
+		}
+		if srvType == "sse" {
+			return nil, "", fmt.Errorf("--mcp-config: server %q uses legacy SSE; use Streamable HTTP (type \"http\" or \"streamable-http\") or mcp-remote", name)
+		}
+		isHTTP := srvType == "http" || srvType == "streamable-http" || (srvType == "" && s.URL != nil)
+		if srvType != "" && srvType != "stdio" && srvType != "http" && srvType != "streamable-http" {
+			return nil, "", fmt.Errorf("--mcp-config: server %q has unsupported type %q; want stdio or http", name, srvType)
+		}
+		if isHTTP {
+			if s.Command != nil {
+				return nil, "", fmt.Errorf("--mcp-config: server %q sets both url and command; pick one transport", name)
+			}
+			if s.URL == nil || strings.TrimSpace(*s.URL) == "" {
+				return nil, "", fmt.Errorf("--mcp-config: server %q has an empty url", name)
+			}
+			validURL, err := validateMCPHTTPURL(*s.URL)
+			if err != nil {
+				return nil, "", fmt.Errorf("--mcp-config: server %q: %v", name, err)
+			}
+			spec := MCPServerSpec{Name: name, Type: "http", URL: validURL}
+			if len(s.Headers) > 0 {
+				spec.Headers = make(map[string]string, len(s.Headers))
+				hKeys := make([]string, 0, len(s.Headers))
+				for k := range s.Headers {
+					hKeys = append(hKeys, k)
+				}
+				sort.Strings(hKeys)
+				refSeen := map[string]bool{}
+				for _, k := range hKeys {
+					expanded, refs := expandMCPHeaderValue(s.Headers[k], os.Getenv)
+					if KeyHasControl(k) || KeyHasControl(expanded) {
+						return nil, "", fmt.Errorf("--mcp-config: server %q header %q contains a control character", name, k)
+					}
+					spec.Headers[k] = expanded
+					for _, r := range refs {
+						if !refSeen[r] {
+							refSeen[r] = true
+							spec.HeaderEnvVars = append(spec.HeaderEnvVars, r)
+						}
+					}
+				}
+				sort.Strings(spec.HeaderEnvVars)
+			}
+			specs = append(specs, spec)
+			continue
+		}
+		if s.Command == nil {
+			return nil, "", fmt.Errorf("--mcp-config: server %q needs either command (stdio) or url (Streamable HTTP)", name)
 		}
 		if *s.Command == "" {
 			return nil, "", fmt.Errorf("--mcp-config: server %q has an empty command", name)
 		}
-		spec := MCPServerSpec{Name: name, Command: *s.Command, Args: s.Args}
+		spec := MCPServerSpec{Name: name, Type: "stdio", Command: *s.Command, Args: s.Args}
 		keys := make([]string, 0, len(s.Env))
 		for k := range s.Env {
 			keys = append(keys, k)
@@ -120,9 +176,15 @@ type mcpServer struct {
 	next int
 }
 
+type mcpConn interface {
+	request(method string, params any) (json.RawMessage, error)
+	notify(method string, params any) error
+	close()
+}
+
 // MCPSet is the servers of a run and the tools they offer.
 type MCPSet struct {
-	servers []*mcpServer
+	servers []mcpConn
 	Defs    []MCPToolDef
 	Tools   []Tool
 }
@@ -152,19 +214,29 @@ func StartMCPWithOptions(specs []MCPServerSpec, note io.Writer, lean bool) (*MCP
 }
 
 func (m *MCPSet) add(spec MCPServerSpec, note io.Writer, lean bool) error {
-	s, err := startMCPServer(spec)
+	var (
+		s       mcpConn
+		err     error
+		proto   = "2024-11-05"
+	)
+	if spec.URL != "" {
+		proto = mcpHTTPProtocolVersion
+		s, err = startMCPHTTPServer(spec)
+	} else {
+		s, err = startMCPServer(spec)
+	}
 	if err != nil {
 		return err
 	}
 	m.servers = append(m.servers, s)
 	if _, err := s.request("initialize", map[string]any{
-		"protocolVersion": "2024-11-05",
+		"protocolVersion": proto,
 		"capabilities":    map[string]any{},
 		"clientInfo":      map[string]any{"name": "sprig", "version": "0"},
 	}); err != nil {
 		return err
 	}
-	_ = s.send(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
+	_ = s.notify("notifications/initialized", nil)
 	cursor := ""
 	for page := 0; page < 10; page++ {
 		params := map[string]any{}
@@ -232,11 +304,10 @@ func (m *MCPSet) has(name string) bool {
 	return false
 }
 
-// Close ends the servers: stdin closed, each group killed.
+// Close ends the servers: stdio groups killed, HTTP sessions closed.
 func (m *MCPSet) Close() {
 	for _, s := range m.servers {
-		s.stdin.Close()
-		s.killGroup()
+		s.close()
 	}
 }
 
@@ -406,10 +477,23 @@ func (s *mcpServer) request(method string, params any) (json.RawMessage, error) 
 	}
 }
 
+func (s *mcpServer) notify(method string, params any) error {
+	msg := map[string]any{"jsonrpc": "2.0", "method": method}
+	if params != nil {
+		msg["params"] = params
+	}
+	return s.send(msg)
+}
+
+func (s *mcpServer) close() {
+	s.stdin.Close()
+	s.killGroup()
+}
+
 // mcpTool is one remote tool as an executor tool.
 type mcpTool struct {
 	def    MCPToolDef
-	server *mcpServer
+	server mcpConn
 	remote string
 }
 

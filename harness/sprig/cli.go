@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -133,6 +134,22 @@ func (c *CLI) isDefaultModelFunc() bool {
 	return reflect.ValueOf(c.NewModel).Pointer() == reflect.ValueOf(DefaultNewModel).Pointer()
 }
 
+// multiStringFlag collects repeatable flag values (also splitting commas).
+type multiStringFlag struct {
+	values []string
+}
+
+func (m *multiStringFlag) String() string { return strings.Join(m.values, ",") }
+func (m *multiStringFlag) Set(v string) error {
+	for _, part := range strings.Split(v, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			m.values = append(m.values, part)
+		}
+	}
+	return nil
+}
+
 // wardenFlag parses --warden, --warden=enforce|audit|off, --warden=true|false.
 type wardenFlag struct {
 	mode     string // enforce | audit | off
@@ -252,8 +269,10 @@ Sessions & Memory:
 
 Warden, MCP & Limits:
   --warden-cmd CMD       Override warden command (default: daisugi warden check)
-  --mcp-config JSON      Stdio MCP server config file or inline JSON
+  --mcp-config JSON      MCP server config file or inline JSON (stdio or Streamable HTTP)
   --mcp-lean             Strip verbose MCP tool descriptions (env: SPRIG_MCP_LEAN)
+  --skills-dir DIR       Skill directory to scan for SKILL.md frontmatter (repeatable)
+  --no-agents-md         Disable automatic hierarchical AGENTS.md loading
   --max-tokens N         Token budget across the run (-1 = unlimited)
   --context-ceiling N    Hard single-turn context ceiling (env: SPRIG_CONTEXT_CEILING)
   --step-timeout SEC     Kill a bash tool call past N seconds (env: SPRIG_STEP_TIMEOUT_S)
@@ -411,6 +430,9 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	treeCmd := fs.String("tree-cmd", "", "spawn tool command")
 	spawnKeysFd := fs.Int("spawn-keys-fd", -1, "profile keys fd for spawn")
 	mcpConfig := fs.String("mcp-config", "", "MCP servers JSON or path")
+	skillsDirs := &multiStringFlag{}
+	fs.Var(skillsDirs, "skills-dir", "skill directory to scan for SKILL.md frontmatter (repeatable)")
+	noAgentsMD := fs.Bool("no-agents-md", false, "disable automatic hierarchical AGENTS.md loading")
 	stepTimeout := fs.Int("step-timeout", stepCapFromEnv(), "bash call timeout in seconds")
 	scrubEnv := fs.String("scrub-env", "", "extra env vars to scrub")
 	pandoFlag := fs.String("pando", "", "memory mode: off, read, write, or STORE:read|write")
@@ -568,6 +590,11 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		if mcpSpecs, mcpJSON, err = ParseMCPConfig(*mcpConfig); err != nil {
 			fmt.Fprintln(stderr, "sprig:", err)
 			return 2
+		}
+		for _, spec := range mcpSpecs {
+			if len(spec.HeaderEnvVars) > 0 {
+				AddScrubEnv(spec.HeaderEnvVars)
+			}
 		}
 	}
 	if slices.Contains(wall, "spawn") {
@@ -839,6 +866,46 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		}
 	}
 
+	// Assemble hierarchical AGENTS.md and lazy SKILL.md frontmatter catalog into
+	// the static prefix before model construction (100% KV prefix-cache stable).
+	cwd, _ := os.Getwd()
+	home, _ := os.UserHomeDir()
+	isFreeHand := prof != nil && prof.FreeHand
+	agentsMDBlock := ""
+	if !*noAgentsMD && *systemFile == "" && !isFreeHand {
+		agentsFiles := LoadAgentsMD(AgentsMDOptions{Cwd: cwd, Home: home, Getenv: os.Getenv})
+		agentsMDBlock = FormatAgentsMD(agentsFiles)
+	}
+	var skillCatalog *SkillCatalog
+	skillCatalogBlock := ""
+	if *systemFile == "" && !noTools && (!isFreeHand || len(skillsDirs.values) > 0) {
+		dirs := DefaultSkillDirs(cwd, skillsDirs.values, os.Getenv, home)
+		if cat, serr := ScanSkillDirs(dirs); serr == nil && cat != nil && len(cat.Entries) > 0 {
+			skillCatalog = cat
+			skillCatalogBlock = cat.CatalogBlock()
+		}
+	}
+	if agentsMDBlock != "" || skillCatalogBlock != "" {
+		base := system
+		if !systemSet {
+			base = systemFor(wall, noTools, "", false)
+			if usesTextTools(w) && !noTools {
+				base = strings.SplitN(formatPromptFor(nil, wall), "\n", 2)[0]
+			}
+		}
+		var parts []string
+		if strings.TrimSpace(base) != "" {
+			parts = append(parts, base)
+		}
+		if agentsMDBlock != "" {
+			parts = append(parts, agentsMDBlock)
+		}
+		if skillCatalogBlock != "" {
+			parts = append(parts, skillCatalogBlock)
+		}
+		system, systemSet = strings.Join(parts, "\n\n"), true
+	}
+
 	newModel := c.NewModel
 	if newModel == nil {
 		newModel = func(ModelOptions) (Model, error) {
@@ -885,6 +952,12 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	}
 	if !usesTextTools(w) {
 		opts.Extra = append(opts.Extra, memDefs...)
+	}
+	if skillCatalog != nil && len(skillCatalog.Entries) > 0 {
+		opts.Extra = append(opts.Extra, ReadSkillToolDef())
+	}
+	if len(opts.Extra) > 1 {
+		sort.SliceStable(opts.Extra, func(i, j int) bool { return opts.Extra[i].Name < opts.Extra[j].Name })
 	}
 	model, err := newModel(opts)
 	if err != nil {
@@ -999,6 +1072,9 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	}
 	for name, t := range memTools {
 		toolMap[name] = t
+	}
+	if skillCatalog != nil && len(skillCatalog.Entries) > 0 {
+		toolMap[ReadSkillToolName] = ReadSkillTool{Catalog: skillCatalog}
 	}
 	exec := NewExecutor(toolMap, warden)
 	exec.SessionObserver = obs

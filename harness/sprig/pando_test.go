@@ -329,7 +329,7 @@ d = ` + "`" + dir + "`" + `
 func TestNoStoreLogsNowhereAndSaysSoOnce(t *testing.T) {
 	data := memoryHome(t)
 	srv := newFakeServer(t, haikuAnswer)
-	code, _, errs := runSprig(t, "--wire", "anthropic", "--base-url", srv.srv.URL, "--tools", "read", "--warden=false", "x")
+	code, _, errs := runSprig(t, "--wire", "anthropic", "--base-url", srv.srv.URL, "--tools", "read", "--warden=false", "--no-agents-md", "x")
 	if code != 0 {
 		t.Fatalf("%d %q", code, errs)
 	}

@@ -41,6 +41,18 @@ func SetScrubEnv(names []string) {
 	}
 }
 
+// AddScrubEnv appends additional variable names (such as env vars referenced
+// in MCP HTTP Authorization headers) to the child-process scrub list.
+func AddScrubEnv(names []string) {
+	scrubMu.Lock()
+	defer scrubMu.Unlock()
+	for _, n := range names {
+		if n != "" {
+			scrubExtra = append(scrubExtra, n)
+		}
+	}
+}
+
 // isSecretEnvName matches ambient credential environment variables that must
 // never leak into child processes (matching and extending agentprof.IsKeyName).
 func isSecretEnvName(name string) bool {
