@@ -239,7 +239,7 @@ def test_tts_stream_endpoint_and_unload(tmp_path: Path) -> None:
         state_dir=tmp_path / "state",
         home_dir=tmp_path,
         enable_local_tts=True,
-        dry_run=True,
+        dry_run=False,  # demo mode answers no voice route; the engines are stubs
         api_token="test-token-123",
         silent=True,
     )
@@ -391,7 +391,7 @@ def test_daemon_transcribe_accepts_json_audio_b64_chunked_and_raw_binary(tmp_pat
         home_dir=tmp_path,
         voice_url=f"http://127.0.0.1:{parakeet_port}",
         enable_local_tts=False,
-        dry_run=True,
+        dry_run=False,  # demo mode answers no voice route; the engines are stubs
         api_token="voice-e2e-token",
         silent=True,
     )
