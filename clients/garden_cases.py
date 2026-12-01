@@ -56,6 +56,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import sysbin  # noqa: E402 - beside this file
 from fake_proxy import FakeProxy  # noqa: E402 - sibling module, run as a script
 from pathway_cases import (  # noqa: E402
     FIXTURE_DIR as PATHWAY_FIXTURES,
@@ -647,7 +648,7 @@ def claude_key(argv: list[str], stdin: str) -> str:
 def base_env(home: Path, work: Path) -> dict[str, str]:
     return {
         "HOME": str(home),
-        "PATH": f"{work / 'bin'}:/usr/bin:/bin",
+        "PATH": f"{work / 'bin'}:{sysbin.system_path()}",
         "PYTHONPATH": str(REPO / "src"),
         "CUDA_VISIBLE_DEVICES": "",
         "LANG": "C.UTF-8",
@@ -729,7 +730,7 @@ def run_case(
             ports["{DEAD}"] = str(free_port())
 
         def subst(v: str) -> str:
-            v = v.replace("{HOME}", h)
+            v = sysbin.fill(v.replace("{HOME}", h))
             for k, p in ports.items():
                 v = v.replace(k, p)
             return v

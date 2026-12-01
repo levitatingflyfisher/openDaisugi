@@ -169,7 +169,8 @@ _TEND_TIMER = (
 )
 _TEND_SERVICE = (
     "# Managed by daisugi install.\n[Unit]\nDescription=openDaisugi auto-tend\n\n[Service]\n"
-    "Type=oneshot\nExecStart={DAISUGI} hook auto-tend --data-dir {HOME}/.opendaisugi\n"
+    "Type=oneshot\nEnvironmentFile=-%h/.config/opendaisugi/env\n"
+    "ExecStart={DAISUGI} hook auto-tend --data-dir {HOME}/.opendaisugi\n"
     "Nice=19\nIOSchedulingClass=idle\n"
 )
 
@@ -213,7 +214,8 @@ def with_auto_tend(case: dict[str, Any], expect: dict[str, Any]) -> dict[str, An
     tree = dict(tree)
     if ".opendaisugi" not in tree:
         tree[".opendaisugi"] = {"dir": True, "mode": 0o700}
-    tree[".opendaisugi/config.yaml"] = {"mode": (cfg or {}).get("mode", 0o644), "text": text}
+    # save_config makes the file 0600 in both twins, whatever it was.
+    tree[".opendaisugi/config.yaml"] = {"mode": 0o600, "text": text}
     lines = [
         "Auto-tend is on. Each night captures become traces. Tend waits until a local model is "
         "set up (`daisugi tiers setup`): no local model is set up yet."

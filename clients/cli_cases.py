@@ -58,6 +58,8 @@ from fixture_paths import fixed_root  # noqa: E402 - sibling module, run as a sc
 # starts reads as +0, so a loaded box cannot move a minute bucket.
 garden_cases.NOW_SNAP_S = 90.0
 
+import sysbin  # noqa: E402 - beside this file
+
 REPO = Path(__file__).resolve().parent.parent
 FIXTURE_DIR = REPO / "clients" / "fixtures" / "cli"
 SCRATCH = Path(
@@ -579,7 +581,7 @@ def prepare(
     h = str(home)
     env = {
         "HOME": h,
-        "PATH": f"{bindir}:{exe_dir}:/usr/bin:/bin",
+        "PATH": f"{bindir}:{exe_dir}:{sysbin.system_path()}",
         "PYTHONPATH": str(REPO / "src"),
         "CUDA_VISIBLE_DEVICES": "",
         "LANG": "C.UTF-8",
@@ -4512,7 +4514,7 @@ def _run_once(
         env["ANTHROPIC_API_BASE"] = f"http://127.0.0.1:{srv.port}"
         env.update(
             {
-                k: v.replace("{HOME}", h).replace("{PORT}", str(srv.port))
+                k: sysbin.fill(v.replace("{HOME}", h).replace("{PORT}", str(srv.port)))
                 for k, v in (case.get("env") or {}).items()
             }
         )
@@ -4665,7 +4667,7 @@ def fake_bin(name: str, script: str) -> dict[str, Any]:
 
 
 GPU = fake_bin("nvidia-smi", 'echo "6144, Fake GPU 6GB"\n')
-FAKE_PATH = {"PATH": "{HOME}/../bin:{HOME}/.fakebin:/usr/bin:/bin"}
+FAKE_PATH = {"PATH": "{HOME}/../bin:{HOME}/.fakebin:{SYS}"}
 
 
 def _status_go_expect(case: dict[str, Any]) -> dict[str, Any] | None:
