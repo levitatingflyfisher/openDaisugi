@@ -11,8 +11,11 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parent.parent
 HOOK = REPO / "scripts" / "pre-push-guard.sh"
+SCRUB = REPO / "scripts" / "scrub_public_check.py"
 ZERO = "0" * 40
 SHA = "1" * 40
 
@@ -65,32 +68,37 @@ def test_one_refused_ref_stops_the_whole_push():
     assert r.returncode == 1
 
 
-def test_the_steward_line_pushes_master_and_tags():
-    lines = [
-        f"refs/heads/master {SHA} refs/heads/master {ZERO}",
-        f"refs/tags/v1.0.0 {SHA} refs/tags/v1.0.0 {ZERO}",
-    ]
-    assert _hook(lines, OPENDAISUGI_STEWARD_PUSH="1").returncode == 0
-    # Only the exact value counts.
+def test_only_the_exact_steward_value_counts():
+    lines = [f"refs/heads/master {SHA} refs/heads/master {ZERO}"]
     for value in ("", "0", "yes", "true"):
-        assert _hook(lines, OPENDAISUGI_STEWARD_PUSH=value).returncode == 1, value
+        r = _hook(lines, OPENDAISUGI_STEWARD_PUSH=value)
+        assert r.returncode == 1 and "pushed by the steward" in r.stderr, value
 
 
-def test_a_real_push_is_stopped(tmp_path):
+def test_the_steward_may_delete_a_tag_with_nothing_to_check():
+    r = _hook([f"(delete) {ZERO} refs/tags/v1.0.0 {SHA}"], OPENDAISUGI_STEWARD_PUSH="1")
+    assert r.returncode == 0, r.stderr
+
+
+@pytest.fixture
+def scratch(tmp_path):
+    """A clone that holds the leak check, its bare remote, and a terms file."""
     env = {
         "PATH": os.environ["PATH"],
-        "HOME": str(tmp_path),
+        "HOME": str(tmp_path / "home"),
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_AUTHOR_NAME": "t",
         "GIT_AUTHOR_EMAIL": "t@example.invalid",
         "GIT_COMMITTER_NAME": "t",
         "GIT_COMMITTER_EMAIL": "t@example.invalid",
     }
+    terms = tmp_path / "terms.txt"
+    terms.write_text("[word]\nzorblequist\n")
 
-    def git(*args: str, cwd: Path, extra: dict[str, str] | None = None):
+    def git(*args: str, extra: dict[str, str] | None = None, cwd: Path | None = None):
         return subprocess.run(  # noqa: S603 - git on scratch repositories
             ["git", *args],
-            cwd=cwd,
+            cwd=cwd or work,
             env={**env, **(extra or {})},
             capture_output=True,
             text=True,
@@ -100,18 +108,58 @@ def test_a_real_push_is_stopped(tmp_path):
     remote, work = tmp_path / "remote.git", tmp_path / "work"
     git("init", "-q", "--bare", str(remote), cwd=tmp_path)
     git("init", "-q", "-b", "master", str(work), cwd=tmp_path)
+    (work / "scripts").mkdir()
+    (work / "scripts" / "scrub_public_check.py").write_text(SCRUB.read_text())
     (work / "a").write_text("a\n")
-    git("add", "a", cwd=work)
-    git("commit", "-q", "-m", "a", cwd=work)
+    git("add", "-A")
+    git("commit", "-q", "-m", "a")
     hooks = work / ".git" / "hooks"
     hooks.mkdir(exist_ok=True)
     (hooks / "pre-push").symlink_to(HOOK)
+    steward = {"OPENDAISUGI_STEWARD_PUSH": "1", "OPENDAISUGI_FIREWALL_TERMS": str(terms)}
+    return git, remote, work, steward
 
-    r = git("push", "-q", str(remote), "master", cwd=work)
+
+def _on_remote(git, remote, ref="master"):
+    return git("rev-parse", "--verify", "-q", ref, cwd=remote).returncode == 0
+
+
+def test_a_real_push_is_stopped(scratch):
+    git, remote, _, steward = scratch
+    r = git("push", "-q", str(remote), "master")
     assert r.returncode != 0 and "pushed by the steward" in r.stderr
-    assert git("rev-parse", "--verify", "-q", "master", cwd=remote).returncode != 0
+    assert not _on_remote(git, remote)
 
-    assert git("push", "-q", str(remote), "master:fix", cwd=work).returncode == 0
-    r = git("push", "-q", str(remote), "master", cwd=work, extra={"OPENDAISUGI_STEWARD_PUSH": "1"})
+    assert git("push", "-q", str(remote), "master:fix").returncode == 0
+    r = git("push", "-q", str(remote), "master", extra=steward)
     assert r.returncode == 0, r.stderr
-    assert git("rev-parse", "--verify", "-q", "master", cwd=remote).returncode == 0
+    assert _on_remote(git, remote)
+
+
+def test_the_steward_push_stops_on_a_leak(scratch):
+    git, remote, work, steward = scratch
+    (work / "a").write_text("by Zorblequist\n")
+    git("commit", "-q", "-am", "leak")
+    r = git("push", "-q", str(remote), "master", extra=steward)
+    assert r.returncode != 0 and "leak check did not pass" in r.stderr
+    assert not _on_remote(git, remote)
+
+
+def test_the_steward_push_stops_with_no_terms(scratch):
+    git, remote, work, steward = scratch
+    no_terms = {**steward, "OPENDAISUGI_FIREWALL_TERMS": str(work / "missing.txt")}
+    r = git("push", "-q", str(remote), "master", extra=no_terms)
+    assert r.returncode != 0 and "nothing was checked" in r.stderr
+    assert not _on_remote(git, remote)
+
+
+def test_the_steward_push_checks_the_commit_it_pushes(scratch):
+    git, remote, work, steward = scratch
+    (work / "a").write_text("b\n")
+    git("commit", "-q", "-am", "b")
+    r = git("push", "-q", str(remote), "HEAD~1:refs/heads/master", extra=steward)
+    assert r.returncode != 0 and "check out the commit you push" in r.stderr
+    (work / "a").write_text("changed\n")
+    r = git("push", "-q", str(remote), "master", extra=steward)
+    assert r.returncode != 0 and "a tracked file has changes" in r.stderr
+    assert not _on_remote(git, remote)
