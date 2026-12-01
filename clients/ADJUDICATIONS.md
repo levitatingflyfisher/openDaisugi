@@ -16387,12 +16387,19 @@ decision, a call that is not already denied is checked again with
 first decision, and its reason starts `persona envelope: `. A file at PATH
 that is missing, not a regular file (a symlink or a folder), over 1 MiB,
 not JSON or not an envelope denies every call, with fixed words, so the
-twins agree. In audit mode the call is allowed and the deny is recorded.
-The mode stays the warden's. No private-file check applies to PATH:
-changing the file can only deny more. sprig passes `--narrow` for
-`--persona` with an envelope, and `--warden-narrow` for a child, which
-`tree run --narrow` hands down at every depth. A narrowed run refuses
-`--warden=off`. The 21 cases tagged `narrow` in `warden_cases.py` hold the
+twins agree. A persona deny is hard in every mode, as a standing rule
+is: `sprig --persona` runs under the installed mode, audit by default,
+and a persona that only logged would narrow nothing. The decision keeps
+the warden's mode, so the logs say which mode ran. No private-file check
+applies to PATH, since changing the file can only deny more, but the
+folder that holds it is protected as the warden's own state is, wherever
+it lives: a run cannot write, move or delete the envelope that narrows
+it. A disarmed warden skips the narrowing with everything else; disarm is
+the operator's kill switch, and the security review accepted this.
+sprig passes `--narrow` for `--persona` with an envelope, and
+`--warden-narrow` for a child, which `tree run --narrow` hands down at
+every depth. A narrowed run refuses
+`--warden=off`. The cases tagged `narrow` in `warden_cases.py` hold the
 verdicts. Rust is frozen and has no `--narrow` flag, so a Rust compare
 fails those cases on usage. The debt is open until the Rust port is built
 and compared again.

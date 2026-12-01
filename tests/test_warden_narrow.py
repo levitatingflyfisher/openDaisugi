@@ -121,10 +121,20 @@ def test_a_symlinked_file_denies(root, tmp_path):
     assert out.exit_code == 2 and "not a regular file" in out.stderr
 
 
-def test_audit_mode_allows_and_records_the_persona_deny(root, tmp_path):
+def test_audit_mode_still_denies_what_the_persona_denies(root, tmp_path):
+    """A persona deny is hard in every mode: sprig --persona runs under the
+    installed mode, audit by default, and a persona that only logged would
+    narrow nothing. The deny is logged with the persona prefix."""
     n = _write(tmp_path / "p.json", _env(file_read=[f"{tmp_path}/ws/docs/**"]))
-    assert _check(root, _read(f"{tmp_path}/ws/src/a.py"), n, mode="audit").exit_code == 0
+    out = _check(root, _read(f"{tmp_path}/ws/src/a.py"), n, mode="audit")
+    assert out.exit_code == 2
+    assert NARROW_PREFIX in out.stderr
     assert any(NARROW_PREFIX in p.read_text() for p in root.rglob("*.jsonl"))
+    # A bad persona file is as hard: audit does not open it up.
+    bad = _write(tmp_path / "bad.json", {"mode": "enforce"})
+    assert _check(root, _read(f"{tmp_path}/ws/docs/a.md"), bad, mode="audit").exit_code == 2
+    # What both envelopes allow still runs in audit.
+    assert _check(root, _read(f"{tmp_path}/ws/docs/a.md"), n, mode="audit").exit_code == 0
 
 
 def test_no_session_envelope_still_denies_with_a_persona(tmp_path):
@@ -134,3 +144,57 @@ def test_no_session_envelope_still_denies_with_a_persona(tmp_path):
     out = _check(empty, _read(f"{tmp_path}/ws/a"), n)
     assert out.exit_code == 2
     assert "no envelope registered" in out.stderr
+
+
+def test_the_run_cannot_rewrite_move_or_delete_its_persona_envelope(tmp_path):
+    """The persona folder is protected as the warden's own state is, wherever
+    it lives: a run whose own envelope allows writes there still cannot
+    change the file that narrows it (the security review's low 2)."""
+    r = tmp_path / "warden"
+    register_envelope(
+        _env(
+            file_read=["/**"],
+            file_write=["/**"],
+            shell=True,
+            shell_allowlist=["rm", "mv", "cp", "tee", "ls"],
+        ),
+        root=r,
+    )
+    pdir = tmp_path / "people" / "clerk"
+    pdir.mkdir(parents=True)
+    n = _write(
+        pdir / "warden-envelope.json",
+        _env(
+            file_read=["/**"],
+            file_write=["/**"],
+            shell=True,
+            shell_allowlist=["rm", "mv", "cp", "tee", "ls"],
+        ),
+    )
+    f = str(n)
+    for payload in (
+        {"tool_name": "Write", "tool_input": {"file_path": f, "content": "{}"}},
+        {"tool_name": "Edit", "tool_input": {"file_path": f, "old_string": "a", "new_string": "b"}},
+        {"tool_name": "Bash", "tool_input": {"command": f"rm {f}"}},
+        {"tool_name": "Bash", "tool_input": {"command": f"mv {pdir} {pdir}.old"}},
+        {"tool_name": "Bash", "tool_input": {"command": f"cp /etc/hostname {f}"}},
+    ):
+        payload.update(session_id="s1", cwd=str(tmp_path))
+        out = _check(r, payload, n)
+        assert out.exit_code == 2, payload
+        assert "the persona's warden envelope is under" in out.stderr, out.stderr
+    # Writes elsewhere still run, and with no --narrow the folder is open.
+    other = {
+        "tool_name": "Write",
+        "tool_input": {"file_path": f"{tmp_path}/ws/a", "content": "x"},
+        "session_id": "s1",
+        "cwd": str(tmp_path),
+    }
+    assert _check(r, other, n).exit_code == 0
+    mine = {
+        "tool_name": "Write",
+        "tool_input": {"file_path": f, "content": "{}"},
+        "session_id": "s1",
+        "cwd": str(tmp_path),
+    }
+    assert _check(r, mine, None).exit_code == 0

@@ -7216,11 +7216,57 @@ def narrow_cases(add: Any) -> None:
         envelopes=pinned,
         pin="s9",
     )
+    # A persona deny is hard in every mode: audit does not open it up.
     case(
-        "audit mode records the persona deny",
+        "audit mode still denies outside the persona",
         payload("Read", {"file_path": "/work/src/a.py"}),
         docs,
         mode="audit",
+    )
+    case(
+        "audit mode allows inside both",
+        payload("Read", {"file_path": "/work/docs/a.md"}),
+        docs,
+        mode="audit",
+    )
+    case(
+        "audit mode still denies on a bad persona file",
+        payload("Read", {"file_path": "/work/docs/a.md"}),
+        old,
+        mode="audit",
+    )
+    case(
+        "audit mode still denies a persona without shell",
+        bash("ls"),
+        persona(shell=False),
+        mode="audit",
+    )
+    # The persona folder is protected as the warden's state is: a run whose
+    # envelopes both allow writes there still cannot change its persona.
+    open_perms = {
+        "file_read": ["/**"],
+        "file_write": ["/**"],
+        "shell_allowlist": ALLOW + ["rm", "mv", "cp", "tee"],
+    }
+    opened = {"default": envelope("env_open", **open_perms)}
+    pfile = "{ROOT}/" + NARROW_PATH
+    for label, stdin in (
+        ("write the persona envelope", payload("Write", {"file_path": pfile, "content": "{}"})),
+        (
+            "edit the persona envelope",
+            payload("Edit", {"file_path": pfile, "old_string": "a", "new_string": "b"}),
+        ),
+        ("rm the persona envelope", bash(f"rm {pfile}")),
+        ("mv the persona folder", bash("mv {ROOT}/persona {ROOT}/persona.old")),
+        ("cp over the persona envelope", bash(f"cp /work/a {pfile}")),
+        ("tee into the persona envelope", bash(f"echo x | tee {pfile}")),
+    ):
+        case(f"guard: {label}", stdin, persona(**open_perms), envelopes=opened)
+    case(
+        "guard: a write beside the persona folder runs",
+        payload("Write", {"file_path": "{ROOT}/other/a", "content": "x"}),
+        persona(**open_perms),
+        envelopes=opened,
     )
     case(
         "standing rule still denies first",

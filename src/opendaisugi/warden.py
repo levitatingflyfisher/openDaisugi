@@ -2575,6 +2575,11 @@ def warden_and_contract(
     """
     t0 = time.monotonic()
     _CALL.policy = None
+    from opendaisugi.warden_state_rule import NARROW_DIR
+
+    token = NARROW_DIR.set(
+        None if narrow is None else os.path.normpath(os.path.expanduser(str(narrow.parent)))
+    )
     try:
         return _warden_and_contract(
             raw,
@@ -2593,6 +2598,7 @@ def warden_and_contract(
         )
     finally:
         _CALL.policy = None
+        NARROW_DIR.reset(token)
 
 
 NARROW_PREFIX = "persona envelope: "
@@ -2637,14 +2643,21 @@ def _narrowed(
 ) -> WardenDecision:
     """The decision once the --narrow envelope has had its say. It runs only on
     a call the first decision let through; a deny of its own replaces that
-    decision, named as the persona's. An operator's edit is what is checked."""
+    decision, named as the persona's. An operator's edit is what is checked.
+
+    A persona deny is hard in every mode, as a standing rule is: audit mode
+    records what the run's own envelope would deny, but a persona that only
+    logged would narrow nothing, and its SOUL.md promise would be false. The
+    decision keeps the warden's mode, so the logs say which mode ran."""
     from dataclasses import replace
 
     env, refusal = load_narrow(narrow)
     if env is None:
-        return _deny(mode, f"{NARROW_PREFIX}{refusal}", t0=t0)
+        return replace(_deny(mode, f"{NARROW_PREFIX}{refusal}", t0=t0), allow=False)
     if not isinstance(payload, dict):
-        return _deny(mode, f"{NARROW_PREFIX}hook payload is not a JSON object", t0=t0)
+        return replace(
+            _deny(mode, f"{NARROW_PREFIX}hook payload is not a JSON object", t0=t0), allow=False
+        )
     checked = payload
     if decision.updated_input is not None:
         checked = {**payload, "tool_input": decision.updated_input}
@@ -2653,7 +2666,7 @@ def _narrowed(
     )
     if not second.would_deny:
         return decision
-    return replace(second, reason=f"{NARROW_PREFIX}{second.reason}")
+    return replace(second, allow=False, reason=f"{NARROW_PREFIX}{second.reason}")
 
 
 def _warden_and_contract(

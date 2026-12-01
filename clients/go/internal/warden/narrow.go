@@ -45,14 +45,16 @@ func loadNarrow(path string) (env *envelope, why string) {
 // narrowed is warden._narrowed: the decision once the --narrow envelope has
 // had its say. It runs only on a call the first decision let through; a
 // deny of its own replaces that decision, named as the persona's. An
-// operator's edit is what is checked.
+// operator's edit is what is checked. A persona deny is hard in every mode,
+// as a standing rule is: a persona that only logged under audit would
+// narrow nothing.
 func (r *runner) narrowed(p *pyjson.Object, isObj bool, d *decision, cwd string) *decision {
 	env, why := loadNarrow(*r.narrow)
 	if env == nil {
-		return r.deny(narrowPrefix + why)
+		return hard(r.deny(narrowPrefix + why))
 	}
 	if !isObj {
-		return r.deny(narrowPrefix + "hook payload is not a JSON object")
+		return hard(r.deny(narrowPrefix + "hook payload is not a JSON object"))
 	}
 	checked := p
 	if d.UpdatedInput != nil {
@@ -68,5 +70,12 @@ func (r *runner) narrowed(p *pyjson.Object, isObj bool, d *decision, cwd string)
 	}
 	out := *second
 	out.Reason = narrowPrefix + second.Reason
+	out.Allow = false
 	return &out
+}
+
+// hard is d denied in every mode.
+func hard(d *decision) *decision {
+	d.Allow = false
+	return d
 }
