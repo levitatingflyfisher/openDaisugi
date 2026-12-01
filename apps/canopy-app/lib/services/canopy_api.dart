@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models/canopy_models.dart';
+import 'plain_http.dart';
 
 class CanopyApiException implements Exception {
   const CanopyApiException(this.message, {this.code, this.wardenVerdict});
@@ -13,6 +14,15 @@ class CanopyApiException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// Nothing was sent: the host is outside the private network, and the person
+/// hasn't agreed to reach it over plain http.
+class PlainHttpNeedsConsent extends CanopyApiException {
+  const PlainHttpNeedsConsent(this.hostAndPort)
+      : super('Your token and chat would travel unencrypted to $hostAndPort.');
+
+  final String hostAndPort;
 }
 
 abstract class CanopyBackend {
@@ -85,9 +95,7 @@ abstract class CanopyBackend {
 /// Pure dart:io HTTP + WebSocket client implementing the frozen openDaisugi v1 contract.
 class HttpCanopyClient implements CanopyBackend {
   HttpCanopyClient(this.config, {HttpClient? httpClient})
-      : _http = httpClient ?? HttpClient() {
-    _http.connectionTimeout = const Duration(seconds: 6);
-  }
+      : _http = httpClient ?? daemonHttpClient(config);
 
   final ConnectionConfig config;
   final HttpClient _http;
@@ -339,6 +347,7 @@ class HttpCanopyClient implements CanopyBackend {
           headers: config.token.trim().isNotEmpty
               ? {'Authorization': 'Bearer ${config.token.trim()}'}
               : null,
+          customClient: _http,
         ).timeout(const Duration(seconds: 6));
         _ws = ws;
         ws.add(jsonEncode({

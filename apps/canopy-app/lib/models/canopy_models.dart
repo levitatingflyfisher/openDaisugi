@@ -709,6 +709,7 @@ class ConnectionConfig {
     this.thinkingLevel = 'high',
     this.activeRoom = '#main',
     this.activeRepo = 'openDaisugi',
+    this.plainHttpAllowed = const {},
   });
 
   final String host;
@@ -721,13 +722,19 @@ class ConnectionConfig {
   final String activeRoom;
   final String activeRepo;
 
-  String get scheme => useHttps ? 'https' : 'http';
-  String get wsScheme => useHttps ? 'wss' : 'ws';
+  /// The `host:port` pairs outside the private network that the person agreed
+  /// to reach over plain http.
+  final Set<String> plainHttpAllowed;
+
+  /// The switch, or an `https://` typed in front of the host.
+  bool get usesHttps =>
+      useHttps || host.trim().toLowerCase().startsWith('https://');
+
+  String get scheme => usesHttps ? 'https' : 'http';
+  String get wsScheme => usesHttps ? 'wss' : 'ws';
 
   String get cleanHost {
-    var h = host.trim();
-    if (h.startsWith('http://')) h = h.substring(7);
-    if (h.startsWith('https://')) h = h.substring(8);
+    var h = host.trim().replaceFirst(RegExp('^https?://', caseSensitive: false), '');
     if (h.endsWith('/')) h = h.substring(0, h.length - 1);
     return h.isEmpty ? '127.0.0.1' : h;
   }
@@ -743,6 +750,15 @@ class ConnectionConfig {
     if (h.contains(':')) return '$wsScheme://$h/ws/v1/events';
     return '$wsScheme://$h:$port/ws/v1/events';
   }
+
+  /// The host and port the app really connects to.
+  String get hostAndPort {
+    final uri = Uri.parse(baseUrl);
+    final h = uri.host.contains(':') ? '[${uri.host}]' : uri.host;
+    return '$h:${uri.port}';
+  }
+
+  bool get allowsPlainHttp => plainHttpAllowed.contains(hostAndPort);
 
   String get floorCanvasUrl => '$baseUrl/';
 
@@ -769,6 +785,7 @@ class ConnectionConfig {
     String? thinkingLevel,
     String? activeRoom,
     String? activeRepo,
+    Set<String>? plainHttpAllowed,
   }) {
     return ConnectionConfig(
       host: host ?? this.host,
@@ -780,6 +797,7 @@ class ConnectionConfig {
       thinkingLevel: thinkingLevel ?? this.thinkingLevel,
       activeRoom: activeRoom ?? this.activeRoom,
       activeRepo: activeRepo ?? this.activeRepo,
+      plainHttpAllowed: plainHttpAllowed ?? this.plainHttpAllowed,
     );
   }
 
@@ -793,6 +811,8 @@ class ConnectionConfig {
         'thinkingLevel': thinkingLevel,
         'activeRoom': activeRoom,
         'activeRepo': activeRepo,
+        // One string, because Android's settings store keeps no lists here.
+        'plainHttpAllowed': plainHttpAllowed.join(' '),
       };
 
   factory ConnectionConfig.fromMap(Map<String, dynamic> map) {
@@ -809,6 +829,11 @@ class ConnectionConfig {
       thinkingLevel: (map['thinkingLevel'] ?? 'high').toString(),
       activeRoom: (map['activeRoom'] ?? '#main').toString(),
       activeRepo: (map['activeRepo'] ?? 'openDaisugi').toString(),
+      plainHttpAllowed: (map['plainHttpAllowed'] ?? '')
+          .toString()
+          .split(' ')
+          .where((e) => e.isNotEmpty)
+          .toSet(),
     );
   }
 }

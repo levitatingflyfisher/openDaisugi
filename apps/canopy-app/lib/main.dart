@@ -116,12 +116,15 @@ class CanopyHomeShell extends StatelessWidget {
                 ),
               Expanded(
                 child: IndexedStack(
-                  index: tab,
+                  // The question takes the body until it is answered; the tabs
+                  // keep what was typed in them.
+                  index: controller.plainHttpQuestion != null ? 4 : tab,
                   children: [
                     InboxScreen(controller: controller),
                     ChatScreen(controller: controller),
                     FloorScreen(controller: controller),
                     ConnectScreen(controller: controller),
+                    _PlainHttpQuestion(controller: controller),
                   ],
                 ),
               ),
@@ -169,6 +172,46 @@ class CanopyHomeShell extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _PlainHttpQuestion extends StatelessWidget {
+  const _PlainHttpQuestion({required this.controller});
+
+  final CanopyController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final question = controller.plainHttpQuestion;
+    if (question == null) return const SizedBox.shrink();
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(
+          question.message,
+          key: const Key('plain-http-question'),
+          style: Theme.of(context).textTheme.bodyLarge,
+        ),
+        const SizedBox(height: 16),
+        OverflowBar(
+          alignment: MainAxisAlignment.end,
+          overflowAlignment: OverflowBarAlignment.end,
+          spacing: 8,
+          children: [
+            TextButton(
+              key: const Key('plain-http-cancel'),
+              onPressed: controller.cancelPlainHttp,
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              key: const Key('plain-http-connect'),
+              onPressed: controller.connectOverPlainHttp,
+              child: const Text('Connect anyway'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

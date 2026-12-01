@@ -182,7 +182,7 @@ Known gap, Go only (the floor is Go by owner ruling, 2026-11-06, ADR-0030): a lo
 | Feature | Status | Location | Evidence and notes |
 |---|---|---|---|
 | Canopy Stream + Spatial Floor v1 (`isometric-canopy`) | Built | `isometric-canopy/` | Unified `/api/v1/*` + `/ws/v1/events` daemon (`canopy_daemon.py`), 3-pane priority stream UI (`P0/P1/P2`, multimodal paste, TTS/mic, swarm tab), painterly 2.5D Kyoto-Workshop canvas, and zero-cost `--dry-run` sandbox mode. See [GRAND_UNIFICATION_V1.md](architecture/GRAND_UNIFICATION_V1.md) and [limitations.md](limitations.md). |
-| Canopy Mobile Companion (`apps/canopy-app`) | Built | `apps/canopy-app/` | Flutter Android APK with 48dp bottom navigation (`Inbox`, `Chat`, `Floor`, `Connect`), share-intent image paste, push-to-talk mic, Tailscale/LAN host pairing, and offline Sandbox Demo Mode, plus Linux desktop launcher (`packaging/install-canopy.sh`). |
+| Canopy Mobile Companion (`apps/canopy-app`) | Built | `apps/canopy-app/` | Flutter Android APK with 48dp bottom navigation (`Inbox`, `Chat`, `Floor`, `Connect`), share-intent image paste, push-to-talk mic, Tailscale/LAN host pairing over plain http (it asks before it uses plain http to any address outside localhost, the LAN and the tailnet), and offline Sandbox Demo Mode, plus Linux desktop launcher (`packaging/install-canopy.sh`). |
 | Native Swarm & Kaggle Skills (`skills/daisugi-*`) | Built | `skills/daisugi-swarm/`, `skills/daisugi-kaggle/` | Lazy-loaded `SKILL.md` skills for native Willow multi-agent swarms and frozen-holdout Kaggle competitions, paired with deterministic `hooks.json` (`pre_tool`/`post_tool`) ownership fences and holdout integrity verification scripts (`scripts/swarm_ctl.py`, `scripts/kaggle_hook.py`). |
 
 ## Other verifier clients

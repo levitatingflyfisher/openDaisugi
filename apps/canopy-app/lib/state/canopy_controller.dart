@@ -15,11 +15,13 @@ class CanopyController extends ChangeNotifier {
     required this.platform,
     CanopyBackend? backendOverride,
     ConnectionConfig? initialConfig,
+    this.daemonClient = HttpCanopyClient.new,
   })  : _backendOverride = backendOverride,
         _config = initialConfig ?? const ConnectionConfig();
 
   final CanopyPlatformBridge platform;
   final CanopyBackend? _backendOverride;
+  final CanopyBackend Function(ConnectionConfig config) daemonClient;
 
   late CanopyBackend _backend =
       _backendOverride ?? SandboxCanopyEngine();
@@ -28,6 +30,7 @@ class CanopyController extends ChangeNotifier {
   ConnectionHealth _health = ConnectionHealth.sandbox;
   String? _errorMessage;
   String? _statusNotice;
+  PlainHttpNeedsConsent? _plainHttpQuestion;
   bool _loading = false;
   bool _sendingChat = false;
   bool _listeningVoice = false;
@@ -50,6 +53,9 @@ class CanopyController extends ChangeNotifier {
   ConnectionHealth get health => _health;
   String? get errorMessage => _errorMessage;
   String? get statusNotice => _statusNotice;
+
+  /// Set while the app waits for an answer about plain http to a public host.
+  PlainHttpNeedsConsent? get plainHttpQuestion => _plainHttpQuestion;
   bool get loading => _loading;
   bool get sendingChat => _sendingChat;
   bool get listeningVoice => _listeningVoice;
@@ -111,7 +117,7 @@ class CanopyController extends ChangeNotifier {
       _backend = SandboxCanopyEngine();
       _health = ConnectionHealth.sandbox;
     } else {
-      _backend = HttpCanopyClient(_config);
+      _backend = daemonClient(_config);
       _health = ConnectionHealth.connecting;
     }
   }
@@ -144,6 +150,8 @@ class CanopyController extends ChangeNotifier {
   Future<void> refreshAll() async {
     _loading = true;
     _errorMessage = null;
+    _plainHttpQuestion = null;
+    final backend = _backend;
     if (!_config.sandboxDemoMode) {
       _health = ConnectionHealth.connecting;
     }
@@ -155,6 +163,7 @@ class CanopyController extends ChangeNotifier {
         _backend.fetchStream(limit: 80),
         _backend.fetchSwarm(room: '#swarm'),
       ]);
+      if (!identical(backend, _backend)) return;
       _state = results[0] as CanopyState;
       _items = results[1] as List<StreamItem>;
       _swarm = results[2] as SwarmSnapshot;
@@ -163,7 +172,13 @@ class CanopyController extends ChangeNotifier {
           : ConnectionHealth.connected;
       _subscribeEvents();
     } catch (e) {
-      _errorMessage = e.toString();
+      // An answer from a connection that has since been replaced.
+      if (!identical(backend, _backend)) return;
+      if (e is PlainHttpNeedsConsent) {
+        _plainHttpQuestion = e;
+      } else {
+        _errorMessage = e.toString();
+      }
       _health = ConnectionHealth.error;
     } finally {
       _loading = false;
@@ -472,6 +487,22 @@ class CanopyController extends ChangeNotifier {
     await platform.saveConfig(_config);
     _rebuildBackend();
     await refreshAll();
+  }
+
+  Future<void> connectOverPlainHttp() async {
+    final question = _plainHttpQuestion;
+    if (question == null) return;
+    await updateConnection(_config.copyWith(
+      plainHttpAllowed: {..._config.plainHttpAllowed, question.hostAndPort},
+    ));
+  }
+
+  void cancelPlainHttp() {
+    final question = _plainHttpQuestion;
+    if (question == null) return;
+    _plainHttpQuestion = null;
+    _errorMessage = 'Not connected to ${question.hostAndPort}.';
+    notifyListeners();
   }
 
   Future<void> enableSandboxDemoMode() async {
