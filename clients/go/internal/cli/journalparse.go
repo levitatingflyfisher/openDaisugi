@@ -130,12 +130,15 @@ func (e *Env) splitClaude(content string, cwd *string) (any, error) {
 	if err != nil {
 		return nil, nil
 	}
-	args := append([]string{"-p", "--model=haiku", "--no-session-persistence"}, llm.OneShotIsolationArgs...)
+	// The operator's flags come before the session and isolation flags, as
+	// the oracle's claude_code_llm builds it, so isolation has the last word.
+	args := []string{"-p", "--model=haiku"}
 	if raw := pystr.Strip(e.env["DAISUGI_CLAUDE_ARGS"]); raw != "" {
 		if extra, err := verify.ShlexSplit(raw); err == nil {
 			args = append(args, extra...)
 		}
 	}
+	args = append(append(args, "--no-session-persistence"), llm.OneShotIsolationArgs...)
 	if *cwd == "" {
 		d, err := llm.StableNeutralDir(e.env["TMPDIR"])
 		if err != nil {
