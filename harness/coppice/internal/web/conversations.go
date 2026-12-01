@@ -189,6 +189,11 @@ func extractRPCError(msg map[string]any) (string, string, bool) {
 
 func (s *Server) handleCreateConversation(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	// A conversation can be a shell with no warden: only the operator opens
+	// or drives one, never a pane or a lock-screen deny token.
+	if !s.operatorOnly(w, r) {
+		return
+	}
 	var req createConversationRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
@@ -286,6 +291,11 @@ func (s *Server) handleCreateConversation(w http.ResponseWriter, r *http.Request
 
 func (s *Server) handleConversationMessage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	// A conversation can be a shell with no warden: only the operator opens
+	// or drives one, never a pane or a lock-screen deny token.
+	if !s.operatorOnly(w, r) {
+		return
+	}
 	paneID := strings.TrimSpace(r.PathValue("id"))
 	if paneID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
