@@ -19,8 +19,7 @@ daisugi-daily-brief --date 2026-12-01
 # Live Gemini 4 Neon shot + local podcast synthesis
 GEMINI_API_KEY=... daisugi-daily-brief --backend gemini-api --podcast
 
-# Single-shot via installed agy CLI
-daisugi-daily-brief --backend agy --model gemini-4-neon
+# --backend agy is switched off for now: it stops and says why
 ```
 
 ## User Systemd Timer (06:30 Daily)

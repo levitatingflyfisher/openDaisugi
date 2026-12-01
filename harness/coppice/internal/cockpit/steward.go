@@ -17,7 +17,14 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"daisugi-verify/pando"
 )
+
+// agyHeld is pando.AgyHeld; a test of the turn itself clears it. The
+// cockpit's steward and the Willow responder answer with nobody at the
+// keyboard, and a synced room carries words from remote peers.
+var agyHeld = pando.AgyHeld
 
 const (
 	defaultStewardTimeout = 120 * time.Second
@@ -322,17 +329,8 @@ func (r *ExecStewardRunner) Run(ctx context.Context, req StewardRunRequest, onCh
 	case "local":
 		return r.runLocal(ctx, req.Context, req.Message, onChunk)
 	default: // "auto"
+		// agy is not tried: nothing may land on agy by default.
 		var errs []string
-		if _, err := exec.LookPath(r.AgyBin); err == nil {
-			res, err := r.runAgy(ctx, fullPrompt, onChunk)
-			if err == nil {
-				return res, nil
-			}
-			if ctx.Err() != nil {
-				return StewardRunResult{}, fmt.Errorf("agy: %w", ctx.Err())
-			}
-			errs = append(errs, "agy: "+err.Error())
-		}
 		if _, err := exec.LookPath(r.OpencodeBin); err == nil {
 			res, err := r.runOpencode(ctx, fullPrompt, onChunk)
 			if err == nil {
@@ -407,6 +405,9 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 func (c *cappedBuffer) String() string { return c.b.String() }
 
 func (r *ExecStewardRunner) runAgy(ctx context.Context, prompt string, onChunk func(delta string)) (StewardRunResult, error) {
+	if agyHeld {
+		return StewardRunResult{}, errors.New(pando.AgyHeldReason)
+	}
 	start := time.Now()
 	args := []string{
 		"--output-format", "json",

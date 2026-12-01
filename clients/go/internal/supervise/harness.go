@@ -12,7 +12,22 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"daisugi-verify/pando"
 )
+
+// agyHeld is pando.AgyHeld; a test of the turn itself clears it. No harness
+// run is watched by a person, so agy is off here under every name: "agy",
+// "auto", and a custom argv that starts it.
+var agyHeld = pando.AgyHeld
+
+// heldHarness says why a harness binary may not start, or "".
+func heldHarness(binary string) string {
+	if agyHeld && filepath.Base(binary) == "agy" {
+		return pando.AgyHeldReason
+	}
+	return ""
+}
 
 // WardenMode is the tri-state call-time warden policy for a harness turn.
 type WardenMode string
@@ -121,8 +136,8 @@ type HarnessAdapter interface {
 }
 
 // autoHarnessOrder is the probe precedence within each PATH directory when
-// harness is "auto".
-var autoHarnessOrder = []string{"agy", "claude", "codex", "pi", "omp", "opencode"}
+// harness is "auto". agy is not in it: nothing may land on agy by default.
+var autoHarnessOrder = []string{"claude", "codex", "pi", "omp", "opencode"}
 
 // SupportedHarnesses lists every valid harness configuration name.
 var SupportedHarnesses = []string{"auto", "agy", "claude", "codex", "pi", "omp", "opencode", "sprig", "custom"}
@@ -202,6 +217,9 @@ func LookupHarness(name string, customArgv []string, pathEnv string, lookPath fu
 			return nil, err
 		}
 		bin := customArgv[0]
+		if why := heldHarness(bin); why != "" {
+			return nil, errors.New(why)
+		}
 		if !strings.Contains(bin, "/") {
 			p, err := lookPath(bin)
 			if err != nil {
@@ -217,6 +235,9 @@ func LookupHarness(name string, customArgv []string, pathEnv string, lookPath fu
 	}
 	if !ValidHarnessName(name) {
 		return nil, fmt.Errorf("unknown harness %q; choose from %s", name, strings.Join(SupportedHarnesses, ", "))
+	}
+	if why := heldHarness(name); why != "" {
+		return nil, errors.New(why)
 	}
 	bin, err := lookPath(name)
 	if err != nil {
@@ -273,6 +294,9 @@ func combinedPrompt(system, prompt string) string {
 
 // runArgv executes binary with strict argv (no shell) and optional stdin.
 func runArgv(ctx context.Context, binary string, argv []string, stdin string, req HarnessRequest) (stdout, stderr string, exitCode int, timedOut bool, runErr error) {
+	if why := heldHarness(binary); why != "" {
+		return "", "", -1, false, errors.New(why)
+	}
 	timeout := time.Duration(req.TimeoutS) * time.Second
 	cctx := ctx
 	var cancel context.CancelFunc

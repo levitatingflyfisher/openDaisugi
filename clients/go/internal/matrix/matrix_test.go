@@ -764,55 +764,15 @@ func TestMatrixMultiWireRouterAndAllotment(t *testing.T) {
 	})
 }
 
-// writeMockAgyScript creates a deterministic offline agy CLI speaking
-// --input-format stream-json / --output-format stream-json.
-func writeMockAgyScript(t *testing.T, dir, readPath string) string {
+// writeMockAgyScript puts an agy on a folder that only leaves a mark, and
+// returns the mark's path.
+func writeMockAgyScript(t *testing.T, dir string) string {
 	t.Helper()
-	bin := filepath.Join(dir, "agy")
-	script := fmt.Sprintf(`#!/usr/bin/env python3
-import json, sys
-
-turn = 0
-for raw in sys.stdin:
-    raw = raw.strip()
-    if not raw:
-        continue
-    msg = json.loads(raw)
-    if msg.get("event") != "user":
-        continue
-    if turn == 0:
-        sys.stdout.write(json.dumps({"event": "init", "conversation_id": "agy-matrix-1"}) + "\n")
-        body = json.dumps({"tool": "read", "input": {"path": %q}})
-        fence = chr(96) * 3
-        call = "Reading.\n" + fence + "sprig-tool\n" + body + "\n" + fence
-        sys.stdout.write(json.dumps({
-            "event": "result",
-            "result": {
-                "conversation_id": "agy-matrix-1",
-                "status": "SUCCESS",
-                "response": call,
-                "usage": {"input_tokens": 20, "output_tokens": 8, "total_tokens": 28},
-            },
-        }) + "\n")
-        sys.stdout.flush()
-    else:
-        content = msg["message"]["content"]
-        sys.stdout.write(json.dumps({
-            "event": "result",
-            "result": {
-                "conversation_id": "agy-matrix-1",
-                "status": "SUCCESS",
-                "response": "agy-saw:" + content.splitlines()[-1],
-                "usage": {"input_tokens": 30, "output_tokens": 10, "total_tokens": 40},
-            },
-        }) + "\n")
-        sys.stdout.flush()
-    turn += 1
-`, readPath)
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	mark := filepath.Join(dir, "started")
+	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte("#!/bin/sh\n: > '"+mark+"'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return bin
+	return mark
 }
 
 // writeMockSemanticMemoryMCP writes a deterministic stdio JSON-RPC 2.0 MCP
@@ -1060,15 +1020,18 @@ func TestMatrixSprigCrossModuleComposition(t *testing.T) {
 			t.Fatalf("audit mode wrote no audit jsonl")
 		}
 
-		// 3. Agy stream-json wire + warden enforce (in-workspace read allowed).
+		// 3. The agy wire is switched off, with the warden on or not.
 		agyDir := t.TempDir()
-		writeMockAgyScript(t, agyDir, inFile)
+		mark := writeMockAgyScript(t, agyDir)
 		code, out, errStr = runSprig(t, home, ws, agyDir,
 			"--wire", "agy", "--model", "gemini-2.5-flash",
 			"--pando-store", "none", "--warden-cmd", daisugiBin+" warden check --mode enforce",
 			"read via agy")
-		if code != 0 || !strings.Contains(out, "agy-saw:") {
-			t.Fatalf("agy wire enforce: code=%d out=%q err=%q", code, out, errStr)
+		if code == 0 || !strings.Contains(errStr, pando.AgyHeldReason) {
+			t.Fatalf("agy wire held: code=%d out=%q err=%q", code, out, errStr)
+		}
+		if _, err := os.Stat(mark); !os.IsNotExist(err) {
+			t.Fatalf("agy was started: %v", err)
 		}
 
 		// 4. Warden OFF (--warden=false): bypasses outside read cleanly and prints notice.

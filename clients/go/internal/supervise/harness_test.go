@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"daisugi-verify/pando"
 )
 
 func writeFakeBin(t *testing.T, dir, name, body string) string {
@@ -209,15 +211,75 @@ func TestResolveAutoHarnessPathPrecedence(t *testing.T) {
 		t.Fatalf("got (%q, %q, %v), want claude from first", name, bin, err)
 	}
 
-	// Same directory picks agy over claude.
-	writeFakeBin(t, first, "agy", "exit 0\n")
+	// Same directory picks claude over codex.
+	writeFakeBin(t, first, "codex", "exit 0\n")
 	name, bin, err = ResolveAutoHarness(first+string(os.PathListSeparator)+second, nil)
-	if err != nil || name != "agy" || bin != filepath.Join(first, "agy") {
-		t.Fatalf("got (%q, %q, %v), want agy from first", name, bin, err)
+	if err != nil || name != "claude" || bin != filepath.Join(first, "claude") {
+		t.Fatalf("got (%q, %q, %v), want claude from first", name, bin, err)
+	}
+}
+
+// allowAgy lets one test run the turn behind the hold, on its fake agy.
+func allowAgy(t *testing.T) {
+	t.Helper()
+	agyHeld = false
+	t.Cleanup(func() { agyHeld = pando.AgyHeld })
+}
+
+// agy is switched off as a harness: auto passes it, and its name, a custom
+// argv and a ready adapter are each refused with the reason. Nothing starts.
+func TestAgyIsHeldAsAHarness(t *testing.T) {
+	dir, later := t.TempDir(), t.TempDir()
+	started := filepath.Join(dir, "started")
+	fake := filepath.Join(dir, "agy")
+	writeFakeBin(t, dir, "agy", ": > '"+started+"'\n")
+	lookPath := func(name string) (string, error) {
+		if name == "agy" {
+			return fake, nil
+		}
+		return "", os.ErrNotExist
+	}
+	for _, path := range []string{dir, ""} {
+		for _, name := range []string{"auto", ""} {
+			if a, err := LookupHarness(name, nil, path, lookPath); err == nil {
+				t.Errorf("harness %q on PATH %q picked %s", name, path, a.Name())
+			}
+		}
+	}
+	writeFakeBin(t, later, "opencode", "exit 0\n")
+	if a, err := LookupHarness("auto", nil, dir+string(os.PathListSeparator)+later, lookPath); err != nil || a.Name() != "opencode" {
+		t.Errorf("auto: %v %v", a, err)
+	}
+	for name, argv := range map[string][]string{"agy": nil, "custom": {"agy", "{prompt}"}} {
+		if _, err := LookupHarness(name, argv, dir, lookPath); err == nil || err.Error() != pando.AgyHeldReason {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, argv := range map[string][]string{"agy": nil, "custom": {fake, "{prompt}"}} {
+		ad, err := NewHarnessAdapter(name, fake, argv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ad.Run(t.Context(), HarnessRequest{Prompt: "hi", TimeoutS: 5}); err == nil || !strings.Contains(err.Error(), pando.AgyHeldReason) {
+			t.Errorf("run %s: %v", name, err)
+		}
+	}
+	res, err := (&Agentic{Runtime: "agy", WardenMode: WardenOff, Self: "/opt/daisugi", TempDir: dir,
+		Environ: []string{"PATH=" + dir}, LookPath: lookPath}).Run(agenticStep(dir, []string{"Read"}, nil), 30, 4096)
+	if err != nil || res.RC != 1 || !strings.Contains(res.Stdout, pando.AgyHeldReason) {
+		t.Errorf("agentic step: %+v %v", res, err)
+	}
+	if _, err := os.Stat(started); !os.IsNotExist(err) {
+		t.Fatalf("agy was started: %v", err)
+	}
+	allowAgy(t)
+	if a, err := LookupHarness("agy", nil, dir, lookPath); err != nil || a.Name() != "agy" {
+		t.Errorf("without the hold: %v %v", a, err)
 	}
 }
 
 func TestAgenticTriStateWardenAndNonClaudeHarnesses(t *testing.T) {
+	allowAgy(t)
 	ws, tmp, binDir := t.TempDir(), t.TempDir(), t.TempDir()
 	env := agenticEnvelope(t, "env_p", []string{ws + "/**"}, false)
 

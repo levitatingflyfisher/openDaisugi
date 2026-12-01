@@ -3145,7 +3145,7 @@ def main() -> int:
     parser.add_argument(
         "--default-harness",
         default=os.environ.get("CANOPY_DEFAULT_HARNESS", "auto"),
-        help="Default /api/chat harness: auto (prefers agy) | agy | claude | codex | pi | omp | opencode | steward",
+        help="Default /api/chat harness: auto (the first installed) | claude | codex | pi | omp | opencode | steward",
     )
     parser.add_argument(
         "--warden",

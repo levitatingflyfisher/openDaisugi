@@ -123,12 +123,7 @@ func (s *Server) resolveConversationLaunch(requestedAgent string) (resolvedConve
 				Agent:   found[0].Name,
 			}, nil
 		}
-		if agyPath, err := lookPath("agy"); err == nil && agyPath != "" {
-			return resolvedConversationLaunch{
-				CmdArgv: []string{agyPath},
-				Agent:   "agy",
-			}, nil
-		}
+		// agy is not picked here: a person opens it in a pane by its name.
 		return resolvedConversationLaunch{
 			CmdArgv: []string{resolveShellBinary(lookPath)},
 			Agent:   "shell",

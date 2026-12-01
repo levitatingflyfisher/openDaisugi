@@ -39,7 +39,12 @@ DEFAULT_WARDEN_MODE = "audit"
 VALID_WARDEN_MODES = ("audit", "enforce", "off")
 DEFAULT_PANDO_VIEW_CAP_BYTES = 24 * 1024  # ~24 KiB crisp stateless context
 DEFAULT_TURN_TIMEOUT_SEC = 600.0
-AUTO_PREFERENCE_ORDER = ("sprig-gemini", "sprig", "agy", "claude", "codex", "pi", "omp", "opencode", "sprig-openai", "sprig-anthropic")
+# agy is switched off in every canopy turn, as the binary's pando.AgyHeld: no
+# recorded turn proves that agy denies its outward tools. It goes when one does.
+AGY_HELD = True
+AGY_HELD_REASON = "agy is switched off: no recorded turn proves that agy denies its outward tools"
+
+AUTO_PREFERENCE_ORDER = ("sprig-gemini", "sprig", "claude", "codex", "pi", "omp", "opencode", "sprig-openai", "sprig-anthropic")
 _VERIFY_CACHE_TTL_SEC = 600.0
 _VERIFY_CACHE_LOCK = threading.Lock()
 _VERIFY_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -437,6 +442,11 @@ def get_harness_registry(*, home_dir: Path | str | None = None) -> dict[str, dic
     return reg
 
 
+def starts_agy(binary: str | None) -> bool:
+    """Whether a harness binary is agy, under any adapter id."""
+    return Path(str(binary or "")).name == "agy"
+
+
 def resolve_harness(
     requested: str | None = "auto",
     *,
@@ -444,7 +454,7 @@ def resolve_harness(
     env: dict[str, str] | None = None,
 ) -> tuple[str | None, dict[str, Any] | None, str | None]:
     """
-    Resolve a harness name (`"auto"` -> prefers `agy` if installed, else first installed)
+    Resolve a harness name (`"auto"` -> the first installed, never `agy`)
     to `(harness_id, adapter_spec, binary_path)`.
     Returns `("steward", None, daisugi_path)` when `requested == "steward"`.
     """
@@ -460,7 +470,7 @@ def resolve_harness(
             return None, None, None
         return req, spec, _which_binary(spec["binary"], env=env)
 
-    # Auto selection: prefer `agy` first, then built-ins in order, then any custom harness.
+    # Auto selection: built-ins in order, then any custom harness. Nothing lands on agy by default.
     ordered_ids: list[str] = list(AUTO_PREFERENCE_ORDER)
     for hid in sorted(reg.keys()):
         if hid not in ordered_ids:
@@ -468,7 +478,7 @@ def resolve_harness(
 
     for hid in ordered_ids:
         spec = reg.get(hid)
-        if not spec:
+        if not spec or starts_agy(spec["binary"]):
             continue
         bin_path = _which_binary(spec["binary"], env=env)
         if bin_path:
@@ -1281,6 +1291,10 @@ def run_stateless_turn(
         )
         receipt["prompt_preview"] = full_prompt[:400]
         return True, scrub_text(summary), receipt
+
+    if AGY_HELD and (starts_agy(spec["binary"]) or starts_agy(bin_path)):
+        receipt["error"] = "harness_held"
+        return False, AGY_HELD_REASON, receipt
 
     if not bin_path:
         err = f"Harness '{resolved_id}' binary ('{spec['binary']}') is not installed on PATH."

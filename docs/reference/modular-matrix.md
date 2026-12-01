@@ -25,8 +25,8 @@ Total automated cells verified: **45 passed** (30 Python + 15 Go test/subtest ce
 
 | Harness | Coverage | Status |
 |---|---|---|
-| `agy` wire (`stream-json`) | Profile validation, persistent NDJSON `sprig --wire agy`, warden enforcement, fail-closed on `denied_actions` | **PROVED PASS** |
-| `sprig` | Real Go binary across OpenAI, Anthropic, `agy`, Pando chat/corpus, external MCP, allotment door, warden toggles | **PROVED PASS** |
+| `agy` wire (`stream-json`) | Profile validation; switched off everywhere, and no caller starts it | **PROVED REFUSED** |
+| `sprig` | Real Go binary across OpenAI, Anthropic, Pando chat/corpus, external MCP, allotment door, warden toggles | **PROVED PASS** |
 | `codex`-shape | Scratch HOME install (`hooks.json`, `config.toml` MCP, `opendaisugi.rules`), PreToolUse hook allow/deny | **PROVED PASS** |
 | `opencode`-shape | Plugin v1 (`server`) + v2 (`setup`) contract, `fmt=opencode` allow/deny, standing guard on `daisugi-warden.ts` in enforce and audit | **PROVED PASS** |
 | `mock-claude` fixture | Scratch HOME `settings.json` + `.claude.json` install, PreToolUse hook allow/deny/fenced-fail-closed, zero real `claude` CLI calls | **PROVED PASS** |

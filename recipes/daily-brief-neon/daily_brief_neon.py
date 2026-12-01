@@ -299,8 +299,16 @@ def call_gemini_rest(prompt: str, model: str, api_key: str, timeout_s: int = 45)
     return text
 
 
+# agy is switched off in a brief, as the binary's pando.AgyHeld: no recorded
+# turn proves that agy denies its outward tools. It goes when one does.
+AGY_HELD = True
+AGY_HELD_REASON = "agy is switched off: no recorded turn proves that agy denies its outward tools"
+
+
 def call_agy_oneshot(prompt: str, model: str, timeout_s: int = 60) -> str:
     """Invoke agy in single-shot print mode with slash commands disabled."""
+    if AGY_HELD:
+        raise RuntimeError(AGY_HELD_REASON)
     agy = shutil.which("agy")
     if not agy:
         raise RuntimeError("agy binary not found on PATH")
@@ -479,7 +487,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="offline",
         help=(
             "Synthesis backend (default: offline, nothing leaves the machine). "
-            "gemini-api and agy send the prompt to Google: only the overlay's cloud_repos on github.com, no Pando lines."
+            "agy is switched off for now. gemini-api and agy send the prompt to Google: only the overlay's cloud_repos on github.com, no Pando lines."
         ),
     )
     p.add_argument(
@@ -511,6 +519,10 @@ def main(argv: list[str] | None = None) -> int:
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.date):
         print(f"error: --date must be YYYY-MM-DD, got {args.date!r}", file=sys.stderr)
         return 2
+
+    if args.backend == "agy" and AGY_HELD:
+        print(f"error: --backend agy: {AGY_HELD_REASON}", file=sys.stderr)
+        return 1
 
     ov = load_overlay_watchlist()
     extra_excluded = {str(x) for x in (ov.get("excluded_repos") or []) if str(x).strip()}

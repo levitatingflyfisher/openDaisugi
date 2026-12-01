@@ -62,7 +62,7 @@ func TestStewardSendInboxAndLedger(t *testing.T) {
 	}
 	for _, bad := range [][]string{
 		{"send", st, "hello"},                                   // no --from
-		{"send", st, "--from", "Worker", "hello"},                // not a name
+		{"send", st, "--from", "Worker", "hello"},               // not a name
 		{"send", st, "--from", "alder"},                         // no text
 		{"send", st, "--from", "alder", "--file", file, "text"}, // both
 		{"send", st, "--from", "alder", "--source", "steward", "x"},
@@ -219,32 +219,49 @@ func TestStewardShadowDraftsWithNoTools(t *testing.T) {
 
 // Harness-agnostic + WardenOff: run-once with --harness agy --warden-mode off
 // works without claude on PATH, without an envelope, and without Warden hooks.
-func TestStewardRunOnceAgyWardenOffWithoutEnvelope(t *testing.T) {
+// agy is switched off for the steward: nobody watches its turn. The event
+// stays queued and agy is not started.
+func TestStewardRunOnceDoesNotStartAgy(t *testing.T) {
 	h := newStewardHome(t)
 	st := "--state=" + h.state
 	if code, _, errs := h.run(t, "", "send", st, "--from", "worker", "Shipped 9a8b7c6."); code != 0 {
 		t.Fatalf("send: %d %q", code, errs)
 	}
-	block := "```json\n" + `{"replies": [{"to": "worker", "text": "Logged."}], "ledger": [{"op": "open", "title": "harness upgrade", "lead": "worker", "refs": ["9a8b7c6"]}], "notes": ["agy ran with warden off"], "summary": "logged worker's 9a8b7c6 via agy"}` + "\n```"
-	result, _ := json.Marshal(map[string]any{"result": "Done.\n" + block,
-		"usage": map[string]int{"input_tokens": 20, "output_tokens": 9}})
-	os.WriteFile(filepath.Join(h.home, "agy.json"), result, 0o600)
-	writeExec(t, filepath.Join(h.bin, "agy"), "printf '%s\\n' \"$@\" > "+filepath.Join(h.home, "agy.args")+
-		"\ncat "+filepath.Join(h.home, "agy.json")+"\n")
+	started := filepath.Join(h.home, "agy.started")
+	writeExec(t, filepath.Join(h.bin, "agy"), ": > "+started+"\n")
+	code, out, errs := h.run(t, "", "run-once", st, "--harness", "agy", "--warden-mode", "off")
+	if code == 0 || !strings.Contains(out+errs, pando.AgyHeldReason) {
+		t.Fatalf("run-once agy: %d %q %q", code, out, errs)
+	}
+	if _, err := os.Stat(started); !os.IsNotExist(err) {
+		t.Fatalf("agy was started: %v", err)
+	}
+}
+
+func TestStewardRunOnceCodexWardenOffWithoutEnvelope(t *testing.T) {
+	h := newStewardHome(t)
+	st := "--state=" + h.state
+	if code, _, errs := h.run(t, "", "send", st, "--from", "worker", "Shipped 9a8b7c6."); code != 0 {
+		t.Fatalf("send: %d %q", code, errs)
+	}
+	block := "```json\n" + `{"replies": [{"to": "worker", "text": "Logged."}], "ledger": [{"op": "open", "title": "harness upgrade", "lead": "worker", "refs": ["9a8b7c6"]}], "notes": ["codex ran with warden off"], "summary": "logged worker's 9a8b7c6 via codex"}` + "\n```"
+	os.WriteFile(filepath.Join(h.home, "codex.txt"), []byte("Done.\n"+block), 0o600)
+	writeExec(t, filepath.Join(h.bin, "codex"), "printf '%s\\n' \"$@\" > "+filepath.Join(h.home, "codex.args")+
+		"\ncat "+filepath.Join(h.home, "codex.txt")+"\n")
 	writeExec(t, filepath.Join(h.bin, "coppice"), "printf '%s\\n' \"$@\" > "+filepath.Join(h.home, "coppice.args")+"\n")
 
 	// No config.json, no envelope, no claude binary on PATH.
-	code, out, errs := h.run(t, "", "run-once", st, "--harness", "agy", "--warden-mode", "off")
+	code, out, errs := h.run(t, "", "run-once", st, "--harness", "codex", "--warden-mode", "off")
 	if code != 0 || !strings.Contains(out, "event 1 from worker: done") {
-		t.Fatalf("run-once agy off: %d %q %q", code, out, errs)
+		t.Fatalf("run-once codex off: %d %q %q", code, out, errs)
 	}
-	rawArgs, _ := os.ReadFile(filepath.Join(h.home, "agy.args"))
+	rawArgs, _ := os.ReadFile(filepath.Join(h.home, "codex.args"))
 	args := string(rawArgs)
-	if !strings.Contains(args, "--mode\nauto\n--output-format\njson\n--print=") {
-		t.Fatalf("unexpected agy argv:\n%s", args)
+	if !strings.HasPrefix(args, "exec\n--skip-git-repo-check\n") {
+		t.Fatalf("unexpected codex argv:\n%s", args)
 	}
 	if strings.Contains(args, "--settings") || strings.Contains(args, "--model") {
-		t.Fatalf("agy warden-mode=off leaked --settings or --model:\n%s", args)
+		t.Fatalf("codex warden-mode=off leaked --settings or --model:\n%s", args)
 	}
 	if code, out, _ = h.run(t, "", "ledger", st); code != 0 || !strings.Contains(out, "th-1 [open] lead=worker") {
 		t.Fatalf("ledger: %q", out)
@@ -306,16 +323,14 @@ func TestStewardBranchFlagAndConfigIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Fake agy harness that returns a valid write-back block.
+	// Fake codex harness that returns a valid write-back block.
 	block := "```json\n" + `{"replies": [], "ledger": [], "notes": [], "summary": "buyer-cli-summary-42"}` + "\n```"
-	result, _ := json.Marshal(map[string]any{"result": "Done.\n" + block,
-		"usage": map[string]int{"input_tokens": 15, "output_tokens": 8}})
-	os.WriteFile(filepath.Join(h.home, "agy.json"), result, 0o600)
-	writeExec(t, filepath.Join(h.bin, "agy"), "printf '%s\\n' \"$@\" > "+filepath.Join(h.home, "agy.args")+
-		"\ncat "+filepath.Join(h.home, "agy.json")+"\n")
+	os.WriteFile(filepath.Join(h.home, "codex.txt"), []byte("Done.\n"+block), 0o600)
+	writeExec(t, filepath.Join(h.bin, "codex"), "printf '%s\\n' \"$@\" > "+filepath.Join(h.home, "codex.args")+
+		"\ncat "+filepath.Join(h.home, "codex.txt")+"\n")
 
 	// Invalid --branch is refused.
-	if code, _, errs = h.run(t, "", "run-once", st, "--harness", "agy", "--warden-mode", "off", "--branch", "../escape"); code != 2 || !strings.Contains(errs, "--branch") {
+	if code, _, errs = h.run(t, "", "run-once", st, "--harness", "codex", "--warden-mode", "off", "--branch", "../escape"); code != 2 || !strings.Contains(errs, "--branch") {
 		t.Fatalf("invalid --branch: %d %q", code, errs)
 	}
 
@@ -323,7 +338,7 @@ func TestStewardBranchFlagAndConfigIsolation(t *testing.T) {
 	if code, _, errs = h.run(t, "", "send", st, "--from", "buyer", "Sync branch state."); code != 0 {
 		t.Fatalf("send: %d %q", code, errs)
 	}
-	code, out, errs = h.run(t, "", "run-once", st, "--harness", "agy", "--warden-mode", "off", "--branch", "buyer")
+	code, out, errs = h.run(t, "", "run-once", st, "--harness", "codex", "--warden-mode", "off", "--branch", "buyer")
 	if code != 0 || !strings.Contains(out, "event 1 from buyer: done") {
 		t.Fatalf("run-once --branch buyer: %d %q %q", code, out, errs)
 	}

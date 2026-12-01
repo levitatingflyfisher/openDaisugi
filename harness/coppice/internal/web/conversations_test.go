@@ -203,3 +203,26 @@ func TestConversationsRefuseALockScreenDenyToken(t *testing.T) {
 		}
 	}
 }
+
+// auto opens a shell when agy is the only agent on the box; the name
+// still opens agy.
+func TestAgyRunsOnlyWhenNamed(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	s := &Server{opts: Options{LookPath: func(name string) (string, error) {
+		if name == "agy" {
+			return "/opt/bin/agy", nil
+		}
+		return "", errors.New("not found")
+	}}}
+	for _, agent := range []string{"auto", ""} {
+		if got, err := s.resolveConversationLaunch(agent); err != nil || got.Agent != "shell" {
+			t.Errorf("agent %q: %+v %v", agent, got, err)
+		}
+	}
+	got, err := s.resolveConversationLaunch("agy")
+	if err != nil || got.Agent != "agy" || len(got.CmdArgv) != 1 || got.CmdArgv[0] != "/opt/bin/agy" {
+		t.Errorf("by name: %+v %v", got, err)
+	}
+}

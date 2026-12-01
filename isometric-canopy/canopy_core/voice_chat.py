@@ -48,6 +48,8 @@ from .harnesses import (
     DEFAULT_WARDEN_MODE,
     AgyStreamParser,
     normalize_warden_mode,
+    AGY_HELD,
+    AGY_HELD_REASON,
     resolve_harness,
     run_stateless_turn,
 )
@@ -811,6 +813,9 @@ def _forward_via_antigravity_ls(
     when `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN` are present in env.
     Strictly HTTP+JSON to loopback/local address, zero shell invocation.
     """
+    if AGY_HELD:
+        # A prompt to the conversation service runs the same agent as the CLI.
+        return False, "", {"available": False, "reason": AGY_HELD_REASON}
     src_env = env if env is not None else os.environ
     ls_addr = (src_env.get("ANTIGRAVITY_LS_ADDRESS") or "").strip()
     csrf = (src_env.get("ANTIGRAVITY_CSRF_TOKEN") or "").strip()
@@ -1284,7 +1289,7 @@ def handle_chat_turn(
             http_status = 200
         elif receipt_h.get("error") in ("unknown_harness", "invalid_branch", "invalid_store"):
             http_status = 400
-        elif receipt_h.get("error") == "binary_unavailable":
+        elif receipt_h.get("error") in ("binary_unavailable", "harness_held"):
             http_status = 503
         else:
             http_status = 502

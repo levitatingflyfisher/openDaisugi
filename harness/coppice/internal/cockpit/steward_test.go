@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"daisugi-verify/pando"
 )
 
 func TestStewardLoginCookieAuthSSEAndPersistence(t *testing.T) {
@@ -447,5 +449,49 @@ func TestScrubStewardEnvRemovesSecretsAndCockpitToken(t *testing.T) {
 	}
 	if !strings.Contains(joined, "PATH=/usr/bin:/bin") || !strings.Contains(joined, "HOME=/tmp/home") {
 		t.Fatalf("scrubStewardEnv dropped non-secret vars: %v", got)
+	}
+}
+
+// agy is switched off here: auto goes past an agy that is on the box, and
+// its name is refused with the reason. Neither starts it.
+func TestAgyIsHeldInTheCockpit(t *testing.T) {
+	mockLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"m","choices":[{"message":{"content":"local reply"}}]}`))
+	}))
+	defer mockLLM.Close()
+
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "started")
+	fake := filepath.Join(dir, "agy")
+	script := "#!/bin/sh\n: > '" + mark + "'\necho '{\"result\":\"agy reply\"}'\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runner := NewExecStewardRunner()
+	runner.AgyBin = fake
+	runner.OpencodeBin = filepath.Join(dir, "no-opencode")
+	runner.LocalURL = mockLLM.URL
+
+	for _, backend := range []string{"auto", ""} {
+		res, err := runner.Run(context.Background(), StewardRunRequest{Message: "hi", Backend: backend}, nil)
+		if err != nil || res.BackendUsed != "local" {
+			t.Errorf("backend %q: %+v %v", backend, res, err)
+		}
+		if _, err := os.Stat(mark); err == nil {
+			t.Fatalf("backend %q started agy", backend)
+		}
+	}
+	if _, err := runner.Run(context.Background(), StewardRunRequest{Message: "hi", Backend: "agy"}, nil); err == nil || err.Error() != pando.AgyHeldReason {
+		t.Errorf("by name: %v", err)
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Fatal("the name started agy")
+	}
+	agyHeld = false
+	t.Cleanup(func() { agyHeld = pando.AgyHeld })
+	res, err := runner.Run(context.Background(), StewardRunRequest{Message: "hi", Backend: "agy"}, nil)
+	if err != nil || res.BackendUsed != "agy" || res.Reply != "agy reply" {
+		t.Errorf("without the hold: %+v %v", res, err)
 	}
 }
