@@ -113,6 +113,23 @@ def test_every_asset_link_carries_the_hash_of_its_file(built):
     assert 'href="assets/site.css"' in (SITE / "index.html").read_text(encoding="utf-8")
 
 
+def test_every_file_in_assets_is_shown_by_a_page(built):
+    """A picture the page stopped showing stayed in assets/ and was still served.
+    Each file in site/assets is linked from a built page or from site.css. The font
+    licences are the one exception: they ship beside the fonts they cover."""
+    linked = set()
+    for page_path in built.glob("*.html"):
+        linked |= set(re.findall(r'="(assets/[^"?]+)\?v=', page_path.read_text(encoding="utf-8")))
+    css = (built / "assets" / "site.css").read_text(encoding="utf-8")
+    linked |= {"assets/" + rel for rel in re.findall(r"url\((fonts/[^)?]+)\?v=", css)}
+    on_disk = {
+        "assets/" + p.relative_to(SITE / "assets").as_posix()
+        for p in (SITE / "assets").rglob("*")
+        if p.is_file() and not re.fullmatch(r"OFL-[A-Za-z]+\.txt", p.name)
+    }
+    assert sorted(on_disk - linked) == []
+
+
 def test_on_a_phone_the_chevron_labels_stay_clear_of_the_slanted_cut():
     """At 360 px "Code and a" ran into the 12 px cut at the step's
     point. On phones the middle steps keep at least 12 px inside each slant
