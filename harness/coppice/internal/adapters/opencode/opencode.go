@@ -28,12 +28,12 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"syscall"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/opendaisugi/coppice/internal/adapters"

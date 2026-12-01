@@ -25,17 +25,17 @@ const ExpandRefToolName = "expand_ref"
 const RefHandlePrefix = "ref://sha256:"
 
 const (
-	defaultFoldMinLines     = 18
-	defaultFoldHeadLines    = 3
-	defaultFoldTailLines    = 3
-	defaultLateTurn         = 3
-	defaultLateMinLines     = 12
-	defaultLateHeadLines    = 2
-	defaultLateTailLines    = 2
-	defaultHighCtxTokens    = 20000
-	defaultMaxScratchItems  = 128
-	defaultExpandMaxLines   = 120
-	defaultRepeatThreshold  = 4
+	defaultFoldMinLines    = 18
+	defaultFoldHeadLines   = 3
+	defaultFoldTailLines   = 3
+	defaultLateTurn        = 3
+	defaultLateMinLines    = 12
+	defaultLateHeadLines   = 2
+	defaultLateTailLines   = 2
+	defaultHighCtxTokens   = 20000
+	defaultMaxScratchItems = 128
+	defaultExpandMaxLines  = 120
+	defaultRepeatThreshold = 4
 )
 
 // ScratchEntry holds one full, uncompacted tool output indexed by SHA-256 ref.

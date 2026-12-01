@@ -276,10 +276,10 @@ func TestGeminiWireOriginGuardAndEnvKeyDiscovery(t *testing.T) {
 
 	// OriginGuard blocks Chinese-origin model names on --wire gemini too.
 	if _, err := DefaultNewModel(ModelOptions{
-		Wire:  "gemini",
-		Key:   "k",
+		Wire:   "gemini",
+		Key:    "k",
 		KeySet: true,
-		Model: "qwen3-vl-8b",
+		Model:  "qwen3-vl-8b",
 	}); err == nil || !strings.Contains(err.Error(), "OriginGuard") {
 		t.Fatalf("expected OriginGuard to block qwen3-vl-8b on gemini wire, got: %v", err)
 	}

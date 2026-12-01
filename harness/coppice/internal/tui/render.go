@@ -620,13 +620,14 @@ func viewportLines(m *Model, id string, i, w, h int, showSplitNum bool) []string
 
 // Render lays out the Calm TUI as exactly rows lines of exactly cols cells.
 // Structure:
-//   Line 0: Top status bar (title · agent · state · all clear / N need you)
-//   Middle: Optional 24-col Conversation List sidebar (cols >= 110 or ^B) +
-//           Active Conversation full viewport (or 2-pane split if opted in via ^K)
-//   Above composer: Optional inline Approval card + status messages
-//   Composer line: Active conversation draft (omitted while in Raw Terminal)
-//   Last line: Permanent honest 1-line scaffolding footer
-//   Overlay: Centered ctrl-k Palette / Switcher when open
+//
+//	Line 0: Top status bar (title · agent · state · all clear / N need you)
+//	Middle: Optional 24-col Conversation List sidebar (cols >= 110 or ^B) +
+//	        Active Conversation full viewport (or 2-pane split if opted in via ^K)
+//	Above composer: Optional inline Approval card + status messages
+//	Composer line: Active conversation draft (omitted while in Raw Terminal)
+//	Last line: Permanent honest 1-line scaffolding footer
+//	Overlay: Centered ctrl-k Palette / Switcher when open
 func Render(m *Model, cols, rows int) []string {
 	m.RowAt, m.TileAt, m.TileY, m.TileSizes = nil, nil, nil, map[string]Size{}
 	m.TileX, m.TileW, m.HeaderY, m.EndedY, m.shown, m.RailW = nil, nil, -1, -1, 0, 0

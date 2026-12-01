@@ -13,11 +13,11 @@ const DefaultMMFoldAfter = 4
 
 // ContextFoldStats summarizes what FoldVisualHistory compacted on a call.
 type ContextFoldStats struct {
-	FoldedParts            int
-	KeptVisualParts        int
-	EstimatedTokensBefore  int
-	EstimatedTokensAfter   int
-	PreservedMediaHandles  []string
+	FoldedParts           int
+	KeptVisualParts       int
+	EstimatedTokensBefore int
+	EstimatedTokensAfter  int
+	PreservedMediaHandles []string
 }
 
 // FoldVisualHistory implements MM-ContextFold (arXiv:2609.23121) without

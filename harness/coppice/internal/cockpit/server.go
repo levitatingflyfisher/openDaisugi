@@ -26,11 +26,11 @@ import (
 )
 
 const (
-	defaultPollInterval   = 2 * time.Second
-	maxActionBodyBytes    = 16 * 1024
-	maxStewardBodyBytes   = 32 * 1024
-	maxConcurrentSteward  = 4
-	sessionCookieName     = "coppice_cockpit_session"
+	defaultPollInterval  = 2 * time.Second
+	maxActionBodyBytes   = 16 * 1024
+	maxStewardBodyBytes  = 32 * 1024
+	maxConcurrentSteward = 4
+	sessionCookieName    = "coppice_cockpit_session"
 )
 
 type sseFrame struct {
@@ -45,17 +45,17 @@ type sseSubscriber struct {
 
 // ServerConfig configures the live HTTP + SSE cockpit server.
 type ServerConfig struct {
-	Collector      *Collector
-	Actions        *ActionStore
-	StewardRunner  StewardRunner
-	StewardStore   *StewardStore
-	StateDir       string
-	PandoLogger    PandoLogger
-	StewardTimeout time.Duration
-	DefaultBackend string
-	Token          string
-	PollInterval   time.Duration
-	PairingURL     string
+	Collector            *Collector
+	Actions              *ActionStore
+	StewardRunner        StewardRunner
+	StewardStore         *StewardStore
+	StateDir             string
+	PandoLogger          PandoLogger
+	StewardTimeout       time.Duration
+	DefaultBackend       string
+	Token                string
+	PollInterval         time.Duration
+	PairingURL           string
 	Tailscale            bool
 	TailscaleHTTP        bool
 	TailscaleAutoSession bool
@@ -68,17 +68,17 @@ type ServerConfig struct {
 // /api/login, /api/steward, /api/steward/history, /api/qr.svg) and the embedded
 // modular Phone Steward + Command HUD UI.
 type Server struct {
-	collector      *Collector
-	actions        *ActionStore
-	steward        StewardRunner
-	stewardStore   *StewardStore
-	pandoLogger    PandoLogger
-	stewardTimeout time.Duration
-	defaultBackend string
-	token          string
-	cookieMAC      string
-	pollInterval   time.Duration
-	pairingURL     string
+	collector            *Collector
+	actions              *ActionStore
+	steward              StewardRunner
+	stewardStore         *StewardStore
+	pandoLogger          PandoLogger
+	stewardTimeout       time.Duration
+	defaultBackend       string
+	token                string
+	cookieMAC            string
+	pollInterval         time.Duration
+	pairingURL           string
 	tailscale            bool
 	tailscaleHTTP        bool
 	tailscaleAutoSession bool
@@ -139,27 +139,27 @@ func NewServer(cfg ServerConfig) *Server {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{
-		collector:      cfg.Collector,
-		actions:        cfg.Actions,
-		steward:        cfg.StewardRunner,
-		stewardStore:   cfg.StewardStore,
-		pandoLogger:    cfg.PandoLogger,
-		stewardTimeout: cfg.StewardTimeout,
-		defaultBackend: defaultBackend,
-		token:          tok,
-		cookieMAC:      cookieMAC,
-		pollInterval:   cfg.PollInterval,
-		pairingURL:     strings.TrimSpace(cfg.PairingURL),
+		collector:            cfg.Collector,
+		actions:              cfg.Actions,
+		steward:              cfg.StewardRunner,
+		stewardStore:         cfg.StewardStore,
+		pandoLogger:          cfg.PandoLogger,
+		stewardTimeout:       cfg.StewardTimeout,
+		defaultBackend:       defaultBackend,
+		token:                tok,
+		cookieMAC:            cookieMAC,
+		pollInterval:         cfg.PollInterval,
+		pairingURL:           strings.TrimSpace(cfg.PairingURL),
 		tailscale:            cfg.Tailscale,
 		tailscaleHTTP:        cfg.TailscaleHTTP,
 		tailscaleAutoSession: cfg.TailscaleAutoSession,
 		staticFS:             cfg.StaticFS,
-		subs:           make(map[*sseSubscriber]struct{}),
-		ctx:            ctx,
-		cancel:         cancel,
-		done:           make(chan struct{}),
-		stewardSem:     make(chan struct{}, maxConcurrentSteward),
-		mux:            http.NewServeMux(),
+		subs:                 make(map[*sseSubscriber]struct{}),
+		ctx:                  ctx,
+		cancel:               cancel,
+		done:                 make(chan struct{}),
+		stewardSem:           make(chan struct{}, maxConcurrentSteward),
+		mux:                  http.NewServeMux(),
 	}
 
 	s.willowAPI = &willow.API{

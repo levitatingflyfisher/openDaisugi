@@ -125,8 +125,8 @@ func TestHoldoutRoofline(t *testing.T) {
 				InputSchema map[string]any `json:"input_schema"`
 			} `json:"extra_tools"`
 			Turns []struct {
-				Turn          int      `json:"turn"`
-				AssistantText string   `json:"assistant_text"`
+				Turn          int    `json:"turn"`
+				AssistantText string `json:"assistant_text"`
 				ToolCalls     []struct {
 					Name  string         `json:"name"`
 					Input map[string]any `json:"input"`

@@ -134,11 +134,11 @@ func (m *OpenCodeModel) callOpenCode(prompt string) (string, error) {
 
 	args := opencodeArgs(m.Binary, m.Model)
 	var (
-		stdout = &limitedBuffer{limit: maxCLIOutputBytes}
-		stderr = &limitedBuffer{limit: maxCLIOutputBytes}
-		runErr error
+		stdout   = &limitedBuffer{limit: maxCLIOutputBytes}
+		stderr   = &limitedBuffer{limit: maxCLIOutputBytes}
+		runErr   error
 		startErr error
-		done   = make(chan struct{})
+		done     = make(chan struct{})
 	)
 	go func() {
 		runtime.LockOSThread()

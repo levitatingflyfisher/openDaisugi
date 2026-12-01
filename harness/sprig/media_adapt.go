@@ -272,7 +272,7 @@ func wavFileDurationMS(path string) int64 {
 	if byteRate == 0 || dataSize == 0 {
 		return 0
 	}
-	return int64(uint64(dataSize)*1000 / uint64(byteRate))
+	return int64(uint64(dataSize) * 1000 / uint64(byteRate))
 }
 
 // MediaAdaptOptions controls audio/video adaptation onto a target wire.

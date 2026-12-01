@@ -263,7 +263,7 @@ func (g MediaGuard) CheckHistory(wire, endpoint string, history []Message) ([]Me
 					Wire: wire, Endpoint: endpoint, EgressZone: zone, SHA256: hexSum,
 					MIME: p.MIME, Bytes: partBytes, Sensitivity: sensitivity,
 					ExifStripped: hasMeta && meta.ExifStripped,
-					Allow: false, Code: err.Code, Reason: err.Reason,
+					Allow:        false, Code: err.Code, Reason: err.Reason,
 				})
 				return nil, err
 			}

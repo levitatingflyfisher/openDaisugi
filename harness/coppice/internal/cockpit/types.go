@@ -43,12 +43,12 @@ type SiteCheckinSummary struct {
 
 // SiteDomainHealth summarizes one domain from site-checkin.json.
 type SiteDomainHealth struct {
-	Domain       string  `json:"domain"`
-	OK           bool    `json:"ok"`
-	TLSDays      float64 `json:"tls_days"`
-	HomeStatus   int     `json:"home_status"`
-	BotsOK       bool    `json:"bots_ok"`
-	StandardOK   bool    `json:"standard_ok"`
+	Domain     string  `json:"domain"`
+	OK         bool    `json:"ok"`
+	TLSDays    float64 `json:"tls_days"`
+	HomeStatus int     `json:"home_status"`
+	BotsOK     bool    `json:"bots_ok"`
+	StandardOK bool    `json:"standard_ok"`
 }
 
 // ObserverStatus is a read-only summary from a registered external harness

@@ -34,7 +34,7 @@ var mcpCallTimeout = 30 * time.Second
 // MCPServerSpec is one stdio or Streamable HTTP server of a config.
 type MCPServerSpec struct {
 	Name          string
-	Type          string            // "stdio" or "http"
+	Type          string // "stdio" or "http"
 	Command       string
 	Args          []string
 	Env           []string          // NAME=value, sorted by name (stdio only)
@@ -216,9 +216,9 @@ func StartMCPWithOptions(specs []MCPServerSpec, note io.Writer, lean bool) (*MCP
 
 func (m *MCPSet) add(spec MCPServerSpec, note io.Writer, lean bool) error {
 	var (
-		s       mcpConn
-		err     error
-		proto   = "2024-11-05"
+		s     mcpConn
+		err   error
+		proto = "2024-11-05"
 	)
 	if spec.URL != "" {
 		proto = mcpHTTPProtocolVersion

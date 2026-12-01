@@ -175,5 +175,5 @@ type staticTool struct {
 	out  string
 }
 
-func (s staticTool) Name() string                  { return s.name }
+func (s staticTool) Name() string                       { return s.name }
 func (s staticTool) Run(map[string]any) (string, error) { return s.out, nil }

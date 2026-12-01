@@ -98,7 +98,7 @@ func TestVerboseMCPHelper(t *testing.T) {
 			os.Exit(0)
 		}
 		var m struct {
-			ID     any `json:"id"`
+			ID     any    `json:"id"`
 			Method string `json:"method"`
 			Params struct {
 				Name      string         `json:"name"`

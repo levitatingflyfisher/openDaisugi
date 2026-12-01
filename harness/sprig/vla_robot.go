@@ -18,10 +18,10 @@ const (
 	OpenVLAOFTModel      = "openvla/openvla-7b-oft"
 	OpenPi05Model        = "physical-intelligence/pi0.5"
 
-	DefaultRobotControlHz      = 50.0
-	DefaultWatchdogTimeoutMS   = 250
-	DefaultChunkOverlapSteps   = 4
-	SO101DOF                   = 6
+	DefaultRobotControlHz    = 50.0
+	DefaultWatchdogTimeoutMS = 250
+	DefaultChunkOverlapSteps = 4
+	SO101DOF                 = 6
 )
 
 // Vec3 is a 3D Cartesian coordinate in meters in the robot base frame.
@@ -569,14 +569,14 @@ type AsyncActionChunker struct {
 	AllowRestrictedOrigin bool
 	Getenv                func(string) string
 
-	mu              sync.Mutex
-	activeChunkID   string
-	activeQueue     [][]float64
+	mu               sync.Mutex
+	activeChunkID    string
+	activeQueue      [][]float64
 	blendedRemaining int
-	tickIndex       int
-	chunksAccepted  int
-	blendsApplied   int
-	receipts        []SafetyReceipt
+	tickIndex        int
+	chunksAccepted   int
+	blendsApplied    int
+	receipts         []SafetyReceipt
 }
 
 // NewAsyncActionChunker builds an asynchronous robotics action-chunk controller
@@ -763,15 +763,15 @@ func (t *VLARobotTool) Run(in map[string]any) (string, error) {
 		safe, estop, reason := t.Chunker.Envelope.State()
 		ticks, chunks, blends := t.Chunker.Stats()
 		b, _ := json.Marshal(map[string]any{
-			"model":       t.Chunker.Model,
-			"control_hz":  t.Chunker.ControlHz,
-			"safe_joints": safe,
-			"eef":         ForwardKinematicsSO101(safe),
-			"estop":       estop,
+			"model":        t.Chunker.Model,
+			"control_hz":   t.Chunker.ControlHz,
+			"safe_joints":  safe,
+			"eef":          ForwardKinematicsSO101(safe),
+			"estop":        estop,
 			"estop_reason": reason,
-			"ticks":       ticks,
-			"chunks":      chunks,
-			"blends":      blends,
+			"ticks":        ticks,
+			"chunks":       chunks,
+			"blends":       blends,
 		})
 		return string(b), nil
 	case "heartbeat":

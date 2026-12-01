@@ -108,14 +108,14 @@ type ApprovalDiffGrant struct {
 // A2UIApprovalRequest is an a2ui-1.0 declarative ApprovalDiff + ImageAnnotator
 // payload emitted when GUISafetyPolicy pauses on a sensitive target region.
 type A2UIApprovalRequest struct {
-	Version    string         `json:"version"`
-	SurfaceID  string         `json:"surface_id"`
-	Title      string         `json:"title"`
-	Category   string         `json:"category"`
-	RegionID   string         `json:"region_id"`
-	Action     GUIAction      `json:"action"`
-	TargetBox  NormalizedBox  `json:"target_box"`
-	Reason     string         `json:"reason"`
+	Version    string           `json:"version"`
+	SurfaceID  string           `json:"surface_id"`
+	Title      string           `json:"title"`
+	Category   string           `json:"category"`
+	RegionID   string           `json:"region_id"`
+	Action     GUIAction        `json:"action"`
+	TargetBox  NormalizedBox    `json:"target_box"`
+	Reason     string           `json:"reason"`
 	Components []map[string]any `json:"components"`
 }
 
@@ -496,17 +496,17 @@ func (d *ADBEmulatorDriver) Execute(ctx context.Context, act GUIAction) (ScreenO
 
 // DryRunMockDriver is a deterministic in-memory GUI driver for unit tests and offline evals.
 type DryRunMockDriver struct {
-	Width        int
-	Height       int
-	Initial      ScreenObservation
-	OnAction     func(act GUIAction, step int, current ScreenObservation) (ScreenObservation, error)
-	Now          func() time.Time
-	mu           sync.Mutex
-	current      ScreenObservation
-	step         int
-	initialized  bool
-	Recorded     []GUIAction
-	RecordedPx   [][2]int
+	Width       int
+	Height      int
+	Initial     ScreenObservation
+	OnAction    func(act GUIAction, step int, current ScreenObservation) (ScreenObservation, error)
+	Now         func() time.Time
+	mu          sync.Mutex
+	current     ScreenObservation
+	step        int
+	initialized bool
+	Recorded    []GUIAction
+	RecordedPx  [][2]int
 }
 
 func (d *DryRunMockDriver) Name() string { return "dry_run_mock" }
@@ -913,16 +913,16 @@ func (g GoalCondition) Matches(obs ScreenObservation) bool {
 
 // GUITurnFrame stores one GUI action and its pre/post observations for folding and loop analysis.
 type GUITurnFrame struct {
-	Step              int               `json:"step"`
-	Phase             VLAAPhase         `json:"phase"`
-	Action            GUIAction         `json:"action"`
-	BeforeDHash       uint64            `json:"before_dhash"`
-	AfterDHash        uint64            `json:"after_dhash"`
-	ScreenChanged     bool              `json:"screen_changed"`
-	Allowed           bool              `json:"allowed"`
-	BlockReason       string            `json:"block_reason,omitempty"`
-	UIDiffSummary     string            `json:"ui_diff_summary"`
-	Observation       ScreenObservation `json:"observation"`
+	Step          int               `json:"step"`
+	Phase         VLAAPhase         `json:"phase"`
+	Action        GUIAction         `json:"action"`
+	BeforeDHash   uint64            `json:"before_dhash"`
+	AfterDHash    uint64            `json:"after_dhash"`
+	ScreenChanged bool              `json:"screen_changed"`
+	Allowed       bool              `json:"allowed"`
+	BlockReason   string            `json:"block_reason,omitempty"`
+	UIDiffSummary string            `json:"ui_diff_summary"`
+	Observation   ScreenObservation `json:"observation"`
 }
 
 // GUIFoldStats summarizes MM-ContextFold visual token savings across GUI steps.

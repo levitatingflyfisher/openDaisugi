@@ -17,13 +17,13 @@ const (
 )
 
 var allowedSkins = map[string]bool{
-	"steward":   true,
-	"triage":    true,
-	"command":   true,
-	"colony":    true,
-	"session":   true,
-	"factorio":  true,
-	"vimdeck":   true,
+	"steward":  true,
+	"triage":   true,
+	"command":  true,
+	"colony":   true,
+	"session":  true,
+	"factorio": true,
+	"vimdeck":  true,
 	// Legacy aliases preserved for existing bookmarks and tests.
 	"starcraft": true,
 	"minecraft": true,

@@ -64,12 +64,12 @@ type AutoSync struct {
 	client *http.Client
 	sem    chan struct{}
 
-	mu      sync.Mutex
-	rooms   map[string]*roomSyncEntry
-	closed  bool
-	runCtx  context.Context
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
+	mu     sync.Mutex
+	rooms  map[string]*roomSyncEntry
+	closed bool
+	runCtx context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
 }
 
 // NewAutoSync constructs a configured AutoSync manager with a reusable HTTP client.
