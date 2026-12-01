@@ -420,7 +420,7 @@ func TestTheSecondEnterGoesAtMostOnce(t *testing.T) {
 	// The pane reads the text and two Enters, then shows whatever else
 	// comes in the next 3 s after MORE.
 	id := startFake(t, s, "claude", `printf '`+stuck+`'; stty raw -echo; head -c 19 | od -An -c; `+
-		`timeout 3 cat | od -An -c | sed 's/^/MORE/'; echo DONE; sleep 10`)
+		`timeout --foreground 3 cat | od -An -c | sed 's/^/MORE/'; echo DONE; sleep 10`)
 	waitManifest(t, s, id, proto.StateIdle)
 	got := call(t, s, map[string]any{"id": "p", "cmd": "pane.send_text", "pane": id, "text": "stuck prompt text"})
 	if !got.OK {
@@ -784,7 +784,7 @@ func TestTrustMoves(t *testing.T) {
 func TestASecondTrustAnswerIsRefused(t *testing.T) {
 	s := readyServer(t)
 	id := startFake(t, s, "claude", showTrust(t, `stty raw -echo; head -c 4 | od -An -tx1; `+
-		`timeout 2 cat | od -An -tx1 | sed 's/^/MORE/'; echo DONE; sleep 10`))
+		`timeout --foreground 2 cat | od -An -tx1 | sed 's/^/MORE/'; echo DONE; sleep 10`))
 	waitManifest(t, s, id, proto.StateBlocked)
 	if got := call(t, s, map[string]any{"id": "t", "cmd": "pane.trust", "pane": id}); !got.OK {
 		t.Fatalf("first pane.trust: %+v", got.Error)
