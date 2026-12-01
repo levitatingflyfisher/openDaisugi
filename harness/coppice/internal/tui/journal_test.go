@@ -16,8 +16,7 @@ func journalFrame(m *Model, cols, rows int) string {
 	return b.String()
 }
 
-// j on the rail opens the journal, and the rows are the server's, newest
-// first, with the agent's label. Esc closes it.
+// /journal (or ctrl-k Palette -> Journal) opens the journal, newest first, and Esc closes it.
 func TestJOnTheRailOpensTheJournalFromTheServer(t *testing.T) {
 	s := newTestServer(t)
 	id := createShellPane(t, s.Socket(), "sh", "-c", "echo up; sleep 30")
@@ -30,7 +29,7 @@ func TestJOnTheRailOpensTheJournalFromTheServer(t *testing.T) {
 	}
 	m := &Model{Rows: []Row{{ID: id, Label: "worker", State: "working"}}}
 	f := &floor{o: Options{Socket: s.Socket(), Size: func() (int, int) { return 100, 20 }}, m: m}
-	if _, err := f.handle(key{kind: keyByte, b: 'j'}); err != nil {
+	if err := f.runSlashCommand("journal", nil); err != nil {
 		t.Fatal(err)
 	}
 	if m.Journal == nil || len(m.Journal.Rows) != 2 {
@@ -40,7 +39,7 @@ func TestJOnTheRailOpensTheJournalFromTheServer(t *testing.T) {
 		t.Fatalf("newest first: %+v", m.Journal.Rows)
 	}
 	frame := journalFrame(m, 100, 20)
-	for _, want := range []string{"Journal · the verdicts the warden and each agent's loop report", "worker", "deny · Bash · clause net", "allow · Read", "Up Down scroll  Esc or j closes"} {
+	for _, want := range []string{"Journal · the verdicts the warden and each agent's loop report", "worker", "deny · Bash · clause net", "allow · Read", "Esc close journal"} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("frame lacks %q:\n%s", want, frame)
 		}
@@ -54,14 +53,14 @@ func TestJOnTheRailOpensTheJournalFromTheServer(t *testing.T) {
 	if m.Journal != nil {
 		t.Fatal("Esc left the journal open")
 	}
-	if _, err := f.handle(key{kind: keyByte, b: 'j'}); err != nil {
+	if err := f.runSlashCommand("journal", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.handle(key{kind: keyByte, b: 'j'}); err != nil {
+	if err := f.runSlashCommand("journal", nil); err != nil {
 		t.Fatal(err)
 	}
 	if m.Journal != nil {
-		t.Fatal("j did not close the open journal")
+		t.Fatal("/journal toggle did not close the open journal")
 	}
 }
 

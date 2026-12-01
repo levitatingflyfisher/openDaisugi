@@ -184,12 +184,345 @@ def _head_allowed(head: str, allowlist: list[str]) -> bool:
     return False
 
 
+_AWK_HEADS = frozenset({"awk", "gawk", "mawk", "nawk"})
+_AWK_INET_RE = re.compile(r"/(?:inet|inet4|inet6|dev/tcp|dev/udp)/", re.IGNORECASE)
+_AWK_KW_REGEX = frozenset({"return", "print", "printf", "if", "while", "else", "do", "in"})
+_AWK_MAX_SCRIPT_BYTES = 256 * 1024
+
+
+def _skip_awk_ws_and_comments(prog: str, i: int) -> int:
+    n = len(prog)
+    while i < n:
+        c = prog[i]
+        if c in " \t\r\n":
+            i += 1
+        elif c == "#":
+            while i < n and prog[i] != "\n":
+                i += 1
+        else:
+            break
+    return i
+
+
+def _audit_awk_program(prog: str) -> str | None:
+    """Return a refusal reason when an awk program uses shell or network primitives.
+
+    Detects:
+    - ``system(...)`` shell execution
+    - ``| getline`` piped command input
+    - ``|`` output pipes (distinct from logical ``||`` and regex alternation ``/a|b/``)
+    - ``|&`` coprocess pipes
+    - ``/inet/``, ``/inet4/``, ``/inet6/``, ``/dev/tcp/``, ``/dev/udp/`` network sockets
+    - ``@load`` dynamic extension directives
+    """
+    n = len(prog)
+    i = 0
+    prev = "start"
+    while i < n:
+        c = prog[i]
+        if c in " \t\r":
+            i += 1
+            continue
+        if c == "\n":
+            prev = "op"
+            i += 1
+            continue
+        if c == "#":
+            while i < n and prog[i] != "\n":
+                i += 1
+            continue
+        if c == '"':
+            i += 1
+            buf: list[str] = []
+            while i < n and prog[i] != '"':
+                if prog[i] == "\\" and i + 1 < n:
+                    buf.append(prog[i + 1])
+                    i += 2
+                else:
+                    buf.append(prog[i])
+                    i += 1
+            if i < n:
+                i += 1
+            if _AWK_INET_RE.search("".join(buf)):
+                return "/inet/ network socket primitive"
+            prev = "str"
+            continue
+        if c == "/" and prev in ("start", "op", "kw_regex"):
+            i += 1
+            in_class = False
+            while i < n:
+                ch = prog[i]
+                if ch == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if ch == "[" and not in_class:
+                    in_class = True
+                    i += 1
+                    continue
+                if ch == "]" and in_class:
+                    in_class = False
+                    i += 1
+                    continue
+                if ch == "/" and not in_class:
+                    i += 1
+                    break
+                i += 1
+            prev = "str"
+            continue
+        if c == "@":
+            j = i + 1
+            while j < n and (prog[j].isalnum() or prog[j] == "_"):
+                j += 1
+            directive = prog[i + 1 : j]
+            if directive == "load":
+                return "@load extension directive"
+            prev = "op"
+            i = j
+            continue
+        if c == "|":
+            if i + 1 < n and prog[i + 1] == "&":
+                return "|& coprocess pipe"
+            if i + 1 < n and prog[i + 1] == "|":
+                prev = "op"
+                i += 2
+                continue
+            nxt = _skip_awk_ws_and_comments(prog, i + 1)
+            end = nxt
+            while end < n and (prog[end].isalnum() or prog[end] == "_"):
+                end += 1
+            if prog[nxt:end] == "getline":
+                return "piped getline command execution"
+            return "output pipe command execution"
+        if c.isalpha() or c == "_":
+            j = i + 1
+            while j < n and (prog[j].isalnum() or prog[j] == "_"):
+                j += 1
+            ident = prog[i:j]
+            if ident == "system":
+                nxt = _skip_awk_ws_and_comments(prog, j)
+                if nxt < n and prog[nxt] == "(":
+                    return "system() shell execution"
+            prev = "kw_regex" if ident in _AWK_KW_REGEX else "word"
+            i = j
+            continue
+        if c.isdigit():
+            j = i + 1
+            while j < n and (prog[j].isdigit() or prog[j] in ".eE"):
+                j += 1
+            prev = "num"
+            i = j
+            continue
+        if c in ")]":
+            prev = "close"
+            i += 1
+            continue
+        if c == "$":
+            prev = "dollar"
+            i += 1
+            continue
+        prev = "op"
+        i += 1
+    return None
+
+
+def _check_awk_command(
+    command: str,
+    step_id: str,
+    perms: Permission,
+    base: str | None,
+) -> list[Violation]:
+    """Audit ``awk``/``gawk``/``mawk``/``nawk`` invocations for shell and network escapes."""
+    try:
+        tokens = shlex.split(command, posix=True)
+    except ValueError:
+        head_guess = command.strip().split(None, 1)[0] if command.strip() else ""
+        if os.path.basename(head_guess) in _AWK_HEADS:
+            return [
+                Violation(
+                    stage="permissions",
+                    message=f"Step '{step_id}' awk command could not be tokenized safely",
+                    detail={"step": step_id, "awk_primitive": "unparseable", "command": command},
+                )
+            ]
+        return []
+    tokens = tokens[leading_assignments(tokens) :]
+    if not tokens:
+        return []
+    head_base = os.path.basename(tokens[0])
+    if head_base not in _AWK_HEADS:
+        return []
+
+    violations: list[Violation] = []
+    programs: list[str] = []
+    script_files: list[str] = []
+    args = tokens[1:]
+    i = 0
+    n = len(args)
+    end_opts = False
+    while i < n:
+        tok = args[i]
+        i += 1
+        if not end_opts and tok == "--":
+            end_opts = True
+            continue
+        if not end_opts and tok.startswith("-") and tok != "-":
+            if tok in ("-l", "--load") or tok.startswith(("-l", "--load=")):
+                violations.append(
+                    Violation(
+                        stage="permissions",
+                        message=(
+                            f"Step '{step_id}' {head_base} dynamic extension loading "
+                            f"(-l/--load) is not allowed"
+                        ),
+                        detail={"step": step_id, "awk_primitive": "load_extension"},
+                    )
+                )
+                if tok in ("-l", "--load") and i < n:
+                    i += 1
+                continue
+            if tok in ("-e", "--source"):
+                if i < n:
+                    programs.append(args[i])
+                    i += 1
+                continue
+            if tok.startswith("--source="):
+                programs.append(tok.split("=", 1)[1])
+                continue
+            if tok.startswith("-e") and len(tok) > 2:
+                programs.append(tok[2:])
+                continue
+            if tok in ("-f", "--file", "-i", "--include", "-E", "--exec"):
+                if i < n:
+                    script_files.append(args[i])
+                    i += 1
+                continue
+            if tok.startswith(("--file=", "--include=", "--exec=")):
+                script_files.append(tok.split("=", 1)[1])
+                continue
+            if tok[:2] in ("-f", "-i", "-E") and len(tok) > 2:
+                script_files.append(tok[2:])
+                continue
+            if tok in ("-F", "--field-separator", "-v", "--assign", "-W"):
+                if i < n:
+                    i += 1
+                continue
+            continue
+        if not programs and not script_files:
+            programs.append(tok)
+            end_opts = True
+
+    for prog in programs:
+        bad = _audit_awk_program(prog)
+        if bad is not None:
+            violations.append(
+                Violation(
+                    stage="permissions",
+                    message=f"Step '{step_id}' {head_base} uses disallowed {bad}",
+                    detail={"step": step_id, "awk_primitive": bad, "command": command},
+                )
+            )
+
+    for sf in script_files:
+        if sf == "-":
+            violations.append(
+                Violation(
+                    stage="permissions",
+                    message=f"Step '{step_id}' {head_base} -f - reads an unverified script from stdin",
+                    detail={"step": step_id, "awk_primitive": "stdin_script"},
+                )
+            )
+            continue
+        if "$" in sf or "`" in sf or sf.startswith("~"):
+            violations.append(
+                Violation(
+                    stage="permissions",
+                    message=(
+                        f"Step '{step_id}' {head_base} script file '{sf}' "
+                        f"cannot be statically placed inside file_read scope"
+                    ),
+                    detail={"step": step_id, "awk_primitive": "unresolvable_script_file"},
+                )
+            )
+            continue
+        if os.path.isabs(sf):
+            resolved = posixpath.normpath(sf)
+        elif base and os.path.isabs(base):
+            resolved = posixpath.normpath(posixpath.join(base, sf))
+        else:
+            resolved = None
+        if not covers_everything(perms.file_read):
+            if resolved is None or not _path_matches_any(resolved, perms.file_read):
+                violations.append(
+                    Violation(
+                        stage="permissions",
+                        message=(
+                            f"Step '{step_id}' {head_base} script file '{sf}' "
+                            f"is outside file_read scope {perms.file_read}"
+                        ),
+                        detail={"step": step_id, "awk_primitive": "script_outside_scope"},
+                    )
+                )
+                continue
+            real, is_loop = _resolve_symlink_target(resolved)
+            if is_loop or (real and not _path_matches_any(real, perms.file_read)):
+                violations.append(
+                    Violation(
+                        stage="permissions",
+                        message=(
+                            f"Step '{step_id}' {head_base} script file '{sf}' "
+                            f"resolves outside file_read scope {perms.file_read}"
+                        ),
+                        detail={"step": step_id, "awk_primitive": "script_outside_scope"},
+                    )
+                )
+                continue
+        if resolved is not None and os.path.isfile(resolved):
+            try:
+                with open(resolved, "rb") as fh:
+                    raw_bytes = fh.read(_AWK_MAX_SCRIPT_BYTES + 1)
+                if len(raw_bytes) > _AWK_MAX_SCRIPT_BYTES:
+                    violations.append(
+                        Violation(
+                            stage="permissions",
+                            message=(
+                                f"Step '{step_id}' {head_base} script file '{sf}' "
+                                f"exceeds max audited size"
+                            ),
+                            detail={"step": step_id, "awk_primitive": "script_too_large"},
+                        )
+                    )
+                    continue
+                bad = _audit_awk_program(raw_bytes.decode("utf-8", "replace"))
+                if bad is not None:
+                    violations.append(
+                        Violation(
+                            stage="permissions",
+                            message=(
+                                f"Step '{step_id}' {head_base} script file '{sf}' "
+                                f"uses disallowed {bad}"
+                            ),
+                            detail={"step": step_id, "awk_primitive": bad, "script_file": sf},
+                        )
+                    )
+            except OSError:
+                violations.append(
+                    Violation(
+                        stage="permissions",
+                        message=f"Step '{step_id}' {head_base} script file '{sf}' could not be read",
+                        detail={"step": step_id, "awk_primitive": "unreadable_script_file"},
+                    )
+                )
+    return violations
+
+
 def _check_shell_command(
     command: str,
     step_id: str,
     perms: Permission,
     policy: str,
     depth: int = 0,
+    *,
+    base: str | None = None,
 ) -> list[Violation]:
     """Check a shell command string against the envelope, recursing into
     tractable interpreter payloads (``sh -c`` / ``xargs`` / ``find -exec``
@@ -217,6 +550,25 @@ def _check_shell_command(
     stripped = command.strip()
     if not stripped:
         return violations
+    from opendaisugi.shell_decompose import find_dangerous_env_assignments
+
+    bad_envs = find_dangerous_env_assignments(stripped)
+    if bad_envs:
+        names = ", ".join(bad_envs)
+        return [
+            Violation(
+                stage="permissions",
+                message=(
+                    f"Step '{step_id}' shell command assigns disallowed environment "
+                    f"variable(s): {names}"
+                    + (f" (inside interpreter at depth {depth})" if depth else "")
+                ),
+                detail={"step": step_id, "dangerous_env": bad_envs, "depth": depth},
+                suggested_remediation=(
+                    f"Remove the {names} environment assignment and invoke the command directly."
+                ),
+            )
+        ]
     # INVARIANT: metachar warden runs on the raw command FIRST. Head-classifier
     # decisions below cannot soften it — env-prefix skipping, glob allowlist,
     # and comment detection all run after the raw command has been cleared
@@ -245,7 +597,9 @@ def _check_shell_command(
             decomp = decompose_command(command)
             if decomp.ok:
                 for simple in decomp.commands:
-                    violations.extend(_verify_simple_command(simple, step_id, perms, policy, depth))
+                    violations.extend(
+                        _verify_simple_command(simple, step_id, perms, policy, depth, base=base)
+                    )
                 return violations
             metachar_reason = decomp.reason  # why decomposition refused → annotate
 
@@ -269,7 +623,7 @@ def _check_shell_command(
             )
         )
         return violations
-    return _verify_simple_command(stripped, step_id, perms, policy, depth)
+    return _verify_simple_command(stripped, step_id, perms, policy, depth, base=base)
 
 
 # Shell-level write sinks and read sources that cannot persist or exfiltrate
@@ -376,6 +730,8 @@ def _verify_simple_command(
     perms: Permission,
     policy: str,
     depth: int,
+    *,
+    base: str | None = None,
 ) -> list[Violation]:
     """The single-simple-command check: head allowlist + interpreter policy.
 
@@ -405,6 +761,10 @@ def _verify_simple_command(
             )
         )
         return violations
+    awk_violations = _check_awk_command(stripped, step_id, perms, base)
+    if awk_violations:
+        violations.extend(awk_violations)
+        return violations
     payload = parse_interpreter(command)
     if payload is None:
         return violations
@@ -430,6 +790,7 @@ def _verify_simple_command(
                 perms,
                 policy,
                 depth + 1,
+                base=base,
             )
         )
     return violations
@@ -819,6 +1180,7 @@ def check_permissions(
                     step.id,
                     perms,
                     envelope.shell_interpreter_policy,
+                    base=base,
                 )
                 violations.extend(shell_violations)
                 # A head the allowlist refused already denies the step; naming
@@ -863,8 +1225,41 @@ def check_permissions(
                     )
                     continue
                 if perms.network_hosts:
-                    host = urlparse(step.url).hostname or ""
-                    if host not in {h.lower() for h in perms.network_hosts}:
+                    allowed_hosts = {h.lower() for h in perms.network_hosts}
+                    host = (urlparse(step.url).hostname or "").lower()
+                    if getattr(step, "_is_web_search", False) and host == "web-search.invalid":
+                        requested_domains = getattr(step, "_allowed_domains", None)
+                        if requested_domains is not None:
+                            if not isinstance(requested_domains, list) or any(
+                                not isinstance(d, str) or not d.strip() for d in requested_domains
+                            ):
+                                violations.append(
+                                    Violation(
+                                        stage="permissions",
+                                        message=(
+                                            f"Step '{step.id}' WebSearch allowed_domains must be "
+                                            f"a list of non-empty hostnames"
+                                        ),
+                                        detail={"step": step.id, "url": step.url},
+                                    )
+                                )
+                                continue
+                            for domain in requested_domains:
+                                dhost = domain.strip().lower()
+                                if dhost not in allowed_hosts:
+                                    violations.append(
+                                        Violation(
+                                            stage="permissions",
+                                            message=(
+                                                f"Step '{step.id}' network host '{dhost}' not in "
+                                                f"network_hosts allowlist {perms.network_hosts}"
+                                            ),
+                                            detail={"step": step.id, "host": dhost, "url": step.url},
+                                        )
+                                    )
+                                    break
+                        continue
+                    if host not in allowed_hosts:
                         violations.append(
                             Violation(
                                 stage="permissions",

@@ -88,7 +88,69 @@ func ResolveRoute(route, baseURL, model string, probe RouteProbe) (RouteDecision
 			return buildRouteDecision("auto", cand, baseURL, model, probe, reason), nil
 		}
 	}
-	return RouteDecision{}, fmt.Errorf("no backend available for --route auto (checked: %s)", strings.Join(tried, ", "))
+	return RouteDecision{}, fmt.Errorf("%s", FormatAutoRouteFailure(tried))
+}
+
+// BackendFixHint returns a concise 1-line install/setup hint for a backend.
+func BackendFixHint(backend string) string {
+	switch backend {
+	case "agy":
+		return "agy: install Antigravity CLI and ensure 'agy' is on PATH"
+	case "claude":
+		return "claude: install Claude Code ('npm i -g @anthropic-ai/claude-code') and run 'claude login'"
+	case "opencode":
+		return "opencode: install OpenCode CLI and ensure 'opencode' is on PATH"
+	case "local":
+		return "local: start Ollama ('ollama serve') or set SPRIG_LOCAL_BASE_URL=http://127.0.0.1:11434/v1"
+	default:
+		return backend + ": configure backend or pass --route agy|claude|opencode|local"
+	}
+}
+
+// FormatAutoRouteFailure formats an actionable multi-line error when --route auto
+// finds zero usable backends.
+func FormatAutoRouteFailure(tried []string) string {
+	var b strings.Builder
+	b.WriteString("no backend available for --route auto (checked: ")
+	b.WriteString(strings.Join(tried, ", "))
+	b.WriteString(")\n")
+	for _, cand := range tried {
+		b.WriteString("  - ")
+		b.WriteString(BackendFixHint(cand))
+		b.WriteByte('\n')
+	}
+	b.WriteString("Run 'sprig doctor' to inspect all backends and stores.")
+	return b.String()
+}
+
+// RouteForWire maps a sprig wire name back to its canonical route backend name
+// when one exists, or "" for direct API wires like anthropic.
+func RouteForWire(wire string) string {
+	switch strings.ToLower(strings.TrimSpace(wire)) {
+	case "agy":
+		return "agy"
+	case "claude-code", "claude":
+		return "claude"
+	case "opencode":
+		return "opencode"
+	case "openai", "local":
+		return "local"
+	default:
+		return ""
+	}
+}
+
+// ResolvePinnedRoute keeps a resumed session pinned to its original backend
+// unless the caller explicitly passed --route (or --wire). When neither
+// explicitRoute nor pinnedBackend is set, it falls back to auto detection.
+func ResolvePinnedRoute(explicitRoute, pinnedBackend, baseURL, model string, probe RouteProbe) (RouteDecision, error) {
+	if r := strings.TrimSpace(explicitRoute); r != "" {
+		return ResolveRoute(r, baseURL, model, probe)
+	}
+	if p := strings.ToLower(strings.TrimSpace(pinnedBackend)); p != "" && p != "auto" && slices.Contains(Routes, p) {
+		return buildRouteDecision(p, p, baseURL, model, probe, "pinned to session backend "+p), nil
+	}
+	return ResolveRoute("auto", baseURL, model, probe)
 }
 
 func probeBackend(backend, baseURL string, probe RouteProbe) (bool, string) {

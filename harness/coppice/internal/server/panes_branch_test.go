@@ -158,7 +158,7 @@ func TestSpawnLongRunningStartsALeadPane(t *testing.T) {
 	}
 	s := newEndedServer(t)
 	proj := t.TempDir()
-	msg, err := s.spawnLead(proj, "trefoil", "build the reader", "")
+	msg, err := s.spawnLead(proj, "trefoil", "build the reader", "", "")
 	if err != nil || !strings.Contains(msg, "branch trefoil") {
 		t.Fatalf("%q %v", msg, err)
 	}
@@ -249,7 +249,7 @@ func TestALeadRunsInItsOwnCloneWhichIsItsBranchFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	pando.CloseBranch(s.branchStoreDir(), "trefoil", nil)
-	msg, err := s.spawnLead(repo, "trefoil", "build the reader", "")
+	msg, err := s.spawnLead(repo, "trefoil", "build the reader", "", "")
 	wt := filepath.Join(repo+"-worktrees", leadWorktreeName("trefoil"))
 	if err != nil || !strings.Contains(msg, "in its own clone "+wt) {
 		t.Fatalf("%q %v", msg, err)
@@ -362,4 +362,133 @@ func TestALeadOfALinkedWorktreeProjectReadsTheMainObjects(t *testing.T) {
 	if err != nil || len(objects) != 1 || objects[0] != filepath.Join(repo, ".git", "objects") {
 		t.Fatalf("%q %v", objects, err)
 	}
+}
+
+func TestSpawnLeadSupportsNonClaudeHarnessesAndOverrides(t *testing.T) {
+	t.Run("default non-claude without claude in config", func(t *testing.T) {
+		for _, tc := range []struct {
+			harness  string
+			model    string
+			wantArgs []string
+		}{
+			{"codex", "o3", []string{"--model", "o3", "ship", "feature"}},
+			{"opencode", "anthropic/sonnet", []string{"--model", "anthropic/sonnet", "--prompt", "ship", "feature"}},
+			{"sprig", "fast", []string{"--model", "fast", "ship", "feature"}},
+			{"agy", "gemini-2.5-pro", []string{"--model", "gemini-2.5-pro", "--prompt-interactive", "ship", "feature"}},
+			{"gemini", "gemini-2.5-pro", []string{"--model", "gemini-2.5-pro", "-i", "ship", "feature"}},
+			{"hermes", "gpt-5", []string{"chat", "--model", "gpt-5", "-q", "ship", "feature"}},
+			{"pi", "sonnet", []string{"--model", "sonnet", "ship", "feature"}},
+		} {
+			t.Run(tc.harness, func(t *testing.T) {
+				t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+				prog, out := claudeStub(t)
+				if err := config.Save(config.Config{
+					Default: tc.harness,
+					Harness: map[string]config.Harness{
+						tc.harness: {Command: prog},
+					},
+				}); err != nil {
+					t.Fatal(err)
+				}
+				s := newEndedServer(t)
+				proj := t.TempDir()
+				msg, err := s.spawnLead(proj, "trefoil", "ship feature", tc.model, "")
+				if err != nil {
+					t.Fatalf("spawnLead(%s) failed: %v", tc.harness, err)
+				}
+				if !strings.Contains(msg, "branch trefoil") || !strings.Contains(msg, "("+tc.harness+")") {
+					t.Fatalf("msg = %q", msg)
+				}
+				gotArgs := strings.Fields(argLines(t, out, 1)[0])
+				if !slices.Equal(gotArgs, tc.wantArgs) {
+					t.Fatalf("%s args = %v, want %v", tc.harness, gotArgs, tc.wantArgs)
+				}
+				var lead layout.Pane
+				for _, p := range s.tree.Panes() {
+					if p.Env[pando.BranchVar] == "trefoil" {
+						lead = p
+					}
+				}
+				if lead.Harness != tc.harness {
+					t.Fatalf("pane Harness = %q, want %q", lead.Harness, tc.harness)
+				}
+			})
+		}
+	})
+
+	t.Run("lead_harness config and explicit spawn harness override", func(t *testing.T) {
+		w := newWorkServer(t)
+		proj2 := filepath.Join(filepath.Dir(w.project), "clover")
+		if err := os.MkdirAll(proj2, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		progLead, outLead := claudeStub(t)
+		progOver, outOver := claudeStub(t)
+		if err := config.Save(config.Config{
+			Default:  "opencode",
+			Projects: []string{w.project, proj2},
+			Steward:  config.Steward{Harness: "opencode", LeadHarness: "codex"},
+			Harness: map[string]config.Harness{
+				"opencode": {Command: progLead},
+				"codex":    {Command: progLead},
+				"sprig":    {Command: progOver},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// No explicit harness -> uses [steward] lead_harness (codex).
+		msg, err := w.toolSpawnFull(w.fc, "trefoil", "task one", "", "", branchSpec{}, pandoSpawn{Long: true, Branch: "alpha"})
+		if err != nil || !strings.Contains(msg, "(codex)") {
+			t.Fatalf("lead_harness spawn = %q, %v", msg, err)
+		}
+		if f := strings.Fields(argLines(t, outLead, 1)[0]); !slices.Equal(f, []string{"task", "one"}) {
+			t.Fatalf("lead_harness args = %v", f)
+		}
+
+		// Explicit harness override -> uses sprig on a distinct project folder.
+		msg, err = w.toolSpawnFull(w.fc, "clover", "task two", "", "m1", branchSpec{}, pandoSpawn{Long: true, Branch: "beta", Harness: "sprig"})
+		if err != nil || !strings.Contains(msg, "(sprig)") {
+			t.Fatalf("override spawn = %q, %v", msg, err)
+		}
+		if f := strings.Fields(argLines(t, outOver, 1)[0]); !slices.Equal(f, []string{"--model", "m1", "task", "two"}) {
+			t.Fatalf("override args = %v", f)
+		}
+
+		// harness without long_running is refused cleanly.
+		if _, err := w.toolSpawnFull(w.fc, "trefoil", "short task", "", "", branchSpec{}, pandoSpawn{Harness: "sprig"}); err == nil || !strings.Contains(err.Error(), "long_running") {
+			t.Fatalf("short worker with harness = %v", err)
+		}
+	})
+
+	t.Run("git worktree isolation works on non-claude lead", func(t *testing.T) {
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		prog, out := claudeStub(t)
+		if err := config.Save(config.Config{
+			Default: "codex",
+			Harness: map[string]config.Harness{"codex": {Command: prog}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		s := newEndedServer(t)
+		repo := leadRepo(t)
+		msg, err := s.spawnLead(repo, "trefoil", "build reader", "", "")
+		wt := filepath.Join(repo+"-worktrees", leadWorktreeName("trefoil"))
+		if err != nil || !strings.Contains(msg, "in its own clone "+wt) {
+			t.Fatalf("%q %v", msg, err)
+		}
+		argLines(t, out, 1)
+		if got := pando.BranchForCwd(s.branchStoreDir(), filepath.Join(wt, "src")); got != "trefoil" {
+			t.Fatalf("branch folder = %q, want trefoil", got)
+		}
+		var lead layout.Pane
+		for _, p := range s.tree.Panes() {
+			if p.Env[pando.BranchVar] == "trefoil" {
+				lead = p
+			}
+		}
+		if lead.Harness != "codex" || lead.Cwd != wt {
+			t.Fatalf("lead = %+v", lead)
+		}
+	})
 }

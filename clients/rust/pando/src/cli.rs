@@ -71,7 +71,7 @@ Options:
   --store NAME     The store: work (the default) or home, or any a-z0-9- name.
   --data-dir DIR   The data home that holds pando/<store>.
   --json           Print JSON where the command has a list or a record.
-  --branch NAME    Read inside a branch of the store (trellis). Branches are
+  --branch NAME    Read inside a branch of the store (payments). Branches are
                    one level deep.
   -q, --quiet      With tend: do not print a line for each node built.
   --help           Show this message and exit.
@@ -122,7 +122,7 @@ Commands:
   close    Close a branch: NAME. Its messages stay and recall finds them; the
            view above no longer names it.
   flatten  Turn a store of the old shape into flat branches, once [--dry-run]:
-           a branch inside a branch (trellis/ui) becomes trellis.ui, moved
+           a branch inside a branch (payments/ui) becomes payments.ui, moved
            whole; children/ and branch.sessions go to <store>/attic-DATE/; a
            branch's folder comes from its one dir route. It prints the message
            counts before and after.

@@ -1,11 +1,21 @@
-// The shell is cached so the app opens with no network. Pane content never
-// is. A stale frame is worse than an empty one, and a cached ask is a lie
-// about what the warden is holding right now.
+// The shell is cached so the app opens offline. Live state, PTY frames,
+// approvals, and lazy-loaded Canopy WebP packs stay out of the install list.
 export const SHELL = [
-  '/', '/app.css', '/app.js', '/grid.js', '/chips.js', '/roster.js', '/pane.js', '/attachq.js',
-  '/tiles.js', '/floor.js', '/windows.js', '/keys.js', '/rail.js', '/dock.js',
-  '/newpane.js', '/chat.js', '/settings.js', '/views.js', '/watch.js', '/record.js', '/messages.js', '/reconcile.js', '/envcard.js', '/wardencard.js', '/stackbar.js', '/overlay.js', '/garden.js', '/machines.js', '/speech.js', '/sw-policy.js', '/manifest.webmanifest',
-  '/icons/icon-192.png', '/icons/icon-512.png',
+  '/',
+  '/styles.css',
+  '/core/bus.js',
+  '/core/grid.js',
+  '/core/kyoto_composer.js',
+  '/core/shell.js',
+  '/views/workbench.js',
+  '/views/approvals.js',
+  '/views/rooms.js',
+  '/views/fleet.js',
+  '/views/canopy.js',
+  '/sw-policy.js',
+  '/manifest.webmanifest',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
 ];
 
 export function shouldCache(path) {

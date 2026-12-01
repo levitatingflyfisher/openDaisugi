@@ -97,6 +97,12 @@ func TestPandoLineFlagAndHookSkipLevel0ModelCompression(t *testing.T) {
 		if !strings.Contains(capturedSystem, pando.LineAsk) {
 			t.Fatalf("--pando-line ask did not include LineAsk in system prompt: %q", capturedSystem)
 		}
+		if strings.Count(capturedSystem, pando.LineAsk) != 1 {
+			t.Fatalf("--pando-line ask duplicated LineAsk (%d times) in system prompt", strings.Count(capturedSystem, pando.LineAsk))
+		}
+		if strings.Contains(out.String(), "<pando-line>") || strings.Contains(out.String(), "</pando-line>") {
+			t.Fatalf("--pando-line ask leaked XML tag into stdout: %q", out.String())
+		}
 		assertLastMessageSkipsL0Model(t, storeDir(t, data, "work"), "Refactored parser and added golden tests.")
 	})
 
@@ -160,4 +166,107 @@ func assertLastMessageSkipsL0Model(t *testing.T, dir, wantLine string) {
 	if node.Text != wantLine {
 		t.Fatalf("L=0 node text = %q, want %q", node.Text, wantLine)
 	}
+}
+
+func TestPandoLineNoXMLLeakAndPromptIsolationOnClaudeCodeWire(t *testing.T) {
+	longBody := strings.Repeat("clean engineering explanation of the fix; ", 25)
+	if len(longBody) <= pando.DefaultNodeBytes {
+		t.Fatalf("test setup: body too short (%d)", len(longBody))
+	}
+
+	t.Run("explicit literal -pando-line omits LineAsk and strips stray XML from json answer", func(t *testing.T) {
+		data := memoryHome(t)
+		dir := t.TempDir()
+		promptFile := filepath.Join(dir, "prompt.txt")
+		replyJSON, err := json.Marshal(map[string]any{
+			"type":   "result",
+			"result": longBody + "\n<pando-line>stray model tag</pando-line>",
+			"usage":  map[string]int{"input_tokens": 5, "output_tokens": 5},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		replyFile := filepath.Join(dir, "reply.json")
+		if err := os.WriteFile(replyFile, append(replyJSON, '\n'), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		script := "#!/bin/sh\ncat > " + promptFile + "\ncat " + replyFile + "\n"
+		if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+
+		code, out, errs := runSprig(t, "-wire", "claude-code", "-tools", "none", "-warden=false",
+			"-pando-store", "work", "-pando-line", "Explicit literal summary.", "-json", "report status")
+		if code != 0 {
+			t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+		}
+		promptBytes, err := os.ReadFile(promptFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(promptBytes), "<pando-line>") || strings.Contains(string(promptBytes), pando.LineAsk) {
+			t.Fatalf("explicit literal -pando-line must not inject LineAsk into claude prompt: %s", promptBytes)
+		}
+		var doc map[string]any
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatalf("invalid json stdout %q: %v", out, err)
+		}
+		ans, _ := doc["answer"].(string)
+		if ans != strings.TrimSpace(longBody) {
+			t.Fatalf("json .answer = %q, want %q", ans, strings.TrimSpace(longBody))
+		}
+		if strings.Contains(ans, "<pando-line>") || strings.Contains(ans, "</pando-line>") {
+			t.Fatalf("json .answer leaked XML tags: %q", ans)
+		}
+		assertLastMessageSkipsL0Model(t, storeDir(t, data, "work"), "Explicit literal summary.")
+	})
+
+	t.Run("-pando-line ask injects LineAsk once and strips tag from json answer", func(t *testing.T) {
+		data := memoryHome(t)
+		dir := t.TempDir()
+		promptFile := filepath.Join(dir, "prompt.txt")
+		replyJSON, err := json.Marshal(map[string]any{
+			"type":   "result",
+			"result": longBody + "\n\n<pando-line>Captured concise summary.</pando-line>",
+			"usage":  map[string]int{"input_tokens": 5, "output_tokens": 5},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		replyFile := filepath.Join(dir, "reply.json")
+		if err := os.WriteFile(replyFile, append(replyJSON, '\n'), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		script := "#!/bin/sh\ncat > " + promptFile + "\ncat " + replyFile + "\n"
+		if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+
+		code, out, errs := runSprig(t, "-wire", "claude-code", "-tools", "none", "-warden=false",
+			"-pando-store", "work", "-pando-line", "ask", "-json", "report status")
+		if code != 0 {
+			t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+		}
+		promptBytes, err := os.ReadFile(promptFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(promptBytes), pando.LineAsk); n != 1 {
+			t.Fatalf("-pando-line ask expected LineAsk once in prompt, got %d", n)
+		}
+		var doc map[string]any
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatalf("invalid json stdout %q: %v", out, err)
+		}
+		ans, _ := doc["answer"].(string)
+		if ans != strings.TrimSpace(longBody) {
+			t.Fatalf("json .answer = %q, want %q", ans, strings.TrimSpace(longBody))
+		}
+		if strings.Contains(ans, "<pando-line>") || strings.Contains(ans, "</pando-line>") {
+			t.Fatalf("json .answer leaked XML tags: %q", ans)
+		}
+		assertLastMessageSkipsL0Model(t, storeDir(t, data, "work"), "Captured concise summary.")
+	})
 }

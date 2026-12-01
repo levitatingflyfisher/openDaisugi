@@ -71,6 +71,9 @@ type Result struct {
 
 // runner holds one call's inputs.
 type runner struct {
+	// dotsMatch is floor_config._DOTS_MATCH: within one shell check, the
+	// line may turn dotglob on, so a * matches a dot-name too.
+	dotsMatch bool
 	// markAfterHard: this call is one record, so once its hard rules pass
 	// the child may tell its parent (markHardRulesPassed).
 	markAfterHard bool
@@ -764,6 +767,8 @@ func (r *runner) decideRecord(p *pyjson.Object, rec *record, toolName string, en
 		switch {
 		case r.paneRuleHit(cwd, judged):
 			refusal = paneRefusal
+		case r.homeOpaqueHit(judged):
+			refusal = homeOpaqueRefusal
 		case r.floorHit(cwd, judged, daisugiGuard):
 			refusal = daisugiRefusal
 		case r.floorHit(cwd, judged, opencodeGuard):

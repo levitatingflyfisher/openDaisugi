@@ -54,7 +54,7 @@ func TestNoArgumentsOnATerminalOpensTheFloor(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, want 0: %s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "\x1b[H") || !strings.Contains(out.String(), "coppice ·") {
+	if !strings.Contains(out.String(), "\x1b[1;1H") || !strings.Contains(out.String(), "coppice ·") {
 		t.Fatalf("no floor frame written: %q", out.String())
 	}
 }
@@ -122,7 +122,7 @@ func TestNoConfigAndNoHarnessOnPathIsHonest(t *testing.T) {
 	if !strings.Contains(out.String()+errb.String(), "apps") {
 		t.Fatalf("the refusal does not name the apps: %q %q", out.String(), errb.String())
 	}
-	if strings.Contains(out.String(), "\x1b[H") {
+	if strings.Contains(out.String(), "\x1b[1;1H") || strings.Contains(out.String(), "\x1b[H") {
 		t.Fatalf("a screen was drawn: %q", out.String())
 	}
 	if _, ok, _ := config.Load(); ok {

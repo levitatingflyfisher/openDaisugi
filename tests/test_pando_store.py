@@ -259,3 +259,37 @@ def test_recall_ties_sort_newest_first(tmp_path):
         tmp_path, ["the install head is ready", "lunch was late", "the install head is ready"]
     ).recall("install head ready", 2)
     assert [h.id for h in hits] == ["2+1", "0+1"]
+
+
+def test_cli_pando_recall_supports_json_flag(tmp_path):
+    """CLI parity: daisugi pando recall --json matches Go and sibling read verbs."""
+    import json
+
+    from typer.testing import CliRunner
+
+    from opendaisugi.cli import app
+
+    _store(tmp_path, ["the sqlite index lives in router.db", "lunch was late"])
+    runner = CliRunner()
+
+    res = runner.invoke(
+        app, ["pando", "recall", "sqlite index", "--data-dir", str(tmp_path), "--json"]
+    )
+    assert res.exit_code == 0, res.output
+    rows = json.loads(res.output)
+    assert isinstance(rows, list) and len(rows) == 1
+    assert rows[0]["id"] == "0+1"
+    assert isinstance(rows[0]["score"], float) and rows[0]["score"] > 0.0
+    assert "sqlite index" in rows[0]["line"]
+
+    # Empty recall returns an empty JSON array.
+    empty = runner.invoke(
+        app, ["pando", "recall", "zzzzqqqq", "--data-dir", str(tmp_path), "--json"]
+    )
+    assert empty.exit_code == 0, empty.output
+    assert json.loads(empty.output) == []
+
+    # Plain-text output remains unchanged without --json.
+    plain = runner.invoke(app, ["pando", "recall", "sqlite index", "--data-dir", str(tmp_path)])
+    assert plain.exit_code == 0, plain.output
+    assert plain.output.startswith("0+1\t")

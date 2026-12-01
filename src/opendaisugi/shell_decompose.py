@@ -1613,3 +1613,257 @@ def parser_available() -> bool:
     but fails to load is reported honestly.
     """
     return decompose_command("a && b").ok
+
+
+# Environment variables that let an attacker smuggle arbitrary command
+# execution, library preloading, or interpreter startup hooks through
+# otherwise allowlisted binaries (git, less, python3, node, perl, ruby,
+# shells, dynamic linker).
+DANGEROUS_ENV_VARS: tuple[str, ...] = (
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+    "GIT_SSH_COMMAND",
+    "GIT_SSH",
+    "GIT_EXEC_PATH",
+    "GIT_ASKPASS",
+    "GIT_TEMPLATE_DIR",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_PAGER",
+    "GIT_EDITOR",
+    "LESSOPEN",
+    "LESSCLOSE",
+    "LESSKEY",
+    "PAGER",
+    "MANPAGER",
+    "EDITOR",
+    "VISUAL",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "LD_AUDIT",
+    "DYLD_INSERT_LIBRARIES",
+    "PYTHONPATH",
+    "PYTHONSTARTUP",
+    "PYTHONUSERBASE",
+    "NODE_OPTIONS",
+    "PERL5OPT",
+    "PERL5LIB",
+    "RUBYOPT",
+    "RUBYLIB",
+    "BASH_ENV",
+    "ENV",
+    "ZDOTDIR",
+    "CDPATH",
+    "IFS",
+    "PROMPT_COMMAND",
+)
+_DANGEROUS_ENV_SET: frozenset[str] = frozenset(DANGEROUS_ENV_VARS)
+DANGEROUS_ENV_PREFIXES: tuple[str, ...] = (
+    "GIT_CONFIG_KEY_",
+    "GIT_CONFIG_VALUE_",
+    "BASH_FUNC_",
+)
+# Pager disable idioms (empty string or plain `cat` with no arguments) do not
+# execute arbitrary commands.
+_INERT_PAGER_VARS: frozenset[str] = frozenset({"GIT_PAGER", "PAGER", "MANPAGER"})
+_INERT_PAGER_VALUES: frozenset[str] = frozenset({"", "cat"})
+_ENV_VALUE_OPTS: frozenset[str] = frozenset(
+    {"-u", "--unset", "-C", "--chdir", "-a", "--argv0"}
+)
+_ENV_SPLIT_OPTS: frozenset[str] = frozenset({"-S", "--split-string"})
+
+
+def is_dangerous_env_var(name: str) -> bool:
+    """True when ``name`` is a known execution-smuggling environment variable."""
+    return name in _DANGEROUS_ENV_SET or name.startswith(DANGEROUS_ENV_PREFIXES)
+
+
+def _is_smuggling_binding(name: str, value: str | None) -> bool:
+    if not is_dangerous_env_var(name):
+        return False
+    if name in _INERT_PAGER_VARS and value is not None and value in _INERT_PAGER_VALUES:
+        return False
+    return True
+
+
+def _assign_literal_value(node) -> str | None:
+    val_node = node.child_by_field_name("value")
+    if val_node is None:
+        return ""
+    return _literal_text(val_node)
+
+
+def _scan_env_tokens(tokens: list[str], found: list[str]) -> None:
+    """Scan arguments passed to ``env`` for dangerous ``NAME=value`` bindings."""
+    import shlex
+
+    i = 0
+    n = len(tokens)
+    while i < n:
+        tok = tokens[i]
+        if tok == "--":
+            i += 1
+            break
+        if tok in _ENV_VALUE_OPTS:
+            i += 2
+            continue
+        if tok in _ENV_SPLIT_OPTS:
+            if i + 1 < n:
+                try:
+                    inner = shlex.split(tokens[i + 1], posix=True)
+                except ValueError:
+                    inner = tokens[i + 1].split()
+                _scan_env_tokens(inner, found)
+            i += 2
+            continue
+        if tok.startswith("--split-string="):
+            payload = tok.split("=", 1)[1]
+            try:
+                inner = shlex.split(payload, posix=True)
+            except ValueError:
+                inner = payload.split()
+            _scan_env_tokens(inner, found)
+            i += 1
+            continue
+        if tok.startswith("-S") and len(tok) > 2:
+            payload = tok[2:]
+            try:
+                inner = shlex.split(payload, posix=True)
+            except ValueError:
+                inner = payload.split()
+            _scan_env_tokens(inner, found)
+            i += 1
+            continue
+        if tok.startswith("-"):
+            i += 1
+            continue
+        if "=" in tok:
+            k, v = tok.split("=", 1)
+            if _is_smuggling_binding(k, v) and k not in found:
+                found.append(k)
+            i += 1
+            continue
+        break
+
+
+def _fallback_dangerous_env(command: str) -> list[str]:
+    """Token-based fallback when tree-sitter cannot parse a shell line."""
+    import shlex
+
+    try:
+        tokens = shlex.split(command, posix=True)
+    except ValueError:
+        tokens = command.split()
+    found: list[str] = []
+    at_head = True
+    in_decl = False
+    i = 0
+    n = len(tokens)
+    while i < n:
+        tok = tokens[i]
+        if tok in (";", "&&", "||", "|", "(", ")"):
+            at_head = True
+            in_decl = False
+            i += 1
+            continue
+        if at_head and tok in ("export", "declare", "typeset", "local", "readonly"):
+            in_decl = True
+            at_head = False
+            i += 1
+            continue
+        if at_head and tok.rsplit("/", 1)[-1] == "env":
+            _scan_env_tokens(tokens[i + 1 :], found)
+            at_head = False
+            i += 1
+            continue
+        if (at_head or in_decl) and tok.startswith("-"):
+            i += 1
+            continue
+        if (at_head or in_decl) and "=" in tok and not tok.startswith("-"):
+            k, v = tok.split("=", 1)
+            if _is_smuggling_binding(k, v) and k not in found:
+                found.append(k)
+            i += 1
+            continue
+        at_head = False
+        in_decl = False
+        i += 1
+    return found
+
+
+def find_dangerous_env_assignments(command: str) -> list[str]:
+    """Return every dangerous environment variable assigned in ``command``.
+
+    Detects inline prefix assignments (``VAR=val cmd``), standalone or
+    subshell assignments (``VAR=val; cmd``, ``(VAR=val; cmd)``), declaration
+    commands (``export``, ``declare``, ``typeset``, ``local``, ``readonly``),
+    and ``env`` invocations (including ``env -S``). Plain command arguments
+    such as ``grep LD_PRELOAD src/`` are ignored so benign searches and
+    messages suffer zero false denials.
+    """
+    if not command or "=" not in command:
+        return []
+    parser = _load_parser()
+    if parser is None:
+        return _fallback_dangerous_env(command)
+    src = command.encode("utf-8")
+    root = parser.parse(src).root_node
+    if root.has_error:
+        return _fallback_dangerous_env(command)
+
+    found: list[str] = []
+
+    def record(name: str) -> None:
+        if name not in found:
+            found.append(name)
+
+    def visit(node) -> None:
+        ntype = node.type
+        if ntype == "variable_assignment":
+            name_node = node.child_by_field_name("name")
+            if name_node is not None:
+                var_name = name_node.text.decode("utf-8", "replace")
+                val = _assign_literal_value(node)
+                if _is_smuggling_binding(var_name, val):
+                    record(var_name)
+        elif ntype == "declaration_command":
+            for child in node.children:
+                if child.type == "variable_assignment":
+                    continue
+                lit = _literal_text(child)
+                if lit and "=" in lit and not lit.startswith("-"):
+                    k, v = lit.split("=", 1)
+                    if _is_smuggling_binding(k, v):
+                        record(k)
+                elif lit is None and child.type not in _DECL_KEYWORDS:
+                    raw = child.text.decode("utf-8", "replace")
+                    if "=" in raw and not raw.startswith("-"):
+                        k = raw.split("=", 1)[0].strip("'\"")
+                        if is_dangerous_env_var(k):
+                            record(k)
+        elif ntype == "command":
+            name_node = node.child_by_field_name("name")
+            if name_node is not None:
+                head_raw = name_node.text.decode("utf-8", "replace")
+                if head_raw.rsplit("/", 1)[-1] == "env":
+                    env_args: list[str] = []
+                    for child in node.children:
+                        if child.id == name_node.id or child.type in _NOT_WORDS:
+                            continue
+                        lit = _literal_text(child)
+                        if lit is not None:
+                            env_args.append(lit)
+                        else:
+                            raw = child.text.decode("utf-8", "replace")
+                            if "=" in raw and not raw.startswith("-"):
+                                k = raw.split("=", 1)[0].strip("'\"")
+                                if is_dangerous_env_var(k):
+                                    record(k)
+                            env_args.append(raw)
+                    _scan_env_tokens(env_args, found)
+        for child in node.children:
+            visit(child)
+
+    visit(root)
+    return found

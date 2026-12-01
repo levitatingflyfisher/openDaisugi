@@ -36,11 +36,12 @@ const ExpiryWarnWindow = 14 * 24 * time.Hour
 // the caller resolved for the local CA. Nothing here looks up a home
 // directory or any other default on its own.
 type TLSOptions struct {
-	Source   TLSSource
-	CertFile string
-	KeyFile  string
-	CADir    string
-	Listen   string
+	Source        TLSSource
+	CertFile      string
+	KeyFile       string
+	CADir         string
+	Listen        string
+	TailscaleHTTP bool
 }
 
 // statMissing reports whether path is missing, and the stat error if it
@@ -60,6 +61,9 @@ func statMissing(path string) (bool, error) {
 func (o TLSOptions) Resolve() (string, string, error) {
 	switch o.Source {
 	case TLSOff:
+		if o.TailscaleHTTP {
+			return "", "", RequireTailscaleHTTP(o.Listen)
+		}
 		return "", "", RequireLoopback(o.Listen)
 	case TLSFiles:
 		if o.CertFile == "" || o.KeyFile == "" {

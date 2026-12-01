@@ -58,6 +58,19 @@ type Options struct {
 	// BusyRetry is how long AutoStart waits before it tries a taken port
 	// again. Zero means BusyRetryEvery.
 	BusyRetry time.Duration
+	// WillowRoomsRoot overrides the directory holding local Willow rooms.
+	// Empty resolves <data_dir>/rooms via daisugi/datahome rules.
+	WillowRoomsRoot string
+	// SkinDir optionally mounts an external skin directory at /skins/custom/
+	// via os.DirFS with strict path traversal protection.
+	SkinDir string
+	// PairingURL is the public base URL rendered in /api/state and /api/qr.svg.
+	// Any secret token in query or fragment is stripped before exposure.
+	PairingURL string
+	// Tailscale indicates HTTPS Tailscale serve mode.
+	Tailscale bool
+	// TailscaleHTTP indicates plain-HTTP strict Tailscale CGNAT bind mode.
+	TailscaleHTTP bool
 }
 
 // BusyRetryEvery is how often the coppice server's phone server tries a
@@ -71,6 +84,7 @@ type Server struct {
 	bans   *Banlist
 	mux    *http.ServeMux
 	wsLive atomic.Int64
+	rev    atomic.Uint64
 }
 
 func New(opts Options) (*Server, error) {
@@ -90,6 +104,7 @@ func New(opts Options) (*Server, error) {
 	s.mux.HandleFunc("/ws", s.guard(s.handleWS))
 	s.routes()
 	s.viewRoutes()
+	s.skinRoutes()
 	if err := RegisterStatic(s.mux); err != nil {
 		return nil, err
 	}
@@ -150,18 +165,29 @@ func (s *Server) guard(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		tok := bearerFrom(r)
-		if tok == "" {
+		if tok != "" {
+			name, ok := s.opts.Tokens.Who(tok)
+			if !ok {
+				s.bans.Fail(addr)
+				s.opts.Log.Warn("web: refused a bad token", "addr", addr, "path", r.URL.Path)
+				writeErr(w, http.StatusUnauthorized, "Bad token. Run coppice web token to see the current one.")
+				return
+			}
+			next(w, withName(r, name))
+			return
+		}
+		if name, present, ok := s.cookieWho(r); ok {
+			if isMutatingMethod(r.Method) && !sameOriginOK(r) {
+				writeErr(w, http.StatusForbidden, "Cross-origin mutating request refused.")
+				return
+			}
+			next(w, withName(r, name))
+			return
+		} else if present {
 			refuseNoToken(w)
 			return
 		}
-		name, ok := s.opts.Tokens.Who(tok)
-		if !ok {
-			s.bans.Fail(addr)
-			s.opts.Log.Warn("web: refused a bad token", "addr", addr, "path", r.URL.Path)
-			writeErr(w, http.StatusUnauthorized, "Bad token. Run coppice web token to see the current one.")
-			return
-		}
-		next(w, withName(r, name))
+		refuseNoToken(w)
 	}
 }
 

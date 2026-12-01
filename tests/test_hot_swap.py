@@ -588,7 +588,7 @@ def prove_router_swap(tmp: Path) -> None:
             )
 
     asyncio.run(_post())
-    assert seen[-1] == "claude-haiku-4-5"
+    assert seen[-1] == "claude-haiku-5-5"
 
     _write_config(data_dir, router_local_model="qwen2.5-coder-7b")
     asyncio.run(_post())

@@ -474,24 +474,24 @@ fn the_rail_groups_by_project_with_counts_and_by_task_first() {
         ..Default::default()
     };
     let mut m = model(vec![
-        mk("w1:p1", "working", "/src/trellis", ""),
-        mk("w1:p2", "blocked", "/src/glean", ""),
-        mk("w1:p3", "idle", "/src/trellis", ""),
+        mk("w1:p1", "working", "/src/webapp", ""),
+        mk("w1:p2", "blocked", "/src/billing", ""),
+        mk("w1:p3", "idle", "/src/webapp", ""),
     ]);
     let out = plain(&render(&mut m, 80, 12));
-    let glean = out.find("▾ glean  1 needs").unwrap();
-    let trellis = out.find("▾ trellis  1 working · 1 idle").unwrap();
-    assert!(trellis < glean);
+    let billing = out.find("▾ billing  1 needs").unwrap();
+    let webapp = out.find("▾ webapp  1 working · 1 idle").unwrap();
+    assert!(webapp < billing);
     assert!(!out.contains("0 "));
     let mut m = model(vec![
-        mk("w1:p1", "idle", "/src/glean", ""),
+        mk("w1:p1", "idle", "/src/billing", ""),
         mk("w1:p2", "working", "", "t1"),
         mk("w1:p3", "blocked", "", "t1"),
     ]);
     m.tasks = vec![
         TaskRow {
             id: "t1".into(),
-            label: "trellis-fix".into(),
+            label: "webapp-fix".into(),
             ..Default::default()
         },
         TaskRow {
@@ -501,8 +501,8 @@ fn the_rail_groups_by_project_with_counts_and_by_task_first() {
         },
     ];
     let out = plain(&render(&mut m, 80, 12));
-    let task = out.find("▾ trellis-fix  1 needs · 1 working").unwrap();
-    let project = out.find("▾ glean  1 idle").unwrap();
+    let task = out.find("▾ webapp-fix  1 needs · 1 working").unwrap();
+    let project = out.find("▾ billing  1 idle").unwrap();
     assert!(task < project);
     assert!(!out.contains("empty") && !out.contains("no task"));
 }
@@ -2589,17 +2589,17 @@ fn the_started_line_says_where_and_why() {
     let r = |v: Value| o(v);
     assert_eq!(
         started_line(
-            &r(json!({"label": "claude-glean", "cwd": "/src/glean", "why": "recent"})),
+            &r(json!({"label": "claude-billing", "cwd": "/src/billing", "why": "recent"})),
             ""
         ),
-        "Started claude-glean in /src/glean (your last project)."
+        "Started claude-billing in /src/billing (your last project)."
     );
     assert_eq!(
         started_line(
-            &r(json!({"label": "claude-glean-2", "cwd": "/src/glean", "why": "near"})),
+            &r(json!({"label": "claude-billing-2", "cwd": "/src/billing", "why": "near"})),
             ""
         ),
-        "Started claude-glean-2 in /src/glean."
+        "Started claude-billing-2 in /src/billing."
     );
     assert_eq!(
         started_line(
@@ -2616,8 +2616,8 @@ fn the_started_line_says_where_and_why() {
         "Started claude-y in /src/y (the start directory)."
     );
     assert_eq!(
-        started_line(&r(json!({})), "glean"),
-        "Started a new agent in glean."
+        started_line(&r(json!({})), "billing"),
+        "Started a new agent in billing."
     );
 }
 
@@ -2690,10 +2690,10 @@ fn the_picker_marks_missing_and_numbers_the_tenth_zero() {
 #[test]
 fn dir_base_is_the_last_element() {
     for (i, want) in [
-        ("/src/glean", "glean"),
-        ("/src/glean/", "glean"),
+        ("/src/billing", "billing"),
+        ("/src/billing/", "billing"),
         ("/", "/"),
-        ("glean", "glean"),
+        ("billing", "billing"),
         ("", ""),
     ] {
         assert_eq!(dir_base(i), want, "{i:?}");
@@ -2858,7 +2858,7 @@ fn chat_model() -> Model {
         msg(
             "c2",
             "agent",
-            "Started glean-import and told claude-trellis to look.",
+            "Started billing-import and told claude-webapp to look.",
             "",
         ),
         msg("c3", "agent", "", "Bash ls"),
@@ -2872,7 +2872,7 @@ fn the_steward_window_draws_the_chat_and_its_own_line() {
     let joined = plain(&render(&mut m, 120, 30));
     for want in [
         "you start the import fix",
-        "steward Started glean-import",
+        "steward Started billing-import",
         "· Bash ls",
         CHAT_PLACEHOLDER,
         "Screen",

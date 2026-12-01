@@ -155,6 +155,6 @@ fn nothing_shown_says_the_owner_spoke() {
 fn the_view_frame_says_it_is_data() {
     let (data, store) = flat_fixture();
     assert!(view_context_of(&store).unwrap().contains(VIEW_DATA_RULE));
-    assert!(view_context_of(&store.join(BRANCHES_DIR).join("trellis")).unwrap().contains(VIEW_DATA_RULE));
+    assert!(view_context_of(&store.join(BRANCHES_DIR).join("payments")).unwrap().contains(VIEW_DATA_RULE));
     assert!(cli(&data, &[], &["context"], "").1.contains(VIEW_DATA_RULE));
 }

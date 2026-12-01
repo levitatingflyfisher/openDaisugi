@@ -11,7 +11,7 @@ import (
 // turns stay within the 24 KiB budget with a full view and recall.
 func TestTheTurnSaysHowToOpenAMemoryFile(t *testing.T) {
 	s, _ := newStore(t)
-	send(t, s, "tenjin", "Shipped 1a2b3c4.")
+	send(t, s, "planner", "Shipped 1a2b3c4.")
 	ev, _ := s.Claim()
 	mem := &fakeMemory{view: strings.Repeat("a view line of the floor, some sixty bytes long, give or take\n", 2000),
 		recall: strings.Repeat("1\t0.9\ta recall hit that is a fair bit longer than a view line, as hits are\n", 200)}

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`daisugi pando move` takes whole chats out of a store, deleting nothing.** `--chat
+  PATTERN` (`agy:*`) and `--first-user-starts WORDS` pick the chats; `--dry-run` prints counts
+  only. The move copies them to `--to STORE` (never `work`), writes the source's log without
+  them, keeps the built nodes that still line up and leaves the rest pending, puts the old log,
+  tree and view in `<store>/attic-DATE-move/`, and puts the chats on the skip list. It refuses
+  while the follow service or a tend runs on the store. See `docs/how-to/pando.md`.
+- **A harness can keep its agy calls out of the memory.** The agy source skips a conversation
+  whose first request is listed (as a hash) in `<agy brain>/.transcript-skip`; the harness
+  writes one line before each agy call.
+
 - **Pando asks for a line below the cap, and a re-ask sends only the line.** The compactor
   question asks for about 3/4 of the limit (384 of 512 bytes, about 59 words at 6.5 bytes a
   word) and marks it with a `T` on the byte ruler; a line up to the limit plus 8 bytes is still
@@ -530,7 +540,7 @@
 - **Full parity, first round: the model-asking checks, named definitions
   and agentic steps in Go and Rust.** The port plan now holds an inventory
   of what a Go or Rust user still needed Python for
-  (`docs/plans/2026-09-24-omarchy/plan-part2-ports.md`, "Full parity").
+  (`archived design notes: plan-part2-ports.md`, "Full parity").
   Three of its rows are closed. An `llm_check` invariant or postcondition
   is now asked of the model wherever the oracle verifies (the gate, `run`,
   `orchestrate`, `weave`, the MCP tools, `pathways import`, ingest and
@@ -698,7 +708,7 @@
   corpus against a Go and a Rust server side by side: all 70 cases agree,
   and CI runs it. Harness panes, worktrees, foremen and restore are
   refused for now (CP-R-3 to CP-R-12); the map for the other five slices
-  is `docs/plans/2026-09-24-omarchy/plan-coppice-rust.md`.
+  is `archived design notes: plan-coppice-rust.md`.
 
 - **Moonshine joins the voice engines, and voice needs no setup.**
   `voice_engine: moonshine` runs Moonshine v2 (MIT, Moonshine AI) through

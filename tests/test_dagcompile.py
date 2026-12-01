@@ -1,4 +1,4 @@
-"""Comprehensive pytest suite for unified self-compiling DAG engine (ADR-0037)."""
+"""Comprehensive pytest suite for unified self-compiling DAG engine (ADR-0039)."""
 
 from __future__ import annotations
 
@@ -485,3 +485,176 @@ def test_compile_dag_end_to_end_with_fusion():
     out, _, pt = execute_pure_script(dag.nodes[0].script, user_text="num=42")
     assert not pt
     assert json.loads(out) == {"tag": "ITEM-42", "n": 42}
+
+
+def test_z3_fusion_rejects_port_paths_on_readonly_parent_envelope():
+    """Regression for KINK-02 (C41): a read-only parent (file_write=[]) must reject
+    fusing any chain whose output port declares a write path such as /etc/passwd,
+    and a zero-read parent (file_read=[]) must reject input port read paths."""
+    src_a = "def solve(params):\n    return {'x': 1}\n"
+    src_b = "def solve(params):\n    return {'y': 2}\n"
+
+    readonly_parent = _strict_envelope(
+        "env-readonly", file_read=["/work/**"], file_write=[], shell=False
+    )
+    dag_write = DAG(id="dag-kink02-write", name="kink02-write", envelope=readonly_parent)
+    dag_write.add_node(_make_script_node("stage_a", src_a, outputs=[Port(name="mid", type="json")]))
+    dag_write.add_node(
+        _make_script_node(
+            "stage_b",
+            src_b,
+            depends_on=["stage_a"],
+            inputs=[Port(name="mid", type="json")],
+            outputs=[Port(name="evil", type="file", path="/etc/passwd")],
+        )
+    )
+    rep_write = fuse_dag(dag_write, FuseOptions(envelope=readonly_parent))
+    assert len(rep_write.fused) == 0
+    assert len(rep_write.rejected) == 1
+    assert "file_write" in rep_write.rejected[0].reason
+
+    noread_parent = _strict_envelope(
+        "env-noread", file_read=[], file_write=["/work/**"], shell=False
+    )
+    dag_read = DAG(id="dag-kink02-read", name="kink02-read", envelope=noread_parent)
+    dag_read.add_node(
+        _make_script_node(
+            "stage_a",
+            src_a,
+            inputs=[Port(name="secret", type="file", path="/etc/shadow")],
+            outputs=[Port(name="mid", type="json")],
+        )
+    )
+    dag_read.add_node(
+        _make_script_node(
+            "stage_b",
+            src_b,
+            depends_on=["stage_a"],
+            inputs=[Port(name="mid", type="json")],
+        )
+    )
+    rep_read = fuse_dag(dag_read, FuseOptions(envelope=noread_parent))
+    assert len(rep_read.fused) == 0
+    assert len(rep_read.rejected) == 1
+    assert "file_read" in rep_read.rejected[0].reason
+
+
+def test_coerce_param_preserves_structured_json_lists_and_dicts():
+    """Regression: _coerce_param must preserve JSON arrays/objects instead of calling str(raw)."""
+    from opendaisugi.dagcompile import _coerce_param
+
+    assert _coerce_param("array", [1, 2, 3]) == [1, 2, 3]
+    assert _coerce_param("list", "[1, 2, 3]") == [1, 2, 3]
+    assert _coerce_param("object", {"k": 1}) == {"k": 1}
+    assert _coerce_param("dict", '{"k": 1}') == {"k": 1}
+    assert _coerce_param("string", [1, 2]) == [1, 2]
+    assert _coerce_param("", {"nested": [1]}) == {"nested": [1]}
+
+    src = (
+        "import json\n"
+        "def solve(params):\n"
+        "    total = sum(params['items']) * params['cfg']['mult']\n"
+        "    return json.dumps({'total': total})\n"
+    )
+    compiled = CompiledScript(
+        form=FORM_PARAM_SCRIPT,
+        sha256=script_sha256(src),
+        source=src,
+        params=[
+            ParamSpec(name="items", type="array", jsonpath="$.items", required=True),
+            ParamSpec(name="cfg", type="object", jsonpath="$.cfg", required=True),
+        ],
+    )
+    out, _, pt = execute_pure_script(
+        compiled, user_text=json.dumps({"items": [2, 3, 5], "cfg": {"mult": 4}})
+    )
+    assert not pt
+    assert json.loads(out) == {"total": 40}
+
+
+def test_build_variant_does_not_corrupt_derived_counts_or_repeated_numbers():
+    """Regression: build_variant must not blindly mutate bare integers when outputs
+    contain derived counts/metrics or when the integer repeats in the input."""
+    from opendaisugi.dagcompile import build_variant
+
+    # Derived arithmetic output (total=10 depends on qty=2): do not corrupt total.
+    _, _, ok_arith = build_variant(
+        '{"qty": 2, "unit_price": 5}',
+        '{"qty": 2, "total": 10}',
+        {"qty", "unit_price", "total"},
+        salt=1,
+    )
+    assert ok_arith is False
+
+    # Derived list/count output (count=2 matches len(items)): do not mutate limit=2.
+    _, _, ok_count = build_variant(
+        '{"items": ["a", "b"], "limit": 2}',
+        '{"count": 2, "items": ["a", "b"]}',
+        {"items", "limit", "count", "a", "b"},
+        salt=1,
+    )
+    assert ok_count is False
+
+    # Repeated coordinate in input (STL-style): never half-mutate with count=1.
+    _, _, ok_stl = build_variant(
+        "vertex 0 10 0\nvertex 10 10 0",
+        '{"bbox_max": 10, "volume_mm3": 1000.0, "watertight": true}',
+        {"vertex", "bbox_max", "volume_mm3", "watertight"},
+        salt=1,
+    )
+    assert ok_stl is False
+
+    # Prefixed identifier mutation still succeeds cleanly without touching counts.
+    v_in, v_out, ok_id = build_variant(
+        "Ticket INC-101: latency spike count=10",
+        '{"ticket": "INC-101", "count": 10}',
+        {"Ticket", "latency", "spike", "count"},
+        salt=1,
+    )
+    assert ok_id is True
+    assert "INC-119" in v_in and "INC-119" in v_out
+    assert "count=10" in v_in and '"count": 10' in v_out
+
+    # Pure pass-through single integer still mutates cleanly.
+    v_in2, v_out2, ok_pass = build_variant("num=4", '{"n": 4}', {"num"}, salt=1)
+    assert ok_pass is True
+    assert v_in2 == "num=22" and v_out2 == '{"n": 22}'
+
+    # CompileOptions(min_variants=0) skips synthetic variant mutation and promotes cleanly.
+    recs = [
+        ExecutionRecord(
+            run_id=f"r{i}",
+            timestamp=_T0 + datetime.timedelta(minutes=i),
+            user_input=json.dumps({"items": list(range(1, i + 2))}),
+            output=json.dumps({"count": i + 1, "sum": sum(range(1, i + 2))}),
+            model="frontier-model",
+        )
+        for i in range(1, 6)
+    ]
+    node = Node(id="agg", kind=KIND_LLM, tier=TIER_FRONTIER, model="frontier-model")
+    agg_script = (
+        "import json\n"
+        "def solve(params):\n"
+        "    xs = params['items']\n"
+        "    return json.dumps({'count': len(xs), 'sum': sum(xs)})\n"
+    )
+    res = compile_node(
+        node,
+        recs,
+        CompileOptions(
+            target_tier=TIER_CPU_ARC,
+            min_variants=0,
+            builder=lambda _s, _u: json.dumps(
+                {
+                    "form": FORM_PARAM_SCRIPT,
+                    "params": [
+                        {"name": "items", "type": "array", "jsonpath": "$.items", "required": True}
+                    ],
+                    "script": agg_script,
+                }
+            ),
+            clock=_clock,
+        ),
+    )
+    assert res.promoted is True, res.reason
+    assert res.variant_score is not None and res.variant_score.calls == 0

@@ -1,0 +1,4585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#F4EFE4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Canopy XR">
+<meta name="description" content="Canopy v8.0 First-Person 3D City Walk and Meta Quest WebXR with 1:1 2.5D Coordinate Parity.">
+<link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg">
+<title>Canopy v8.0 · Walk 3D City &amp; Meta Quest WebXR</title>
+<style>
+:root {
+  --bg: #d9e4d7;
+  --panel-bg: rgba(252, 248, 240, 0.90);
+  --panel-solid: #fcf8f0;
+  --panel-alt: rgba(238, 230, 214, 0.92);
+  --ink: #1e2722;
+  --mute: #57635c;
+  --rule: rgba(122, 102, 72, 0.24);
+  --brass: #b88130;
+  --brass-bright: #d9a043;
+  --brass-soft: rgba(184, 129, 48, 0.16);
+  --teal: #148085;
+  --emerald: #237c52;
+  --amber: #c27618;
+  --terra: #b55436;
+  --vermilion: #c63b2b;
+  --indigo: #4b5fa8;
+  --shadow: 0 12px 32px rgba(24, 32, 26, 0.16), 0 2px 8px rgba(24, 32, 26, 0.08);
+  --serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+  --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+body.skin-kyoto {
+  --brass: #b93a2b;
+  --brass-bright: #d9523c;
+  --brass-soft: rgba(185, 58, 43, 0.15);
+  --panel-bg: rgba(249, 246, 239, 0.91);
+}
+
+body.theme-golden {
+  --bg: #dfcaa1;
+  --panel-bg: rgba(253, 243, 224, 0.91);
+  --panel-solid: #fdf3e0;
+  --panel-alt: rgba(242, 221, 188, 0.92);
+  --ink: #2b1f14;
+  --mute: #6d553d;
+  --rule: rgba(148, 96, 40, 0.26);
+  --shadow: 0 12px 34px rgba(58, 32, 10, 0.22), 0 2px 8px rgba(58, 32, 10, 0.10);
+}
+
+body.theme-night {
+  --bg: #0f1824;
+  --panel-bg: rgba(16, 26, 39, 0.90);
+  --panel-solid: #142030;
+  --panel-alt: rgba(26, 40, 58, 0.92);
+  --ink: #eff3f0;
+  --mute: #9fb1bf;
+  --rule: rgba(162, 196, 220, 0.22);
+  --brass: #e4b55b;
+  --brass-bright: #f5cd79;
+  --brass-soft: rgba(228, 181, 91, 0.18);
+  --teal: #3cd8c4;
+  --emerald: #57db98;
+  --amber: #f4b74c;
+  --terra: #e2825e;
+  --indigo: #8ba8ff;
+  --shadow: 0 14px 36px rgba(3, 8, 16, 0.56), 0 2px 10px rgba(3, 8, 16, 0.38);
+}
+
+body.skin-kyoto.theme-night {
+  --brass: #e66852;
+  --brass-bright: #f5886c;
+  --brass-soft: rgba(230, 104, 82, 0.20);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+#xr-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  cursor: grab;
+}
+
+#xr-canvas.dragging { cursor: grabbing; }
+#xr-canvas.locked { cursor: none; }
+#xr-canvas.hover-portal { cursor: pointer; }
+
+.hud-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.hud-pill {
+  pointer-events: auto;
+  background: var(--panel-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  box-shadow: var(--shadow);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  color: var(--ink);
+}
+
+.top-bar {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 14px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.top-left, .top-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.top-right {
+  flex-shrink: 0;
+}
+
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 14.5px;
+  letter-spacing: 0.01em;
+  padding: 2px 4px;
+  white-space: nowrap;
+}
+
+.brand-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--brass-bright), var(--teal));
+  box-shadow: 0 0 10px rgba(184, 129, 48, 0.55);
+  flex-shrink: 0;
+}
+
+.ver-tag {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--brass);
+  background: var(--brass-soft);
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.mode-badge {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--mute);
+  padding: 2px 8px;
+  border-left: 1px solid var(--rule);
+  max-width: 310px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.data-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.data-dot.live {
+  background: var(--emerald);
+  box-shadow: 0 0 8px rgba(35, 124, 82, 0.65);
+}
+
+.hud-btn {
+  pointer-events: auto;
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.hud-btn:hover {
+  background: var(--brass-soft);
+}
+
+.hud-btn.active, .hud-btn.active:hover {
+  background: var(--ink);
+  color: var(--panel-solid);
+}
+
+.hud-btn.primary {
+  background: linear-gradient(135deg, var(--brass), #8d5c1c);
+  color: #fffaf0;
+  border-color: rgba(255, 240, 200, 0.25);
+  box-shadow: 0 4px 14px rgba(156, 103, 32, 0.30);
+}
+
+body.skin-kyoto .hud-btn.primary {
+  background: linear-gradient(135deg, #c63b2b, #92281c);
+  box-shadow: 0 4px 14px rgba(164, 42, 30, 0.34);
+}
+
+.hud-btn.primary:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.hud-btn.vr-ready {
+  background: linear-gradient(135deg, #168588, #1a6978);
+  color: #f4fffe;
+  box-shadow: 0 4px 16px rgba(20, 128, 133, 0.42);
+}
+
+.hud-btn.vr-standby {
+  background: var(--panel-bg);
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.seg-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Center subtle reticle */
+#reticle {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition: transform 0.16s ease, opacity 0.16s ease;
+  opacity: 0.72;
+}
+
+#reticle::before, #reticle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 250, 236, 0.88);
+  box-shadow: 0 0 6px rgba(20, 24, 22, 0.48);
+}
+
+#reticle::after {
+  inset: 6px;
+  background: rgba(255, 248, 224, 0.94);
+  border: none;
+}
+
+#reticle.locked-on {
+  transform: translate(-50%, -50%) scale(1.42);
+  opacity: 1;
+}
+
+#reticle.locked-on::before {
+  border-color: var(--brass-bright);
+  box-shadow: 0 0 12px rgba(228, 181, 91, 0.88);
+}
+
+/* Hover / Target Estate Kiosk Prompt */
+#target-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: max(76px, calc(env(safe-area-inset-bottom) + 66px));
+  transform: translateX(-50%) translateY(8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  padding: 8px 16px;
+  gap: 10px;
+  max-width: calc(100vw - 28px);
+}
+
+#target-prompt.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.prompt-key {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--panel-solid);
+  flex-shrink: 0;
+}
+
+.prompt-name {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.prompt-sub {
+  font-size: 12px;
+  color: var(--mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Bottom bar */
+.bottom-bar {
+  position: fixed;
+  left: 14px;
+  right: 14px;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.controls-pill {
+  font-size: 11.5px;
+  color: var(--mute);
+  padding: 7px 14px;
+  gap: 10px;
+}
+
+.controls-pill kbd {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--panel-alt);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+/* Interactive Teleport City Minimap */
+.radar-card {
+  pointer-events: auto;
+  background: var(--panel-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--rule);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+#radar-canvas {
+  width: 172px;
+  height: 172px;
+  display: block;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.radar-caption {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--mute);
+  max-width: 172px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+
+/* Spatial Estate Inspector & Steward Drawer */
+#portal-drawer {
+  position: fixed;
+  top: max(66px, calc(env(safe-area-inset-top) + 56px));
+  right: 14px;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  width: min(415px, calc(100vw - 28px));
+  background: var(--panel-bg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--rule);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform: translateX(calc(100% + 32px));
+  opacity: 0;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  z-index: 25;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#portal-drawer.open {
+  transform: translateX(0);
+  opacity: 1;
+}
+
+.drawer-header {
+  padding: 15px 18px 11px;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.drawer-kicker {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--brass);
+  margin-bottom: 3px;
+}
+
+.drawer-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 20px;
+  line-height: 1.15;
+}
+
+.drawer-lead {
+  font-size: 12.5px;
+  color: var(--mute);
+  margin-top: 3px;
+}
+
+.close-btn {
+  appearance: none;
+  border: 1px solid var(--rule);
+  background: var(--panel-alt);
+  color: var(--ink);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 17px;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.drawer-body {
+  padding: 13px 18px 18px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.drawer-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--panel-alt);
+  border: 1px solid var(--rule);
+  color: var(--ink);
+}
+
+.chip.clean { color: var(--emerald); border-color: rgba(35, 124, 82, 0.35); }
+.chip.dirty { color: var(--amber); border-color: rgba(194, 118, 24, 0.42); }
+.chip.sessions { color: var(--teal); border-color: rgba(20, 128, 133, 0.38); }
+
+.summary-text {
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--ink);
+  margin: 0;
+}
+
+.path-box {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--mute);
+  background: var(--panel-alt);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 7px 10px;
+  word-break: break-all;
+}
+
+.section-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--mute);
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.session-item {
+  background: var(--panel-alt);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.session-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.harness-tag {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--brass-soft);
+  color: var(--brass);
+}
+
+.session-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.session-preview {
+  font-size: 11.5px;
+  color: var(--mute);
+  line-height: 1.38;
+}
+
+.copy-mini {
+  appearance: none;
+  border: 1px solid var(--rule);
+  background: var(--panel-solid);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.copy-mini:hover { background: var(--brass-soft); }
+
+/* Talk to Steward / Omnibar box */
+.talk-card {
+  background: var(--panel-alt);
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.talk-mode-row {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.talk-mode-btn {
+  appearance: none;
+  border: 1px solid var(--rule);
+  background: var(--panel-solid);
+  color: var(--mute);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.talk-mode-btn.active {
+  background: var(--ink);
+  color: var(--panel-solid);
+  border-color: transparent;
+}
+
+.talk-textarea {
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--panel-solid);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 13px;
+  padding: 9px 10px;
+  outline: none;
+}
+
+.talk-textarea:focus {
+  border-color: var(--brass);
+}
+
+.talk-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mic-btn {
+  appearance: none;
+  border: 1px solid var(--rule);
+  background: var(--panel-solid);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mic-btn.listening {
+  background: var(--terra);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: 0 0 14px rgba(181, 84, 54, 0.5);
+}
+
+.byte-meta {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--mute);
+}
+
+.receipt-box {
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.45;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--panel-solid);
+  border: 1px solid var(--rule);
+  word-break: break-word;
+}
+
+.receipt-box.ok { border-color: rgba(35, 124, 82, 0.45); color: var(--emerald); }
+.receipt-box.warn { border-color: rgba(194, 118, 24, 0.45); color: var(--amber); }
+
+/* Mobile touch twin-stick controls */
+.touch-pad {
+  display: none;
+  position: fixed;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  left: 16px;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: var(--panel-bg);
+  border: 1px solid var(--rule);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+  z-index: 15;
+}
+
+.touch-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 42px;
+  height: 42px;
+  margin-left: -21px;
+  margin-top: -21px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--brass-bright), var(--brass));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+body.is-touch .touch-pad { display: block; }
+body.is-touch .controls-pill { display: none; }
+
+/* Toast notification */
+#toast {
+  position: fixed;
+  left: 50%;
+  top: 68px;
+  transform: translateX(-50%) translateY(-10px);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 30;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+  padding: 8px 16px;
+  font-size: 12.5px;
+  font-weight: 500;
+  max-width: min(560px, calc(100vw - 28px));
+  text-align: center;
+}
+
+#toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+@media (max-width: 1180px) {
+  .mode-badge { display: none; }
+}
+
+@media (max-width: 760px) {
+  .top-bar {
+    flex-wrap: wrap;
+    gap: 5px;
+    left: 10px;
+    right: 10px;
+    top: max(10px, env(safe-area-inset-top));
+  }
+  .top-left {
+    width: auto;
+    flex: 0 0 auto;
+  }
+  .top-right {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .hud-pill {
+    padding: 3px 5px;
+    gap: 3px;
+  }
+  .hud-btn {
+    font-size: 11px;
+    padding: 5px 8px;
+    min-height: 36px;
+  }
+  .ver-tag { display: none; }
+  .vr-label-ext, .return-label-ext { display: none; }
+  .controls-pill { display: none; }
+  .bottom-bar {
+    left: 10px;
+    right: 10px;
+    justify-content: flex-end;
+  }
+  #radar-canvas {
+    width: 118px;
+    height: 118px;
+  }
+  .radar-caption {
+    max-width: 118px;
+    font-size: 8.5px;
+  }
+  #portal-drawer {
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    width: auto;
+    max-height: 76vh;
+  }
+}
+</style>
+</head>
+<body>
+<canvas id="xr-canvas"></canvas>
+
+<div class="hud-layer">
+  <div class="top-bar">
+    <div class="top-left">
+      <div class="hud-pill">
+        <span class="brand-mark">
+          <span class="brand-dot"></span>
+          Canopy City
+        </span>
+        <span class="ver-tag">v8.0 XR</span>
+        <span class="mode-badge" id="xr-status-badge">
+          <span class="data-dot" id="data-dot"></span>
+          1:1 City Walk · Meta Quest WebXR
+        </span>
+      </div>
+    </div>
+
+    <div class="top-right">
+      <div class="hud-pill seg-group" role="group" aria-label="Architectural Skin">
+        <button class="hud-btn active" data-skin="mediterranean-martian" type="button">Villa</button>
+        <button class="hud-btn" data-skin="kyoto-garden" type="button">Kyoto</button>
+      </div>
+
+      <div class="hud-pill seg-group" role="group" aria-label="City Scope">
+        <button class="hud-btn active" data-scope="leads" type="button">Leads</button>
+        <button class="hud-btn" data-scope="filesystem" type="button">All</button>
+      </div>
+
+      <div class="hud-pill seg-group" role="group" aria-label="Lighting Atmosphere">
+        <button class="hud-btn active" data-theme="day" type="button">Day</button>
+        <button class="hud-btn" data-theme="golden" type="button">Golden</button>
+        <button class="hud-btn" data-theme="night" type="button">Night</button>
+      </div>
+
+      <button class="hud-btn vr-standby" id="vr-enter-btn" type="button">Quest VR<span class="vr-label-ext"> (WebXR)</span></button>
+      <a class="hud-btn primary" id="return-map-btn" href="./index.html"><span class="return-label-ext">Return to </span>2.5D City</a>
+    </div>
+  </div>
+
+  <div id="reticle" aria-hidden="true"></div>
+
+  <div class="hud-pill" id="target-prompt" role="button" tabindex="0">
+    <span class="prompt-key">E</span>
+    <span class="prompt-name" id="prompt-name">Core · openDaisugi</span>
+    <span class="prompt-sub" id="prompt-sub">Click or Press E to Inspect &amp; Talk</span>
+  </div>
+
+  <div class="hud-pill" id="toast"></div>
+
+  <div class="bottom-bar">
+    <div class="hud-pill controls-pill">
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span>
+      <span><kbd>Shift</kbd> Sprint</span>
+      <span><kbd>Drag</kbd> Look</span>
+      <span><kbd>E</kbd>/<kbd>Click</kbd> Kiosk</span>
+      <span><kbd>K</kbd> Villa/Kyoto</span>
+      <span><kbd>1</kbd>-<kbd>3</kbd> Sky</span>
+    </div>
+
+    <div class="radar-card" title="Click any estate dot on the 2D map to teleport outside its front steps">
+      <canvas id="radar-canvas" width="344" height="344"></canvas>
+      <div class="radar-caption" id="radar-caption">CLICK ANY DOT TO TELEPORT</div>
+    </div>
+  </div>
+
+  <div class="touch-pad" id="touch-pad">
+    <div class="touch-knob" id="touch-knob"></div>
+  </div>
+</div>
+
+<aside id="portal-drawer" aria-label="Estate Doorway Kiosk Inspector">
+  <div class="drawer-header">
+    <div>
+      <div class="drawer-kicker" id="d-kicker">11.10 · Q1 PLATFORM · (6, -6)</div>
+      <h2 class="drawer-title" id="d-title">Core · openDaisugi</h2>
+      <div class="drawer-lead" id="d-lead">Lead: Core</div>
+    </div>
+    <button class="close-btn" id="drawer-close" type="button" aria-label="Close inspector panel">&times;</button>
+  </div>
+  <div class="drawer-body">
+    <div class="drawer-actions-row">
+      <button class="hud-btn primary" id="drawer-teleport-btn" type="button">Teleport to Front Steps</button>
+      <span class="chip" id="d-arch-chip">Observatory Biodome</span>
+    </div>
+    <div class="chip-row" id="d-chips"></div>
+    <p class="summary-text" id="d-summary"></p>
+    <div class="path-box" id="d-path"></div>
+
+    <div>
+      <div class="section-label">
+        <span>Talk to Steward / Omnibar</span>
+        <span class="talk-mode-row">
+          <button class="talk-mode-btn active" data-talk-mode="steward" type="button">Steward</button>
+          <button class="talk-mode-btn" data-talk-mode="omnibar" type="button">Omnibar</button>
+        </span>
+      </div>
+      <div class="talk-card">
+        <textarea class="talk-textarea" id="talk-input" placeholder="Speak or type an instruction for this estate lead or the Canopy Omnibar..."></textarea>
+        <div class="talk-actions">
+          <button class="mic-btn" id="mic-btn" type="button">Voice (Push-to-Talk)</button>
+          <span class="byte-meta" id="byte-counter">0 / 7000 B</span>
+          <button class="hud-btn primary" id="send-btn" type="button">Send</button>
+        </div>
+        <div id="talk-receipt"></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label" id="sessions-heading">Live Sessions</div>
+      <div class="session-list" id="d-sessions"></div>
+    </div>
+  </div>
+</aside>
+
+<script>
+(() => {
+"use strict";
+
+/* ============================================================================
+   1. ZERO-DEPENDENCY 3D MATH LIBRARY (Column-Major Mat4 + Helpers)
+   ============================================================================ */
+const TILE_SCALE = 4.2; // Exact 1:1 coordinate parity: wx = gx * 4.2, wz = gy * 4.2
+
+const M4 = {
+  create() {
+    const m = new Float32Array(16);
+    m[0] = m[5] = m[10] = m[15] = 1;
+    return m;
+  },
+  identity(out) {
+    out.fill(0);
+    out[0] = out[5] = out[10] = out[15] = 1;
+    return out;
+  },
+  multiply(out, a, b) {
+    const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3];
+    const a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
+    const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
+    const a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
+    let b0 = b[0], b1 = b[1], b2 = b[2], b3 = b[3];
+    out[0] = b0*a00 + b1*a10 + b2*a20 + b3*a30;
+    out[1] = b0*a01 + b1*a11 + b2*a21 + b3*a31;
+    out[2] = b0*a02 + b1*a12 + b2*a22 + b3*a32;
+    out[3] = b0*a03 + b1*a13 + b2*a23 + b3*a33;
+    b0 = b[4]; b1 = b[5]; b2 = b[6]; b3 = b[7];
+    out[4] = b0*a00 + b1*a10 + b2*a20 + b3*a30;
+    out[5] = b0*a01 + b1*a11 + b2*a21 + b3*a31;
+    out[6] = b0*a02 + b1*a12 + b2*a22 + b3*a32;
+    out[7] = b0*a03 + b1*a13 + b2*a23 + b3*a33;
+    b0 = b[8]; b1 = b[9]; b2 = b[10]; b3 = b[11];
+    out[8] = b0*a00 + b1*a10 + b2*a20 + b3*a30;
+    out[9] = b0*a01 + b1*a11 + b2*a21 + b3*a31;
+    out[10] = b0*a02 + b1*a12 + b2*a22 + b3*a32;
+    out[11] = b0*a03 + b1*a13 + b2*a23 + b3*a33;
+    b0 = b[12]; b1 = b[13]; b2 = b[14]; b3 = b[15];
+    out[12] = b0*a00 + b1*a10 + b2*a20 + b3*a30;
+    out[13] = b0*a01 + b1*a11 + b2*a21 + b3*a31;
+    out[14] = b0*a02 + b1*a12 + b2*a22 + b3*a32;
+    out[15] = b0*a03 + b1*a13 + b2*a23 + b3*a33;
+    return out;
+  },
+  perspective(out, fovy, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovy * 0.5);
+    const nf = 1 / (near - far);
+    out.fill(0);
+    out[0] = f / aspect;
+    out[5] = f;
+    out[10] = (far + near) * nf;
+    out[11] = -1;
+    out[14] = 2 * far * near * nf;
+    return out;
+  },
+  translate(out, x, y, z) {
+    M4.identity(out);
+    out[12] = x; out[13] = y; out[14] = z;
+    return out;
+  },
+  rotateY(out, rad) {
+    M4.identity(out);
+    const c = Math.cos(rad), s = Math.sin(rad);
+    out[0] = c; out[2] = -s;
+    out[8] = s; out[10] = c;
+    return out;
+  },
+  composeTRS(out, tx, ty, tz, ry, sx, sy, sz) {
+    const c = Math.cos(ry), s = Math.sin(ry);
+    out[0] = c * sx;  out[1] = 0;  out[2] = -s * sx; out[3] = 0;
+    out[4] = 0;       out[5] = sy; out[6] = 0;       out[7] = 0;
+    out[8] = s * sz;  out[9] = 0;  out[10] = c * sz; out[11] = 0;
+    out[12] = tx;     out[13] = ty; out[14] = tz;    out[15] = 1;
+    return out;
+  },
+  lookView(out, eyeX, eyeY, eyeZ, yaw, pitch) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const fx = -sy * cp;
+    const fy = sp;
+    const fz = -cy * cp;
+    const rx = cy;
+    const ry = 0;
+    const rz = -sy;
+    const ux = ry * fz - rz * fy;
+    const uy = rz * fx - rx * fz;
+    const uz = rx * fy - ry * fx;
+    out[0] = rx;  out[1] = ux;  out[2] = -fx; out[3] = 0;
+    out[4] = ry;  out[5] = uy;  out[6] = -fy; out[7] = 0;
+    out[8] = rz;  out[9] = uz;  out[10] = -fz; out[11] = 0;
+    out[12] = -(rx*eyeX + ry*eyeY + rz*eyeZ);
+    out[13] = -(ux*eyeX + uy*eyeY + uz*eyeZ);
+    out[14] = (fx*eyeX + fy*eyeY + fz*eyeZ);
+    out[15] = 1;
+    return out;
+  }
+};
+
+function smoothstepJS(e0, e1, x) {
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+function wrapAngle(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function hash2D(x, z) {
+  const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
+/* ============================================================================
+   2. PROCEDURAL ARCHITECTURAL MESH BUILDER (pos3, norm3, uv2, col3, mat1)
+   ============================================================================ */
+class MeshBuilder {
+  constructor() {
+    this.verts = [];
+    this.indices = [];
+    this.vCount = 0;
+  }
+  addVertex(px, py, pz, nx, ny, nz, u, v, r, g, b, mat) {
+    this.verts.push(px, py, pz, nx, ny, nz, u, v, r, g, b, mat);
+    return this.vCount++;
+  }
+  addTri(a, b, c) {
+    this.indices.push(a, b, c);
+  }
+  addQuad(a, b, c, d) {
+    this.indices.push(a, b, c, a, c, d);
+  }
+  addTriangleAuto(p0, p1, p2, col, mat, doubleSided = false) {
+    const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+    const vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl; ny /= nl; nz /= nl;
+    const a = this.addVertex(p0[0], p0[1], p0[2], nx, ny, nz, 0, 0, col[0], col[1], col[2], mat);
+    const b = this.addVertex(p1[0], p1[1], p1[2], nx, ny, nz, 1, 0, col[0], col[1], col[2], mat);
+    const c = this.addVertex(p2[0], p2[1], p2[2], nx, ny, nz, 0.5, 1, col[0], col[1], col[2], mat);
+    this.addTri(a, b, c);
+    if (doubleSided) {
+      const a2 = this.addVertex(p0[0], p0[1], p0[2], -nx, -ny, -nz, 0, 0, col[0], col[1], col[2], mat);
+      const b2 = this.addVertex(p2[0], p2[1], p2[2], -nx, -ny, -nz, 0.5, 1, col[0], col[1], col[2], mat);
+      const c2 = this.addVertex(p1[0], p1[1], p1[2], -nx, -ny, -nz, 1, 0, col[0], col[1], col[2], mat);
+      this.addTri(a2, b2, c2);
+    }
+  }
+  addQuadAuto(p0, p1, p2, p3, col, mat, uScale = 1, vScale = 1) {
+    const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+    const vx = p3[0] - p0[0], vy = p3[1] - p0[1], vz = p3[2] - p0[2];
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl; ny /= nl; nz /= nl;
+    const a = this.addVertex(p0[0], p0[1], p0[2], nx, ny, nz, 0, 0, col[0], col[1], col[2], mat);
+    const b = this.addVertex(p1[0], p1[1], p1[2], nx, ny, nz, uScale, 0, col[0], col[1], col[2], mat);
+    const c = this.addVertex(p2[0], p2[1], p2[2], nx, ny, nz, uScale, vScale, col[0], col[1], col[2], mat);
+    const d = this.addVertex(p3[0], p3[1], p3[2], nx, ny, nz, 0, vScale, col[0], col[1], col[2], mat);
+    this.addQuad(a, b, c, d);
+  }
+  addBox(cx, cy, cz, sx, sy, sz, rotY, col, mat) {
+    const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+    const c = Math.cos(rotY), s = Math.sin(rotY);
+    const xf = (x, y, z) => [cx + x * c + z * s, cy + y, cz - x * s + z * c];
+    const nf = (x, y, z) => [x * c + z * s, y, -x * s + z * c];
+    const faces = [
+      { n: [0, 1, 0], p: [[-hx, hy, -hz], [-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz]], uv: [[0,0],[0,sz],[sx,sz],[sx,0]] },
+      { n: [0, -1, 0], p: [[-hx, -hy, hz], [-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz]], uv: [[0,0],[0,sz],[sx,sz],[sx,0]] },
+      { n: [0, 0, 1], p: [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]], uv: [[0,0],[sx,0],[sx,sy],[0,sy]] },
+      { n: [0, 0, -1], p: [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]], uv: [[0,0],[sx,0],[sx,sy],[0,sy]] },
+      { n: [1, 0, 0], p: [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]], uv: [[0,0],[sz,0],[sz,sy],[0,sy]] },
+      { n: [-1, 0, 0], p: [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]], uv: [[0,0],[sz,0],[sz,sy],[0,sy]] },
+    ];
+    for (const f of faces) {
+      const rn = nf(f.n[0], f.n[1], f.n[2]);
+      const ids = [];
+      for (let i = 0; i < 4; i++) {
+        const rp = xf(f.p[i][0], f.p[i][1], f.p[i][2]);
+        ids.push(this.addVertex(rp[0], rp[1], rp[2], rn[0], rn[1], rn[2], f.uv[i][0], f.uv[i][1], col[0], col[1], col[2], mat));
+      }
+      this.addQuad(ids[0], ids[1], ids[2], ids[3]);
+    }
+  }
+  addCylinder(cx, y0, cz, rBot, rTop, height, segs, col, mat, flutes = 0, caps = true, rotOff = 0) {
+    const y1 = y0 + height;
+    const slope = (rBot - rTop) / Math.max(height, 0.001);
+    const ring0 = [], ring1 = [];
+    for (let i = 0; i <= segs; i++) {
+      const t = (i / segs) * Math.PI * 2 + rotOff;
+      const fluteWave = flutes > 0 ? 1.0 - 0.044 * (0.5 - 0.5 * Math.cos((t - rotOff) * flutes)) : 1.0;
+      const cs = Math.cos(t), sn = Math.sin(t);
+      const rb = rBot * fluteWave, rt = rTop * fluteWave;
+      const fDeriv = flutes > 0 ? -0.044 * 0.5 * flutes * Math.sin((t - rotOff) * flutes) : 0;
+      let nx = cs - sn * fDeriv * 0.16;
+      let ny = slope;
+      let nz = sn + cs * fDeriv * 0.16;
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      nx /= nl; ny /= nl; nz /= nl;
+      ring0.push(this.addVertex(cx + cs * rb, y0, cz + sn * rb, nx, ny, nz, i / segs * 4, 0, col[0], col[1], col[2], mat));
+      ring1.push(this.addVertex(cx + cs * rt, y1, cz + sn * rt, nx, ny, nz, i / segs * 4, height, col[0], col[1], col[2], mat));
+    }
+    for (let i = 0; i < segs; i++) {
+      this.addQuad(ring0[i], ring0[i + 1], ring1[i + 1], ring1[i]);
+    }
+    if (caps && rTop > 0.001) {
+      const topC = this.addVertex(cx, y1, cz, 0, 1, 0, 0.5, 0.5, col[0], col[1], col[2], mat);
+      const topR = [];
+      for (let i = 0; i <= segs; i++) {
+        const t = (i / segs) * Math.PI * 2 + rotOff;
+        topR.push(this.addVertex(cx + Math.cos(t) * rTop, y1, cz + Math.sin(t) * rTop, 0, 1, 0, 0.5 + Math.cos(t)*0.5, 0.5 + Math.sin(t)*0.5, col[0], col[1], col[2], mat));
+      }
+      for (let i = 0; i < segs; i++) this.addTri(topC, topR[i + 1], topR[i]);
+    }
+  }
+  addRing(cx, y, cz, rIn, rOut, height, segs, col, mat) {
+    const yTop = y + height;
+    for (let i = 0; i < segs; i++) {
+      const t0 = (i / segs) * Math.PI * 2;
+      const t1 = ((i + 1) / segs) * Math.PI * 2;
+      const c0 = Math.cos(t0), s0 = Math.sin(t0);
+      const c1 = Math.cos(t1), s1 = Math.sin(t1);
+      const a = this.addVertex(cx + c0*rIn, yTop, cz + s0*rIn, 0, 1, 0, i, 0, col[0], col[1], col[2], mat);
+      const b = this.addVertex(cx + c0*rOut, yTop, cz + s0*rOut, 0, 1, 0, i, 1, col[0], col[1], col[2], mat);
+      const c = this.addVertex(cx + c1*rOut, yTop, cz + s1*rOut, 0, 1, 0, i+1, 1, col[0], col[1], col[2], mat);
+      const d = this.addVertex(cx + c1*rIn, yTop, cz + s1*rIn, 0, 1, 0, i+1, 0, col[0], col[1], col[2], mat);
+      this.addQuad(a, d, c, b);
+      const o0 = this.addVertex(cx + c0*rOut, y, cz + s0*rOut, c0, 0, s0, i, 0, col[0], col[1], col[2], mat);
+      const o1 = this.addVertex(cx + c1*rOut, y, cz + s1*rOut, c1, 0, s1, i+1, 0, col[0], col[1], col[2], mat);
+      const o2 = this.addVertex(cx + c1*rOut, yTop, cz + s1*rOut, c1, 0, s1, i+1, height, col[0], col[1], col[2], mat);
+      const o3 = this.addVertex(cx + c0*rOut, yTop, cz + s0*rOut, c0, 0, s0, i, height, col[0], col[1], col[2], mat);
+      this.addQuad(o0, o1, o2, o3);
+      const n0 = this.addVertex(cx + c1*rIn, y, cz + s1*rIn, -c1, 0, -s1, i+1, 0, col[0], col[1], col[2], mat);
+      const n1 = this.addVertex(cx + c0*rIn, y, cz + s0*rIn, -c0, 0, -s0, i, 0, col[0], col[1], col[2], mat);
+      const n2 = this.addVertex(cx + c0*rIn, yTop, cz + s0*rIn, -c0, 0, -s0, i, height, col[0], col[1], col[2], mat);
+      const n3 = this.addVertex(cx + c1*rIn, yTop, cz + s1*rIn, -c1, 0, -s1, i+1, height, col[0], col[1], col[2], mat);
+      this.addQuad(n0, n1, n2, n3);
+    }
+  }
+  addBeam(p0, p1, halfW, halfH, col, mat) {
+    const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-4) return;
+    const fx = dx / len, fy = dy / len, fz = dz / len;
+    let ux = 0, uy = 1, uz = 0;
+    if (Math.abs(fy) > 0.94) { ux = 1; uy = 0; uz = 0; }
+    let rx = fy * uz - fz * uy;
+    let ry = fz * ux - fx * uz;
+    let rz = fx * uy - fy * ux;
+    const rl = Math.hypot(rx, ry, rz) || 1;
+    rx /= rl; ry /= rl; rz /= rl;
+    ux = ry * fz - rz * fy;
+    uy = rz * fx - rx * fz;
+    uz = rx * fy - ry * fx;
+    const corners = [[-halfW, -halfH], [halfW, -halfH], [halfW, halfH], [-halfW, halfH]];
+    const faceNormals = [[-ux, -uy, -uz], [rx, ry, rz], [ux, uy, uz], [-rx, -ry, -rz]];
+    for (let f = 0; f < 4; f++) {
+      const cA = corners[f], cB = corners[(f + 1) % 4];
+      const n = faceNormals[f];
+      const v0 = this.addVertex(p0[0] + rx*cA[0] + ux*cA[1], p0[1] + ry*cA[0] + uy*cA[1], p0[2] + rz*cA[0] + uz*cA[1], n[0], n[1], n[2], 0, 0, col[0], col[1], col[2], mat);
+      const v1 = this.addVertex(p0[0] + rx*cB[0] + ux*cB[1], p0[1] + ry*cB[0] + uy*cB[1], p0[2] + rz*cB[0] + uz*cB[1], n[0], n[1], n[2], 1, 0, col[0], col[1], col[2], mat);
+      const v2 = this.addVertex(p1[0] + rx*cB[0] + ux*cB[1], p1[1] + ry*cB[0] + uy*cB[1], p1[2] + rz*cB[0] + uz*cB[1], n[0], n[1], n[2], 1, len, col[0], col[1], col[2], mat);
+      const v3 = this.addVertex(p1[0] + rx*cA[0] + ux*cA[1], p1[1] + ry*cA[0] + uy*cA[1], p1[2] + rz*cA[0] + uz*cA[1], n[0], n[1], n[2], 0, len, col[0], col[1], col[2], mat);
+      this.addQuad(v0, v1, v2, v3);
+    }
+  }
+  addHipRoof(cx, baseY, cz, w, d, height, ridgeFrac, rotY, col, mat) {
+    const hw = w * 0.5, hd = d * 0.5;
+    const rw = hw * ridgeFrac;
+    const c = Math.cos(rotY), s = Math.sin(rotY);
+    const xf = (x, y, z) => [cx + x * c + z * s, baseY + y, cz - x * s + z * c];
+    const b0 = xf(-hw, 0, -hd);
+    const b1 = xf( hw, 0, -hd);
+    const b2 = xf( hw, 0,  hd);
+    const b3 = xf(-hw, 0,  hd);
+    const r0 = xf(-rw, height, 0);
+    const r1 = xf( rw, height, 0);
+    // Front (+Z) & Back (-Z) slopes + Left/Right hip triangles
+    this.addQuadAuto(b3, b2, r1, r0, col, mat, w, height);
+    this.addQuadAuto(b1, b0, r0, r1, col, mat, w, height);
+    this.addTriangleAuto(b2, b1, r1, col, mat);
+    this.addTriangleAuto(b0, b3, r0, col, mat);
+    // Eave soffit underside
+    this.addQuadAuto(b0, b1, b2, b3, [col[0]*0.65, col[1]*0.65, col[2]*0.65], mat, 1, 1);
+  }
+  addPagodaTierRoof(cx, baseY, cz, botW, topW, height, rotY, roofCol, trimCol, roofMat, trimMat) {
+    // Sweeping Japanese curved kawara roof with upturned eaves!
+    const hb = botW * 0.5, ht = topW * 0.5, hm = (hb + ht) * 0.52;
+    const eaveLift = height * 0.14;
+    const c = Math.cos(rotY), s = Math.sin(rotY);
+    const xf = (x, y, z) => [cx + x * c + z * s, baseY + y, cz - x * s + z * c];
+    const outer = [
+      xf(-hb, eaveLift, -hb), xf(hb, eaveLift, -hb),
+      xf(hb, eaveLift, hb), xf(-hb, eaveLift, hb)
+    ];
+    const mid = [
+      xf(-hm, height * 0.32, -hm), xf(hm, height * 0.32, -hm),
+      xf(hm, height * 0.32, hm), xf(-hm, height * 0.32, hm)
+    ];
+    const top = [
+      xf(-ht, height, -ht), xf(ht, height, -ht),
+      xf(ht, height, ht), xf(-ht, height, ht)
+    ];
+    for (let i = 0; i < 4; i++) {
+      const ni = (i + 1) % 4;
+      this.addQuadAuto(outer[ni], outer[i], mid[i], mid[ni], roofCol, roofMat, botW, 1.5);
+      this.addQuadAuto(mid[ni], mid[i], top[i], top[ni], roofCol, roofMat, topW, 1.5);
+      // Warm hinoki soffit under-eave fascia
+      this.addBeam(outer[i], outer[ni], 0.08, 0.09, trimCol, trimMat);
+      // Corner hip ridge ribs
+      this.addBeam(outer[i], top[i], 0.06, 0.07, trimCol, trimMat);
+    }
+    // Flat cap so upper tier seats cleanly + underside soffit so looking up never clips
+    this.addQuadAuto(top[0], top[3], top[2], top[1], roofCol, roofMat, 1, 1);
+    this.addQuadAuto(outer[0], outer[1], outer[2], outer[3], [trimCol[0]*0.72, trimCol[1]*0.72, trimCol[2]*0.72], trimMat, 2, 2);
+  }
+  addOrganicBlob(cx, cy, cz, rx, ry, rz, rings, segs, seed, col, mat) {
+    const start = this.vCount;
+    const hash = (a, b, c) => {
+      const s = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719 + seed * 5.13) * 43758.5453;
+      return s - Math.floor(s);
+    };
+    for (let j = 0; j <= rings; j++) {
+      const v = j / rings;
+      const phi = v * Math.PI;
+      const sp = Math.sin(phi), cp = Math.cos(phi);
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const th = u * Math.PI * 2;
+        const ct = Math.cos(th), st = Math.sin(th);
+        const nx = sp * ct, ny = cp, nz = sp * st;
+        const bump = 1.0 + 0.095 * Math.sin(th * 3 + seed) * sp + 0.075 * Math.cos(phi * 4 + seed * 1.7) + (hash(i % segs, j, seed) - 0.5) * 0.06;
+        const px = cx + nx * rx * bump;
+        const py = cy + ny * ry * bump;
+        const pz = cz + nz * rz * bump;
+        const shade = 0.80 + 0.26 * (ny * 0.5 + 0.5);
+        this.addVertex(px, py, pz, nx, ny, nz, u * 2, v * 2, col[0] * shade, col[1] * shade, col[2] * shade, mat);
+      }
+    }
+    const stride = segs + 1;
+    for (let j = 0; j < rings; j++) {
+      for (let i = 0; i < segs; i++) {
+        const a = start + j * stride + i;
+        const b = a + 1;
+        const c = a + stride;
+        const d = c + 1;
+        this.addQuad(a, c, d, b);
+      }
+    }
+  }
+  upload(gl) {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.verts), gl.STATIC_DRAW);
+    const ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    const useUint32 = this.vCount > 65535;
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, useUint32 ? new Uint32Array(this.indices) : new Uint16Array(this.indices), gl.STATIC_DRAW);
+    const stride = 12 * 4;
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, stride, 24);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, stride, 32);
+    gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, stride, 44);
+    gl.bindVertexArray(null);
+    return {
+      vao,
+      vbo,
+      ibo,
+      count: this.indices.length,
+      indexType: useUint32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT
+    };
+  }
+}
+
+function disposeMesh(gl, mesh) {
+  if (!mesh) return;
+  if (mesh.vao) gl.deleteVertexArray(mesh.vao);
+  if (mesh.vbo) gl.deleteBuffer(mesh.vbo);
+  if (mesh.ibo) gl.deleteBuffer(mesh.ibo);
+}
+
+/* ============================================================================
+   3. WEBGL2 SHADERS (Sky Dome, Dual-Skin Architectural PBR-Lite, Signs, Motes)
+   ============================================================================ */
+const SKY_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+uniform mat4 uProj;
+uniform mat4 uViewRot;
+out vec3 vDir;
+void main() {
+  vDir = aPos;
+  vec4 p = uProj * uViewRot * vec4(aPos, 1.0);
+  gl_Position = p.xyww;
+}`;
+
+const SKY_FS = `#version 300 es
+precision highp float;
+in vec3 vDir;
+uniform vec3 uSunDir;
+uniform vec3 uZenithCol;
+uniform vec3 uHorizonCol;
+uniform vec3 uGroundCol;
+uniform vec3 uSunCol;
+uniform float uTime;
+uniform float uNightFactor;
+out vec4 outColor;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(234.34, 435.345));
+  p += dot(p, p + 34.23);
+  return fract(p.x * p.y);
+}
+float noise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.52;
+  for (int i = 0; i < 4; i++) {
+    v += a * noise2(p);
+    p = p * 2.04 + vec2(1.7, 9.2);
+    a *= 0.5;
+  }
+  return v;
+}
+
+void main() {
+  vec3 d = normalize(vDir);
+  float h = clamp(d.y, -1.0, 1.0);
+  vec3 col = mix(uHorizonCol, uZenithCol, pow(max(h, 0.0), 0.55));
+  if (h < 0.0) {
+    col = mix(uHorizonCol, uGroundCol, clamp(-h * 4.0, 0.0, 1.0));
+  }
+
+  float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
+  float mie = pow(sunDot, 7.0) * 0.42 + pow(sunDot, 48.0) * 0.55;
+  float disc = smoothstep(0.9985, 0.9996, sunDot);
+  col += uSunCol * (mie * (1.0 - 0.72 * uNightFactor) + disc * 1.65 * (1.0 - 0.65 * uNightFactor));
+
+  if (d.y > 0.03) {
+    vec2 cuv = d.xz / (d.y + 0.16) * 0.85 + vec2(uTime * 0.005, uTime * 0.002);
+    float c1 = fbm(cuv * 1.4);
+    float c2 = fbm(cuv * 2.8 - vec2(uTime * 0.0035, 0.0));
+    float cloud = smoothstep(0.50, 0.79, c1 * 0.7 + c2 * 0.3) * smoothstep(0.03, 0.24, d.y);
+    vec3 cloudLit = mix(uHorizonCol * 1.08 + uSunCol * 0.22, vec3(1.0, 0.97, 0.92), 0.56);
+    cloudLit = mix(cloudLit, vec3(0.14, 0.20, 0.30), uNightFactor * 0.88);
+    col = mix(col, cloudLit, cloud * (0.48 - 0.26 * uNightFactor));
+  }
+
+  if (uNightFactor > 0.05 && d.y > 0.02) {
+    vec2 suv = (d.xz / (d.y + 0.30)) * 96.0;
+    vec2 cell = floor(suv);
+    vec2 local = fract(suv) - 0.5;
+    float st = hash21(cell);
+    if (st > 0.974) {
+      vec2 jitter = vec2(hash21(cell + 17.3) - 0.5, hash21(cell + 41.7) - 0.5) * 0.55;
+      float r = length(local - jitter);
+      float pinpoint = smoothstep(0.16, 0.015, r);
+      float tw = 0.65 + 0.35 * sin(uTime * 2.8 + st * 120.0);
+      float starB = pinpoint * tw * smoothstep(0.02, 0.22, d.y);
+      vec3 starTint = mix(vec3(0.84, 0.91, 1.0), vec3(1.0, 0.92, 0.74), fract(st * 43.1));
+      col += starTint * starB * uNightFactor * 1.75;
+    }
+  }
+
+  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+  col = pow(max(col, 0.0), vec3(1.0 / 2.2));
+  outColor = vec4(col, 1.0);
+}`;
+
+const WORLD_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNorm;
+layout(location=2) in vec2 aUv;
+layout(location=3) in vec3 aCol;
+layout(location=4) in float aMat;
+
+uniform mat4 uProj;
+uniform mat4 uView;
+uniform mat4 uModel;
+uniform float uTime;
+
+out vec3 vWorldPos;
+out vec3 vNorm;
+out vec2 vUv;
+out vec3 vCol;
+out float vMat;
+
+void main() {
+  vec3 pos = aPos;
+  if (abs(aMat - 7.0) < 0.25) {
+    float hFactor = max(pos.y, 0.0) * 0.045;
+    pos.x += sin(uTime * 1.35 + pos.z * 0.18 + pos.y * 0.35) * 0.06 * hFactor;
+    pos.z += cos(uTime * 1.05 + pos.x * 0.16) * 0.045 * hFactor;
+  }
+  vec4 wp = uModel * vec4(pos, 1.0);
+  vWorldPos = wp.xyz;
+  vNorm = normalize(mat3(uModel) * aNorm);
+  vUv = aUv;
+  vCol = aCol;
+  vMat = aMat;
+  gl_Position = uProj * uView * wp;
+}`;
+
+const WORLD_FS = `#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vNorm;
+in vec2 vUv;
+in vec3 vCol;
+in float vMat;
+
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uSunCol;
+uniform vec3 uSkyCol;
+uniform vec3 uGroundCol;
+uniform vec3 uFogCol;
+uniform float uTime;
+uniform float uNightFactor;
+uniform float uSkinKyoto;
+uniform float uAlpha;
+
+out vec4 outColor;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 19.19);
+  return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * vnoise(p);
+    p = p * 2.05 + vec2(3.1, 7.4);
+    a *= 0.5;
+  }
+  return v;
+}
+
+void main() {
+  int matId = int(vMat + 0.5);
+  vec3 N = normalize(vNorm);
+  vec3 V = normalize(uCamPos - vWorldPos);
+  vec3 L = normalize(uSunDir);
+  vec3 base = vCol;
+  float rough = 0.68;
+  float metal = 0.0;
+  float emissive = 0.0;
+  float alpha = uAlpha;
+
+  // MAT 0: Ceremonial Avenues & Estate Plazas (Travertine Flagstones vs Kyoto Granite & Raked Gravel)
+  if (matId == 0) {
+    vec2 wp = vWorldPos.xz;
+    float n1 = fbm(wp * 0.35);
+    float n2 = vnoise(wp * 2.8);
+    if (uSkinKyoto < 0.5) {
+      vec2 tile = wp / 1.4;
+      vec2 tf = fract(tile);
+      float gx = smoothstep(0.0, 0.045, tf.x) * smoothstep(0.0, 0.045, 1.0 - tf.x);
+      float gz = smoothstep(0.0, 0.045, tf.y) * smoothstep(0.0, 0.045, 1.0 - tf.y);
+      float grout = gx * gz;
+      float tid = hash21(floor(tile));
+      vec3 stoneA = vec3(0.89, 0.81, 0.66);
+      vec3 stoneB = vec3(0.78, 0.69, 0.54);
+      base = mix(stoneB, stoneA, tid * 0.58 + n1 * 0.42) * (0.93 + 0.12 * n2);
+      base = mix(vec3(0.46, 0.39, 0.29), base, 0.32 + 0.68 * grout);
+      rough = 0.56 + (1.0 - grout) * 0.25;
+      N = normalize(N + vec3((n2 - 0.5) * 0.05, 0.0, (n1 - 0.5) * 0.05));
+    } else {
+      // Kyoto granite pavers & raked karesansui gravel grooves
+      vec2 tile = wp / 1.65;
+      vec2 tf = fract(tile);
+      float grout = smoothstep(0.0, 0.055, tf.x) * smoothstep(0.0, 0.055, 1.0 - tf.x)
+                  * smoothstep(0.0, 0.055, tf.y) * smoothstep(0.0, 0.055, 1.0 - tf.y);
+      float rake = 0.94 + 0.06 * sin(wp.x * 16.0 + sin(wp.y * 0.9) * 1.4);
+      float tid = hash21(floor(tile));
+      vec3 granA = vec3(0.75, 0.74, 0.70);
+      vec3 granB = vec3(0.60, 0.61, 0.57);
+      base = mix(granB, granA, tid * 0.55 + n1 * 0.45) * rake * (0.92 + 0.14 * n2);
+      // Moss creeping slightly into joints
+      base = mix(vec3(0.24, 0.35, 0.18), base, 0.42 + 0.58 * grout);
+      rough = 0.66;
+      N = normalize(N + vec3((n2 - 0.5) * 0.06, 0.0, (n1 - 0.5) * 0.06));
+    }
+  }
+  // MAT 1: Carved Travertine / Limestone / Kyoto Granite Wall
+  else if (matId == 1) {
+    float strata = fbm(vec2(vWorldPos.x * 0.42 + vWorldPos.z * 0.42, vWorldPos.y * 1.25));
+    float pore = vnoise(vWorldPos.xz * 3.8 + vWorldPos.y * 2.6);
+    base *= 0.84 + 0.24 * strata;
+    base *= 0.95 + 0.09 * pore;
+    rough = 0.62;
+  }
+  // MAT 2: Warm Hinoki Cedar Timber
+  else if (matId == 2) {
+    float grain = fbm(vec2(vUv.x * 7.0, vUv.y * 1.3 + vWorldPos.y * 0.7));
+    base *= 0.80 + 0.32 * grain;
+    rough = 0.46;
+  }
+  // MAT 3: Shimmering Turquoise Canal & Reflecting Pool Water
+  else if (matId == 3) {
+    vec2 wp = vWorldPos.xz;
+    float w1 = sin(wp.x * 1.65 + uTime * 1.45) * cos(wp.y * 1.55 - uTime * 1.15);
+    float w2 = sin((wp.x - wp.y) * 2.9 - uTime * 1.85);
+    float w3 = vnoise(wp * 1.9 + vec2(uTime * 0.32, -uTime * 0.22)) - 0.5;
+    N = normalize(vec3(w1 * 0.055 + w2 * 0.032 + w3 * 0.05, 1.0, w2 * 0.045 - w1 * 0.038 + w3 * 0.05));
+
+    vec3 deepCol = mix(vec3(0.02, 0.31, 0.42), vec3(0.03, 0.28, 0.33), uSkinKyoto);
+    vec3 shalCol = mix(vec3(0.09, 0.59, 0.64), vec3(0.08, 0.49, 0.52), uSkinKyoto);
+    float edgeDist = min(abs(wp.x), abs(wp.y));
+    float bankShallow = smoothstep(3.8, 1.0, abs(edgeDist - 3.6));
+    float caustic = pow(max(0.0, 0.5 + 0.5 * sin(wp.x * 4.4 + w2 * 2.2 + uTime * 1.9) * cos(wp.y * 4.4 + w1 * 2.2 - uTime * 1.5)), 2.6);
+    vec3 waterBody = mix(deepCol, shalCol, 0.45 + 0.45 * bankShallow) + vec3(0.14, 0.38, 0.38) * caustic * (1.0 - 0.60 * uNightFactor);
+
+    vec3 R = reflect(-V, N);
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4);
+    vec3 skyRefl = mix(uSkyCol * 0.96, uSunCol * 1.12, pow(max(dot(R, L), 0.0), 6.0));
+    base = mix(waterBody, skyRefl, clamp(0.20 + fresnel * 0.66, 0.0, 0.86));
+    rough = 0.06;
+    metal = 0.16;
+  }
+  // MAT 4: Burnished Architectural Brass / Gold
+  else if (matId == 4) {
+    float brush = vnoise(vWorldPos.xz * 5.0 + vWorldPos.y * 5.0);
+    base *= 0.88 + 0.18 * brush;
+    rough = 0.20;
+    metal = 0.88;
+  }
+  // MAT 5: Faceted Martian Geodesic Biodome Glass
+  else if (matId == 5) {
+    float fresnel = pow(1.0 - abs(dot(N, V)), 2.2);
+    vec3 R = reflect(-V, N);
+    float sunGlint = pow(max(dot(R, L), 0.0), 22.0);
+    vec3 glassTint = mix(vec3(0.68, 0.86, 0.96), vec3(1.0, 0.82, 0.46), 0.34 + 0.42 * fresnel);
+    glassTint = mix(glassTint, vec3(0.22, 0.36, 0.56), uNightFactor * 0.72);
+    base = glassTint + uSunCol * sunGlint * 1.35;
+    alpha = clamp(0.18 + fresnel * 0.30 + sunGlint * 0.42, 0.16, 0.66);
+    rough = 0.08;
+  }
+  // MAT 6: Sunlit City Meadows & Terraced Surrounding Hills
+  else if (matId == 6) {
+    float nLarge = fbm(vWorldPos.xz * 0.032);
+    float nMed = fbm(vWorldPos.xz * 0.14);
+    float nFine = vnoise(vWorldPos.xz * 0.95);
+    if (uSkinKyoto < 0.5) {
+      vec3 oliveSage = vec3(0.27, 0.39, 0.19);
+      vec3 warmMeadow = vec3(0.45, 0.49, 0.23);
+      vec3 tuscanOchre = vec3(0.57, 0.45, 0.26);
+      vec3 limestone = vec3(0.72, 0.65, 0.52);
+      vec3 meadow = mix(oliveSage, warmMeadow, nLarge);
+      meadow = mix(meadow, tuscanOchre, smoothstep(0.48, 0.78, nMed) * 0.55);
+      float slopeRock = smoothstep(0.92, 0.62, N.y);
+      base = mix(meadow, limestone, slopeRock * 0.82) * (0.90 + 0.18 * nFine);
+    } else {
+      // Deep Kyoto moss garden lawns + emerald cedar mountain hills
+      vec3 deepMoss = vec3(0.14, 0.29, 0.13);
+      vec3 brightMoss = vec3(0.26, 0.43, 0.17);
+      vec3 autumnLeaf = vec3(0.46, 0.24, 0.14);
+      vec3 darkSlate = vec3(0.32, 0.34, 0.33);
+      vec3 meadow = mix(deepMoss, brightMoss, nLarge * 0.7 + nMed * 0.3);
+      meadow = mix(meadow, autumnLeaf, smoothstep(0.68, 0.88, nMed) * 0.35);
+      float slopeRock = smoothstep(0.90, 0.58, N.y);
+      base = mix(meadow, darkSlate, slopeRock * 0.75) * (0.90 + 0.18 * nFine);
+    }
+    rough = 0.88;
+  }
+  // MAT 7: Sculpted Cypress, Olive, Crimson Maple & Jade Bamboo Foliage
+  else if (matId == 7) {
+    float leafN = fbm(vWorldPos.xz * 2.0 + vWorldPos.y * 1.6);
+    float needleN = vnoise(vec2(atan(vNorm.z, vNorm.x) * 7.0, vWorldPos.y * 3.8));
+    N = normalize(N + vec3((needleN - 0.5) * 0.22, (leafN - 0.5) * 0.15, (leafN - 0.5) * 0.22));
+    vec3 deepLeaf = base * 0.64;
+    vec3 sunlitTip = base * vec3(1.24, 1.22, 0.94);
+    base = mix(deepLeaf, sunlitTip, clamp(0.28 + leafN * 0.60 + needleN * 0.20, 0.0, 1.0));
+    rough = 0.82;
+  }
+  // MAT 8: Warm Lantern Paper / Shoji Glow / Observatory Clerestory
+  else if (matId == 8) {
+    emissive = mix(0.58, 2.25, uNightFactor);
+    base = mix(vec3(1.0, 0.86, 0.58), vec3(1.0, 0.78, 0.42), uNightFactor);
+    rough = 0.32;
+  }
+  // MAT 9: Terracotta Roof Tiles (Villa) / Dark Kawara Slate Roof (Kyoto)
+  else if (matId == 9) {
+    float rib = 0.90 + 0.10 * sin((vWorldPos.x + vWorldPos.z) * 7.5);
+    float clay = fbm(vWorldPos.xz * 1.8 + vWorldPos.y * 1.6);
+    base *= rib * (0.86 + 0.22 * clay);
+    rough = mix(0.68, 0.48, uSkinKyoto);
+  }
+  // MAT 10: Kyoto Vermilion Lacquer (Torii Gates, Bridges, Pagoda Pillars)
+  else if (matId == 10) {
+    float sheen = vnoise(vWorldPos.xz * 3.0 + vWorldPos.y * 3.0);
+    base *= 0.92 + 0.14 * sheen;
+    rough = 0.28;
+    metal = 0.08;
+  }
+
+  // Ground contact ambient occlusion
+  float ao = 1.0;
+  if (matId == 1 || matId == 2 || matId == 9 || matId == 10) {
+    ao *= mix(0.78, 1.0, smoothstep(0.0, 1.2, vWorldPos.y));
+  }
+
+  float ndl = max(dot(N, L), 0.0);
+  vec3 H = normalize(L + V);
+  float ndh = max(dot(N, H), 0.0);
+  float specPow = mix(128.0, 10.0, rough * rough);
+  float spec = pow(ndh, specPow) * (0.18 + 0.82 * (1.0 - rough));
+  vec3 specCol = mix(uSunCol, base * uSunCol, metal) * spec * (0.35 + 0.65 * (1.0 - rough));
+
+  float hemi = N.y * 0.5 + 0.5;
+  vec3 ambient = mix(uGroundCol, uSkyCol, hemi) * (0.34 + 0.12 * (1.0 - uNightFactor));
+
+  // Warm urban lantern ambience at Golden Hour & Night
+  float cityCore = exp(-length(vWorldPos.xz) * 0.016) * exp(-max(vWorldPos.y - 2.0, 0.0) * 0.14);
+  vec3 lanternFill = vec3(1.0, 0.66, 0.30) * cityCore * (0.10 + 0.85 * uNightFactor);
+
+  vec3 diff = base * (1.0 - metal * 0.65) * (ambient * ao + uSunCol * ndl * 1.15 + lanternFill);
+  vec3 lit = diff + specCol * (ndl > 0.0 ? 1.0 : 0.0) + base * emissive;
+
+  // Atmospheric aerial perspective fog (crisp across the city, soft painterly horizon haze)
+  float dist = length(uCamPos - vWorldPos);
+  float fogStart = 58.0;
+  float fogAmt = 1.0 - exp(-max(dist - fogStart, 0.0) * 0.0052);
+  fogAmt = clamp(fogAmt, 0.0, 0.64);
+  lit = mix(lit, uFogCol, fogAmt);
+
+  // ACES Filmic tone mapping + sRGB gamma
+  lit = (lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14);
+  lit = pow(max(lit, 0.0), vec3(1.0 / 2.2));
+  outColor = vec4(lit, alpha);
+}`;
+
+const SIGN_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec2 aUv;
+uniform mat4 uProj;
+uniform mat4 uView;
+uniform mat4 uModel;
+out vec2 vUv;
+void main() {
+  vUv = aUv;
+  gl_Position = uProj * uView * uModel * vec4(aPos, 1.0);
+}`;
+
+const SIGN_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform float uHighlight;
+uniform float uNightFactor;
+uniform float uTime;
+uniform vec3 uAccent;
+out vec4 outColor;
+
+void main() {
+  vec4 tex = texture(uTex, vUv);
+  if (tex.a < 0.08) discard;
+  vec2 edge = min(vUv, 1.0 - vUv);
+  float border = 1.0 - smoothstep(0.0, 0.036, min(edge.x, edge.y));
+  float pulse = 0.75 + 0.25 * sin(uTime * 3.2);
+  vec3 col = tex.rgb * mix(1.02, 1.16, uHighlight);
+  col += uAccent * border * (0.20 + 0.65 * uHighlight * pulse + 0.20 * uNightFactor);
+  outColor = vec4(col, tex.a);
+}`;
+
+const MOTE_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in float aPhase;
+uniform mat4 uProj;
+uniform mat4 uView;
+uniform float uTime;
+uniform float uNightFactor;
+out float vAlpha;
+void main() {
+  vec3 p = aPos;
+  p.y += sin(uTime * 0.55 + aPhase) * 0.55;
+  p.x += cos(uTime * 0.35 + aPhase * 1.3) * 0.55;
+  p.z += sin(uTime * 0.40 + aPhase * 0.7) * 0.55;
+  vec4 mv = uView * vec4(p, 1.0);
+  gl_Position = uProj * mv;
+  float dist = max(-mv.z, 1.0);
+  gl_PointSize = clamp((mix(26.0, 38.0, uNightFactor)) / dist, 2.0, 9.0);
+  vAlpha = (0.35 + 0.45 * sin(uTime * 1.4 + aPhase)) * mix(0.40, 0.88, uNightFactor);
+}`;
+
+const MOTE_FS = `#version 300 es
+precision highp float;
+in float vAlpha;
+uniform vec3 uMoteCol;
+out vec4 outColor;
+void main() {
+  float d = length(gl_PointCoord - vec2(0.5));
+  float a = smoothstep(0.5, 0.05, d) * vAlpha;
+  if (a < 0.01) discard;
+  outColor = vec4(uMoteCol, a);
+}`;
+
+function compileShader(gl, type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    throw new Error("Shader compile error: " + gl.getShaderInfoLog(s));
+  }
+  return s;
+}
+
+function createProgram(gl, vsSrc, fsSrc) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compileShader(gl, gl.VERTEX_SHADER, vsSrc));
+  gl.attachShader(p, compileShader(gl, gl.FRAGMENT_SHADER, fsSrc));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    throw new Error("Program link error: " + gl.getProgramInfoLog(p));
+  }
+  return p;
+}
+
+/* ============================================================================
+   4. EXACT CITY TOPOGRAPHY, CANAL, BRIDGES & ARCHITECTURAL SILHOUETTE ENGINE
+   ============================================================================ */
+const QUARTER_COLORS = {
+  Q1_PLATFORM:   { hex: "#148085", rgb: [0.10, 0.56, 0.58], label: "10-19 INFRA" },
+  Q2_APPS: { hex: "#237c52", rgb: [0.16, 0.56, 0.36], label: "20-29 APPS" },
+  Q3_VENTURES:   { hex: "#c27816", rgb: [0.82, 0.52, 0.14], label: "30-39 VENTURES" },
+  Q4_RESEARCH:   { hex: "#4b5fa8", rgb: [0.34, 0.44, 0.76], label: "40-49 RESEARCH" },
+  Q5_ARCHIVE:    { hex: "#60707a", rgb: [0.42, 0.50, 0.56], label: "50-59 ARCHIVE" }
+};
+
+function classifyBuildingFamily(spriteId) {
+  const sid = String(spriteId || "b03").toLowerCase();
+  if (sid === "b01" || sid === "b02" || sid === "b07" || sid === "b14") return "observatory";
+  if (sid === "b05" || sid === "b12") return "spire";
+  return "villa";
+}
+
+function classifyKyotoFamily(spriteId) {
+  const sid = String(spriteId || "b03").toLowerCase();
+  if (sid === "b01" || sid === "b05" || sid === "b07" || sid === "b12") return "pagoda";
+  if (sid === "b02" || sid === "b04" || sid === "b13" || sid === "b14") return "torii_shrine";
+  return "engawa";
+}
+
+function getArchLabel(spriteId, isKyoto) {
+  if (isKyoto) {
+    const kf = classifyKyotoFamily(spriteId);
+    if (kf === "pagoda") return "Hinoki Multi-Tier Pagoda";
+    if (kf === "torii_shrine") return "Vermilion Torii Shrine";
+    return "Engawa Tea Pavilion";
+  }
+  const vf = classifyBuildingFamily(spriteId);
+  if (vf === "observatory") return "Observatory Biodome";
+  if (vf === "spire") return "Solar-Sail Spire";
+  return "Classical Terracotta Villa";
+}
+
+// Canal centerline helpers matching the Grand Cross Canal + winding river meanders beyond the core
+const CANAL_HALF_W = 3.7;
+const PIAZZA_HALF = 6.5;
+
+function canalCenterZForX(x) {
+  const ax = Math.abs(x);
+  if (ax <= 62.0) return 0.0;
+  return Math.sin((ax - 62.0) * 0.042) * 9.0 * smoothstepJS(62.0, 96.0, ax);
+}
+
+function canalCenterXForZ(z) {
+  const az = Math.abs(z);
+  if (az <= 62.0) return 0.0;
+  return Math.sin((az - 62.0) * 0.040) * 8.5 * smoothstepJS(62.0, 96.0, az);
+}
+
+function isInsidePiazza(x, z) {
+  return Math.abs(x) <= PIAZZA_HALF && Math.abs(z) <= PIAZZA_HALF;
+}
+
+function isInsideCanal(x, z, pad = 0) {
+  if (isInsidePiazza(x, z)) return false;
+  const hw = CANAL_HALF_W + pad;
+  const cz = canalCenterZForX(x);
+  const cx = canalCenterXForZ(z);
+  if (Math.abs(z - cz) < hw && Math.abs(x) < 220) return true;
+  if (Math.abs(x - cx) < hw && Math.abs(z) < 220) return true;
+  return false;
+}
+
+// Active bridge definitions for walking elevation + mesh construction
+function getBridgeDefs(viewMode) {
+  const defs = [];
+  // 4 ceremonial footbridges linking the Central Piazza island across the canal moat
+  defs.push({ x: 0, z: 9.2, axis: "z", span: 7.4, width: 4.4, archH: 1.05 });
+  defs.push({ x: 0, z: -9.2, axis: "z", span: 7.4, width: 4.4, archH: 1.05 });
+  defs.push({ x: 9.2, z: 0, axis: "x", span: 7.4, width: 4.4, archH: 1.05 });
+  defs.push({ x: -9.2, z: 0, axis: "x", span: 7.4, width: 4.4, archH: 1.05 });
+
+  // Avenue arched bridges over the Grand Cross Canal at exact grid crossings (+/-6, +/-12, +/-18)
+  const stops = viewMode === "filesystem"
+    ? [-18, -12, -6, 6, 12, 18, 24]
+    : [-12, -6, 6, 12];
+  for (const g of stops) {
+    const pos = g * TILE_SCALE;
+    // Crossing E-W canal (bridge runs N-S along Z)
+    defs.push({ x: pos, z: 0, axis: "z", span: 9.8, width: 5.2, archH: 1.38 });
+    // Crossing N-S canal (bridge runs E-W along X)
+    if (Math.abs(g) <= 18) {
+      defs.push({ x: 0, z: pos, axis: "x", span: 9.8, width: 5.2, archH: 1.38 });
+    }
+  }
+  return defs;
+}
+
+function getCityBasinRadius(viewMode) {
+  return viewMode === "filesystem" ? 132.0 : 72.0;
+}
+
+function sampleTerrainHeight(x, z, viewMode) {
+  const basinR = getCityBasinRadius(viewMode);
+  const r = Math.hypot(x, z);
+  const inCanal = isInsideCanal(x, z, 0.35);
+  if (inCanal && r < basinR + 40) {
+    return -1.65;
+  }
+  if (r <= basinR) return 0.0;
+  const t = Math.min(1.0, (r - basinR) / 145.0);
+  const rolling =
+    Math.sin(x * 0.025 + 0.5) * Math.cos(z * 0.023 - 0.4) * 11.5 +
+    Math.sin((x - z) * 0.017) * 7.8 +
+    Math.cos(x * 0.055 + z * 0.042) * 3.4;
+  const rise = Math.pow(t, 1.48) * 34.0 + Math.max(0, rolling + 6.5) * smoothstepJS(0.0, 0.35, t);
+  const stepped = Math.floor(rise / 2.6) * 2.6 + smoothstepJS(0.0, 0.55, (rise / 2.6) - Math.floor(rise / 2.6)) * 2.6;
+  return (rise * 0.52 + stepped * 0.48) * smoothstepJS(0.0, 0.14, t);
+}
+
+function sampleWalkGroundY(x, z, bridges, viewMode) {
+  // Check bridges first so player smoothly climbs arched stone/vermilion bridges!
+  for (const br of bridges) {
+    const halfSpan = br.span * 0.5 + 0.8;
+    const halfW = br.width * 0.5 + 0.2;
+    if (br.axis === "z") {
+      if (Math.abs(x - br.x) <= halfW && Math.abs(z - br.z) <= halfSpan) {
+        const u = Math.min(1, Math.abs(z - br.z) / halfSpan);
+        return 0.08 + Math.cos(u * Math.PI * 0.5) * br.archH;
+      }
+    } else {
+      if (Math.abs(z - br.z) <= halfW && Math.abs(x - br.x) <= halfSpan) {
+        const u = Math.min(1, Math.abs(x - br.x) / halfSpan);
+        return 0.08 + Math.cos(u * Math.PI * 0.5) * br.archH;
+      }
+    }
+  }
+  if (isInsidePiazza(x, z)) return 0.24;
+  return Math.max(0.0, sampleTerrainHeight(x, z, viewMode));
+}
+
+function addGlassTri(builder, p0, p1, p2) {
+  const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+  const vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+  let nx = uy * vz - uz * vy;
+  let ny = uz * vx - ux * vz;
+  let nz = ux * vy - uy * vx;
+  const nl = Math.hypot(nx, ny, nz) || 1;
+  nx /= nl; ny /= nl; nz /= nl;
+  const a = builder.addVertex(p0[0], p0[1], p0[2], nx, ny, nz, 0, 0, 0.90, 0.94, 0.98, 5);
+  const b = builder.addVertex(p1[0], p1[1], p1[2], nx, ny, nz, 1, 0, 0.90, 0.94, 0.98, 5);
+  const c = builder.addVertex(p2[0], p2[1], p2[2], nx, ny, nz, 0.5, 1, 0.90, 0.94, 0.98, 5);
+  builder.addTri(a, b, c);
+}
+
+/* --- Architectural Building Builders (Villa Skin) --- */
+function buildObservatoryBiodome(solid, glass, bx, bz, faceYaw, sc, spriteId, PAL) {
+  const c = Math.cos(faceYaw), s = Math.sin(faceYaw);
+  const xf = (lx, ly, lz) => [bx + lx * c + lz * s, ly, bz - lx * s + lz * c];
+
+  // Two-tier circular travertine stylobate plinth
+  solid.addCylinder(bx, 0.0, bz, 5.45 * sc, 5.25 * sc, 0.42 * sc, 24, PAL.travWarm, 1);
+  solid.addCylinder(bx, 0.42 * sc, bz, 4.95 * sc, 4.85 * sc, 0.36 * sc, 24, PAL.travTrim, 1);
+  solid.addRing(bx, 0.78 * sc, bz, 4.45 * sc, 4.88 * sc, 0.08 * sc, 24, PAL.brass, 4);
+
+  // Front ceremonial entrance staircase
+  for (let st = 0; st < 3; st++) {
+    const p = xf(0, (0.14 + st * 0.24) * sc, (5.55 - st * 0.42) * sc);
+    solid.addBox(p[0], p[1], p[2], 3.1 * sc, 0.26 * sc, 0.65 * sc, faceYaw, PAL.travTrim, 1);
+  }
+
+  // Circular Fluted Travertine Colonnade (12 classical columns)
+  const colR = 4.35 * sc;
+  const colBaseY = 0.78 * sc;
+  const colH = 4.25 * sc;
+  const colN = 12;
+  for (let i = 0; i < colN; i++) {
+    const a = (i / colN) * Math.PI * 2 + faceYaw;
+    const cx = bx + Math.cos(a) * colR;
+    const cz = bz + Math.sin(a) * colR;
+    solid.addCylinder(cx, colBaseY, cz, 0.30 * sc, 0.25 * sc, colH, 14, PAL.travLight, 1, 10, false);
+    solid.addCylinder(cx, colBaseY + colH - 0.08 * sc, cz, 0.27 * sc, 0.30 * sc, 0.09 * sc, 12, PAL.brass, 4);
+    solid.addCylinder(cx, colBaseY + colH, cz, 0.27 * sc, 0.39 * sc, 0.22 * sc, 12, PAL.travTrim, 1);
+  }
+
+  // Classical entablature cornice ring + brass frieze
+  const entabY = colBaseY + colH + 0.22 * sc;
+  solid.addRing(bx, entabY, bz, 3.85 * sc, 4.72 * sc, 0.48 * sc, 24, PAL.travTrim, 1);
+  solid.addRing(bx, entabY + 0.48 * sc, bz, 3.70 * sc, 4.92 * sc, 0.20 * sc, 24, PAL.travLight, 1);
+  solid.addRing(bx, entabY - 0.06 * sc, bz, 4.65 * sc, 4.78 * sc, 0.10 * sc, 24, PAL.brass, 4);
+
+  // Inner glazed observatory rotunda drum + glowing arched windows
+  const drumR = 3.45 * sc;
+  solid.addCylinder(bx, colBaseY, bz, drumR, drumR, colH + 0.35 * sc, 18, PAL.travWarm, 1, 0, true);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + faceYaw + Math.PI / 6;
+    const wx = bx + Math.cos(a) * (drumR + 0.05 * sc);
+    const wz = bz + Math.sin(a) * (drumR + 0.05 * sc);
+    solid.addBox(wx, colBaseY + 2.15 * sc, wz, 1.05 * sc, 2.35 * sc, 0.14 * sc, -a + Math.PI * 0.5, PAL.lantern, 8);
+  }
+
+  // Glowing Faceted Gold-and-Glass Geodesic Dome overhead
+  const domeR = (spriteId === "b07" ? 4.45 : 4.20) * sc;
+  const domeBaseY = entabY + 0.66 * sc;
+  const domeH = (spriteId === "b07" ? 4.65 : 3.95) * sc;
+  const latSteps = 4;
+  const lonSteps = 14;
+  const ringPts = [];
+  for (let j = 0; j <= latSteps; j++) {
+    const elev = 0.02 + (j / latSteps) * 1.32;
+    const r = Math.cos(elev) * domeR;
+    const y = domeBaseY + Math.sin(elev) * domeH;
+    const row = [];
+    const shift = (j % 2 === 1) ? (Math.PI / lonSteps) : 0;
+    for (let i = 0; i < lonSteps; i++) {
+      const th = (i / lonSteps) * Math.PI * 2 + shift + faceYaw;
+      row.push([bx + Math.cos(th) * r, y, bz + Math.sin(th) * r]);
+    }
+    ringPts.push(row);
+  }
+  for (let j = 0; j < latSteps; j++) {
+    const rA = ringPts[j], rB = ringPts[j + 1];
+    for (let i = 0; i < lonSteps; i++) {
+      const iN = (i + 1) % lonSteps;
+      const p0 = rA[i], p1 = rA[iN], p2 = rB[i], p3 = rB[iN];
+      solid.addBeam(p0, p1, 0.055 * sc, 0.07 * sc, PAL.brass, 4);
+      solid.addBeam(p0, p2, 0.055 * sc, 0.07 * sc, PAL.brass, 4);
+      if (j % 2 === 0) {
+        solid.addBeam(p1, p2, 0.05 * sc, 0.065 * sc, PAL.brass, 4);
+        addGlassTri(glass, p0, p1, p2);
+        addGlassTri(glass, p1, p3, p2);
+      } else {
+        solid.addBeam(p0, p3, 0.05 * sc, 0.065 * sc, PAL.brass, 4);
+        addGlassTri(glass, p0, p1, p3);
+        addGlassTri(glass, p0, p3, p2);
+      }
+    }
+  }
+
+  // Crown brass oculus + luminous lantern core
+  const topY = domeBaseY + Math.sin(1.34) * domeH;
+  solid.addRing(bx, topY - 0.1 * sc, bz, 0.72 * sc, 1.05 * sc, 0.25 * sc, 14, PAL.brass, 4);
+  solid.addOrganicBlob(bx, topY + 0.45 * sc, bz, 0.56 * sc, 0.58 * sc, 0.56 * sc, 7, 10, bx + bz, PAL.lantern, 8);
+  solid.addCylinder(bx, topY + 0.85 * sc, bz, 0.14 * sc, 0.03 * sc, 1.35 * sc, 8, PAL.brass, 4);
+
+  // Per-sprite architectural flair
+  if (spriteId === "b02") {
+    // Pando Conservatory: lush glowing inner memory canopy tree under glass dome
+    solid.addCylinder(bx, domeBaseY - 0.2 * sc, bz, 0.35 * sc, 0.22 * sc, 2.2 * sc, 8, PAL.trunk, 2);
+    solid.addOrganicBlob(bx, domeBaseY + 2.2 * sc, bz, 1.9 * sc, 1.3 * sc, 1.9 * sc, 7, 10, 4.2, PAL.olive, 7);
+  } else if (spriteId === "b14") {
+    // Steward Civic Rotunda: projecting neoclassical entrance pediment portico
+    const pf = xf(0, 0, 5.1 * sc);
+    solid.addBox(pf[0], entabY + 0.1 * sc, pf[2], 3.8 * sc, 0.45 * sc, 1.6 * sc, faceYaw, PAL.travTrim, 1);
+    solid.addHipRoof(pf[0], entabY + 0.34 * sc, pf[2], 4.1 * sc, 1.9 * sc, 1.15 * sc, 0.0, faceYaw, PAL.terra, 9);
+  }
+}
+
+function buildSolarSpireTower(solid, glass, bx, bz, faceYaw, sc, spriteId, PAL) {
+  const c = Math.cos(faceYaw), s = Math.sin(faceYaw);
+  const xf = (lx, ly, lz) => [bx + lx * c + lz * s, ly, bz - lx * s + lz * c];
+
+  // Stepped masonry podium + entrance steps
+  solid.addBox(bx, 0.35 * sc, bz, 7.2 * sc, 0.70 * sc, 7.2 * sc, faceYaw, PAL.travWarm, 1);
+  solid.addBox(bx, 0.90 * sc, bz, 6.2 * sc, 0.42 * sc, 6.2 * sc, faceYaw, PAL.travTrim, 1);
+  for (let st = 0; st < 3; st++) {
+    const p = xf(0, (0.14 + st * 0.26) * sc, (4.05 - st * 0.42) * sc);
+    solid.addBox(p[0], p[1], p[2], 2.9 * sc, 0.28 * sc, 0.65 * sc, faceYaw, PAL.travLight, 1);
+  }
+
+  // Tall Tapering Octagonal Travertine Tower
+  const towerH = (spriteId === "b12" ? 12.6 : 10.6) * sc;
+  const baseY = 1.10 * sc;
+  solid.addCylinder(bx, baseY, bz, 2.75 * sc, 1.95 * sc, towerH, 8, PAL.travLight, 1, 0, true, faceYaw + Math.PI / 8);
+
+  // Horizontal brass cornice bands & recessed glowing lancet windows
+  const tiers = [0.28, 0.58, 0.86];
+  for (const tf of tiers) {
+    const ty = baseY + towerH * tf;
+    const tr = (2.75 - 0.80 * tf) * sc;
+    solid.addCylinder(bx, ty, bz, tr + 0.26 * sc, tr + 0.26 * sc, 0.24 * sc, 8, PAL.travTrim, 1, 0, true, faceYaw + Math.PI / 8);
+    solid.addCylinder(bx, ty - 0.06 * sc, bz, tr + 0.32 * sc, tr + 0.32 * sc, 0.08 * sc, 8, PAL.brass, 4, 0, true, faceYaw + Math.PI / 8);
+  }
+  for (let i = 0; i < 4; i++) {
+    const a = faceYaw + i * Math.PI * 0.5;
+    const wx = bx + Math.cos(a) * 2.28 * sc;
+    const wz = bz + Math.sin(a) * 2.28 * sc;
+    solid.addBox(wx, baseY + towerH * 0.44, wz, 0.64 * sc, 2.4 * sc, 0.14 * sc, -a + Math.PI * 0.5, PAL.lantern, 8);
+    solid.addBox(wx, baseY + towerH * 0.74, wz, 0.56 * sc, 1.8 * sc, 0.14 * sc, -a + Math.PI * 0.5, PAL.lantern, 8);
+  }
+
+  // Open Arched Belfry Lantern Crown
+  const crownY = baseY + towerH;
+  solid.addCylinder(bx, crownY, bz, 2.30 * sc, 2.35 * sc, 0.32 * sc, 8, PAL.travTrim, 1, 0, true, faceYaw + Math.PI / 8);
+  for (let i = 0; i < 8; i++) {
+    const a = faceYaw + (i / 8) * Math.PI * 2;
+    const cx = bx + Math.cos(a) * 1.82 * sc;
+    const cz = bz + Math.sin(a) * 1.82 * sc;
+    solid.addCylinder(cx, crownY + 0.32 * sc, cz, 0.14 * sc, 0.12 * sc, 2.25 * sc, 8, PAL.brass, 4);
+  }
+  // Glowing lantern heart inside belfry
+  solid.addCylinder(bx, crownY + 0.42 * sc, bz, 1.05 * sc, 0.92 * sc, 1.95 * sc, 10, PAL.lantern, 8);
+  solid.addCylinder(bx, crownY + 2.55 * sc, bz, 2.38 * sc, 0.12 * sc, 1.65 * sc, 8, PAL.brass, 4, 0, true, faceYaw + Math.PI / 8);
+  // Slender spire finial
+  solid.addCylinder(bx, crownY + 4.10 * sc, bz, 0.12 * sc, 0.02 * sc, 2.40 * sc, 8, PAL.brass, 4);
+
+  // Sweeping Golden Solar-Sail Petals radiating from the spire crown!
+  const petalCount = spriteId === "b12" ? 6 : 4;
+  for (let i = 0; i < petalCount; i++) {
+    const a = faceYaw + (i / petalCount) * Math.PI * 2 + Math.PI * 0.25;
+    const dirX = Math.cos(a), dirZ = Math.sin(a);
+    const perpX = -dirZ, perpZ = dirX;
+    const rootY = crownY + 0.65 * sc;
+    const tipR = (spriteId === "b12" ? 4.65 : 3.85) * sc;
+    const tipY = crownY + (spriteId === "b12" ? 4.35 : 3.45) * sc;
+    const pRoot = [bx + dirX * 1.85 * sc, rootY, bz + dirZ * 1.85 * sc];
+    const pTip = [bx + dirX * tipR, tipY, bz + dirZ * tipR];
+    const pSideL = [bx + dirX * (tipR * 0.64) + perpX * 0.95 * sc, rootY + 1.85 * sc, bz + dirZ * (tipR * 0.64) + perpZ * 0.95 * sc];
+    const pSideR = [bx + dirX * (tipR * 0.64) - perpX * 0.95 * sc, rootY + 1.85 * sc, bz + dirZ * (tipR * 0.64) - perpZ * 0.95 * sc];
+    solid.addBeam(pRoot, pTip, 0.07 * sc, 0.08 * sc, PAL.brass, 4);
+    solid.addBeam(pRoot, pSideL, 0.05 * sc, 0.05 * sc, PAL.brass, 4);
+    solid.addBeam(pRoot, pSideR, 0.05 * sc, 0.05 * sc, PAL.brass, 4);
+    solid.addBeam(pSideL, pTip, 0.05 * sc, 0.05 * sc, PAL.brass, 4);
+    solid.addBeam(pSideR, pTip, 0.05 * sc, 0.05 * sc, PAL.brass, 4);
+    // Warm translucent golden solar-sail membranes
+    addGlassTri(glass, pRoot, pSideL, pTip);
+    addGlassTri(glass, pRoot, pTip, pSideR);
+  }
+
+  // b05 Lantern Amphitheater: flanking warm classical terracotta studio wing
+  if (spriteId === "b05") {
+    const wing = xf(-3.4 * sc, 0, -0.4 * sc);
+    solid.addBox(wing[0], 2.4 * sc, wing[2], 3.8 * sc, 3.6 * sc, 4.6 * sc, faceYaw, PAL.travWarm, 1);
+    solid.addHipRoof(wing[0], 4.25 * sc, wing[2], 4.5 * sc, 5.2 * sc, 1.55 * sc, 0.35, faceYaw, PAL.terra, 9);
+  }
+}
+
+function buildClassicalVilla(solid, glass, bx, bz, faceYaw, sc, spriteId, PAL) {
+  const c = Math.cos(faceYaw), s = Math.sin(faceYaw);
+  const xf = (lx, ly, lz) => [bx + lx * c + lz * s, ly, bz - lx * s + lz * c];
+
+  const isFoundry = spriteId === "b06";
+  const isLibrary = spriteId === "b04";
+  const isLoggia = spriteId === "b13";
+  const plinthCol = isFoundry ? PAL.basalt : PAL.travWarm;
+  const bodyW = (isLoggia ? 9.8 : (isLibrary ? 8.8 : 8.4)) * sc;
+  const bodyD = (isLoggia ? 6.8 : 6.6) * sc;
+  const bodyH = (isLibrary ? 5.1 : 4.5) * sc;
+
+  // Stepped classical travertine terrace podium
+  solid.addBox(bx, 0.32 * sc, bz, bodyW + 2.2 * sc, 0.64 * sc, bodyD + 2.6 * sc, faceYaw, plinthCol, 1);
+  solid.addBox(bx, 0.78 * sc, bz, bodyW + 1.1 * sc, 0.30 * sc, bodyD + 1.5 * sc, faceYaw, PAL.travTrim, 1);
+
+  // Broad ceremonial front steps
+  for (let st = 0; st < 3; st++) {
+    const p = xf(0, (0.14 + st * 0.26) * sc, (bodyD * 0.5 + 2.0 - st * 0.44) * sc);
+    solid.addBox(p[0], p[1], p[2], 3.8 * sc, 0.28 * sc, 0.68 * sc, faceYaw, PAL.travLight, 1);
+  }
+
+  // Main sunlit stucco-travertine villa body
+  const baseY = 0.92 * sc;
+  solid.addBox(bx, baseY + bodyH * 0.5, bz, bodyW, bodyH, bodyD, faceYaw, PAL.travLight, 1);
+  // Cornice band + warm hinoki eave beam
+  solid.addBox(bx, baseY + bodyH + 0.14 * sc, bz, bodyW + 0.55 * sc, 0.28 * sc, bodyD + 0.55 * sc, faceYaw, PAL.travTrim, 1);
+  solid.addBox(bx, baseY + bodyH + 0.34 * sc, bz, bodyW + 0.95 * sc, 0.14 * sc, bodyD + 0.95 * sc, faceYaw, PAL.hinoki, 2);
+
+  // Recessed warm glowing arched windows along front, sides & back
+  const winCount = isLoggia ? 4 : 3;
+  for (let i = 0; i < winCount; i++) {
+    const lx = ((i / Math.max(1, winCount - 1)) - 0.5) * (bodyW - 2.6 * sc);
+    const pFront = xf(lx, baseY + bodyH * 0.54, bodyD * 0.5 + 0.06 * sc);
+    const pBack = xf(lx, baseY + bodyH * 0.54, -bodyD * 0.5 - 0.06 * sc);
+    solid.addBox(pFront[0], pFront[1], pFront[2], 0.92 * sc, 1.78 * sc, 0.12 * sc, faceYaw, PAL.lantern, 8);
+    solid.addBox(pBack[0], pBack[1], pBack[2], 0.92 * sc, 1.78 * sc, 0.12 * sc, faceYaw, PAL.lantern, 8);
+  }
+  for (const side of [-1, 1]) {
+    for (const lzOff of [-1.45, 1.45]) {
+      const pSide = xf(side * (bodyW * 0.5 + 0.06 * sc), baseY + bodyH * 0.54, lzOff * sc);
+      solid.addBox(pSide[0], pSide[1], pSide[2], 0.12 * sc, 1.72 * sc, 0.95 * sc, faceYaw, PAL.lantern, 8);
+    }
+  }
+
+  // Projecting Arched Stone Portico on Front Facade (4 fluted columns + classical pediment)
+  const portZ = bodyD * 0.5 + 1.25 * sc;
+  const portW = Math.min(bodyW * 0.72, 5.4 * sc);
+  const colPositions = [-0.5, -0.17, 0.17, 0.5];
+  for (const frac of colPositions) {
+    const cp = xf(frac * portW, baseY, portZ);
+    solid.addCylinder(cp[0], baseY, cp[2], 0.25 * sc, 0.21 * sc, bodyH - 0.45 * sc, 12, PAL.travTrim, 1, 8, false);
+    solid.addCylinder(cp[0], baseY + bodyH - 0.50 * sc, cp[2], 0.23 * sc, 0.30 * sc, 0.18 * sc, 10, PAL.brass, 4);
+  }
+  // Portico lintel + triangular classical pediment roof
+  const pEntab = xf(0, baseY + bodyH - 0.18 * sc, bodyD * 0.5 + 0.72 * sc);
+  solid.addBox(pEntab[0], pEntab[1], pEntab[2], portW + 0.85 * sc, 0.36 * sc, 1.75 * sc, faceYaw, PAL.travTrim, 1);
+  const pRoof = xf(0, 0, bodyD * 0.5 + 0.72 * sc);
+  solid.addHipRoof(pRoof[0], baseY + bodyH, pRoof[2], portW + 1.25 * sc, 2.05 * sc, 1.35 * sc, 0.05, faceYaw, PAL.terra, 9);
+
+  // Main Pitched Terracotta Tiled Hip Roof + Sunlit Roof Clerestory Lantern
+  const roofY = baseY + bodyH + 0.38 * sc;
+  solid.addHipRoof(bx, roofY, bz, bodyW + 1.45 * sc, bodyD + 1.45 * sc, 2.65 * sc, 0.42, faceYaw, PAL.terra, 9);
+  // Clerestory roof belvedere lantern
+  solid.addBox(bx, roofY + 2.55 * sc, bz, 2.2 * sc, 0.92 * sc, 1.8 * sc, faceYaw, PAL.travTrim, 1);
+  solid.addBox(bx, roofY + 2.55 * sc, bz, 2.28 * sc, 0.52 * sc, 1.4 * sc, faceYaw, PAL.lantern, 8);
+  solid.addHipRoof(bx, roofY + 3.00 * sc, bz, 2.65 * sc, 2.25 * sc, 0.85 * sc, 0.22, faceYaw, PAL.terra, 9);
+  solid.addCylinder(bx, roofY + 3.80 * sc, bz, 0.09 * sc, 0.02 * sc, 0.65 * sc, 6, PAL.brass, 4);
+
+  // Foundry acoustic timber louvers or villa side pergola terrace
+  if (isFoundry) {
+    for (let i = -3; i <= 3; i++) {
+      const lp = xf(i * 0.95 * sc, baseY + bodyH * 0.82, bodyD * 0.5 + 0.14 * sc);
+      solid.addBox(lp[0], lp[1], lp[2], 0.14 * sc, 1.15 * sc, 0.24 * sc, faceYaw, PAL.hinokiDark, 2);
+    }
+  } else {
+    // Warm hinoki pergola arbor extending from right courtyard side
+    const perg = xf(bodyW * 0.5 + 1.25 * sc, 0, 0);
+    for (const pzOff of [-2.1, 0, 2.1]) {
+      const pp = xf(bodyW * 0.5 + 2.1 * sc, baseY, pzOff * sc);
+      solid.addCylinder(pp[0], baseY, pp[2], 0.16 * sc, 0.14 * sc, 3.0 * sc, 8, PAL.travWarm, 1);
+    }
+    solid.addBox(perg[0], baseY + 3.08 * sc, perg[2], 2.4 * sc, 0.16 * sc, 4.9 * sc, faceYaw, PAL.hinoki, 2);
+  }
+}
+
+/* --- Architectural Building Builders (Kyoto Garden Skin) --- */
+function buildKyotoPagoda(solid, glass, bx, bz, faceYaw, sc, spriteId, PAL) {
+  const c = Math.cos(faceYaw), s = Math.sin(faceYaw);
+  const xf = (lx, ly, lz) => [bx + lx * c + lz * s, ly, bz - lx * s + lz * c];
+  const tiers = (spriteId === "b12" || spriteId === "b05") ? 4 : 3;
+
+  // Mossy granite ishigaki foundation + stone stairs
+  solid.addBox(bx, 0.45 * sc, bz, 7.6 * sc, 0.90 * sc, 7.6 * sc, faceYaw, PAL.graniteDark, 1);
+  solid.addBox(bx, 1.02 * sc, bz, 6.8 * sc, 0.24 * sc, 6.8 * sc, faceYaw, PAL.hinokiDark, 2);
+  for (let st = 0; st < 3; st++) {
+    const p = xf(0, (0.16 + st * 0.28) * sc, (4.35 - st * 0.42) * sc);
+    solid.addBox(p[0], p[1], p[2], 2.9 * sc, 0.28 * sc, 0.65 * sc, faceYaw, PAL.graniteLight, 1);
+  }
+
+  let curY = 1.14 * sc;
+  for (let t = 0; t < tiers; t++) {
+    const shrink = 1.0 - t * 0.175;
+    const coreW = 4.65 * shrink * sc;
+    const tierH = (t === 0 ? 2.75 : 2.15) * sc;
+    const roofW = (coreW + 3.45 * shrink * sc);
+    const roofTopW = coreW * 0.90;
+    const roofH = 1.48 * shrink * sc;
+
+    // Warm hinoki timber core + glowing shoji screens on all 4 sides
+    solid.addBox(bx, curY + tierH * 0.5, bz, coreW, tierH, coreW, faceYaw, PAL.hinoki, 2);
+    solid.addBox(bx, curY + tierH * 0.52, bz, coreW + 0.08 * sc, tierH * 0.68, coreW * 0.72, faceYaw, PAL.lantern, 8);
+    solid.addBox(bx, curY + tierH * 0.52, bz, coreW * 0.72, tierH * 0.68, coreW + 0.08 * sc, faceYaw, PAL.lantern, 8);
+
+    // Vermilion lacquered corner columns + engawa veranda railing on ground tier
+    const hc = coreW * 0.5 + 0.06 * sc;
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const cp = xf(sx * hc, curY, sz * hc);
+        solid.addCylinder(cp[0], curY, cp[2], 0.17 * sc, 0.16 * sc, tierH, 8, PAL.vermilion, 10);
+      }
+    }
+
+    // Sweeping dark-kawara upturned pagoda tier roof
+    solid.addPagodaTierRoof(bx, curY + tierH - 0.12 * sc, bz, roofW, roofTopW, roofH, faceYaw, PAL.kawara, PAL.hinoki, 9, 2);
+    curY += tierH + roofH - 0.14 * sc;
+  }
+
+  // Gleaming bronze Sorin spire with sacred rings
+  solid.addBox(bx, curY + 0.25 * sc, bz, 1.05 * sc, 0.50 * sc, 1.05 * sc, faceYaw, PAL.brass, 4);
+  solid.addCylinder(bx, curY + 0.50 * sc, bz, 0.16 * sc, 0.04 * sc, 3.65 * sc, 8, PAL.brass, 4);
+  for (let r = 0; r < 5; r++) {
+    solid.addRing(bx, curY + (1.05 + r * 0.36) * sc, bz, 0.16 * sc, 0.38 * sc, 0.08 * sc, 10, PAL.brass, 4);
+  }
+}
+
+function buildKyotoToriiShrine(solid, glass, bx, bz, faceYaw, sc, spriteId, PAL) {
+  const c = Math.cos(faceYaw), s = Math.sin(faceYaw);
+  const xf = (lx, ly, lz) => [bx + lx * c + lz * s, ly, bz - lx * s + lz * c];
+
+  // Iconic Grand Vermilion Torii Gate framing the shrine approach!
+  const tz = 4.65 * sc;
+  const halfGap = 1.95 * sc;
+  const toriiH = 4.95 * sc;
+  for (const side of [-1, 1]) {
+    const bp = xf(side * halfGap, 0.0, tz);
+    // Dark basalt kamebara pillar base
+    solid.addCylinder(bp[0], 0.0, bp[2], 0.42 * sc, 0.34 * sc, 0.72 * sc, 10, PAL.graniteDark, 1);
+    // Vermilion pillar
+    solid.addCylinder(bp[0], 0.72 * sc, bp[2], 0.27 * sc, 0.24 * sc, toriiH - 0.72 * sc, 12, PAL.vermilion, 10);
+  }
+  // Nuki horizontal tie beam
+  const nuki = xf(0, toriiH - 1.05 * sc, tz);
+  solid.addBox(nuki[0], nuki[1], nuki[2], (halfGap * 2 + 1.8 * sc), 0.30 * sc, 0.28 * sc, faceYaw, PAL.vermilion, 10);
+  // Central gold-and-lacquer gakuzuka tablet
+  const tab = xf(0, toriiH - 0.52 * sc, tz);
+  solid.addBox(tab[0], tab[1], tab[2], 0.56 * sc, 0.88 * sc, 0.34 * sc, faceYaw, PAL.graniteDark, 1);
+  solid.addBox(tab[0], tab[1], tab[2], 0.42 * sc, 0.68 * sc, 0.38 * sc, faceYaw, PAL.brass, 4);
+  // Sweeping Kasagi top lintel + dark slate cap with upturned wings
+  const kas = xf(0, toriiH, tz);
+  solid.addBox(kas[0], kas[1], kas[2], (halfGap * 2 + 2.5 * sc), 0.34 * sc, 0.48 * sc, faceYaw, PAL.vermilion, 10);
+  solid.addBox(kas[0], kas[1] + 0.24 * sc, kas[2], (halfGap * 2 + 2.85 * sc), 0.20 * sc, 0.62 * sc, faceYaw, PAL.kawara, 9);
+  for (const side of [-1, 1]) {
+    const tipA = xf(side * (halfGap + 0.9 * sc), toriiH + 0.16 * sc, tz);
+    const tipB = xf(side * (halfGap + 1.75 * sc), toriiH + 0.56 * sc, tz);
+    solid.addBeam(tipA, tipB, 0.24 * sc, 0.20 * sc, PAL.vermilion, 10);
+  }
+
+  // Main Hinoki Temple Shrine & Scroll Hall behind the Torii
+  const shZ = -0.65 * sc;
+  const pSh = xf(0, 0, shZ);
+  solid.addBox(pSh[0], 0.40 * sc, pSh[2], 8.6 * sc, 0.80 * sc, 6.4 * sc, faceYaw, PAL.graniteDark, 1);
+  solid.addBox(pSh[0], 0.90 * sc, pSh[2], 8.1 * sc, 0.22 * sc, 5.9 * sc, faceYaw, PAL.hinoki, 2);
+  // Timber hall body + glowing warm shoji bays
+  solid.addBox(pSh[0], 2.75 * sc, pSh[2], 6.6 * sc, 3.55 * sc, 4.6 * sc, faceYaw, PAL.hinoki, 2);
+  solid.addBox(pSh[0], 2.75 * sc, pSh[2], 6.72 * sc, 2.45 * sc, 3.3 * sc, faceYaw, PAL.lantern, 8);
+  solid.addBox(pSh[0], 2.75 * sc, pSh[2], 5.1 * sc, 2.45 * sc, 4.72 * sc, faceYaw, PAL.lantern, 8);
+  // Vermilion front veranda columns
+  for (const lx of [-3.3, -1.1, 1.1, 3.3]) {
+    const vp = xf(lx * sc, 1.0 * sc, shZ + 2.65 * sc);
+    solid.addCylinder(vp[0], 1.0 * sc, vp[2], 0.17 * sc, 0.15 * sc, 3.45 * sc, 8, PAL.vermilion, 10);
+  }
+  // Dramatic curved dark-slate irimoya shrine roof + golden ridge finials
+  solid.addPagodaTierRoof(pSh[0], 4.45 * sc, pSh[2], 9.8 * sc, 4.2 * sc, 2.45 * sc, faceYaw, PAL.kawara, PAL.hinoki, 9, 2);
+  solid.addBox(pSh[0], 7.05 * sc, pSh[2], 4.6 * sc, 0.36 * sc, 0.45 * sc, faceYaw, PAL.brass, 4);
+}
+
+function buildKyotoEngawaPavilion(solid, glass, bx, bz, faceYaw, sc, spriteId, PAL) {
+  const c = Math.cos(faceYaw), s = Math.sin(faceYaw);
+  const xf = (lx, ly, lz) => [bx + lx * c + lz * s, ly, bz - lx * s + lz * c];
+
+  // Mossy stone courtyard plinth + raised hinoki engawa veranda deck
+  solid.addBox(bx, 0.25 * sc, bz, 9.2 * sc, 0.50 * sc, 7.6 * sc, faceYaw, PAL.graniteLight, 1);
+  solid.addBox(bx, 0.72 * sc, bz, 8.2 * sc, 0.24 * sc, 6.6 * sc, faceYaw, PAL.hinoki, 2);
+  for (const lx of [-3.6, 0, 3.6]) {
+    for (const lz of [-2.9, 2.9]) {
+      const stilt = xf(lx * sc, 0.48 * sc, lz * sc);
+      solid.addBox(stilt[0], stilt[1], stilt[2], 0.24 * sc, 0.36 * sc, 0.24 * sc, faceYaw, PAL.hinokiDark, 2);
+    }
+  }
+  // Warm shoji pavilion interior + dark cedar timber frame
+  solid.addBox(bx, 2.45 * sc, bz, 6.4 * sc, 3.25 * sc, 4.8 * sc, faceYaw, PAL.hinokiDark, 2);
+  solid.addBox(bx, 2.45 * sc, bz, 6.52 * sc, 2.35 * sc, 3.7 * sc, faceYaw, PAL.lantern, 8);
+  solid.addBox(bx, 2.45 * sc, bz, 5.1 * sc, 2.35 * sc, 4.92 * sc, faceYaw, PAL.lantern, 8);
+  // Engawa veranda posts
+  for (const lx of [-3.7, -1.25, 1.25, 3.7]) {
+    const vp = xf(lx * sc, 0.84 * sc, 3.05 * sc);
+    solid.addCylinder(vp[0], 0.84 * sc, vp[2], 0.14 * sc, 0.13 * sc, 3.15 * sc, 8, PAL.hinoki, 2);
+  }
+  // Wide overhanging dark kawara tea-house hip roof
+  solid.addPagodaTierRoof(bx, 3.98 * sc, bz, 10.2 * sc, 3.4 * sc, 2.25 * sc, faceYaw, PAL.kawara, PAL.hinoki, 9, 2);
+  solid.addBox(bx, 6.32 * sc, bz, 3.8 * sc, 0.28 * sc, 0.38 * sc, faceYaw, PAL.brass, 4);
+
+  // Flanking Kyoto stone Toro lantern beside front steps
+  const lt = xf(-3.9 * sc, 0.0, 4.2 * sc);
+  solid.addCylinder(lt[0], 0.0, lt[2], 0.32 * sc, 0.24 * sc, 1.35 * sc, 8, PAL.graniteLight, 1);
+  solid.addBox(lt[0], 1.55 * sc, lt[2], 0.44 * sc, 0.44 * sc, 0.44 * sc, faceYaw, PAL.lantern, 8);
+  solid.addCylinder(lt[0], 1.82 * sc, lt[2], 0.62 * sc, 0.08 * sc, 0.34 * sc, 6, PAL.graniteDark, 1);
+}
+
+/* --- Arched Stone Bridge (Villa) / Vermilion Drum Bridge (Kyoto) --- */
+function buildArchedBridge(solid, br, isKyoto, PAL) {
+  const segs = 12;
+  const halfSpan = br.span * 0.5;
+  const halfW = br.width * 0.5;
+  const deckCol = isKyoto ? PAL.hinoki : PAL.travTrim;
+  const railCol = isKyoto ? PAL.vermilion : PAL.travLight;
+  const deckMat = isKyoto ? 2 : 0;
+  const railMat = isKyoto ? 10 : 1;
+
+  const pt = (u, wOff, yOff) => {
+    // u in [-1, 1] along bridge span
+    const along = u * halfSpan;
+    const archY = 0.08 + Math.cos(u * Math.PI * 0.5) * br.archH + yOff;
+    if (br.axis === "z") return [br.x + wOff, archY, br.z + along];
+    return [br.x + along, archY, br.z + wOff];
+  };
+
+  for (let i = 0; i < segs; i++) {
+    const u0 = -1 + (i / segs) * 2;
+    const u1 = -1 + ((i + 1) / segs) * 2;
+    const uM = (u0 + u1) * 0.5;
+    // Deck plank / flagstone segment
+    const p0 = pt(u0, -halfW, 0), p1 = pt(u0, halfW, 0), p2 = pt(u1, halfW, 0), p3 = pt(u1, -halfW, 0);
+    solid.addQuadAuto(p0, p1, p2, p3, deckCol, deckMat, 2, 1);
+    // Stone arch barrel side cheeks
+    const b0 = pt(u0, -halfW, -0.58), b1 = pt(u1, -halfW, -0.58);
+    const b2 = pt(u0, halfW, -0.58), b3 = pt(u1, halfW, -0.58);
+    solid.addQuadAuto(b0, b1, p3, p0, railCol, railMat, 1, 1);
+    solid.addQuadAuto(p1, p2, b3, b2, railCol, railMat, 1, 1);
+
+    // Curved balustrade rails on both sides
+    for (const side of [-1, 1]) {
+      const rA = pt(u0, side * (halfW - 0.16), 0.92);
+      const rB = pt(u1, side * (halfW - 0.16), 0.92);
+      solid.addBeam(rA, rB, 0.12, 0.10, railCol, railMat);
+      if (i % 2 === 0) {
+        const postBot = pt(uM, side * (halfW - 0.16), 0.0);
+        const postTop = pt(uM, side * (halfW - 0.16), 0.95);
+        solid.addBeam(postBot, postTop, 0.09, 0.09, railCol, railMat);
+      }
+    }
+  }
+  // Four end bridge piers with warm brass/giboshi finials & corner lanterns
+  for (const end of [-1, 1]) {
+    for (const side of [-1, 1]) {
+      const p = pt(end * 0.96, side * (halfW - 0.14), 0.0);
+      solid.addBox(p[0], p[1] + 0.55, p[2], 0.42, 1.15, 0.42, 0, railCol, railMat);
+      solid.addCylinder(p[0], p[1] + 1.15, p[2], 0.16, 0.05, 0.28, 8, PAL.brass, 4);
+    }
+  }
+}
+
+/* --- Clustered Groves (Cypress & Olive in Villa; Crimson Maple & Bamboo in Kyoto) --- */
+function addVillaCypress(solid, x, y, z, scale, seed, PAL) {
+  solid.addCylinder(x, y, z, 0.24 * scale, 0.12 * scale, 2.1 * scale, 8, PAL.trunk, 2, 0, false);
+  const tiers = [
+    [2.0, 0.95, 1.25], [3.3, 1.06, 1.38], [4.7, 0.95, 1.32],
+    [6.0, 0.78, 1.22], [7.2, 0.54, 1.08], [8.2, 0.30, 0.85]
+  ];
+  for (let t = 0; t < tiers.length; t++) {
+    const [oy, rad, ry] = tiers[t];
+    const tint = [PAL.cypress[0] * (0.86 + t * 0.045), PAL.cypress[1] * (0.86 + t * 0.052), PAL.cypress[2] * (0.88 + t * 0.04)];
+    solid.addOrganicBlob(x + Math.sin(seed + t) * 0.08, y + oy * scale, z + Math.cos(seed + t) * 0.08, rad * scale, ry * scale, rad * scale, 8, 12, seed + t, tint, 7);
+  }
+}
+
+function addVillaOlive(solid, x, y, z, scale, seed, PAL) {
+  solid.addCylinder(x, y, z, 0.30 * scale, 0.18 * scale, 2.0 * scale, 8, PAL.trunk, 2, 0, false);
+  const clusters = [[0, 2.8, 0, 1.75, 1.05], [1.1, 2.4, 0.5, 1.25, 0.88], [-1.0, 2.5, 0.6, 1.30, 0.85], [0.2, 2.3, -1.1, 1.25, 0.82]];
+  for (let c = 0; c < clusters.length; c++) {
+    const [ox, oy, oz, rad, ry] = clusters[c];
+    solid.addOrganicBlob(x + ox * scale, y + oy * scale, z + oz * scale, rad * scale, ry * scale, rad * scale, 8, 12, seed * 1.7 + c, PAL.olive, 7);
+  }
+}
+
+function addKyotoMaple(solid, x, y, z, scale, seed, PAL) {
+  solid.addCylinder(x, y, z, 0.24 * scale, 0.14 * scale, 2.3 * scale, 8, PAL.trunk, 2, 0, false);
+  const mapleCols = [PAL.mapleCrimson, PAL.mapleCrimson, PAL.mapleScarlet, PAL.mapleCrimson, PAL.mapleAmber];
+  const baseCol = mapleCols[Math.abs(Math.floor(seed * 7)) % mapleCols.length];
+  const clusters = [[0, 3.1, 0, 2.0, 1.05], [1.3, 2.6, 0.7, 1.45, 0.86], [-1.2, 2.7, 0.6, 1.50, 0.85], [0.3, 2.5, -1.2, 1.40, 0.82], [0.0, 3.9, 0.1, 1.25, 0.75]];
+  for (let c = 0; c < clusters.length; c++) {
+    const [ox, oy, oz, rad, ry] = clusters[c];
+    const tint = [
+      Math.min(1, baseCol[0] * (0.90 + c * 0.04)),
+      Math.min(1, baseCol[1] * (0.86 + c * 0.05)),
+      Math.min(1, baseCol[2] * (0.88 + c * 0.04))
+    ];
+    solid.addOrganicBlob(x + ox * scale, y + oy * scale, z + oz * scale, rad * scale, ry * scale, rad * scale, 8, 12, seed * 2.1 + c, tint, 7);
+  }
+}
+
+function addKyotoBambooGrove(solid, x, y, z, scale, seed, PAL) {
+  // Cluster of 6 slender jade bamboo stalks with airy layered leaf tufts
+  for (let k = 0; k < 6; k++) {
+    const a = seed + k * 1.05;
+    const offR = (k === 0 ? 0 : 0.48 + (k % 2) * 0.30) * scale;
+    const bx = x + Math.cos(a) * offR;
+    const bz = z + Math.sin(a) * offR;
+    const h = (5.4 + (k % 3) * 1.5) * scale;
+    solid.addCylinder(bx, y, bz, 0.095 * scale, 0.06 * scale, h, 7, PAL.bamboo, 2, 0, false);
+    solid.addOrganicBlob(bx, y + h, bz, 0.78 * scale, 0.42 * scale, 0.78 * scale, 6, 10, seed + k, PAL.bambooLeaf, 7);
+    solid.addOrganicBlob(bx + 0.22 * scale, y + h * 0.76, bz - 0.18 * scale, 0.62 * scale, 0.34 * scale, 0.62 * scale, 6, 10, seed + k + 3, PAL.bambooLeaf, 7);
+  }
+}
+
+/* --- Master 1:1 Canopy City World Geometry Builder --- */
+function buildCityGeometry(gl, estates, skinId, viewMode) {
+  const isKyoto = skinId === "kyoto-garden";
+  const solid = new MeshBuilder();
+  const glass = new MeshBuilder();
+
+  const PAL = {
+    travLight: [0.93, 0.87, 0.77],
+    travWarm: [0.86, 0.79, 0.68],
+    travTrim: [0.96, 0.91, 0.82],
+    basalt: [0.30, 0.32, 0.35],
+    graniteLight: [0.74, 0.74, 0.70],
+    graniteDark: [0.40, 0.42, 0.41],
+    hinoki: [0.70, 0.47, 0.26],
+    hinokiDark: [0.42, 0.27, 0.15],
+    brass: [0.87, 0.68, 0.30],
+    terra: [0.77, 0.40, 0.24],
+    kawara: [0.22, 0.25, 0.29],
+    vermilion: [0.84, 0.22, 0.15],
+    cypress: [0.20, 0.35, 0.20],
+    olive: [0.35, 0.46, 0.27],
+    mapleCrimson: [0.78, 0.17, 0.13],
+    mapleScarlet: [0.88, 0.28, 0.14],
+    mapleAmber: [0.86, 0.45, 0.14],
+    bamboo: [0.32, 0.56, 0.24],
+    bambooLeaf: [0.22, 0.45, 0.19],
+    trunk: [0.32, 0.23, 0.17],
+    lantern: [1.0, 0.85, 0.50]
+  };
+
+  const bridges = getBridgeDefs(viewMode);
+  const basinR = getCityBasinRadius(viewMode);
+
+  // A. Continuous Sunlit Meadow Basin + Rolling Terraced Surrounding Hills
+  {
+    const extent = viewMode === "filesystem" ? 235.0 : 185.0;
+    const N = 64;
+    const grid = [];
+    for (let j = 0; j <= N; j++) {
+      const row = [];
+      const vz = -extent + (j / N) * (extent * 2);
+      for (let i = 0; i <= N; i++) {
+        const vx = -extent + (i / N) * (extent * 2);
+        const vy = sampleTerrainHeight(vx, vz, viewMode);
+        const eps = 2.4;
+        const hx = sampleTerrainHeight(vx + eps, vz, viewMode) - sampleTerrainHeight(vx - eps, vz, viewMode);
+        const hz = sampleTerrainHeight(vx, vz + eps, viewMode) - sampleTerrainHeight(vx, vz - eps, viewMode);
+        let nx = -hx, ny = 2.0 * eps, nz = -hz;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        nx /= nl; ny /= nl; nz /= nl;
+        row.push(solid.addVertex(vx, vy, vz, nx, ny, nz, vx * 0.05, vz * 0.05, 0.46, 0.52, 0.30, 6));
+      }
+      grid.push(row);
+    }
+    for (let j = 0; j < N; j++) {
+      for (let i = 0; i < N; i++) {
+        // Counter-clockwise winding from above (+Y normal) so lush meadow & hills face upward!
+        solid.addQuad(grid[j][i], grid[j + 1][i], grid[j + 1][i + 1], grid[j][i + 1]);
+      }
+    }
+  }
+
+  // B. Winding Turquoise Grand Cross Canal Water Surface + Stone Embankment Walls
+  {
+    const waterY = -0.16;
+    const canalSpan = viewMode === "filesystem" ? 168.0 : 124.0;
+    const segs = 56;
+    const hw = CANAL_HALF_W + 0.55;
+    const bankCol = isKyoto ? PAL.graniteDark : PAL.travWarm;
+    const capCol = isKyoto ? PAL.graniteLight : PAL.travTrim;
+
+    // E-W Canal ribbon (skipping piazza center)
+    for (let i = 0; i < segs; i++) {
+      const x0 = -canalSpan + (i / segs) * canalSpan * 2;
+      const x1 = -canalSpan + ((i + 1) / segs) * canalSpan * 2;
+      const xm = (x0 + x1) * 0.5;
+      if (Math.abs(xm) < PIAZZA_HALF - 0.5) continue;
+      const z0 = canalCenterZForX(x0), z1 = canalCenterZForX(x1);
+      solid.addQuadAuto([x0, waterY, z0 - hw], [x0, waterY, z0 + hw], [x1, waterY, z1 + hw], [x1, waterY, z1 - hw], [0.10, 0.60, 0.66], 3, 2, 2);
+      if (Math.abs(xm) < basinR + 6) {
+        for (const side of [-1, 1]) {
+          const za = z0 + side * CANAL_HALF_W, zb = z1 + side * CANAL_HALF_W;
+          solid.addBeam([x0, -0.14, za], [x1, -0.14, zb], 0.34, 0.24, bankCol, 1);
+          solid.addBeam([x0, 0.10, za], [x1, 0.10, zb], 0.40, 0.06, capCol, 1);
+        }
+      }
+    }
+    // N-S Canal ribbon (skipping piazza center)
+    for (let i = 0; i < segs; i++) {
+      const z0 = -canalSpan + (i / segs) * canalSpan * 2;
+      const z1 = -canalSpan + ((i + 1) / segs) * canalSpan * 2;
+      const zm = (z0 + z1) * 0.5;
+      if (Math.abs(zm) < PIAZZA_HALF - 0.5) continue;
+      const x0 = canalCenterXForZ(z0), x1 = canalCenterXForZ(z1);
+      solid.addQuadAuto([x0 - hw, waterY, z0], [x0 - hw, waterY, z1], [x0 + hw, waterY, z1], [x0 + hw, waterY, z0], [0.10, 0.60, 0.66], 3, 2, 2);
+      if (Math.abs(zm) < basinR + 6) {
+        for (const side of [-1, 1]) {
+          const xa = x0 + side * CANAL_HALF_W, xb = x1 + side * CANAL_HALF_W;
+          solid.addBeam([xa, -0.14, z0], [xb, -0.14, z1], 0.34, 0.24, bankCol, 1);
+          solid.addBeam([xa, 0.10, z0], [xb, 0.10, z1], 0.40, 0.06, capCol, 1);
+        }
+      }
+    }
+  }
+
+  // C. Central Piazza Island (0, 0) + Reflecting Pool + Rotating Brass Astrolabe
+  {
+    const pCol = isKyoto ? PAL.graniteLight : PAL.travLight;
+    const trimCol = isKyoto ? PAL.graniteDark : PAL.travTrim;
+    solid.addBox(0, -0.18, 0, PIAZZA_HALF * 2, 0.84, PIAZZA_HALF * 2, 0, trimCol, 1);
+    solid.addQuadAuto(
+      [-PIAZZA_HALF, 0.25, -PIAZZA_HALF], [-PIAZZA_HALF, 0.25, PIAZZA_HALF],
+      [PIAZZA_HALF, 0.25, PIAZZA_HALF], [PIAZZA_HALF, 0.25, -PIAZZA_HALF],
+      pCol, 0, 8, 8
+    );
+    // Reflecting fountain basin at center
+    solid.addRing(0, 0.25, 0, 3.05, 3.55, 0.28, 32, trimCol, 1);
+    solid.addRing(0, 0.44, 0, 2.98, 3.08, 0.06, 32, PAL.brass, 4);
+    const segs = 32;
+    const wc = solid.addVertex(0, 0.44, 0, 0, 1, 0, 0, 0, 0.12, 0.56, 0.62, 3);
+    const wr = [];
+    for (let i = 0; i <= segs; i++) {
+      const t = (i / segs) * Math.PI * 2;
+      wr.push(solid.addVertex(Math.cos(t)*3.06, 0.44, Math.sin(t)*3.06, 0, 1, 0, Math.cos(t)*3, Math.sin(t)*3, 0.12, 0.56, 0.62, 3));
+    }
+    for (let i = 0; i < segs; i++) solid.addTri(wc, wr[i + 1], wr[i]);
+
+    // Central fountain plinth + glowing jewel
+    solid.addCylinder(0, 0.25, 0, 1.05, 0.85, 0.55, 20, trimCol, 1);
+    solid.addCylinder(0, 0.80, 0, 0.36, 0.28, 0.95, 16, pCol, 1, 10);
+    solid.addCylinder(0, 1.75, 0, 0.65, 0.72, 0.14, 20, PAL.brass, 4);
+    solid.addOrganicBlob(0, 2.65, 0, 0.30, 0.30, 0.30, 8, 12, 1.1, PAL.lantern, 8);
+
+    // 4 Corner Stone Lanterns on Central Piazza
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const lx = sx * 5.25, lz = sz * 5.25;
+        solid.addBox(lx, 0.70, lz, 0.56, 0.92, 0.56, 0, trimCol, 1);
+        solid.addBox(lx, 1.38, lz, 0.38, 0.42, 0.38, 0, PAL.lantern, 8);
+        solid.addCylinder(lx, 1.62, lz, 0.55, 0.08, 0.32, 6, isKyoto ? PAL.kawara : PAL.hinokiDark, isKyoto ? 9 : 2);
+      }
+    }
+  }
+
+  // D. Exact Ceremonial Travertine / Kyoto Granite Avenues & Embankment Promenades
+  {
+    const aveCol = isKyoto ? PAL.graniteLight : PAL.travLight;
+    const edgeCol = isKyoto ? PAL.graniteDark : PAL.brass;
+    const edgeMat = isKyoto ? 1 : 4;
+    const aveY = 0.045;
+    const aveHalf = 2.45;
+    const span = viewMode === "filesystem" ? 115.0 : 62.0;
+
+    const addAvenueStrip = (x0, z0, x1, z1, hw) => {
+      // Split strip cleanly so it doesn't cross over open canal water
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const steps = Math.max(2, Math.ceil(len / 5.0));
+      const dx = (x1 - x0) / len, dz = (z1 - z0) / len;
+      const px = -dz * hw, pz = dx * hw;
+      for (let i = 0; i < steps; i++) {
+        const a0 = i / steps, a1 = (i + 1) / steps;
+        const ax = x0 + (x1 - x0) * a0, az = z0 + (z1 - z0) * a0;
+        const bx = x0 + (x1 - x0) * a1, bz = z0 + (z1 - z0) * a1;
+        const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
+        if (isInsideCanal(mx, mz, -0.3) || isInsidePiazza(mx, mz)) continue;
+        solid.addQuadAuto(
+          [ax - px, aveY, az - pz], [ax + px, aveY, az + pz],
+          [bx + px, aveY, bz + pz], [bx - px, aveY, bz - pz],
+          aveCol, 0, 2, 2
+        );
+        // Subtle brass or granite curb strip along both sides
+        solid.addBeam([ax - px, aveY + 0.02, az - pz], [bx - px, aveY + 0.02, bz - pz], 0.09, 0.04, edgeCol, edgeMat);
+        solid.addBeam([ax + px, aveY + 0.02, az + pz], [bx + px, aveY + 0.02, bz + pz], 0.09, 0.04, edgeCol, edgeMat);
+      }
+    };
+
+    // Twin canal-side ceremonial promenades along both banks of the Grand Cross Canal
+    for (const side of [-1, 1]) {
+      const bankOff = side * (CANAL_HALF_W + 2.35);
+      addAvenueStrip(-span, bankOff, span, bankOff, 1.95);
+      addAvenueStrip(bankOff, -span, bankOff, span, 1.95);
+    }
+
+    // Exact grid avenues matching 2.5D city (+/-6, +/-12 in Leads; stride 4/6 in All)
+    const gridLanes = viewMode === "filesystem" ? [-18, -12, -6, 6, 12, 18, 24] : [-12, -6, 6, 12];
+    for (const g of gridLanes) {
+      const wPos = g * TILE_SCALE;
+      addAvenueStrip(wPos, -span, wPos, span, aveHalf);
+      if (Math.abs(g) <= 18) addAvenueStrip(-span, wPos, span, wPos, aveHalf);
+    }
+
+    // Warm waterside avenue lanterns spaced along embankment promenades
+    const lStops = [-42, -16, 16, 42];
+    for (const ls of lStops) {
+      for (const side of [-1, 1]) {
+        const off = side * (CANAL_HALF_W + 0.95);
+        for (const [lx, lz] of [[ls, off], [off, ls]]) {
+          if (Math.abs(lx) < 8 && Math.abs(lz) < 8) continue;
+          solid.addCylinder(lx, 0.16, lz, 0.16, 0.13, 1.45, 7, isKyoto ? PAL.graniteLight : PAL.travTrim, 1);
+          solid.addBox(lx, 1.76, lz, 0.30, 0.32, 0.30, 0, PAL.lantern, 8);
+          solid.addCylinder(lx, 1.96, lz, 0.40, 0.06, 0.22, 6, isKyoto ? PAL.vermilion : PAL.brass, isKyoto ? 10 : 4);
+        }
+      }
+    }
+  }
+
+  // E. Arched Stone Bridges (Villa) / Vermilion Drum Bridges (Kyoto)
+  for (const br of bridges) {
+    buildArchedBridge(solid, br, isKyoto, PAL);
+  }
+
+  // F. Exact 1:1 Canopy City Estates + Distinct Silhouettes + Doorway Kiosks
+  const estateObjects = [];
+  const baseScale = viewMode === "filesystem" ? 0.72 : 1.0;
+
+  for (let idx = 0; idx < estates.length; idx++) {
+    const e = estates[idx];
+    const wx = e.gx * TILE_SCALE;
+    const wz = e.gy * TILE_SCALE;
+    const sc = baseScale * Math.max(0.84, Math.min(1.16, e.scale || 1.0));
+
+    // Orient each estate gracefully toward the Central Piazza / closest ceremonial avenue!
+    // Snap facing cleanly to nearest cardinal direction facing toward (0,0) so buildings sit square on the travertine grid!
+    let faceYaw = 0;
+    if (Math.abs(wx) >= Math.abs(wz)) {
+      faceYaw = wx > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+    } else {
+      faceYaw = wz > 0 ? Math.PI : 0;
+    }
+
+    // Estate courtyard plaza pad (exact square travertine/granite court underneath building)
+    const padHalf = 6.9 * sc;
+    solid.addQuadAuto(
+      [wx - padHalf, 0.055, wz - padHalf], [wx - padHalf, 0.055, wz + padHalf],
+      [wx + padHalf, 0.055, wz + padHalf], [wx + padHalf, 0.055, wz - padHalf],
+      isKyoto ? PAL.graniteLight : PAL.travLight, 0, 6, 6
+    );
+    solid.addBox(wx, 0.03, wz, padHalf * 2 + 0.3, 0.06, padHalf * 2 + 0.3, 0, isKyoto ? PAL.graniteDark : PAL.travWarm, 1);
+
+    // Build distinct architectural landmark silhouette!
+    let signY = 10.6 * sc;
+    if (isKyoto) {
+      const kf = classifyKyotoFamily(e.spriteId);
+      if (kf === "pagoda") {
+        buildKyotoPagoda(solid, glass, wx, wz, faceYaw, sc, e.spriteId, PAL);
+        signY = (e.spriteId === "b12" || e.spriteId === "b05" ? 19.6 : 16.4) * sc;
+      } else if (kf === "torii_shrine") {
+        buildKyotoToriiShrine(solid, glass, wx, wz, faceYaw, sc, e.spriteId, PAL);
+        signY = 9.4 * sc;
+      } else {
+        buildKyotoEngawaPavilion(solid, glass, wx, wz, faceYaw, sc, e.spriteId, PAL);
+        signY = 8.4 * sc;
+      }
+    } else {
+      const vf = classifyBuildingFamily(e.spriteId);
+      if (vf === "observatory") {
+        buildObservatoryBiodome(solid, glass, wx, wz, faceYaw, sc, e.spriteId, PAL);
+        signY = (e.spriteId === "b07" ? 13.8 : 13.0) * sc;
+      } else if (vf === "spire") {
+        buildSolarSpireTower(solid, glass, wx, wz, faceYaw, sc, e.spriteId, PAL);
+        signY = (e.spriteId === "b12" ? 21.0 : 18.8) * sc;
+      } else {
+        buildClassicalVilla(solid, glass, wx, wz, faceYaw, sc, e.spriteId, PAL);
+        signY = 11.4 * sc;
+      }
+    }
+
+    // Grounded Interactive Doorway Kiosk planted beside the estate's front steps!
+    // Forward of building local +Z rotated by faceYaw is (sin(faceYaw), cos(faceYaw))
+    const fwdX = Math.sin(faceYaw), fwdZ = Math.cos(faceYaw);
+    const rgtX = Math.cos(faceYaw), rgtZ = -Math.sin(faceYaw);
+    const kioskDist = 6.35 * sc;
+    const kx = wx + fwdX * kioskDist + rgtX * (2.35 * sc);
+    const kz = wz + fwdZ * kioskDist + rgtZ * (2.35 * sc);
+    const kYaw = faceYaw;
+
+    // Kiosk sculpted pedestal + brass/vermilion frame posts + eaves canopy
+    const kBaseCol = isKyoto ? PAL.graniteDark : PAL.travWarm;
+    const kFrameCol = isKyoto ? PAL.vermilion : PAL.brass;
+    const kFrameMat = isKyoto ? 10 : 4;
+    solid.addBox(kx, 0.22, kz, 1.72, 0.44, 0.68, kYaw, kBaseCol, 1);
+    for (const side of [-1, 1]) {
+      solid.addBox(kx + rgtX * 0.68 * side, 1.48, kz + rgtZ * 0.68 * side, 0.09, 2.16, 0.11, kYaw, kFrameCol, kFrameMat);
+    }
+    solid.addBox(kx, 2.60, kz, 1.76, 0.14, 0.34, kYaw, isKyoto ? PAL.kawara : PAL.hinoki, isKyoto ? 9 : 2);
+    solid.addBox(kx, 2.70, kz, 1.86, 0.07, 0.40, kYaw, PAL.brass, 4);
+
+    // Teleport landing spot directly in front of estate front steps looking back at building
+    const standDist = 11.4 * sc;
+    const standX = wx + fwdX * standDist;
+    const standZ = wz + fwdZ * standDist;
+    const lookBackYaw = Math.atan2(-(wx - standX), -(wz - standZ));
+
+    const qInfo = QUARTER_COLORS[e.quarterId] || QUARTER_COLORS.Q1_PLATFORM;
+    estateObjects.push({
+      data: e,
+      wx,
+      wz,
+      sc,
+      faceYaw,
+      kioskX: kx,
+      kioskY: 0.56,
+      kioskZ: kz,
+      kioskYaw: kYaw,
+      signX: wx + fwdX * (1.8 * sc),
+      signY,
+      signZ: wz + fwdZ * (1.8 * sc),
+      standX,
+      standZ,
+      standYaw: lookBackYaw,
+      colliderR: 5.4 * sc,
+      accent: qInfo.rgb,
+      highlight: 0.0,
+      kioskTex: null,
+      signTex: null
+    });
+  }
+
+  // G. Clustered Cypress & Olive Groves (Villa) OR Crimson Maple & Bamboo Groves (Kyoto)
+  {
+    const isClearForTree = (tx, tz) => {
+      if (isInsidePiazza(tx, tz)) return false;
+      if (isInsideCanal(tx, tz, 5.4)) return false;
+      // Keep central scenic sightline along South Embankment Promenade & Piazza open
+      if (Math.abs(tx) < 12.5 && tz > -6.0 && tz < 44.0) return false;
+      // Avoid main avenues (+/-6, +/-12, +/-18)
+      const lanes = viewMode === "filesystem" ? [-18, -12, -6, 6, 12, 18, 24] : [-12, -6, 6, 12];
+      for (const g of lanes) {
+        const p = g * TILE_SCALE;
+        if (Math.abs(tx - p) < 4.8 || Math.abs(tz - p) < 4.8) return false;
+      }
+      // Avoid all estate courtyards
+      for (const eo of estateObjects) {
+        if (Math.hypot(tx - eo.wx, tz - eo.wz) < 11.0 * eo.sc) return false;
+      }
+      return true;
+    };
+
+    // Inner city park clusters (between avenues and canals)
+    const cityTreeBudget = viewMode === "filesystem" ? 95 : 120;
+    let placed = 0;
+    for (let k = 0; k < 420 && placed < cityTreeBudget; k++) {
+      const gx = (hash2D(k * 1.7, 3.1) - 0.5) * (basinR * 1.9);
+      const gz = (hash2D(7.3, k * 2.3) - 0.5) * (basinR * 1.9);
+      if (!isClearForTree(gx, gz)) continue;
+      const ty = sampleTerrainHeight(gx, gz, viewMode) - 0.12;
+      const scale = 0.78 + hash2D(k, 19.7) * 0.42;
+      if (isKyoto) {
+        if (k % 3 === 0) addKyotoBambooGrove(solid, gx, ty, gz, scale, k * 1.3, PAL);
+        else addKyotoMaple(solid, gx, ty, gz, scale, k * 1.7, PAL);
+      } else {
+        if (k % 3 !== 0) addVillaCypress(solid, gx, ty, gz, scale, k * 1.3, PAL);
+        else addVillaOlive(solid, gx, ty, gz, scale, k * 1.7, PAL);
+      }
+      placed++;
+    }
+
+    // Surrounding scenic hillside groves framing the sunlit valley horizon
+    const hillTreeCount = 72;
+    for (let k = 0; k < hillTreeCount; k++) {
+      const a = k * 2.399963 + 0.45;
+      const r = basinR + 8.0 + (k % 9) * 8.5 + Math.sin(k * 2.9) * 3.5;
+      const tx = Math.cos(a) * r;
+      const tz = Math.sin(a) * r;
+      if (isInsideCanal(tx, tz, 5.5)) continue;
+      const ty = sampleTerrainHeight(tx, tz, viewMode) - 0.35;
+      const scale = 1.05 + (k % 4) * 0.22;
+      if (isKyoto) {
+        if (k % 3 === 0) addKyotoBambooGrove(solid, tx, ty, tz, scale * 1.1, k * 2.1, PAL);
+        else addKyotoMaple(solid, tx, ty, tz, scale * 1.15, k * 1.5, PAL);
+      } else {
+        if (k % 3 !== 0) addVillaCypress(solid, tx, ty, tz, scale * 1.15, k * 1.5, PAL);
+        else addVillaOlive(solid, tx, ty, tz, scale * 1.1, k * 2.1, PAL);
+      }
+    }
+  }
+
+  // H. Rotating Central Brass Astrolabe Sculpture above Central Piazza Reflecting Pool
+  const astro = new MeshBuilder();
+  {
+    const ringR = 1.05;
+    const segs = 28;
+    for (let i = 0; i < segs; i++) {
+      const t0 = (i / segs) * Math.PI * 2;
+      const t1 = ((i + 1) / segs) * Math.PI * 2;
+      astro.addBeam([Math.cos(t0)*ringR, 0, Math.sin(t0)*ringR], [Math.cos(t1)*ringR, 0, Math.sin(t1)*ringR], 0.035, 0.035, PAL.brass, 4);
+      astro.addBeam([Math.cos(t0)*ringR*0.86, Math.sin(t0)*ringR*0.86, Math.cos(t0)*0.32], [Math.cos(t1)*ringR*0.86, Math.sin(t1)*ringR*0.86, Math.cos(t1)*0.32], 0.03, 0.03, PAL.brass, 4);
+      astro.addBeam([-Math.cos(t0)*0.32, Math.sin(t0)*ringR*0.74, Math.cos(t0)*ringR*0.74], [-Math.cos(t1)*0.32, Math.sin(t1)*ringR*0.74, Math.cos(t1)*ringR*0.74], 0.025, 0.025, PAL.brass, 4);
+    }
+  }
+
+  return {
+    solidMesh: solid.upload(gl),
+    glassMesh: glass.upload(gl),
+    astroMesh: astro.upload(gl),
+    estateObjects,
+    bridges
+  };
+}
+
+function buildSkyCube(gl) {
+  const v = new Float32Array([
+    -1,-1,-1,  1,-1,-1,  1, 1,-1, -1, 1,-1,
+    -1,-1, 1,  1,-1, 1,  1, 1, 1, -1, 1, 1
+  ]);
+  const idx = new Uint16Array([
+    0,1,2, 0,2,3,  5,4,7, 5,7,6,
+    4,0,3, 4,3,7,  1,5,6, 1,6,2,
+    3,2,6, 3,6,7,  4,5,1, 4,1,0
+  ]);
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const vb = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+  gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
+  const ib = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+  return { vao, count: idx.length };
+}
+
+function buildTexturedQuad(gl, w, h, bottomOrigin = true) {
+  const hw = w * 0.5;
+  const y0 = bottomOrigin ? 0 : -h * 0.5;
+  const y1 = bottomOrigin ? h : h * 0.5;
+  const v = new Float32Array([
+    -hw, y0, 0,   0, 1,
+     hw, y0, 0,   1, 1,
+     hw, y1, 0,   1, 0,
+    -hw, y1, 0,   0, 0
+  ]);
+  const idx = new Uint16Array([0, 1, 2, 0, 2, 3]);
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const vb = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+  gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
+  const ib = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+  gl.bindVertexArray(null);
+  return { vao, count: 6 };
+}
+
+function buildFloatingMotes(gl) {
+  const count = 240;
+  const data = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    const a = (i * 2.39996) % (Math.PI * 2);
+    const r = 4.0 + ((i * 7919) % 5800) / 100.0;
+    data[i * 4 + 0] = Math.cos(a) * r;
+    data[i * 4 + 1] = 1.0 + ((i * 3571) % 1200) / 100.0;
+    data[i * 4 + 2] = Math.sin(a) * r;
+    data[i * 4 + 3] = (i * 1.37) % (Math.PI * 2);
+  }
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const vb = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 16, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 16, 12);
+  gl.bindVertexArray(null);
+  return { vao, count };
+}
+
+/* ============================================================================
+   5. HIGH-DPI CANVAS TEXTURES: ESTATE NAMEPLATE SIGNS & DOORWAY KIOSKS
+   ============================================================================ */
+function drawRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x, y + h, x, y + r, r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
+}
+
+function uploadCanvasTexture(gl, c) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
+  if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+  return tex;
+}
+
+function renderNameplateTexture(gl, estate, themeName, isKyoto) {
+  const c = document.createElement("canvas");
+  c.width = 768;
+  c.height = 192;
+  const ctx = c.getContext("2d");
+  const qInfo = QUARTER_COLORS[estate.quarterId] || QUARTER_COLORS.Q1_PLATFORM;
+  const isNight = themeName === "night";
+
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  // Crisp floating architectural nameplate pill
+  drawRoundRect(ctx, 10, 12, c.width - 20, c.height - 24, 34);
+  ctx.fillStyle = isNight ? "rgba(16, 26, 39, 0.94)" : "rgba(252, 248, 240, 0.95)";
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = isKyoto
+    ? (isNight ? "rgba(232, 96, 74, 0.85)" : "rgba(186, 52, 38, 0.82)")
+    : (isNight ? "rgba(234, 188, 96, 0.85)" : "rgba(180, 126, 46, 0.82)");
+  ctx.stroke();
+
+  // Left quarter accent bar
+  drawRoundRect(ctx, 26, 30, 18, c.height - 60, 9);
+  ctx.fillStyle = qInfo.hex;
+  ctx.fill();
+
+  // Status beacon orb on right
+  const isDirty = Boolean(estate.git && estate.git.isDirty);
+  const hasGit = Boolean(estate.git && estate.git.isGitRepo);
+  const beaconCol = !hasGit ? "#6b7d88" : (isDirty ? "#e69222" : "#22a062");
+  ctx.beginPath();
+  ctx.arc(c.width - 54, c.height * 0.5, 16, 0, Math.PI * 2);
+  ctx.fillStyle = beaconCol;
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = isNight ? "#101b29" : "#fffaf2";
+  ctx.stroke();
+
+  // Bold serif estate title
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = isNight ? "#f8f4ea" : "#18221c";
+  let titleSize = 48;
+  if (estate.name.length > 20) titleSize = 38;
+  if (estate.name.length > 26) titleSize = 32;
+  ctx.font = `700 ${titleSize}px Georgia, "Palatino Linotype", serif`;
+  ctx.fillText(estate.name, 64, 76, c.width - 154);
+
+  // Subline: JD + Lead + exact (gx, gy) + sessions
+  ctx.fillStyle = isNight ? "#e8c072" : (isKyoto ? "#9a2f24" : "#875617");
+  ctx.font = "700 25px ui-monospace, Menlo, Consolas, monospace";
+  const sCount = estate.sessions.length;
+  const sub = `${estate.jdId} · ${estate.lead} · (${estate.gx}, ${estate.gy})${sCount ? ` · ${sCount} live` : ""}`;
+  ctx.fillText(sub, 64, 134, c.width - 154);
+
+  return uploadCanvasTexture(gl, c);
+}
+
+function renderKioskTexture(gl, estate, themeName, isKyoto) {
+  const c = document.createElement("canvas");
+  c.width = 448;
+  c.height = 596;
+  const ctx = c.getContext("2d");
+  const qInfo = QUARTER_COLORS[estate.quarterId] || QUARTER_COLORS.Q1_PLATFORM;
+  const isNight = themeName === "night";
+
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, c.height);
+  if (isNight) {
+    bgGrad.addColorStop(0, "#152334");
+    bgGrad.addColorStop(1, "#101b29");
+  } else {
+    bgGrad.addColorStop(0, "#fbf6eb");
+    bgGrad.addColorStop(1, "#ebe0c9");
+  }
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  ctx.strokeStyle = isKyoto
+    ? (isNight ? "rgba(232, 96, 74, 0.78)" : "rgba(186, 52, 38, 0.80)")
+    : (isNight ? "rgba(232, 188, 98, 0.75)" : "rgba(180, 126, 46, 0.78)");
+  ctx.lineWidth = 8;
+  ctx.strokeRect(12, 12, c.width - 24, c.height - 24);
+
+  ctx.fillStyle = qInfo.hex;
+  ctx.fillRect(22, 22, c.width - 44, 58);
+  ctx.fillStyle = "#fffaf2";
+  ctx.font = "700 20px ui-monospace, Menlo, Consolas, monospace";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.fillText(`${estate.jdId} · (${estate.gx}, ${estate.gy})`, 38, 51);
+
+  const isDirty = Boolean(estate.git && estate.git.isDirty);
+  const hasGit = Boolean(estate.git && estate.git.isGitRepo);
+  const beaconCol = !hasGit ? "#6b7d88" : (isDirty ? "#f0a030" : "#2eb872");
+  ctx.beginPath();
+  ctx.arc(c.width - 50, 51, 11, 0, Math.PI * 2);
+  ctx.fillStyle = beaconCol;
+  ctx.fill();
+
+  const cx = c.width * 0.5;
+  ctx.textAlign = "center";
+  ctx.fillStyle = isNight ? "#f8f4ea" : "#18221c";
+  let nSize = 40;
+  if (estate.name.length > 16) nSize = 31;
+  if (estate.name.length > 24) nSize = 25;
+  ctx.font = `700 ${nSize}px Georgia, "Palatino Linotype", serif`;
+  ctx.fillText(estate.name, cx, 152, c.width - 56);
+
+  ctx.fillStyle = isNight ? "#f2c66d" : (isKyoto ? "#9a2f24" : "#8a5718");
+  ctx.font = "700 24px system-ui, -apple-system, sans-serif";
+  ctx.fillText(`Lead · ${estate.lead}`, cx, 202, c.width - 56);
+
+  ctx.fillStyle = isNight ? "#9fb4c4" : "#56635c";
+  ctx.font = "600 18px ui-monospace, Menlo, Consolas, monospace";
+  ctx.fillText(getArchLabel(estate.spriteId, isKyoto), cx, 244, c.width - 56);
+
+  // Branch & dirty pill
+  const branchText = hasGit
+    ? `${estate.git.branch || "main"} · ${isDirty ? `${estate.git.dirtyCount || 1} dirty` : "clean"}`
+    : `${estate.kind || "estate"} · indexed`;
+  drawRoundRect(ctx, 44, 294, c.width - 88, 52, 26);
+  ctx.fillStyle = isNight ? "rgba(255,255,255,0.09)" : "rgba(30,39,34,0.08)";
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = beaconCol;
+  ctx.stroke();
+  ctx.fillStyle = isNight ? "#f2f6f4" : "#1a241e";
+  ctx.font = "700 21px ui-monospace, Menlo, Consolas, monospace";
+  ctx.fillText(branchText, cx, 321, c.width - 110);
+
+  // Sessions pill
+  const sCount = estate.sessions.length;
+  const sessText = sCount > 0 ? `${sCount} Active Session${sCount === 1 ? "" : "s"}` : "Steward / Omnibar Ready";
+  drawRoundRect(ctx, 44, 366, c.width - 88, 52, 26);
+  ctx.fillStyle = isNight ? "rgba(20, 148, 152, 0.22)" : "rgba(20, 128, 133, 0.13)";
+  ctx.fill();
+  ctx.strokeStyle = "#169498";
+  ctx.stroke();
+  ctx.fillStyle = isNight ? "#a6f4ea" : "#0b5458";
+  ctx.font = "700 21px system-ui, -apple-system, sans-serif";
+  ctx.fillText(sessText, cx, 393, c.width - 110);
+
+  ctx.fillStyle = isNight ? "#b2c4d2" : "#4a5750";
+  ctx.font = "700 18px ui-monospace, Menlo, Consolas, monospace";
+  ctx.fillText("PRESS E · CLICK · VR TRIGGER", cx, 492);
+  ctx.fillStyle = isNight ? "#f2c66d" : (isKyoto ? "#b43628" : "#a06a1e");
+  ctx.font = "700 18px system-ui, sans-serif";
+  ctx.fillText("VOICE & TEXT STEWARD KIOSK", cx, 528);
+
+  return uploadCanvasTexture(gl, c);
+}
+
+/* ============================================================================
+   6. LIVE /api/world + ./demo-snapshot.json DATA LOADER (1:1 COORDINATE PARITY)
+   ============================================================================ */
+const FALLBACK_LEADS = [
+  { id: "lead-opendaisugi", jdId: "11.10", name: "openDaisugi · Core", lead: "Core", quarterId: "Q1_PLATFORM", gx: 6, gy: -6, spriteId: "b01", scale: 1.12, path: "~/code/openDaisugi", summary: "Runtime-assurance kernel, Z3 Warden verifier, and multi-client suite.", git: { isGitRepo: true, branch: "master", isDirty: false, dirtyCount: 0 } },
+  { id: "lead-pando-memory", jdId: "11.12", name: "Pando · Memory Tree", lead: "Memory", quarterId: "Q1_PLATFORM", gx: 12, gy: -6, spriteId: "b02", scale: 1.08, path: "~/code/pando", summary: "Hierarchical reversible memory tree and verbatim zoom archive.", git: { isGitRepo: true, branch: "master", isDirty: false, dirtyCount: 0 } },
+  { id: "lead-willow-rooms", jdId: "10.02", name: "Willow · Shared Rooms", lead: "Rooms", quarterId: "Q1_PLATFORM", gx: 6, gy: -12, spriteId: "b14", scale: 1.10, path: "~/code/openDaisugi/willow", summary: "BFT hash-graph CRDT rooms for multi-human and multi-agent collaboration.", git: { isGitRepo: true, branch: "master", isDirty: false, dirtyCount: 0 } },
+  { id: "lead-canopy-studio", jdId: "12.12", name: "Isometric Canopy", lead: "Canopy", quarterId: "Q1_PLATFORM", gx: 12, gy: -12, spriteId: "b12", scale: 1.10, path: "~/code/openDaisugi/isometric-canopy", summary: "Isometric workspace map, Kyoto garden skin, and terminal shadow.", git: { isGitRepo: true, branch: "master", isDirty: false, dirtyCount: 0 } },
+  { id: "lead-coppice-console", jdId: "20.10", name: "Coppice · Console", lead: "Console", quarterId: "Q2_WORKSPACE", gx: -6, gy: 6, spriteId: "b03", scale: 1.12, path: "~/code/openDaisugi/harness/coppice", summary: "Terminal, web, and phone supervision console for parallel agent panes.", git: { isGitRepo: true, branch: "master", isDirty: false, dirtyCount: 0 } },
+  { id: "lead-sprig-harness", jdId: "21.10", name: "Sprig · Harness", lead: "Sprig", quarterId: "Q2_WORKSPACE", gx: -12, gy: 6, spriteId: "b04", scale: 1.06, path: "~/code/openDaisugi/harness/sprig", summary: "Stateless one-task agent loop over direct APIs and local servers.", git: { isGitRepo: true, branch: "master", isDirty: false, dirtyCount: 0 } }
+];
+
+async function fetchJsonTimeout(url, ms = 2200) {
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal, cache: "no-cache" });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(tid);
+  }
+}
+
+function normalizeEstateList(rawList, sessByKey) {
+  return rawList.map(e => {
+    const keys = [
+      String(e.jdId || "").toLowerCase(),
+      String(e.id || "").toLowerCase(),
+      String(e.name || "").toLowerCase(),
+      String(e.primaryRepoName || "").toLowerCase(),
+      ...((Array.isArray(e.aliases) ? e.aliases : []).map(a => String(a).toLowerCase()))
+    ].filter(Boolean);
+
+    const merged = [];
+    const seen = new Set();
+    for (const k of keys) {
+      for (const s of (sessByKey.get(k) || [])) {
+        const sid = `${s.harness}:${s.session_id}`;
+        if (!seen.has(sid)) {
+          seen.add(sid);
+          merged.push(s);
+        }
+      }
+    }
+    return {
+      id: e.id || e.jdId || e.name,
+      jdId: e.jdId || e.id || "00.00",
+      name: e.name || "Canopy Estate",
+      lead: e.lead || "Workshop",
+      quarterId: e.quarterId || "Q1_PLATFORM",
+      kind: e.kind || "git-repo",
+      gx: Number.isFinite(Number(e.gx)) ? Number(e.gx) : 6,
+      gy: Number.isFinite(Number(e.gy)) ? Number(e.gy) : -6,
+      spriteId: e.spriteId || "b03",
+      spriteName: e.spriteName || "Estate Pavilion",
+      scale: Number(e.scale) || 1.0,
+      path: e.path || "",
+      summary: e.summary || "Canopy Memory Palace Estate.",
+      git: e.git || { isGitRepo: false },
+      childRepoCount: e.childRepoCount || 0,
+      sessions: merged
+    };
+  });
+}
+
+async function loadCanopyWorldData() {
+  const params = new URLSearchParams(location.search);
+  const explicitApi = (params.get("api") || params.get("bridge") || "").replace(/\/$/, "");
+
+  let world = null;
+  let sessions = [];
+  let isLive = false;
+  let liveBase = null;
+
+  if (explicitApi) {
+    const health = await fetchJsonTimeout(`${explicitApi}/api/health`, 1400);
+    if (health && health.ok && health.service === "canopy-daemon") {
+      liveBase = explicitApi;
+    }
+  }
+
+  let snap = null;
+  if (!liveBase && location.protocol.startsWith("http")) {
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 2800);
+      const res = await fetch("./demo-snapshot.json", { signal: ctrl.signal, cache: "no-cache" });
+      clearTimeout(tid);
+      if (res.ok) {
+        const allowMethods = res.headers.get("Access-Control-Allow-Methods") || "";
+        if (allowMethods.includes("POST")) {
+          const health = await fetchJsonTimeout(`${location.origin}/api/health`, 1200);
+          if (health && health.ok && health.service === "canopy-daemon") {
+            liveBase = location.origin;
+          }
+        }
+        snap = await res.json();
+      }
+    } catch (_) {}
+  }
+
+  if (liveBase) {
+    const [wRes, sRes] = await Promise.all([
+      fetchJsonTimeout(`${liveBase}/api/world`, 3500),
+      fetchJsonTimeout(`${liveBase}/api/sessions`, 3500)
+    ]);
+    if (wRes && (Array.isArray(wRes.workshopLeads) || Array.isArray(wRes.entries))) {
+      world = wRes;
+      sessions = (sRes && (sRes.items || sRes.sessions)) || [];
+      isLive = true;
+    }
+  }
+
+  if (!world && snap && snap.world) {
+    world = snap.world;
+    sessions = (snap.sessions && (snap.sessions.items || snap.sessions.sessions)) || [];
+  }
+
+  const sessByKey = new Map();
+  for (const s of sessions) {
+    const k1 = String(s.repo_id || "").toLowerCase();
+    const k2 = String(s.repo_name || "").toLowerCase();
+    if (k1) {
+      if (!sessByKey.has(k1)) sessByKey.set(k1, []);
+      sessByKey.get(k1).push(s);
+    }
+    if (k2 && k2 !== k1) {
+      if (!sessByKey.has(k2)) sessByKey.set(k2, []);
+      sessByKey.get(k2).push(s);
+    }
+  }
+
+  const rawLeads = (world && Array.isArray(world.workshopLeads) && world.workshopLeads.length)
+    ? world.workshopLeads
+    : FALLBACK_LEADS;
+  const rawEntries = (world && Array.isArray(world.entries) && world.entries.length)
+    ? world.entries
+    : rawLeads;
+
+  return {
+    leadsEstates: normalizeEstateList(rawLeads, sessByKey),
+    allEstates: normalizeEstateList(rawEntries, sessByKey),
+    isLive,
+    liveBase,
+    explicitApi
+  };
+}
+
+/* ============================================================================
+   7. ATMOSPHERE THEMES (Day, Golden Hour, Starry Lantern Night)
+   ============================================================================ */
+const THEMES = {
+  day: {
+    bodyClass: "",
+    sunDir: [-0.52, 0.68, -0.52],
+    sunCol: [1.46, 1.24, 0.90],
+    skyCol: [0.44, 0.68, 0.95],
+    groundCol: [0.42, 0.36, 0.26],
+    zenithCol: [0.09, 0.36, 0.76],
+    horizonCol: [0.72, 0.84, 0.90],
+    fogCol: [0.74, 0.82, 0.82],
+    moteCol: [1.0, 0.92, 0.68],
+    nightFactor: 0.0
+  },
+  golden: {
+    bodyClass: "theme-golden",
+    sunDir: [-0.78, 0.26, -0.56],
+    sunCol: [1.75, 0.92, 0.42],
+    skyCol: [0.58, 0.46, 0.54],
+    groundCol: [0.42, 0.27, 0.17],
+    zenithCol: [0.16, 0.22, 0.46],
+    horizonCol: [0.98, 0.58, 0.30],
+    fogCol: [0.84, 0.56, 0.36],
+    moteCol: [1.0, 0.80, 0.40],
+    nightFactor: 0.22
+  },
+  night: {
+    bodyClass: "theme-night",
+    sunDir: [0.42, 0.56, -0.70],
+    sunCol: [0.30, 0.42, 0.68],
+    skyCol: [0.12, 0.20, 0.36],
+    groundCol: [0.08, 0.10, 0.14],
+    zenithCol: [0.015, 0.035, 0.10],
+    horizonCol: [0.07, 0.13, 0.24],
+    fogCol: [0.05, 0.10, 0.18],
+    moteCol: [1.0, 0.78, 0.36],
+    nightFactor: 1.0
+  }
+};
+
+/* ============================================================================
+   8. MAIN ENGINE: 1:1 3D CITY WALK + TELEPORT MINIMAP + META QUEST WEBXR
+   ============================================================================ */
+async function boot() {
+  const canvas = document.getElementById("xr-canvas");
+  const isTouch = ("ontouchstart" in window) || navigator.maxTouchPoints > 0;
+  if (isTouch) document.body.classList.add("is-touch");
+
+  const ctxOpts = {
+    antialias: true,
+    alpha: false,
+    depth: true,
+    powerPreference: "high-performance",
+    preserveDrawingBuffer: true
+  };
+  if ("xr" in navigator) ctxOpts.xrCompatible = true;
+  const gl = canvas.getContext("webgl2", ctxOpts);
+  if (!gl) {
+    showToast("WebGL2 is required for Canopy 3D City Walk and WebXR.");
+    return;
+  }
+
+  const params = new URLSearchParams(location.search);
+  let currentSkin = (params.get("skin") === "kyoto-garden" || params.get("skin") === "kyoto")
+    ? "kyoto-garden"
+    : "mediterranean-martian";
+  let currentTheme = THEMES[params.get("theme")] ? params.get("theme") : "day";
+  let currentScope = params.get("view") === "filesystem" ? "filesystem" : "leads";
+  let currentTalkMode = "steward";
+
+  const { leadsEstates, allEstates, isLive, liveBase, explicitApi } = await loadCanopyWorldData();
+  const dataDot = document.getElementById("data-dot");
+  if (isLive && dataDot) dataDot.classList.add("live");
+
+  function updateReturnLink() {
+    const link = document.getElementById("return-map-btn");
+    if (!link) return;
+    const qs = new URLSearchParams();
+    if (explicitApi) qs.set("api", explicitApi);
+    if (currentSkin !== "mediterranean-martian") qs.set("skin", currentSkin);
+    const s = qs.toString();
+    link.href = s ? `./index.html?${s}` : "./index.html";
+  }
+
+  // Compile WebGL2 shader programs
+  const skyProg = createProgram(gl, SKY_VS, SKY_FS);
+  const worldProg = createProgram(gl, WORLD_VS, WORLD_FS);
+  const signProg = createProgram(gl, SIGN_VS, SIGN_FS);
+  const moteProg = createProgram(gl, MOTE_VS, MOTE_FS);
+
+  const uSky = {
+    proj: gl.getUniformLocation(skyProg, "uProj"),
+    viewRot: gl.getUniformLocation(skyProg, "uViewRot"),
+    sunDir: gl.getUniformLocation(skyProg, "uSunDir"),
+    zenithCol: gl.getUniformLocation(skyProg, "uZenithCol"),
+    horizonCol: gl.getUniformLocation(skyProg, "uHorizonCol"),
+    groundCol: gl.getUniformLocation(skyProg, "uGroundCol"),
+    sunCol: gl.getUniformLocation(skyProg, "uSunCol"),
+    time: gl.getUniformLocation(skyProg, "uTime"),
+    nightFactor: gl.getUniformLocation(skyProg, "uNightFactor")
+  };
+  const uWorld = {
+    proj: gl.getUniformLocation(worldProg, "uProj"),
+    view: gl.getUniformLocation(worldProg, "uView"),
+    model: gl.getUniformLocation(worldProg, "uModel"),
+    time: gl.getUniformLocation(worldProg, "uTime"),
+    camPos: gl.getUniformLocation(worldProg, "uCamPos"),
+    sunDir: gl.getUniformLocation(worldProg, "uSunDir"),
+    sunCol: gl.getUniformLocation(worldProg, "uSunCol"),
+    skyCol: gl.getUniformLocation(worldProg, "uSkyCol"),
+    groundCol: gl.getUniformLocation(worldProg, "uGroundCol"),
+    fogCol: gl.getUniformLocation(worldProg, "uFogCol"),
+    nightFactor: gl.getUniformLocation(worldProg, "uNightFactor"),
+    skinKyoto: gl.getUniformLocation(worldProg, "uSkinKyoto"),
+    alpha: gl.getUniformLocation(worldProg, "uAlpha")
+  };
+  const uSign = {
+    proj: gl.getUniformLocation(signProg, "uProj"),
+    view: gl.getUniformLocation(signProg, "uView"),
+    model: gl.getUniformLocation(signProg, "uModel"),
+    tex: gl.getUniformLocation(signProg, "uTex"),
+    highlight: gl.getUniformLocation(signProg, "uHighlight"),
+    nightFactor: gl.getUniformLocation(signProg, "uNightFactor"),
+    time: gl.getUniformLocation(signProg, "uTime"),
+    accent: gl.getUniformLocation(signProg, "uAccent")
+  };
+  const uMote = {
+    proj: gl.getUniformLocation(moteProg, "uProj"),
+    view: gl.getUniformLocation(moteProg, "uView"),
+    time: gl.getUniformLocation(moteProg, "uTime"),
+    nightFactor: gl.getUniformLocation(moteProg, "uNightFactor"),
+    moteCol: gl.getUniformLocation(moteProg, "uMoteCol")
+  };
+
+  const skyCube = buildSkyCube(gl);
+  const kioskQuad = buildTexturedQuad(gl, 1.32, 1.76, true);
+  const nameplateQuad = buildTexturedQuad(gl, 6.4, 1.60, false);
+  const motes = buildFloatingMotes(gl);
+
+  // Scene state (rebuilt dynamically on skin or Leads/All switch in <30ms!)
+  let scene = null;
+  let focusedEstate = null;
+  let activeDrawerEstate = null;
+
+  function disposeCurrentScene() {
+    if (!scene) return;
+    disposeMesh(gl, scene.solidMesh);
+    disposeMesh(gl, scene.glassMesh);
+    disposeMesh(gl, scene.astroMesh);
+    for (const eo of scene.estateObjects) {
+      if (eo.kioskTex) gl.deleteTexture(eo.kioskTex);
+      if (eo.signTex) gl.deleteTexture(eo.signTex);
+    }
+    scene = null;
+  }
+
+  function rebuildSignTextures() {
+    if (!scene) return;
+    const isKyoto = currentSkin === "kyoto-garden";
+    for (const eo of scene.estateObjects) {
+      if (eo.kioskTex) gl.deleteTexture(eo.kioskTex);
+      if (eo.signTex) gl.deleteTexture(eo.signTex);
+      eo.kioskTex = renderKioskTexture(gl, eo.data, currentTheme, isKyoto);
+      eo.signTex = renderNameplateTexture(gl, eo.data, currentTheme, isKyoto);
+    }
+  }
+
+  function rebuildCityScene() {
+    disposeCurrentScene();
+    const list = currentScope === "filesystem" ? allEstates : leadsEstates;
+    scene = buildCityGeometry(gl, list, currentSkin, currentScope);
+    rebuildSignTextures();
+    focusedEstate = null;
+    updateMinimapCaption(null);
+  }
+
+  // Player state: start standing right on the South-Central Ceremonial Travertine Avenue
+  // beside the sparkling turquoise canal & arched bridge, looking North across the Central Piazza,
+  // arched stone bridges, and all three distinct Canopy architectural families!
+  const player = {
+    x: -5.9,
+    y: 2.08,
+    z: 36.5,
+    yaw: -0.05,
+    pitch: 0.015,
+    bobPhase: 0.0
+  };
+
+  // Smooth cubic ease-in-out teleport glide state
+  let teleportAnim = null;
+  function startSmoothTeleport(targetX, targetZ, targetYaw, label) {
+    teleportAnim = {
+      t: 0,
+      dur: 0.62,
+      fromX: player.x,
+      fromZ: player.z,
+      fromYaw: player.yaw,
+      fromPitch: player.pitch,
+      toX: targetX,
+      toZ: targetZ,
+      toYaw: player.yaw + wrapAngle(targetYaw - player.yaw),
+      toPitch: 0.05
+    };
+    if (label) showToast(label);
+  }
+
+  function applySkinUI() {
+    const isKyoto = currentSkin === "kyoto-garden";
+    document.body.classList.toggle("skin-kyoto", isKyoto);
+    document.querySelectorAll("[data-skin]").forEach(b => {
+      b.classList.toggle("active", b.getAttribute("data-skin") === currentSkin);
+    });
+    updateReturnLink();
+  }
+
+  function setSkin(skinId) {
+    const normalized = (skinId === "kyoto-garden" || skinId === "kyoto") ? "kyoto-garden" : "mediterranean-martian";
+    if (normalized === currentSkin && scene) return;
+    currentSkin = normalized;
+    applySkinUI();
+    rebuildCityScene();
+    showToast(currentSkin === "kyoto-garden"
+      ? "Kyoto Zen Garden · Hinoki Pagodas, Vermilion Torii & Crimson Maples"
+      : "Mediterranean Villa · Travertine Colonnades, Geodesic Biodomes & Solar Spires");
+  }
+
+  function setScope(scope) {
+    const norm = scope === "filesystem" ? "filesystem" : "leads";
+    if (norm === currentScope && scene) return;
+    currentScope = norm;
+    document.querySelectorAll("[data-scope]").forEach(b => {
+      b.classList.toggle("active", b.getAttribute("data-scope") === currentScope);
+    });
+    rebuildCityScene();
+    showToast(currentScope === "filesystem"
+      ? `Full Filesystem City · ${allEstates.length} Indexed Estates`
+      : `Workshop Lead Estates · ${leadsEstates.length} Flagship Landmarks`);
+  }
+
+  function setTheme(name) {
+    if (!THEMES[name]) return;
+    currentTheme = name;
+    document.body.classList.remove("theme-golden", "theme-night");
+    if (THEMES[name].bodyClass) document.body.classList.add(THEMES[name].bodyClass);
+    document.querySelectorAll("[data-theme]").forEach(b => {
+      b.classList.toggle("active", b.getAttribute("data-theme") === name);
+    });
+    rebuildSignTextures();
+  }
+
+  // Initial UI sync & city build
+  applySkinUI();
+  document.querySelectorAll("[data-scope]").forEach(b => {
+    b.classList.toggle("active", b.getAttribute("data-scope") === currentScope);
+  });
+  document.body.classList.remove("theme-golden", "theme-night");
+  if (THEMES[currentTheme].bodyClass) document.body.classList.add(THEMES[currentTheme].bodyClass);
+  document.querySelectorAll("[data-theme]").forEach(b => {
+    b.classList.toggle("active", b.getAttribute("data-theme") === currentTheme);
+  });
+  rebuildCityScene();
+
+  document.querySelectorAll("[data-skin]").forEach(btn => {
+    btn.addEventListener("click", () => setSkin(btn.getAttribute("data-skin")));
+  });
+  document.querySelectorAll("[data-scope]").forEach(btn => {
+    btn.addEventListener("click", () => setScope(btn.getAttribute("data-scope")));
+  });
+  document.querySelectorAll("[data-theme]").forEach(btn => {
+    btn.addEventListener("click", () => setTheme(btn.getAttribute("data-theme")));
+  });
+
+  // Canvas resize
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+    const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+  }
+  window.addEventListener("resize", resizeCanvas);
+  resizeCanvas();
+
+  // Keyboard & mouse controls
+  const keys = Object.create(null);
+  let isDragging = false;
+  let dragMoved = 0;
+  let lastX = 0, lastY = 0;
+  let touchMoveX = 0, touchMoveY = 0;
+
+  window.addEventListener("keydown", e => {
+    if (document.activeElement && (document.activeElement.tagName === "TEXTAREA" || document.activeElement.tagName === "INPUT")) {
+      if (e.key === "Escape") closeDrawer();
+      return;
+    }
+    keys[e.code] = true;
+    if (e.code === "KeyE" && focusedEstate) {
+      e.preventDefault();
+      openDrawer(focusedEstate);
+    } else if (e.code === "Escape") {
+      closeDrawer();
+    } else if (e.code === "KeyL") {
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      else if (canvas.requestPointerLock) canvas.requestPointerLock();
+    } else if (e.code === "KeyK") {
+      setSkin(currentSkin === "kyoto-garden" ? "mediterranean-martian" : "kyoto-garden");
+    } else if (e.key === "1") setTheme("day");
+    else if (e.key === "2") setTheme("golden");
+    else if (e.key === "3") setTheme("night");
+  });
+  window.addEventListener("keyup", e => { keys[e.code] = false; });
+
+  canvas.addEventListener("pointerdown", e => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    isDragging = true;
+    dragMoved = 0;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    canvas.classList.add("dragging");
+  });
+
+  window.addEventListener("pointermove", e => {
+    if (document.pointerLockElement === canvas) {
+      player.yaw -= e.movementX * 0.0024;
+      player.pitch = Math.max(-1.05, Math.min(1.15, player.pitch - e.movementY * 0.0022));
+      return;
+    }
+    if (!isDragging) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    dragMoved += Math.hypot(dx, dy);
+    player.yaw -= dx * 0.0036;
+    player.pitch = Math.max(-1.05, Math.min(1.15, player.pitch - dy * 0.0032));
+  });
+
+  window.addEventListener("pointerup", () => {
+    if (!isDragging) return;
+    isDragging = false;
+    canvas.classList.remove("dragging");
+    if (dragMoved < 8 && focusedEstate) {
+      openDrawer(focusedEstate);
+    }
+  });
+
+  document.addEventListener("pointerlockchange", () => {
+    canvas.classList.toggle("locked", document.pointerLockElement === canvas);
+  });
+
+  // Mobile left touch joystick
+  const touchPad = document.getElementById("touch-pad");
+  const touchKnob = document.getElementById("touch-knob");
+  let joyId = null;
+  touchPad.addEventListener("pointerdown", e => {
+    e.stopPropagation();
+    joyId = e.pointerId;
+    touchPad.setPointerCapture(joyId);
+    updateJoy(e);
+  });
+  touchPad.addEventListener("pointermove", e => {
+    if (e.pointerId !== joyId) return;
+    e.stopPropagation();
+    updateJoy(e);
+  });
+  touchPad.addEventListener("pointerup", e => {
+    if (e.pointerId !== joyId) return;
+    joyId = null;
+    touchMoveX = 0; touchMoveY = 0;
+    touchKnob.style.transform = "translate(0px, 0px)";
+  });
+  function updateJoy(e) {
+    const r = touchPad.getBoundingClientRect();
+    const cx = r.left + r.width * 0.5;
+    const cy = r.top + r.height * 0.5;
+    const maxR = r.width * 0.36;
+    let dx = e.clientX - cx, dy = e.clientY - cy;
+    const d = Math.hypot(dx, dy);
+    if (d > maxR) { dx = dx / d * maxR; dy = dy / d * maxR; }
+    touchMoveX = dx / maxR;
+    touchMoveY = -dy / maxR;
+    touchKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  }
+
+  /* ==========================================================================
+     9. INTERACTIVE 1:1 TELEPORT MINIMAP
+     ========================================================================== */
+  const radarCanvas = document.getElementById("radar-canvas");
+  const radarCtx = radarCanvas.getContext("2d");
+  let hoveredMinimapEstate = null;
+
+  function getMinimapRange() {
+    if (currentScope === "filesystem") {
+      return { minX: -112, maxX: 160, minZ: -96, maxZ: 112 };
+    }
+    return { minX: -66, maxX: 66, minZ: -66, maxZ: 66 };
+  }
+
+  function worldToMinimap(wx, wz) {
+    const r = getMinimapRange();
+    const w = radarCanvas.width, h = radarCanvas.height;
+    const pad = 16;
+    const u = (wx - r.minX) / (r.maxX - r.minX);
+    const v = (wz - r.minZ) / (r.maxZ - r.minZ);
+    return [pad + u * (w - pad * 2), pad + v * (h - pad * 2)];
+  }
+
+  function minimapToWorld(clientX, clientY) {
+    const rect = radarCanvas.getBoundingClientRect();
+    const px = ((clientX - rect.left) / rect.width) * radarCanvas.width;
+    const py = ((clientY - rect.top) / rect.height) * radarCanvas.height;
+    const r = getMinimapRange();
+    const pad = 16;
+    const u = (px - pad) / (radarCanvas.width - pad * 2);
+    const v = (py - pad) / (radarCanvas.height - pad * 2);
+    return [r.minX + u * (r.maxX - r.minX), r.minZ + v * (r.maxZ - r.minZ)];
+  }
+
+  function findNearestEstateAt(wx, wz, maxDist) {
+    if (!scene) return null;
+    let best = null, bestD = maxDist;
+    for (const eo of scene.estateObjects) {
+      const d = Math.hypot(eo.wx - wx, eo.wz - wz);
+      if (d < bestD) { bestD = d; best = eo; }
+    }
+    return best;
+  }
+
+  function updateMinimapCaption(hovered) {
+    const el = document.getElementById("radar-caption");
+    if (!el) return;
+    if (hovered) {
+      el.textContent = `GO -> ${hovered.data.name}`;
+    } else {
+      const n = scene ? scene.estateObjects.length : 0;
+      el.textContent = `${isLive ? "LIVE" : "SNAPSHOT"} · ${n} ESTATES · TELEPORT`;
+    }
+  }
+
+  radarCanvas.addEventListener("pointermove", e => {
+    const [wx, wz] = minimapToWorld(e.clientX, e.clientY);
+    const hit = findNearestEstateAt(wx, wz, currentScope === "filesystem" ? 13 : 10.5);
+    hoveredMinimapEstate = hit;
+    updateMinimapCaption(hit);
+  });
+
+  radarCanvas.addEventListener("pointerleave", () => {
+    hoveredMinimapEstate = null;
+    updateMinimapCaption(null);
+  });
+
+  radarCanvas.addEventListener("click", e => {
+    const [wx, wz] = minimapToWorld(e.clientX, e.clientY);
+    const hit = findNearestEstateAt(wx, wz, currentScope === "filesystem" ? 16 : 14);
+    if (hit) {
+      startSmoothTeleport(hit.standX, hit.standZ, hit.standYaw, `Teleported to ${hit.data.name} (${hit.data.gx}, ${hit.data.gy})`);
+    } else if (!isInsideCanal(wx, wz, 0.5)) {
+      const yawToCenter = Math.atan2(-wx, -wz);
+      startSmoothTeleport(wx, wz, yawToCenter, `Teleported to (${(wx / TILE_SCALE).toFixed(1)}, ${(wz / TILE_SCALE).toFixed(1)})`);
+    }
+  });
+
+  function drawMinimap() {
+    if (!scene) return;
+    const w = radarCanvas.width, h = radarCanvas.height;
+    const isNight = currentTheme === "night";
+    const isKyoto = currentSkin === "kyoto-garden";
+
+    radarCtx.clearRect(0, 0, w, h);
+    radarCtx.fillStyle = isNight
+      ? "rgba(12, 22, 34, 0.92)"
+      : (isKyoto ? "rgba(232, 238, 224, 0.94)" : "rgba(242, 235, 218, 0.94)");
+    drawRoundRect(radarCtx, 2, 2, w - 4, h - 4, 22);
+    radarCtx.fill();
+
+    // Exact avenue grid lines
+    const lanes = currentScope === "filesystem" ? [-18, -12, -6, 6, 12, 18, 24] : [-12, -6, 6, 12];
+    radarCtx.strokeStyle = isNight ? "rgba(220, 194, 134, 0.24)" : "rgba(148, 124, 86, 0.34)";
+    radarCtx.lineWidth = 4;
+    for (const g of lanes) {
+      const p = g * TILE_SCALE;
+      const [ax, ay] = worldToMinimap(p, -100);
+      const [bx, by] = worldToMinimap(p, 100);
+      radarCtx.beginPath(); radarCtx.moveTo(ax, ay); radarCtx.lineTo(bx, by); radarCtx.stroke();
+      const [cx, cy] = worldToMinimap(-100, p);
+      const [dx, dy] = worldToMinimap(140, p);
+      radarCtx.beginPath(); radarCtx.moveTo(cx, cy); radarCtx.lineTo(dx, dy); radarCtx.stroke();
+    }
+
+    // Exact Grand Cross Turquoise Canal
+    const [oX, oY] = worldToMinimap(0, 0);
+    radarCtx.strokeStyle = isNight ? "rgba(42, 178, 184, 0.62)" : "rgba(32, 152, 162, 0.56)";
+    radarCtx.lineWidth = currentScope === "filesystem" ? 10 : 16;
+    radarCtx.beginPath();
+    radarCtx.moveTo(14, oY); radarCtx.lineTo(w - 14, oY);
+    radarCtx.moveTo(oX, 14); radarCtx.lineTo(oX, h - 14);
+    radarCtx.stroke();
+
+    // Central Piazza Square
+    radarCtx.fillStyle = isNight ? "#d9b060" : "#e7d8ba";
+    radarCtx.fillRect(oX - 10, oY - 10, 20, 20);
+    radarCtx.fillStyle = "#29a8b2";
+    radarCtx.beginPath(); radarCtx.arc(oX, oY, 5, 0, Math.PI * 2); radarCtx.fill();
+
+    // Bridge ticks across canals
+    radarCtx.fillStyle = isKyoto ? "#c63b2b" : "#b88130";
+    for (const br of scene.bridges) {
+      const [bx, by] = worldToMinimap(br.x, br.z);
+      radarCtx.fillRect(bx - 4, by - 4, 8, 8);
+    }
+
+    // Exact Estate Dots at (gx, gy)
+    for (const eo of scene.estateObjects) {
+      const [ex, ey] = worldToMinimap(eo.wx, eo.wz);
+      const qInfo = QUARTER_COLORS[eo.data.quarterId] || QUARTER_COLORS.Q1_PLATFORM;
+      const isFoc = eo === focusedEstate || eo === hoveredMinimapEstate;
+      const rDot = currentScope === "filesystem" ? (isFoc ? 7.5 : 4.2) : (isFoc ? 11.5 : 7.8);
+
+      radarCtx.beginPath();
+      radarCtx.arc(ex, ey, rDot, 0, Math.PI * 2);
+      radarCtx.fillStyle = qInfo.hex;
+      radarCtx.fill();
+      radarCtx.lineWidth = isFoc ? 3.5 : 2;
+      radarCtx.strokeStyle = isFoc ? "#f6c453" : (isNight ? "#0d1722" : "#fffaf0");
+      radarCtx.stroke();
+    }
+
+    // Live First-Person Player Position & Facing Cone
+    const [plx, ply] = worldToMinimap(player.x, player.z);
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    const ang = Math.atan2(fz, fx);
+    radarCtx.fillStyle = isKyoto
+      ? (isNight ? "rgba(235, 110, 90, 0.34)" : "rgba(198, 59, 43, 0.28)")
+      : (isNight ? "rgba(244, 205, 121, 0.32)" : "rgba(184, 129, 48, 0.30)");
+    radarCtx.beginPath();
+    radarCtx.moveTo(plx, ply);
+    radarCtx.arc(plx, ply, 46, ang - 0.50, ang + 0.50);
+    radarCtx.closePath();
+    radarCtx.fill();
+
+    radarCtx.fillStyle = isNight ? "#fff5d6" : "#1d2621";
+    radarCtx.beginPath();
+    radarCtx.arc(plx, ply, 7, 0, Math.PI * 2);
+    radarCtx.fill();
+    radarCtx.lineWidth = 2.5;
+    radarCtx.strokeStyle = "#fffaf2";
+    radarCtx.stroke();
+
+    // Subtle cardinal N indicator
+    radarCtx.fillStyle = isNight ? "rgba(235, 240, 244, 0.72)" : "rgba(30, 39, 34, 0.65)";
+    radarCtx.font = "700 18px ui-monospace, Menlo, monospace";
+    radarCtx.textAlign = "center";
+    radarCtx.fillText("N", w * 0.5, 22);
+  }
+
+  /* ==========================================================================
+     10. DOORWAY KIOSK INSPECTOR DRAWER + VOICE & TEXT STEWARD / OMNIBAR
+     ========================================================================== */
+  const targetPrompt = document.getElementById("target-prompt");
+  targetPrompt.addEventListener("click", () => {
+    if (focusedEstate) openDrawer(focusedEstate);
+  });
+
+  const drawer = document.getElementById("portal-drawer");
+  const dKicker = document.getElementById("d-kicker");
+  const dTitle = document.getElementById("d-title");
+  const dLead = document.getElementById("d-lead");
+  const dArchChip = document.getElementById("d-arch-chip");
+  const dChips = document.getElementById("d-chips");
+  const dSummary = document.getElementById("d-summary");
+  const dPath = document.getElementById("d-path");
+  const dSessions = document.getElementById("d-sessions");
+  const sessionsHeading = document.getElementById("sessions-heading");
+  const talkInput = document.getElementById("talk-input");
+  const byteCounter = document.getElementById("byte-counter");
+  const talkReceipt = document.getElementById("talk-receipt");
+  const micBtn = document.getElementById("mic-btn");
+  const sendBtn = document.getElementById("send-btn");
+
+  document.getElementById("drawer-close").addEventListener("click", closeDrawer);
+  document.getElementById("drawer-teleport-btn").addEventListener("click", () => {
+    if (!activeDrawerEstate) return;
+    const eo = activeDrawerEstate;
+    startSmoothTeleport(eo.standX, eo.standZ, eo.standYaw, `Teleported to ${eo.data.name}`);
+  });
+
+  document.querySelectorAll("[data-talk-mode]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      currentTalkMode = btn.getAttribute("data-talk-mode");
+      document.querySelectorAll("[data-talk-mode]").forEach(b => {
+        b.classList.toggle("active", b.getAttribute("data-talk-mode") === currentTalkMode);
+      });
+      talkInput.placeholder = currentTalkMode === "omnibar"
+        ? "Ask Canopy Omnibar anything about this estate, sessions, or repos..."
+        : "Speak or type an instruction for this estate lead via Pure Steward...";
+    });
+  });
+
+  function openDrawer(eo) {
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    activeDrawerEstate = eo;
+    const p = eo.data;
+    const qInfo = QUARTER_COLORS[p.quarterId] || QUARTER_COLORS.Q1_PLATFORM;
+    dKicker.textContent = `${p.jdId} · ${qInfo.label} · (${p.gx}, ${p.gy})`;
+    dTitle.textContent = p.name;
+    dLead.textContent = `Lead: ${p.lead}`;
+    dArchChip.textContent = `${p.spriteId} · ${getArchLabel(p.spriteId, currentSkin === "kyoto-garden")}`;
+    dSummary.textContent = p.summary;
+    dPath.textContent = p.path || "Workspace path indexed in Canopy";
+
+    dChips.innerHTML = "";
+    const addChip = (txt, cls) => {
+      const s = document.createElement("span");
+      s.className = "chip " + (cls || "");
+      s.textContent = txt;
+      dChips.appendChild(s);
+    };
+    if (p.git && p.git.isGitRepo) {
+      addChip(`branch: ${p.git.branch || "main"}`, "");
+      if (p.git.isDirty) addChip(`${p.git.dirtyCount || 1} dirty files`, "dirty");
+      else addChip("clean tree", "clean");
+      if (p.git.commit) addChip(`@${p.git.commit}`, "");
+    } else {
+      addChip(p.kind || "workspace", "");
+    }
+    if (p.childRepoCount) addChip(`${p.childRepoCount} repos`, "");
+    addChip(`${p.sessions.length} live session${p.sessions.length === 1 ? "" : "s"}`, "sessions");
+
+    sessionsHeading.textContent = `Live Sessions (${p.sessions.length})`;
+    dSessions.innerHTML = "";
+    if (!p.sessions.length) {
+      const empty = document.createElement("div");
+      empty.className = "session-item";
+      empty.innerHTML = `<div class="session-preview">No active harness sessions detected right now. Send a Steward or Omnibar note above to reach ${escapeHtml(p.lead)}.</div>`;
+      dSessions.appendChild(empty);
+    } else {
+      for (const s of p.sessions.slice(0, 6)) {
+        const card = document.createElement("div");
+        card.className = "session-item";
+        const cmd = s.resume_command || "";
+        card.innerHTML = `
+          <div class="session-top">
+            <span class="harness-tag">${escapeHtml(s.harness || "agent")}</span>
+            ${cmd ? `<button class="copy-mini" type="button">Copy Resume</button>` : ""}
+          </div>
+          <div class="session-title">${escapeHtml(s.title || s.session_id || "Session")}</div>
+          <div class="session-preview">${escapeHtml(s.preview || "")}</div>
+        `;
+        if (cmd) {
+          card.querySelector(".copy-mini").addEventListener("click", () => copyText(cmd, "Resume CLI copied"));
+        }
+        dSessions.appendChild(card);
+      }
+    }
+
+    talkReceipt.innerHTML = "";
+    updateByteCounter();
+    drawer.classList.add("open");
+  }
+
+  function closeDrawer() {
+    drawer.classList.remove("open");
+    activeDrawerEstate = null;
+  }
+
+  function updateByteCounter() {
+    const msg = talkInput.value || "";
+    const bytes = new TextEncoder().encode(msg).length;
+    byteCounter.textContent = `${bytes} / 7000 B`;
+    byteCounter.style.color = bytes > 7000 ? "var(--terra)" : "var(--mute)";
+    return bytes;
+  }
+  talkInput.addEventListener("input", updateByteCounter);
+
+  // Web Speech API Push-to-Talk
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognition = null;
+  let listening = false;
+  micBtn.addEventListener("click", () => {
+    if (!SpeechRec) {
+      showToast("Browser lacks Web Speech API. Type your note for Steward or Omnibar.");
+      return;
+    }
+    if (listening && recognition) {
+      recognition.stop();
+      return;
+    }
+    recognition = new SpeechRec();
+    recognition.lang = "en-US";
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    const baseVal = talkInput.value.trim();
+    recognition.onstart = () => {
+      listening = true;
+      micBtn.classList.add("listening");
+      micBtn.textContent = "Listening... (Tap to Stop)";
+    };
+    recognition.onresult = ev => {
+      let tr = "";
+      for (let i = 0; i < ev.results.length; i++) tr += ev.results[i][0].transcript;
+      talkInput.value = baseVal ? `${baseVal} ${tr}` : tr;
+      updateByteCounter();
+    };
+    recognition.onerror = () => {
+      listening = false;
+      micBtn.classList.remove("listening");
+      micBtn.textContent = "Voice (Push-to-Talk)";
+    };
+    recognition.onend = () => {
+      listening = false;
+      micBtn.classList.remove("listening");
+      micBtn.textContent = "Voice (Push-to-Talk)";
+    };
+    recognition.start();
+  });
+
+  // Steward / Omnibar Send
+  sendBtn.addEventListener("click", async () => {
+    if (!activeDrawerEstate) return;
+    const p = activeDrawerEstate.data;
+    const msg = talkInput.value.trim();
+    if (!msg) {
+      showToast("Speak or type a message first.");
+      return;
+    }
+    const bytes = updateByteCounter();
+    if (bytes > 7000) {
+      talkReceipt.innerHTML = `<div class="receipt-box warn">Exceeds 7000 B cap (${bytes} B). Shorten note or pass a workspace file path.</div>`;
+      return;
+    }
+    const reqId = `canopy-xr-${p.jdId.replace(/[^a-zA-Z0-9]/g, "")}-${Date.now().toString(36)}`;
+    const safeShellMsg = `[Canopy | ${p.jdId} | ${p.name}] ${msg}`.replace(/'/g, "'\\''");
+    const cliCmd = `daisugi steward send --from canopy --source owner --request-id ${reqId} -- '${safeShellMsg}'`;
+
+    if (isLive && liveBase) {
+      sendBtn.disabled = true;
+      sendBtn.textContent = "Sending...";
+      try {
+        const endpoint = currentTalkMode === "omnibar"
+          ? `${liveBase}/api/chat`
+          : `${liveBase}/api/steward/send`;
+        const bodyObj = currentTalkMode === "omnibar"
+          ? { message: msg, repo_id: p.id, project_name: p.name, path: p.path }
+          : { project_id: p.id, project_name: p.name, path: p.path, message: msg, request_id: reqId };
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(bodyObj)
+        });
+        const out = await res.json();
+        if (res.ok && out.ok) {
+          const reply = out.reply || out.assistant || `Delivered to ${currentTalkMode === "omnibar" ? "Canopy Omnibar" : "Pure Steward"} (${out.request_id || reqId}).`;
+          talkReceipt.innerHTML = `<div class="receipt-box ok">${escapeHtml(reply)}</div>`;
+          talkInput.value = "";
+          updateByteCounter();
+        } else {
+          talkReceipt.innerHTML = `<div class="receipt-box warn">${escapeHtml(out.error || "Daemon returned error.")}<br><br>Copy CLI:<br>${escapeHtml(cliCmd)}</div>`;
+        }
+      } catch (_) {
+        talkReceipt.innerHTML = `<div class="receipt-box warn">Daemon unreachable. Run CLI:<br>${escapeHtml(cliCmd)}</div>`;
+      } finally {
+        sendBtn.disabled = false;
+        sendBtn.textContent = "Send";
+      }
+    } else {
+      talkReceipt.innerHTML = `
+        <div class="receipt-box ok">
+          Static Preview Mode · Exact Pure Steward CLI:<br>
+          <code>${escapeHtml(cliCmd)}</code><br><br>
+          <button class="copy-mini" id="copy-steward-cli" type="button">Copy Pure Steward CLI</button>
+        </div>
+      `;
+      document.getElementById("copy-steward-cli").addEventListener("click", () => copyText(cliCmd, "Pure Steward CLI copied"));
+    }
+  });
+
+  /* ==========================================================================
+     11. GENUINE META QUEST WEBXR SUPPORT (navigator.xr)
+     ========================================================================== */
+  const vrBtn = document.getElementById("vr-enter-btn");
+  const statusBadge = document.getElementById("xr-status-badge");
+  let xrSupported = false;
+  let xrSession = null;
+  let xrRefSpace = null;
+  let xrSnapCooldown = 0;
+
+  if (navigator.xr && typeof navigator.xr.isSessionSupported === "function") {
+    try {
+      xrSupported = await navigator.xr.isSessionSupported("immersive-vr");
+    } catch (_) {
+      xrSupported = false;
+    }
+  }
+
+  if (xrSupported) {
+    vrBtn.classList.remove("vr-standby");
+    vrBtn.classList.add("vr-ready");
+    vrBtn.textContent = "Enter Quest VR";
+    statusBadge.innerHTML = `<span class="data-dot ${isLive ? "live" : ""}"></span>Meta Quest WebXR Ready · Tap Enter Quest VR`;
+  }
+
+  vrBtn.addEventListener("click", async () => {
+    if (xrSession) {
+      await xrSession.end();
+      return;
+    }
+    if (!xrSupported) {
+      showToast("Desktop First-Person City Walk active. Open on Meta Quest Browser to enter Immersive WebXR.");
+      return;
+    }
+    try {
+      await gl.makeXRCompatible();
+      xrSession = await navigator.xr.requestSession("immersive-vr", {
+        optionalFeatures: ["local-floor", "bounded-floor", "hand-tracking"]
+      });
+      xrSession.addEventListener("end", () => {
+        xrSession = null;
+        xrRefSpace = null;
+        vrBtn.textContent = "Enter Quest VR";
+        resizeCanvas();
+        requestAnimationFrame(onDesktopFrame);
+      });
+      xrSession.addEventListener("selectstart", () => {
+        if (focusedEstate) openDrawer(focusedEstate);
+      });
+      xrSession.updateRenderState({
+        baseLayer: new XRWebGLLayer(xrSession, gl)
+      });
+      try {
+        xrRefSpace = await xrSession.requestReferenceSpace("local-floor");
+      } catch (_) {
+        xrRefSpace = await xrSession.requestReferenceSpace("local");
+      }
+      vrBtn.textContent = "Exit Quest VR";
+      xrSession.requestAnimationFrame(onXRFrame);
+    } catch (err) {
+      showToast("Could not start WebXR session: " + (err && err.message ? err.message : String(err)));
+    }
+  });
+
+  /* ==========================================================================
+     12. MOVEMENT, BRIDGE ELEVATION, COLLISION, RAYCASTING & RENDER PIPELINE
+     ========================================================================== */
+  const matProj = M4.create();
+  const matView = M4.create();
+  const matViewRot = M4.create();
+  const matIdentity = M4.create();
+  const matAstro = M4.create();
+  const matSign = M4.create();
+  const matRigInv = M4.create();
+  const matEyeView = M4.create();
+
+  function isOnBridge(x, z) {
+    if (!scene) return false;
+    for (const br of scene.bridges) {
+      const halfSpan = br.span * 0.5 + 1.0;
+      const halfW = br.width * 0.5 + 0.1;
+      if (br.axis === "z" && Math.abs(x - br.x) <= halfW && Math.abs(z - br.z) <= halfSpan) return true;
+      if (br.axis === "x" && Math.abs(z - br.z) <= halfW && Math.abs(x - br.x) <= halfSpan) return true;
+    }
+    return false;
+  }
+
+  function resolvePlayerCollisions(nx, nz) {
+    // Clamp within navigable city valley
+    const maxR = getCityBasinRadius(currentScope) + 18.0;
+    const r = Math.hypot(nx, nz);
+    if (r > maxR) {
+      nx = nx / r * maxR;
+      nz = nz / r * maxR;
+    }
+    // Prevent walking into open canal water unless crossing a bridge or on Central Piazza!
+    if (isInsideCanal(nx, nz, 0.45) && !isOnBridge(nx, nz) && !isInsidePiazza(nx, nz)) {
+      if (!isInsideCanal(player.x, nz, 0.45)) nx = player.x;
+      else if (!isInsideCanal(nx, player.z, 0.45)) nz = player.z;
+      else { nx = player.x; nz = player.z; }
+    }
+    // Keep outside Central Piazza reflecting fountain basin
+    const pr = Math.hypot(nx, nz);
+    if (pr < 3.9 && pr > 0.001) {
+      nx = nx / pr * 3.9;
+      nz = nz / pr * 3.9;
+    }
+    // Keep outside solid estate building footprints
+    if (scene) {
+      for (const eo of scene.estateObjects) {
+        const dx = nx - eo.wx, dz = nz - eo.wz;
+        const d = Math.hypot(dx, dz);
+        if (d < eo.colliderR && d > 0.001) {
+          nx = eo.wx + (dx / d) * eo.colliderR;
+          nz = eo.wz + (dz / d) * eo.colliderR;
+        }
+      }
+    }
+    return [nx, nz];
+  }
+
+  function updateMovement(dt) {
+    if (teleportAnim) {
+      teleportAnim.t += dt;
+      const u = Math.min(1.0, teleportAnim.t / teleportAnim.dur);
+      const ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      player.x = teleportAnim.fromX + (teleportAnim.toX - teleportAnim.fromX) * ease;
+      player.z = teleportAnim.fromZ + (teleportAnim.toZ - teleportAnim.fromZ) * ease;
+      player.yaw = teleportAnim.fromYaw + (teleportAnim.toYaw - teleportAnim.fromYaw) * ease;
+      player.pitch = teleportAnim.fromPitch + (teleportAnim.toPitch - teleportAnim.fromPitch) * ease;
+      if (u >= 1.0) teleportAnim = null;
+      const gY = sampleWalkGroundY(player.x, player.z, scene ? scene.bridges : [], currentScope);
+      player.y = gY + 1.74;
+      return;
+    }
+
+    let moveF = 0, moveR = 0;
+    if (keys.KeyW || keys.ArrowUp) moveF += 1;
+    if (keys.KeyS || keys.ArrowDown) moveF -= 1;
+    if (keys.KeyD || keys.ArrowRight) moveR += 1;
+    if (keys.KeyA || keys.ArrowLeft) moveR -= 1;
+    moveF += touchMoveY;
+    moveR += touchMoveX;
+
+    const mag = Math.hypot(moveF, moveR);
+    if (mag > 0.01) {
+      const speed = (keys.ShiftLeft || keys.ShiftRight ? 13.5 : 7.6) * dt;
+      const nf = moveF / Math.max(mag, 1);
+      const nr = moveR / Math.max(mag, 1);
+      const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
+      const fx = -sy, fz = -cy;
+      const rx = cy, rz = -sy;
+      const [rxPos, rzPos] = resolvePlayerCollisions(
+        player.x + (fx * nf + rx * nr) * speed,
+        player.z + (fz * nf + rz * nr) * speed
+      );
+      player.x = rxPos;
+      player.z = rzPos;
+      player.bobPhase += dt * 8.2;
+    }
+    const groundY = sampleWalkGroundY(player.x, player.z, scene ? scene.bridges : [], currentScope);
+    player.y += (groundY + 1.74 - player.y) * Math.min(1, dt * 12.0);
+  }
+
+  function updateFocusedEstate(eyeX, eyeY, eyeZ, dirX, dirY, dirZ, dt) {
+    if (!scene) return;
+    let best = null;
+    let bestScore = 999;
+
+    for (const eo of scene.estateObjects) {
+      // Check aiming at Doorway Kiosk OR Estate Nameplate OR standing near front steps
+      const targets = [
+        [eo.kioskX, eo.kioskY + 0.95, eo.kioskZ, 26.0, 0.972],
+        [eo.signX, eo.signY, eo.signZ, 44.0, 0.980],
+        [eo.wx, 3.2 * eo.sc, eo.wz, 28.0, 0.960]
+      ];
+      for (const [tx, ty, tz, maxDist, minDot] of targets) {
+        const vx = tx - eyeX, vy = ty - eyeY, vz = tz - eyeZ;
+        const dist = Math.hypot(vx, vy, vz);
+        if (dist > maxDist) continue;
+        const dot = (vx * dirX + vy * dirY + vz * dirZ) / Math.max(dist, 0.001);
+        const nearKiosk = dist < 6.5 && dot > 0.65;
+        if (dot > minDot || nearKiosk) {
+          const score = (1.0 - dot) * 18.0 + dist * 0.05;
+          if (score < bestScore) {
+            bestScore = score;
+            best = eo;
+          }
+        }
+      }
+    }
+
+    focusedEstate = best;
+    for (const eo of scene.estateObjects) {
+      const target = (eo === focusedEstate) ? 1.0 : 0.0;
+      eo.highlight += (target - eo.highlight) * Math.min(1, dt * 10.0);
+    }
+
+    const reticle = document.getElementById("reticle");
+    reticle.classList.toggle("locked-on", Boolean(focusedEstate));
+    canvas.classList.toggle("hover-portal", Boolean(focusedEstate) && !isDragging);
+
+    if (focusedEstate && !activeDrawerEstate) {
+      document.getElementById("prompt-name").textContent = focusedEstate.data.name;
+      document.getElementById("prompt-sub").textContent =
+        `${focusedEstate.data.lead} · (${focusedEstate.data.gx}, ${focusedEstate.data.gy}) · Click or Press E`;
+      targetPrompt.classList.add("visible");
+    } else {
+      targetPrompt.classList.remove("visible");
+    }
+  }
+
+  function renderEye(proj, view, camX, camY, camZ, timeSec) {
+    if (!scene) return;
+    const th = THEMES[currentTheme];
+    const isKyoto = currentSkin === "kyoto-garden" ? 1.0 : 0.0;
+
+    // 1. Sky Dome
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(false);
+    gl.disable(gl.BLEND);
+    gl.useProgram(skyProg);
+    matViewRot.set(view);
+    matViewRot[12] = matViewRot[13] = matViewRot[14] = 0;
+    gl.uniformMatrix4fv(uSky.proj, false, proj);
+    gl.uniformMatrix4fv(uSky.viewRot, false, matViewRot);
+    gl.uniform3fv(uSky.sunDir, th.sunDir);
+    gl.uniform3fv(uSky.zenithCol, th.zenithCol);
+    gl.uniform3fv(uSky.horizonCol, th.horizonCol);
+    gl.uniform3fv(uSky.groundCol, th.groundCol);
+    gl.uniform3fv(uSky.sunCol, th.sunCol);
+    gl.uniform1f(uSky.time, timeSec);
+    gl.uniform1f(uSky.nightFactor, th.nightFactor);
+    gl.bindVertexArray(skyCube.vao);
+    gl.drawElements(gl.TRIANGLES, skyCube.count, gl.UNSIGNED_SHORT, 0);
+
+    // 2. Solid 1:1 City Architecture, Canals, Bridges, Avenues, Groves & Hills
+    gl.depthFunc(gl.LESS);
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    gl.useProgram(worldProg);
+    gl.uniformMatrix4fv(uWorld.proj, false, proj);
+    gl.uniformMatrix4fv(uWorld.view, false, view);
+    gl.uniformMatrix4fv(uWorld.model, false, matIdentity);
+    gl.uniform1f(uWorld.time, timeSec);
+    gl.uniform3f(uWorld.camPos, camX, camY, camZ);
+    gl.uniform3fv(uWorld.sunDir, th.sunDir);
+    gl.uniform3fv(uWorld.sunCol, th.sunCol);
+    gl.uniform3fv(uWorld.skyCol, th.skyCol);
+    gl.uniform3fv(uWorld.groundCol, th.groundCol);
+    gl.uniform3fv(uWorld.fogCol, th.fogCol);
+    gl.uniform1f(uWorld.nightFactor, th.nightFactor);
+    gl.uniform1f(uWorld.skinKyoto, isKyoto);
+    gl.uniform1f(uWorld.alpha, 1.0);
+
+    gl.bindVertexArray(scene.solidMesh.vao);
+    gl.drawElements(gl.TRIANGLES, scene.solidMesh.count, scene.solidMesh.indexType, 0);
+
+    // 3. Rotating Central Piazza Brass Astrolabe
+    M4.composeTRS(matAstro, 0, 2.65, 0, timeSec * 0.28, 1, 1, 1);
+    gl.uniformMatrix4fv(uWorld.model, false, matAstro);
+    gl.bindVertexArray(scene.astroMesh.vao);
+    gl.drawElements(gl.TRIANGLES, scene.astroMesh.count, scene.astroMesh.indexType, 0);
+
+    // 4. Translucent Faceted Biodome Glass & Solar-Sail Panels
+    if (scene.glassMesh.count > 0) {
+      gl.disable(gl.CULL_FACE);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.uniformMatrix4fv(uWorld.model, false, matIdentity);
+      gl.uniform1f(uWorld.alpha, 0.34);
+      gl.bindVertexArray(scene.glassMesh.vao);
+      gl.drawElements(gl.TRIANGLES, scene.glassMesh.count, scene.glassMesh.indexType, 0);
+      gl.depthMask(true);
+    }
+
+    // 5. Doorway Kiosk Screens & Floating Y-Billboard Estate Nameplate Signs
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(signProg);
+    gl.uniformMatrix4fv(uSign.proj, false, proj);
+    gl.uniformMatrix4fv(uSign.view, false, view);
+    gl.uniform1f(uSign.nightFactor, th.nightFactor);
+    gl.uniform1f(uSign.time, timeSec);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(uSign.tex, 0);
+
+    // 5a. Grounded Doorway Kiosk Screens
+    gl.bindVertexArray(kioskQuad.vao);
+    for (const eo of scene.estateObjects) {
+      const dist = Math.hypot(eo.kioskX - camX, eo.kioskZ - camZ);
+      if (dist > 115.0) continue;
+      M4.composeTRS(matSign, eo.kioskX, eo.kioskY, eo.kioskZ, eo.kioskYaw, 1, 1, 1);
+      gl.uniformMatrix4fv(uSign.model, false, matSign);
+      gl.uniform1f(uSign.highlight, eo.highlight);
+      gl.uniform3fv(uSign.accent, eo.accent);
+      gl.bindTexture(gl.TEXTURE_2D, eo.kioskTex);
+      gl.drawElements(gl.TRIANGLES, kioskQuad.count, gl.UNSIGNED_SHORT, 0);
+    }
+
+    // 5b. Floating Estate Nameplate Signs (crisp screen-aligned Y-billboard facing viewer)
+    gl.bindVertexArray(nameplateQuad.vao);
+    for (const eo of scene.estateObjects) {
+      const dist = Math.hypot(eo.signX - camX, eo.signZ - camZ);
+      if (currentScope === "filesystem" && dist > 86.0) continue;
+      const billYaw = player.yaw;
+      const lift = 0.14 * Math.sin(timeSec * 1.3 + eo.wx * 0.12) + eo.highlight * 0.24;
+      const sScale = Math.max(0.88, Math.min(1.65, 0.72 + dist * 0.0135)) * (currentScope === "filesystem" ? 0.72 : 1.0);
+      M4.composeTRS(matSign, eo.signX, eo.signY + lift, eo.signZ, billYaw, sScale, sScale, 1);
+      gl.uniformMatrix4fv(uSign.model, false, matSign);
+      gl.uniform1f(uSign.highlight, eo.highlight);
+      gl.uniform3fv(uSign.accent, eo.accent);
+      gl.bindTexture(gl.TEXTURE_2D, eo.signTex);
+      gl.drawElements(gl.TRIANGLES, nameplateQuad.count, gl.UNSIGNED_SHORT, 0);
+    }
+
+    // 6. Sunlit Motes / Kyoto Petals / Night Lantern Fireflies
+    gl.depthMask(false);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    gl.useProgram(moteProg);
+    gl.uniformMatrix4fv(uMote.proj, false, proj);
+    gl.uniformMatrix4fv(uMote.view, false, view);
+    gl.uniform1f(uMote.time, timeSec);
+    gl.uniform1f(uMote.nightFactor, th.nightFactor);
+    const moteCol = (isKyoto > 0.5 && th.nightFactor < 0.5) ? [0.98, 0.52, 0.40] : th.moteCol;
+    gl.uniform3fv(uMote.moteCol, moteCol);
+    gl.bindVertexArray(motes.vao);
+    gl.drawArrays(gl.POINTS, 0, motes.count);
+
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(null);
+  }
+
+  // Desktop 60fps Loop
+  let lastT = performance.now();
+  gl.enable(gl.DEPTH_TEST);
+
+  function onDesktopFrame(now) {
+    if (xrSession) return;
+    requestAnimationFrame(onDesktopFrame);
+    const dt = Math.min(0.05, (now - lastT) * 0.001);
+    lastT = now;
+    const timeSec = now * 0.001;
+
+    updateMovement(dt);
+    const bobY = Math.sin(player.bobPhase) * 0.025;
+    const eyeY = player.y + bobY;
+
+    const aspect = canvas.width / Math.max(canvas.height, 1);
+    M4.perspective(matProj, 58 * Math.PI / 180, aspect, 0.18, 420.0);
+    M4.lookView(matView, player.x, eyeY, player.z, player.yaw, player.pitch);
+
+    const cp = Math.cos(player.pitch);
+    const dirX = -Math.sin(player.yaw) * cp;
+    const dirY = Math.sin(player.pitch);
+    const dirZ = -Math.cos(player.yaw) * cp;
+    updateFocusedEstate(player.x, eyeY, player.z, dirX, dirY, dirZ, dt);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0.08, 0.12, 0.16, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    renderEye(matProj, matView, player.x, eyeY, player.z, timeSec);
+    drawMinimap();
+  }
+
+  // Stereoscopic Meta Quest WebXR Loop
+  function onXRFrame(now, frame) {
+    if (!xrSession) return;
+    xrSession.requestAnimationFrame(onXRFrame);
+    const dt = Math.min(0.05, (now - lastT) * 0.001);
+    lastT = now;
+    const timeSec = now * 0.001;
+
+    xrSnapCooldown = Math.max(0, xrSnapCooldown - dt);
+    for (const src of xrSession.inputSources) {
+      const gp = src.gamepad;
+      if (!gp || !gp.axes) continue;
+      const axX = gp.axes[2] || gp.axes[0] || 0;
+      const axY = gp.axes[3] || gp.axes[1] || 0;
+      if (src.handedness === "left") {
+        if (Math.hypot(axX, axY) > 0.16) {
+          const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
+          const speed = 5.4 * dt;
+          const [rxPos, rzPos] = resolvePlayerCollisions(
+            player.x + (-sy * (-axY) + cy * axX) * speed,
+            player.z + (-cy * (-axY) - sy * axX) * speed
+          );
+          player.x = rxPos;
+          player.z = rzPos;
+        }
+      } else if (src.handedness === "right") {
+        if (Math.abs(axX) > 0.65 && xrSnapCooldown <= 0) {
+          player.yaw -= Math.sign(axX) * (Math.PI / 6);
+          xrSnapCooldown = 0.28;
+        }
+      }
+    }
+
+    const groundY = sampleWalkGroundY(player.x, player.z, scene ? scene.bridges : [], currentScope);
+    const pose = frame.getViewerPose(xrRefSpace);
+    if (!pose) return;
+
+    const layer = xrSession.renderState.baseLayer;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    const ry = M4.rotateY(M4.create(), -player.yaw);
+    const tr = M4.translate(M4.create(), -player.x, -groundY, -player.z);
+    M4.multiply(matRigInv, ry, tr);
+
+    const vt = pose.transform;
+    const vx = vt.position.x + player.x;
+    const vy = vt.position.y + groundY;
+    const vz = vt.position.z + player.z;
+    const m0 = vt.matrix;
+    updateFocusedEstate(vx, vy, vz, -m0[8], -m0[9], -m0[10], dt);
+
+    for (const view of pose.views) {
+      const vp = layer.getViewport(view);
+      gl.viewport(vp.x, vp.y, vp.width, vp.height);
+      M4.multiply(matEyeView, view.transform.inverse.matrix, matRigInv);
+      renderEye(view.projectionMatrix, matEyeView, vx, vy, vz, timeSec);
+    }
+  }
+
+  // Expose clean diagnostic & automation hook for visual QA
+  window.__CANOPY_WALK_XR__ = {
+    getState: () => ({
+      skin: currentSkin,
+      theme: currentTheme,
+      scope: currentScope,
+      isLive,
+      xrSupported,
+      estatesCount: scene ? scene.estateObjects.length : 0,
+      bridgesCount: scene ? scene.bridges.length : 0,
+      player: { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch },
+      focusedName: focusedEstate ? focusedEstate.data.name : null,
+      estates: scene ? scene.estateObjects.map(eo => ({
+        id: eo.data.id,
+        name: eo.data.name,
+        gx: eo.data.gx,
+        gy: eo.data.gy,
+        wx: eo.wx,
+        wz: eo.wz,
+        spriteId: eo.data.spriteId
+      })) : []
+    }),
+    setSkin,
+    setTheme,
+    setScope,
+    setCamera: (x, z, yaw, pitch = 0.04) => {
+      teleportAnim = null;
+      player.x = x;
+      player.z = z;
+      player.yaw = yaw;
+      player.pitch = pitch;
+      player.y = sampleWalkGroundY(x, z, scene ? scene.bridges : [], currentScope) + 1.74;
+    },
+    teleportTo: (idxOrId) => {
+      if (!scene) return false;
+      const eo = typeof idxOrId === "number"
+        ? scene.estateObjects[idxOrId]
+        : scene.estateObjects.find(o => o.data.id === idxOrId || o.data.name === idxOrId);
+      if (!eo) return false;
+      startSmoothTeleport(eo.standX, eo.standZ, eo.standYaw, `Teleported to ${eo.data.name}`);
+      return true;
+    },
+    openEstate: (idxOrId) => {
+      if (!scene) return false;
+      const eo = typeof idxOrId === "number"
+        ? scene.estateObjects[idxOrId]
+        : scene.estateObjects.find(o => o.data.id === idxOrId || o.data.name === idxOrId);
+      if (!eo) return false;
+      openDrawer(eo);
+      return true;
+    }
+  };
+
+  requestAnimationFrame(onDesktopFrame);
+}
+
+/* ============================================================================
+   13. UTILITIES
+   ============================================================================ */
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 3600);
+}
+
+function escapeHtml(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function copyText(txt, doneMsg) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(() => showToast(doneMsg || "Copied"));
+  } else {
+    showToast(txt);
+  }
+}
+
+boot();
+})();
+</script>
+</body>
+</html>

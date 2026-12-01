@@ -1,0 +1,1020 @@
+{
+  "schemaVersion": "1.0.0",
+  "packId": "kyoto-garden-pack-b-flora-props",
+  "skinId": "kyoto-garden",
+  "count": 14,
+  "totalSizeKb": 352.78,
+  "webpPreferred": true,
+  "sprites": [
+    {
+      "id": "k07_bamboo_teahouse",
+      "category": "building",
+      "label": "Chashitsu Bamboo Teahouse Pavilion",
+      "file": "k07_bamboo_teahouse.webp",
+      "rawFile": "raw/k07_bamboo_teahouse.png",
+      "width": 480,
+      "height": 441,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        10,
+        41,
+        1013,
+        963
+      ],
+      "anchorX": 239.5,
+      "anchorY": 382.4,
+      "anchorRatioX": 0.4989,
+      "anchorRatioY": 0.8672,
+      "sizeKb": 50.46,
+      "maxKbBudget": 65.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.5636,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          249,
+          1,
+          247
+        ],
+        "bgPixelsRemoved": 525487,
+        "innerHolesRemoved": 1297,
+        "edgeMagentaP95": 0.0
+      }
+    },
+    {
+      "id": "k08_stone_bell_tower",
+      "category": "building",
+      "label": "Hinoki Timber Shoro Bell Tower",
+      "file": "k08_stone_bell_tower.webp",
+      "rawFile": "raw/k08_stone_bell_tower.png",
+      "width": 480,
+      "height": 468,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        20,
+        44,
+        1003,
+        1002
+      ],
+      "anchorX": 239.4,
+      "anchorY": 412.0,
+      "anchorRatioX": 0.4988,
+      "anchorRatioY": 0.8804,
+      "sizeKb": 47.43,
+      "maxKbBudget": 65.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.4919,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          253,
+          10,
+          248
+        ],
+        "bgPixelsRemoved": 573903,
+        "innerHolesRemoved": 10250,
+        "edgeMagentaP95": 1.0
+      }
+    },
+    {
+      "id": "k09_scriptorium_engawa",
+      "category": "building",
+      "label": "Cedar Scriptorium & Engawa Library",
+      "file": "k09_scriptorium_engawa.webp",
+      "rawFile": "raw/k09_scriptorium_engawa.png",
+      "width": 480,
+      "height": 431,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        21,
+        77,
+        1002,
+        957
+      ],
+      "anchorX": 240.6,
+      "anchorY": 373.1,
+      "anchorRatioX": 0.5012,
+      "anchorRatioY": 0.8657,
+      "sizeKb": 48.94,
+      "maxKbBudget": 65.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.5824,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          254,
+          30,
+          251
+        ],
+        "bgPixelsRemoved": 545191,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": -4.0
+      }
+    },
+    {
+      "id": "k10_willow_room_pavilion",
+      "category": "building",
+      "label": "Hexagonal Lakeside Willow Room Pavilion",
+      "file": "k10_willow_room_pavilion.webp",
+      "rawFile": "raw/k10_willow_room_pavilion.png",
+      "width": 480,
+      "height": 437,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        16,
+        70,
+        1007,
+        972
+      ],
+      "anchorX": 239.7,
+      "anchorY": 379.6,
+      "anchorRatioX": 0.4993,
+      "anchorRatioY": 0.8687,
+      "sizeKb": 59.53,
+      "maxKbBudget": 65.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.5942,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          251,
+          4,
+          250
+        ],
+        "bgPixelsRemoved": 511164,
+        "innerHolesRemoved": 4832,
+        "edgeMagentaP95": 0.0
+      }
+    },
+    {
+      "id": "prop_toro_lantern",
+      "category": "prop",
+      "label": "Yukimi-doro Snow-Viewing Stone Lantern",
+      "file": "prop_toro_lantern.webp",
+      "rawFile": "raw/prop_toro_lantern.png",
+      "width": 156,
+      "height": 200,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        165,
+        95,
+        858,
+        981
+      ],
+      "anchorX": 77.2,
+      "anchorY": 177.0,
+      "anchorRatioX": 0.495,
+      "anchorRatioY": 0.885,
+      "sizeKb": 11.92,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.5239,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          253,
+          5,
+          250
+        ],
+        "bgPixelsRemoved": 726150,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": -1.0
+      }
+    },
+    {
+      "id": "prop_tsukubai_basin",
+      "category": "prop",
+      "label": "Mossy Tsukubai Stone Water Basin",
+      "file": "prop_tsukubai_basin.webp",
+      "rawFile": "raw/prop_tsukubai_basin.png",
+      "width": 195,
+      "height": 167,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        47,
+        107,
+        963,
+        890
+      ],
+      "anchorX": 97.5,
+      "anchorY": 133.6,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.8,
+      "sizeKb": 11.46,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.56,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          253,
+          4,
+          248
+        ],
+        "bgPixelsRemoved": 637038,
+        "innerHolesRemoved": 9387,
+        "edgeMagentaP95": -2.0
+      }
+    },
+    {
+      "id": "prop_torii_cedar_gate",
+      "category": "prop",
+      "label": "Weathered Hinoki Cedar Garden Torii",
+      "file": "prop_torii_cedar_gate.webp",
+      "rawFile": "raw/prop_torii_cedar_gate.png",
+      "width": 193,
+      "height": 260,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        158,
+        30,
+        866,
+        985
+      ],
+      "anchorX": 93.4,
+      "anchorY": 224.9,
+      "anchorRatioX": 0.484,
+      "anchorRatioY": 0.865,
+      "sizeKb": 12.51,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.2719,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          250,
+          1,
+          248
+        ],
+        "bgPixelsRemoved": 855804,
+        "innerHolesRemoved": 8120,
+        "edgeMagentaP95": 1.0
+      }
+    },
+    {
+      "id": "prop_bamboo_fence_nw",
+      "category": "prop",
+      "label": "Woven Kyoto Bamboo Fence (NW-SE)",
+      "file": "prop_bamboo_fence_nw.webp",
+      "rawFile": "raw/prop_bamboo_fence_nw.png",
+      "width": 211,
+      "height": 220,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        106,
+        105,
+        921,
+        956
+      ],
+      "anchorX": 105.5,
+      "anchorY": 159.5,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.725,
+      "sizeKb": 11.48,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.4562,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          252,
+          2,
+          250
+        ],
+        "bgPixelsRemoved": 731436,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": -21.0
+      }
+    },
+    {
+      "id": "prop_bamboo_fence_ne",
+      "category": "prop",
+      "label": "Woven Kyoto Bamboo Fence (NE-SW)",
+      "file": "prop_bamboo_fence_ne.webp",
+      "rawFile": "raw/prop_bamboo_fence_ne.png",
+      "width": 209,
+      "height": 220,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        108,
+        81,
+        933,
+        948
+      ],
+      "anchorX": 104.5,
+      "anchorY": 161.7,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.735,
+      "sizeKb": 11.95,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.476,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          250,
+          29,
+          253
+        ],
+        "bgPixelsRemoved": 707725,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": -20.0
+      }
+    },
+    {
+      "id": "prop_wooden_bench",
+      "category": "prop",
+      "label": "Minimal Hinoki Cedar Garden Bench",
+      "file": "prop_wooden_bench.webp",
+      "rawFile": "raw/prop_wooden_bench.png",
+      "width": 205,
+      "height": 174,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        107,
+        179,
+        920,
+        869
+      ],
+      "anchorX": 102.5,
+      "anchorY": 132.6,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.762,
+      "sizeKb": 11.89,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.4421,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          251,
+          5,
+          250
+        ],
+        "bgPixelsRemoved": 771500,
+        "innerHolesRemoved": 27932,
+        "edgeMagentaP95": -15.0
+      }
+    },
+    {
+      "id": "prop_stone_bridge_post",
+      "category": "prop",
+      "label": "Paired Granite Garden Trail Posts",
+      "file": "prop_stone_bridge_post.webp",
+      "rawFile": "raw/prop_stone_bridge_post.png",
+      "width": 195,
+      "height": 181,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        103,
+        138,
+        887,
+        867
+      ],
+      "anchorX": 100.4,
+      "anchorY": 156.6,
+      "anchorRatioX": 0.515,
+      "anchorRatioY": 0.865,
+      "sizeKb": 10.64,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.4803,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          254,
+          8,
+          249
+        ],
+        "bgPixelsRemoved": 773847,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": -3.0
+      }
+    },
+    {
+      "id": "flora_bamboo_grove",
+      "category": "flora",
+      "label": "Sunlit Emerald Moso Bamboo Cluster",
+      "file": "flora_bamboo_grove.webp",
+      "rawFile": "raw/flora_bamboo_grove.png",
+      "width": 151,
+      "height": 207,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        180,
+        48,
+        858,
+        979
+      ],
+      "anchorX": 74.7,
+      "anchorY": 193.5,
+      "anchorRatioX": 0.495,
+      "anchorRatioY": 0.935,
+      "sizeKb": 23.3,
+      "maxKbBudget": 25.0,
+      "webpQuality": 75,
+      "opaqueRatio": 0.4136,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          253,
+          6,
+          250
+        ],
+        "bgPixelsRemoved": 734176,
+        "innerHolesRemoved": 51425,
+        "edgeMagentaP95": -21.0
+      }
+    },
+    {
+      "id": "flora_sakura_blossom",
+      "category": "flora",
+      "label": "Weeping Pale-Pink Sakura Cherry Tree",
+      "file": "flora_sakura_blossom.webp",
+      "rawFile": "raw/flora_sakura_blossom.png",
+      "width": 207,
+      "height": 199,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        65,
+        67,
+        958,
+        920
+      ],
+      "anchorX": 101.4,
+      "anchorY": 185.1,
+      "anchorRatioX": 0.49,
+      "anchorRatioY": 0.935,
+      "sizeKb": 23.92,
+      "maxKbBudget": 25.0,
+      "webpQuality": 75,
+      "opaqueRatio": 0.5408,
+      "qa": {
+        "backdropMode": "pure_white",
+        "sampledBgRgb": [
+          255,
+          255,
+          255
+        ],
+        "bgPixelsRemoved": 615524,
+        "innerHolesRemoved": 19205,
+        "edgeLumaP95": 222.01
+      }
+    },
+    {
+      "id": "flora_azalea_moss_cluster",
+      "category": "flora",
+      "label": "Sculpted Karikomi Azalea & Moss Boulders",
+      "file": "flora_azalea_moss_cluster.webp",
+      "rawFile": "raw/flora_azalea_moss_cluster.png",
+      "width": 215,
+      "height": 177,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        48,
+        135,
+        972,
+        896
+      ],
+      "anchorX": 108.6,
+      "anchorY": 138.9,
+      "anchorRatioX": 0.505,
+      "anchorRatioY": 0.785,
+      "sizeKb": 17.35,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.712,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          253,
+          11,
+          250
+        ],
+        "bgPixelsRemoved": 547376,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": -15.0
+      }
+    }
+  ],
+  "byId": {
+    "k07_bamboo_teahouse": {
+      "id": "k07_bamboo_teahouse",
+      "category": "building",
+      "label": "Chashitsu Bamboo Teahouse Pavilion",
+      "file": "k07_bamboo_teahouse.webp",
+      "rawFile": "raw/k07_bamboo_teahouse.png",
+      "width": 480,
+      "height": 441,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        10,
+        41,
+        1013,
+        963
+      ],
+      "anchorX": 239.5,
+      "anchorY": 382.4,
+      "anchorRatioX": 0.4989,
+      "anchorRatioY": 0.8672,
+      "sizeKb": 50.46,
+      "maxKbBudget": 65.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.5636,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          249,
+          1,
+          247
+        ],
+        "bgPixelsRemoved": 525487,
+        "innerHolesRemoved": 1297,
+        "edgeMagentaP95": 0.0
+      }
+    },
+    "k08_stone_bell_tower": {
+      "id": "k08_stone_bell_tower",
+      "category": "building",
+      "label": "Hinoki Timber Shoro Bell Tower",
+      "file": "k08_stone_bell_tower.webp",
+      "rawFile": "raw/k08_stone_bell_tower.png",
+      "width": 480,
+      "height": 468,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        20,
+        44,
+        1003,
+        1002
+      ],
+      "anchorX": 239.4,
+      "anchorY": 412.0,
+      "anchorRatioX": 0.4988,
+      "anchorRatioY": 0.8804,
+      "sizeKb": 47.43,
+      "maxKbBudget": 65.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.4919,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          253,
+          10,
+          248
+        ],
+        "bgPixelsRemoved": 573903,
+        "innerHolesRemoved": 10250,
+        "edgeMagentaP95": 1.0
+      }
+    },
+    "k09_scriptorium_engawa": {
+      "id": "k09_scriptorium_engawa",
+      "category": "building",
+      "label": "Cedar Scriptorium & Engawa Library",
+      "file": "k09_scriptorium_engawa.webp",
+      "rawFile": "raw/k09_scriptorium_engawa.png",
+      "width": 480,
+      "height": 431,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        21,
+        77,
+        1002,
+        957
+      ],
+      "anchorX": 240.6,
+      "anchorY": 373.1,
+      "anchorRatioX": 0.5012,
+      "anchorRatioY": 0.8657,
+      "sizeKb": 48.94,
+      "maxKbBudget": 65.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.5824,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          254,
+          30,
+          251
+        ],
+        "bgPixelsRemoved": 545191,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": -4.0
+      }
+    },
+    "k10_willow_room_pavilion": {
+      "id": "k10_willow_room_pavilion",
+      "category": "building",
+      "label": "Hexagonal Lakeside Willow Room Pavilion",
+      "file": "k10_willow_room_pavilion.webp",
+      "rawFile": "raw/k10_willow_room_pavilion.png",
+      "width": 480,
+      "height": 437,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        16,
+        70,
+        1007,
+        972
+      ],
+      "anchorX": 239.7,
+      "anchorY": 379.6,
+      "anchorRatioX": 0.4993,
+      "anchorRatioY": 0.8687,
+      "sizeKb": 59.53,
+      "maxKbBudget": 65.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.5942,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          251,
+          4,
+          250
+        ],
+        "bgPixelsRemoved": 511164,
+        "innerHolesRemoved": 4832,
+        "edgeMagentaP95": 0.0
+      }
+    },
+    "prop_toro_lantern": {
+      "id": "prop_toro_lantern",
+      "category": "prop",
+      "label": "Yukimi-doro Snow-Viewing Stone Lantern",
+      "file": "prop_toro_lantern.webp",
+      "rawFile": "raw/prop_toro_lantern.png",
+      "width": 156,
+      "height": 200,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        165,
+        95,
+        858,
+        981
+      ],
+      "anchorX": 77.2,
+      "anchorY": 177.0,
+      "anchorRatioX": 0.495,
+      "anchorRatioY": 0.885,
+      "sizeKb": 11.92,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.5239,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          253,
+          5,
+          250
+        ],
+        "bgPixelsRemoved": 726150,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": -1.0
+      }
+    },
+    "prop_tsukubai_basin": {
+      "id": "prop_tsukubai_basin",
+      "category": "prop",
+      "label": "Mossy Tsukubai Stone Water Basin",
+      "file": "prop_tsukubai_basin.webp",
+      "rawFile": "raw/prop_tsukubai_basin.png",
+      "width": 195,
+      "height": 167,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        47,
+        107,
+        963,
+        890
+      ],
+      "anchorX": 97.5,
+      "anchorY": 133.6,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.8,
+      "sizeKb": 11.46,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.56,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          253,
+          4,
+          248
+        ],
+        "bgPixelsRemoved": 637038,
+        "innerHolesRemoved": 9387,
+        "edgeMagentaP95": -2.0
+      }
+    },
+    "prop_torii_cedar_gate": {
+      "id": "prop_torii_cedar_gate",
+      "category": "prop",
+      "label": "Weathered Hinoki Cedar Garden Torii",
+      "file": "prop_torii_cedar_gate.webp",
+      "rawFile": "raw/prop_torii_cedar_gate.png",
+      "width": 193,
+      "height": 260,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        158,
+        30,
+        866,
+        985
+      ],
+      "anchorX": 93.4,
+      "anchorY": 224.9,
+      "anchorRatioX": 0.484,
+      "anchorRatioY": 0.865,
+      "sizeKb": 12.51,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.2719,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          250,
+          1,
+          248
+        ],
+        "bgPixelsRemoved": 855804,
+        "innerHolesRemoved": 8120,
+        "edgeMagentaP95": 1.0
+      }
+    },
+    "prop_bamboo_fence_nw": {
+      "id": "prop_bamboo_fence_nw",
+      "category": "prop",
+      "label": "Woven Kyoto Bamboo Fence (NW-SE)",
+      "file": "prop_bamboo_fence_nw.webp",
+      "rawFile": "raw/prop_bamboo_fence_nw.png",
+      "width": 211,
+      "height": 220,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        106,
+        105,
+        921,
+        956
+      ],
+      "anchorX": 105.5,
+      "anchorY": 159.5,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.725,
+      "sizeKb": 11.48,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.4562,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          252,
+          2,
+          250
+        ],
+        "bgPixelsRemoved": 731436,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": -21.0
+      }
+    },
+    "prop_bamboo_fence_ne": {
+      "id": "prop_bamboo_fence_ne",
+      "category": "prop",
+      "label": "Woven Kyoto Bamboo Fence (NE-SW)",
+      "file": "prop_bamboo_fence_ne.webp",
+      "rawFile": "raw/prop_bamboo_fence_ne.png",
+      "width": 209,
+      "height": 220,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        108,
+        81,
+        933,
+        948
+      ],
+      "anchorX": 104.5,
+      "anchorY": 161.7,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.735,
+      "sizeKb": 11.95,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.476,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          250,
+          29,
+          253
+        ],
+        "bgPixelsRemoved": 707725,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": -20.0
+      }
+    },
+    "prop_wooden_bench": {
+      "id": "prop_wooden_bench",
+      "category": "prop",
+      "label": "Minimal Hinoki Cedar Garden Bench",
+      "file": "prop_wooden_bench.webp",
+      "rawFile": "raw/prop_wooden_bench.png",
+      "width": 205,
+      "height": 174,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        107,
+        179,
+        920,
+        869
+      ],
+      "anchorX": 102.5,
+      "anchorY": 132.6,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.762,
+      "sizeKb": 11.89,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.4421,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          251,
+          5,
+          250
+        ],
+        "bgPixelsRemoved": 771500,
+        "innerHolesRemoved": 27932,
+        "edgeMagentaP95": -15.0
+      }
+    },
+    "prop_stone_bridge_post": {
+      "id": "prop_stone_bridge_post",
+      "category": "prop",
+      "label": "Paired Granite Garden Trail Posts",
+      "file": "prop_stone_bridge_post.webp",
+      "rawFile": "raw/prop_stone_bridge_post.png",
+      "width": 195,
+      "height": 181,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        103,
+        138,
+        887,
+        867
+      ],
+      "anchorX": 100.4,
+      "anchorY": 156.6,
+      "anchorRatioX": 0.515,
+      "anchorRatioY": 0.865,
+      "sizeKb": 10.64,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.4803,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          254,
+          8,
+          249
+        ],
+        "bgPixelsRemoved": 773847,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": -3.0
+      }
+    },
+    "flora_bamboo_grove": {
+      "id": "flora_bamboo_grove",
+      "category": "flora",
+      "label": "Sunlit Emerald Moso Bamboo Cluster",
+      "file": "flora_bamboo_grove.webp",
+      "rawFile": "raw/flora_bamboo_grove.png",
+      "width": 151,
+      "height": 207,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        180,
+        48,
+        858,
+        979
+      ],
+      "anchorX": 74.7,
+      "anchorY": 193.5,
+      "anchorRatioX": 0.495,
+      "anchorRatioY": 0.935,
+      "sizeKb": 23.3,
+      "maxKbBudget": 25.0,
+      "webpQuality": 75,
+      "opaqueRatio": 0.4136,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          253,
+          6,
+          250
+        ],
+        "bgPixelsRemoved": 734176,
+        "innerHolesRemoved": 51425,
+        "edgeMagentaP95": -21.0
+      }
+    },
+    "flora_sakura_blossom": {
+      "id": "flora_sakura_blossom",
+      "category": "flora",
+      "label": "Weeping Pale-Pink Sakura Cherry Tree",
+      "file": "flora_sakura_blossom.webp",
+      "rawFile": "raw/flora_sakura_blossom.png",
+      "width": 207,
+      "height": 199,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        65,
+        67,
+        958,
+        920
+      ],
+      "anchorX": 101.4,
+      "anchorY": 185.1,
+      "anchorRatioX": 0.49,
+      "anchorRatioY": 0.935,
+      "sizeKb": 23.92,
+      "maxKbBudget": 25.0,
+      "webpQuality": 75,
+      "opaqueRatio": 0.5408,
+      "qa": {
+        "backdropMode": "pure_white",
+        "sampledBgRgb": [
+          255,
+          255,
+          255
+        ],
+        "bgPixelsRemoved": 615524,
+        "innerHolesRemoved": 19205,
+        "edgeLumaP95": 222.01
+      }
+    },
+    "flora_azalea_moss_cluster": {
+      "id": "flora_azalea_moss_cluster",
+      "category": "flora",
+      "label": "Sculpted Karikomi Azalea & Moss Boulders",
+      "file": "flora_azalea_moss_cluster.webp",
+      "rawFile": "raw/flora_azalea_moss_cluster.png",
+      "width": 215,
+      "height": 177,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        48,
+        135,
+        972,
+        896
+      ],
+      "anchorX": 108.6,
+      "anchorY": 138.9,
+      "anchorRatioX": 0.505,
+      "anchorRatioY": 0.785,
+      "sizeKb": 17.35,
+      "maxKbBudget": 25.0,
+      "webpQuality": 84,
+      "opaqueRatio": 0.712,
+      "qa": {
+        "backdropMode": "pure_chroma_magenta",
+        "sampledBgRgb": [
+          253,
+          11,
+          250
+        ],
+        "bgPixelsRemoved": 547376,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": -15.0
+      }
+    }
+  }
+}

@@ -13,10 +13,10 @@ import (
 func TestL15AReplyIsInTheOutboxFirst(t *testing.T) {
 	dir := t.TempDir()
 	var calls [][]string
-	o := &Outbox{Dir: dir, Coppice: "coppice", Panes: map[string]string{"rowan": "Rowan (Trefoil)"},
+	o := &Outbox{Dir: dir, Coppice: "coppice", Panes: map[string]string{"worker": "Worker (Trefoil)"},
 		Run: func(name string, args ...string) error {
 			// The file is there before the command runs.
-			if _, err := os.Stat(filepath.Join(dir, "rowan", "7-0.md")); err != nil && args[0] == "pane" {
+			if _, err := os.Stat(filepath.Join(dir, "worker", "7-0.md")); err != nil && args[0] == "pane" {
 				t.Fatalf("coppice was asked first: %v", err)
 			}
 			calls = append(calls, append([]string{name}, args...))
@@ -25,11 +25,11 @@ func TestL15AReplyIsInTheOutboxFirst(t *testing.T) {
 			}
 			return nil
 		}}
-	how := o.Deliver(7, 0, "rowan", "Ship it.\nThen tell me.")
-	if how != "pane Rowan (Trefoil)" {
+	how := o.Deliver(7, 0, "worker", "Ship it.\nThen tell me.")
+	if how != "pane Worker (Trefoil)" {
 		t.Fatalf("how %q", how)
 	}
-	if got := strings.Join(calls[0], "|"); got != "coppice|pane|send-text|Rowan (Trefoil)|From the steward (event 7): Ship it.\nThen tell me." {
+	if got := strings.Join(calls[0], "|"); got != "coppice|pane|send-text|Worker (Trefoil)|From the steward (event 7): Ship it.\nThen tell me." {
 		t.Fatalf("command %q", got)
 	}
 	// The owner's floor note fails: the reply stays in the outbox, and how says why.
@@ -52,7 +52,7 @@ func TestL15AReplyIsInTheOutboxFirst(t *testing.T) {
 // S26: the runner records how each reply went.
 func TestTheReplyRowSaysHowItWent(t *testing.T) {
 	s, dir := newStore(t)
-	send(t, s, "rowan", "hi")
+	send(t, s, "worker", "hi")
 	m := &fakeModel{answers: []fakeAnswer{{text: block(okBlock)}}}
 	r, _, _ := newRunner(s, m)
 	r.Deliver = &Outbox{Dir: filepath.Join(dir, "outbox"), Coppice: "coppice",

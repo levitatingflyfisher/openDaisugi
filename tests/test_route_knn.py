@@ -276,3 +276,35 @@ def test_the_scorer_is_a_pure_function_of_neighbours_and_candidates() -> None:
     nbrs = [rk.Neighbour(f"t{i}", 1.0, HAIKU, rk.GOOD, i) for i in range(4)]
     best, scores = rk.score_candidates(nbrs, [OPUS, HAIKU], OPUS, PRICES)
     assert best == HAIKU and [m for m, _ in scores] == [OPUS, HAIKU]
+
+
+def test_default_prices_include_claude5_and_gemini4_models() -> None:
+    """Default _PRICES_PER_MTOK supports Claude 5 and Gemini 4 downgrades without overrides."""
+    from opendaisugi.router import _PRICES_PER_MTOK
+
+    for name in (
+        "claude-fable-5-1",
+        "claude-opus-5",
+        "claude-sonnet-5",
+        "claude-haiku-5-5",
+        "gemini-4-neon",
+        "gemini-4-argon",
+        "gemini-4-carbon",
+    ):
+        assert name in _PRICES_PER_MTOK, f"missing price for {name}"
+
+    assert rk.candidate_models(
+        "claude-fable-5-1",
+        cheap_model="claude-haiku-5-5",
+        local_model=None,
+        prices=_PRICES_PER_MTOK,
+    ) == ["claude-fable-5-1", "claude-haiku-5-5"]
+    assert rk.candidate_models(
+        "claude-opus-5", cheap_model="claude-haiku-5-5", local_model=None, prices=_PRICES_PER_MTOK
+    ) == ["claude-opus-5", "claude-haiku-5-5"]
+    assert rk.candidate_models(
+        "gemini-4-neon", cheap_model="gemini-4-carbon", local_model=None, prices=_PRICES_PER_MTOK
+    ) == ["gemini-4-neon", "gemini-4-carbon"]
+    assert rk.candidate_models(
+        "gemini-4-neon", cheap_model="gemini-4-argon", local_model=None, prices=_PRICES_PER_MTOK
+    ) == ["gemini-4-neon", "gemini-4-argon"]

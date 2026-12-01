@@ -1,6 +1,6 @@
-# sprig
+# Sprig Harness (`sprig`)
 
-sprig is openDaisugi's own small agent loop, in Go. It is on hold with the owner.
+**Sprig Harness** is openDaisugi's active, native stateless CLI and API agent loop in Go, built directly on **Warden Verifier**, **Pando R2 Memory**, and **Willow Multiplayer** shared rooms.
 
 | Binary | What it is |
 |---|---|

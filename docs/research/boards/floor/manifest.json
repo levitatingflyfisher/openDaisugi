@@ -574,19 +574,6 @@
   "fetched": "2026-09-12"
  },
  {
-  "slug": "omarchy-desktop-1",
-  "file": "img/omarchy-desktop-1.webp",
-  "title": "Omarchy tiled desktop",
-  "group": "inspiration",
-  "source_page": "https://github.com/basecamp/omarchy/blob/master/manual/04-navigation.md",
-  "image_url": "https://raw.githubusercontent.com/basecamp/omarchy/HEAD/manual/images/navigation-fourway-tiling.webp",
-  "caption": "Omarchy's Hyprland desktop tiled four ways: a browser, terminal, system monitor, and file manager.",
-  "license": "MIT (omarchy repo manual)",
-  "width": 1600,
-  "height": 900,
-  "fetched": "2026-09-12"
- },
- {
   "slug": "btop-monitor-1",
   "file": "img/btop-monitor-1.png",
   "title": "btop system monitor",

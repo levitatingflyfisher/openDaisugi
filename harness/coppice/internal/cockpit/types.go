@@ -2,7 +2,11 @@
 // and embedded multi-skin command UI for coppice.
 package cockpit
 
-import "time"
+import (
+	"time"
+
+	"github.com/opendaisugi/coppice/internal/willow"
+)
 
 // Snapshot is the canonical telemetry and control state streamed over /api/state
 // and /api/events.
@@ -24,6 +28,7 @@ type Snapshot struct {
 	StewardReady     bool                `json:"steward_ready"`
 	StewardBackends  []string            `json:"steward_backends"`
 	StewardTurnCount int                 `json:"steward_turn_count"`
+	WillowRooms      []willow.RoomInfo   `json:"willow_rooms"`
 }
 
 // SiteCheckinSummary holds the parsed morning health check for hosted domains.
@@ -44,15 +49,6 @@ type SiteDomainHealth struct {
 	HomeStatus   int     `json:"home_status"`
 	BotsOK       bool    `json:"bots_ok"`
 	StandardOK   bool    `json:"standard_ok"`
-}
-
-// TrellisItem describes one study primer / course found in the Trellis directory.
-type TrellisItem struct {
-	Name    string `json:"name"`
-	File    string `json:"file"`
-	SizeKB  int64  `json:"size_kb"`
-	Updated string `json:"updated"`
-	Href    string `json:"href,omitempty"`
 }
 
 // ObserverStatus is a read-only summary from a registered external harness

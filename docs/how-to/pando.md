@@ -133,7 +133,7 @@ A backlog of a thousand nodes on a local model is a day of calls. `tend
 - It lets go of the store during each model call, so the hooks still save the
   chat.
 - Before each call it waits in the allotment queue for the card, up to 10
-  minutes, as a scavenger: Trellis and other leads go first. Past the wait it
+  minutes, as a scavenger: Payments and other leads go first. Past the wait it
   stops with `the card stayed busy for 10m0s` and exit 1. It claims only for a
   profile on the allotment's `endpoint`, and not even then when a model server
   run with `allotment run --serve` holds or waits for the card on that
@@ -407,6 +407,15 @@ steward in a pane on Hermes is logged by the live feed from Hermes' `state.db`. 
 dir, which follow reads: its own hooks log it, as an ordinary chat (user and
 assistant lines, not steward lines), and follow dedups against them.
 
+A harness that runs agy for its own work (a benchmark, a batch job) is not
+your chat either, but agy keeps its transcripts where your own agy chats are.
+Such a harness lists each request in `<agy brain>/.transcript-skip` before
+agy starts: one line, `sha256:` and the hex SHA-256 of the request with every
+run of white space made one space and the ends trimmed, never the words. The
+agy source (follow and `import --from agy`) leaves out every conversation
+whose first request is listed. The brain dir is `~/.gemini/antigravity-cli/brain`,
+or `AGY_BRAIN_DIR`.
+
 ### What a new chat sees
 
 The view lists the tree lines. After them comes "Not in the view yet": the
@@ -507,8 +516,8 @@ dir. A chat's branch is:
 Set a branch and its folder:
 
 ```sh
-daisugi pando branch trellis --folder ~/code/Trellis-worktrees/lead-trellis
-daisugi pando branch trellis              # make or reopen it, folder unchanged
+daisugi pando branch payments --folder ~/code/Payments-worktrees/lead-payments
+daisugi pando branch payments              # make or reopen it, folder unchanged
 ```
 
 Two branches' folders never nest: a folder that is, holds or sits inside
@@ -525,14 +534,14 @@ by its hooks, and into the store by the follow service.
 
 ```sh
 daisugi pando branches                         # every branch: name, state, messages, folder, newest line
-daisugi pando view --branch trellis            # the branch's own view
-daisugi pando zoom 0 4 --branch trellis        # a node inside a branch
-daisugi pando recall "epub parser"             # the store and every branch; a hit in a branch reads trellis:12+4
+daisugi pando view --branch payments            # the branch's own view
+daisugi pando zoom 0 4 --branch payments        # a node inside a branch
+daisugi pando recall "epub parser"             # the store and every branch; a hit in a branch reads payments:12+4
 ```
 
 From the store, `recall` finds lines in every branch, and each hit names its
-branch: `trellis:12+4` is the node `12+4` of the branch `trellis`. Zoom it
-with `--branch trellis` (or `branch: "trellis"` in the MCP tool). Your view
+branch: `payments:12+4` is the node `12+4` of the branch `payments`. Zoom it
+with `--branch payments` (or `branch: "payments"` in the MCP tool). Your view
 (`context`, `view` and the steward's), ends with one line for each live branch: its label and the
 summary of its newest root node.
 
@@ -545,7 +554,7 @@ refuses `stores`, `append`, `tend`, `import`, `migrate`, `follow`, `close`,
 ### Close a branch
 
 ```sh
-daisugi pando close trellis
+daisugi pando close payments
 ```
 
 A closed branch keeps every message, and `recall` from above still finds it.
@@ -564,8 +573,8 @@ daisugi pando flatten --dry-run     # what it would do; it writes nothing
 daisugi pando flatten
 ```
 
-- A branch inside a branch becomes a top-level branch: `trellis/ui` is
-  `trellis.ui`. Its files move whole; nothing is renumbered or written again.
+- A branch inside a branch becomes a top-level branch: `payments/ui` is
+  `payments.ui`. Its files move whole; nothing is renumbered or written again.
 - `children/` and `branch.sessions`, at every level, go to
   `<store>/attic-<date>/` under their old paths. Nothing is deleted.
 - A branch's folder comes from its dir routes in the old map when they name
@@ -576,6 +585,49 @@ daisugi pando flatten
 - It takes the lock of the store and of every branch, so it says `busy` and
   changes nothing while the follow service or a lead writes. Stop them first.
 - A new name that is taken already is refused before anything moves.
+
+### Move chats out of a store
+
+Chats that are not yours can still reach a store, as a benchmark run through
+agy did before its runner listed its requests. `move` takes them out whole
+and deletes nothing:
+
+```sh
+daisugi pando move --chat 'agy:*' \
+  --first-user-starts 'You are answering items' \
+  --first-user-starts 'You are an expert evaluator' \
+  --to bench --dry-run
+```
+
+- `--chat PATTERN` matches a chat id; `*` is any run of characters
+  (`agy:*` is every agy chat). `--first-user-starts WORDS`, given once or
+  more, keeps only chats whose first user message starts with WORDS, after
+  its speaker tag (`agy user: `). A chat moves whole or not at all. Messages
+  with no chat id never move.
+- `--dry-run` prints counts only: chats, messages, by day (UTC) and by role,
+  the messages kept, and the built nodes that would stay or be built again.
+  It takes no lock and writes nothing.
+- The move copies the chats to `--to` (made if new; never `work`), in order,
+  with their kind, text, date, act and source. A message the target holds
+  already is not copied again, so a move that stopped can run again.
+- The source (`--from`, else `--store`, else `work`) gets a new log without
+  them. Ids run 0, 1, 2 ... with no gap, so each kept message after the first
+  moved one gets a new id; the rest of its line is the same bytes. Ids that
+  old summary lines name past that point no longer match.
+- A built node stays, at its new id with the same line and header, when no
+  moved message is under it and its first message lands on a node boundary
+  again. Every other node is pending: `pending` counts them, and the drain or
+  the night builds them. Leaves always stay.
+- The old `main/`, `tree/` and `view.json` go to
+  `<store>/attic-DATE-move/`. The view is rebuilt from the tree, and a log
+  file that had a tail index gets a new one.
+- The moved chats go on the skip list, so follow, the hooks and an import
+  never log them into the store again.
+- It holds the store's lock from its first read to its last write, and
+  refuses (`busy`, exit 1) while the lock is held or while `pando follow`,
+  a `pando tend` or `hook auto-tend` runs on the store. Stop the follow
+  service and the drain first, and start them after.
+- Branches are not touched: it moves chats at the root of the store.
 
 ### A lead's clone
 

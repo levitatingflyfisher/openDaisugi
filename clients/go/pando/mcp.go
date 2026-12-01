@@ -61,10 +61,10 @@ const DateDescription = "When message id was logged, in UTC."
 const RecallDescription = "Find where a word or a topic was said: give a query. You get node ids with a score and one line each, best first. Then zoom into an id to read it. k is how many (default 8, at most 32)."
 
 // RecallBranchText is what the recall tool says about branches.
-const RecallBranchText = " A hit in a branch below has an id like trellis:12+4: zoom it with branch trellis, id 12 and n 4."
+const RecallBranchText = " A hit in a branch below has an id like payments:12+4: zoom it with branch payments, id 12 and n 4."
 
 // ZoomBranchText is what the zoom and date tools say about branches.
-const ZoomBranchText = " Give branch, a label such as trellis, to read inside a branch; the id is then in that branch."
+const ZoomBranchText = " Give branch, a label such as payments, to read inside a branch; the id is then in that branch."
 
 var (
 	intProp = map[string]any{"type": "integer"}

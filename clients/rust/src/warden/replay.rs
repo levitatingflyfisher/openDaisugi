@@ -150,6 +150,11 @@ impl Runner {
             command: py_str_or_empty(cap.value("command"))?,
             path: py_str_or_empty(cap.value("path"))?,
             url: py_str_or_empty(cap.value("url"))?,
+            is_web_search: cap.value("is_web_search").truthy(),
+            allowed_domains: cap
+                .get("allowed_domains")
+                .filter(|v| !matches!(v, Value::Null))
+                .cloned(),
             ..Default::default()
         };
         if step == "mcp" {

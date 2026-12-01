@@ -297,7 +297,7 @@ func (a *Agent) Run(task string) (string, error) {
 // attemptFences mark an intent to call a tool. If one survived into what would
 // otherwise be a final answer, the model tried and botched the call — so nudge.
 // ```json is excluded: a genuine answer may legitimately quote a JSON block.
-var attemptFences = []string{"```sprig-tool", "```tool"}
+var attemptFences = []string{"```sprig-tool", "```tool", "<tool_call", "<invoke:", "<invoke ", "<antml:invoke", "<function_calls>"}
 
 // needsClarification reports whether a no-call reply is too unclear to accept as
 // a final answer: empty, or a botched tool call that parsing could not recover.

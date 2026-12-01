@@ -26,6 +26,9 @@ const (
 	opencodeRefusal   = "this is OpenCode's config or warden plugin. Edit it yourself."
 	shellStartRefusal = "this is a shell's start file, which every shell reads first. Edit it yourself."
 	daisugiRefusal    = "this is daisugi's own config. Edit it yourself."
+	// homeOpaqueRefusal is floor_config.HOME_OPAQUE_REFUSAL.
+	homeOpaqueRefusal = "this line may set HOME where the warden cannot follow it, and uses ~ or $HOME " +
+		"after that, so the warden cannot tell which paths it touches. Write the paths out."
 	// chatRefusal is pane_rule.CHAT_REFUSAL: the chat verbs read, they do
 	// not allow.
 	chatRefusal = "the chat and an agent's messages are the operator's to read."
@@ -1032,6 +1035,33 @@ type placeKey struct {
 // path from any of the cwds. An absolute word is placed once, from /.
 func (r *runner) placedHit(word string, heres []*string, g guard, seen map[placeKey]bool) bool {
 	defer r.enter()()
+	if r.placedPlain(word, heres, g, seen) {
+		return true
+	}
+	// A spelling the shell rewrites before the program sees it (Jack's
+	// review, 1 Dec 2026): $'...' escapes, a brace list, a glob.
+	stripped := pySub("floor_config._ANSI_C_WORD", word, func([]string) string { return "" })
+	// any(c in ... for c in ...): a generator frame.
+	if r.genexpr(func() bool { return strings.ContainsAny(stripped, " \t\n'\"") }) {
+		// A space or a quote mark left in the word, outside a $'...',
+		// means it was quoted, and bash expands no brace or glob in quotes.
+		return false
+	}
+	for _, sp := range r.wordSpellings(word) {
+		if r.hasGlobPy(sp) {
+			if r.globHit(sp, heres, g) {
+				return true
+			}
+		} else if sp != word && r.placedPlain(sp, heres, g, seen) {
+			return true
+		}
+	}
+	return false
+}
+
+// placedPlain is floor_config._placed_plain.
+func (r *runner) placedPlain(word string, heres []*string, g guard, seen map[placeKey]bool) bool {
+	defer r.enter()()
 	places := heres
 	if isabs(r.expanduser(word)) {
 		places = []*string{strp("/")}
@@ -1272,6 +1302,9 @@ func (r *runner) shellHitPlain(command, cwd string, g guard, plainHere bool) (bo
 
 func (r *runner) shellHitText(command, cwd string, g guard, plainHere bool, checkText func(string, string) bool) (bool, []string) {
 	defer r.enter()()
+	saved := r.dotsMatch
+	r.dotsMatch = r.dotsMayMatch(command)
+	defer func() { r.dotsMatch = saved }()
 	d, exc := r.decompose(command)
 	if exc != nil {
 		// A line the rule cannot split (RecursionError near the limit) is
@@ -1545,7 +1578,7 @@ func (r *runner) floorBody(cwd string, rec *record, g guard) bool {
 	case "file_write":
 		return r.pathInFloor(rec.Path, cwd, g)
 	case "shell":
-		return r.textNamesFloor(rec.Command, cwd, g)
+		return r.textNamesFloor(rec.Command, cwd, g) || r.writesAbove(rec.Command, cwd, g, 0)
 	case "mcp":
 		if cwd != "" && r.pathInFloor(".", cwd, g) {
 			return true

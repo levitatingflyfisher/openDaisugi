@@ -85,7 +85,7 @@ pub fn valid_label(label: &str) -> bool {
 }
 
 /// Why a branch name with a "/" is refused.
-const NESTED_WHY: &str = "branches are one level deep: give one label, such as trellis or trellis.ui";
+const NESTED_WHY: &str = "branches are one level deep: give one label, such as payments or payments.ui";
 
 /// Checks a branch name and returns it as its one label. It refuses an
 /// empty name, a path with a "/" (branches are one level deep) and a label
@@ -342,7 +342,7 @@ pub fn has_main(dir: &Path) -> bool {
     dir.join("main").is_dir()
 }
 
-/// A branch of a store. rel is how a command names it: "branches/trellis/".
+/// A branch of a store. rel is how a command names it: "branches/payments/".
 pub struct SubStore {
     pub rel: String,
     pub dir: PathBuf,

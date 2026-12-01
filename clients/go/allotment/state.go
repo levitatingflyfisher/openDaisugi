@@ -44,6 +44,9 @@ type Lease struct {
 	// Scope is the systemd scope a memory lease's process joined
 	// (scope.join), "" for none. A lease takes one only.
 	Scope string `json:"scope,omitempty"`
+	// Backfill marks a memory lease granted ahead of a head that waited
+	// for the machine, not for a lease (see backfill).
+	Backfill bool `json:"backfill,omitempty"`
 }
 
 // Entry is a claim that waits. Seq is unique for the arbiter and ends

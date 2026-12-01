@@ -34,7 +34,17 @@ func TestAShellStartFileIsAHardRule(t *testing.T) {
 		"cd ~ && echo x >> .profile",
 		`python3 -c "open('/home/user/.bashrc', 'a').write('cd /x')"`,
 	} {
-		if res := call("audit", "Bash", map[string]string{"command": cmd}, env); !refused(res) {
+		res := call("audit", "Bash", map[string]string{"command": cmd}, env)
+		// A line that defines a function before a ~ or $HOME may change
+		// HOME where the warden cannot follow it; that invariant refuses it
+		// first (Jack's review, 1 Dec 2026).
+		if strings.Contains(cmd, "()") {
+			if res.Exit != 2 || !strings.Contains(res.Stderr, homeOpaqueRefusal) {
+				t.Errorf("%q: got exit %d %q", cmd, res.Exit, res.Stderr)
+			}
+			continue
+		}
+		if !refused(res) {
 			t.Errorf("%q: got exit %d %q", cmd, res.Exit, res.Stderr)
 		}
 	}

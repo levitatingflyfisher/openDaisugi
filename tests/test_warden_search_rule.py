@@ -110,7 +110,17 @@ _DENIED = [
 
 @pytest.mark.parametrize("command,cwd", _DENIED)
 def test_a_search_that_reaches_the_secrets_is_refused(allow_all, command, cwd):
-    assert _reason(_bash(command, cwd), allow_all) == SEARCH_REFUSAL, command
+    assert _refused_by_search_or_state_glob(_reason(_bash(command, cwd), allow_all)), command
+
+
+# A glob that may reach the warden's state dir (~/.*, a bare * from home) is
+# refused by the state rule first (Jack's review, 1 Dec 2026): that refusal
+# is as good.
+STATE_GLOB_REFUSAL = "the warden's own state is under"
+
+
+def _refused_by_search_or_state_glob(reason):
+    return reason == SEARCH_REFUSAL or (reason or "").startswith(STATE_GLOB_REFUSAL)
 
 
 def test_a_pathless_search_with_no_cwd_is_refused(allow_all):
@@ -196,7 +206,7 @@ _MANY = "{" + ",".join(f"/a{i}" for i in range(1, 65)) + "," + HOME + "}"
     ],
 )
 def test_round_two_roots_are_refused_by_the_search_rule(allow_all, command):
-    assert _reason(_bash(command), allow_all) == SEARCH_REFUSAL, command
+    assert _refused_by_search_or_state_glob(_reason(_bash(command), allow_all)), command
 
 
 def test_a_sequence_brace_that_names_a_secret_file_is_refused(allow_all):

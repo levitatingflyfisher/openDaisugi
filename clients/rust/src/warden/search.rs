@@ -833,7 +833,8 @@ impl Runner {
         };
         for (i, c) in line.commands.iter().enumerate() {
             if i == 0 && depth == 0 {
-                if let Some(sure) = self.sure_first_cd(command, c, look)? {
+                let first_here = if heres.len() == 1 { heres[0].as_deref() } else { None };
+                if let Some(sure) = self.sure_first_cd(command, c, look, first_here, line.and_chain)? {
                     heres = vec![Some(sure)];
                     continue;
                 }
@@ -901,11 +902,18 @@ impl Runner {
     /// exists and may be entered when the warden checks is where the shell
     /// is after it, and the cwd it left is gone (14 Nov,
     /// cmd-ef70b4a66360a045).
+    ///
+    /// For an `&&`-only chain (`and_chain=true`) from a known absolute
+    /// `here` with no CDPATH in effect, a plain relative subdirectory with
+    /// no `..` segments that exists and is enterable strictly inside `here`
+    /// (with no symlink on the way) also resolves deterministically.
     fn sure_first_cd(
         &self,
         command: &str,
         c: &crate::shell_decompose::SimpleCommand,
         look: &super::effects::CdLookup,
+        here: Option<&str>,
+        and_chain: bool,
     ) -> R<Option<String>> {
         let _f = frame();
         if look.shadowed || c.head.as_deref() != Some("cd") || c.words.len() != 1 {
@@ -931,27 +939,36 @@ impl Runner {
             return Ok(None);
         }
         let target = self.expand_home(&w.text)?;
-        if !isabs(&target) {
-            return Ok(None);
-        }
-        let st = match std::fs::metadata(&target) {
-            Ok(m) => m,
-            Err(_) => return Ok(None),
-        };
-        if !st.is_dir() {
-            return Ok(None);
-        }
-        let ok = {
-            use std::os::unix::ffi::OsStrExt;
-            match std::ffi::CString::new(std::path::Path::new(&target).as_os_str().as_bytes()) {
-                Ok(cs) => unsafe { libc::access(cs.as_ptr(), libc::X_OK) == 0 },
-                Err(_) => false,
+        if isabs(&target) {
+            if !is_enterable_dir(&target) {
+                return Ok(None);
             }
+            return self.next_cwd(&["cd".to_string(), target], None);
+        }
+        let Some(here) = here else {
+            return Ok(None);
         };
-        if !ok {
+        if !and_chain
+            || !isabs(here)
+            || !look.cdpath.is_empty()
+            || look.unknown
+            || w.text.starts_with('~')
+            || w.text.split('/').any(|seg| seg == "..")
+        {
             return Ok(None);
         }
-        self.next_cwd(&["cd".to_string(), target], None)
+        let joined = super::paths::join2(here, &w.text);
+        if !is_enterable_dir(&joined) {
+            return Ok(None);
+        }
+        let Some(resolved) = self.next_cwd(&["cd".to_string(), w.text.clone()], Some(here.to_string()))? else {
+            return Ok(None);
+        };
+        let base_prefix = format!("{}/", here.trim_end_matches('/'));
+        if !resolved.starts_with(&base_prefix) {
+            return Ok(None);
+        }
+        Ok(Some(resolved))
     }
 
     /// `search_rule.shell_search_reaches`.
@@ -1120,6 +1137,21 @@ pub fn search_paths(p: &Object) -> Option<Vec<String>> {
         }
     }
     Some(out)
+}
+
+fn is_enterable_dir(path: &str) -> bool {
+    let st = match std::fs::metadata(path) {
+        Ok(m) => m,
+        Err(_) => return false,
+    };
+    if !st.is_dir() {
+        return false;
+    }
+    use std::os::unix::ffi::OsStrExt;
+    match std::ffi::CString::new(std::path::Path::new(path).as_os_str().as_bytes()) {
+        Ok(cs) => unsafe { libc::access(cs.as_ptr(), libc::X_OK) == 0 },
+        Err(_) => false,
+    }
 }
 
 #[cfg(test)]

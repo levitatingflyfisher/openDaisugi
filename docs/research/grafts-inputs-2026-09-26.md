@@ -1,7 +1,7 @@
 # Grafts: research inputs (2026-09-26)
 
 Input for the grafts design: a fourth gate verdict, **rewrite**, that replaces a tool call with a
-cheaper one. Source of the idea: `docs/plans/2026-09-24-omarchy/strategy-2026-09-26.md`, section
+cheaper one. Source of the idea: `archived design notes: strategy-2026-09-26.md`, section
 "Token saving". Grafts amend the rule in `docs/research/token-saving-landscape-mapping.md` (line 46)
 that daisugi must not edit requests. Every outside claim cites a page read on 2026-09-26.
 

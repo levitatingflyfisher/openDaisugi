@@ -29,8 +29,8 @@ from opendaisugi.models import (
 from opendaisugi.pathway import CompiledPathway
 from opendaisugi.pathway_public import NotPublicError, is_public, public_copy, public_description
 
-PROMPT = "move the Glean budget rows for our family into the new sheet"
-WORDS = ["Glean", "budget", "family", "sheet"]
+PROMPT = "move the Ledger budget rows for our family into the new sheet"
+WORDS = ["Ledger", "budget", "family", "sheet"]
 
 
 def _pathway(steps=None, source="hook-capture") -> CompiledPathway:

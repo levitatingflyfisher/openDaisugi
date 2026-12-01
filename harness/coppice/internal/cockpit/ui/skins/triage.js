@@ -1,7 +1,7 @@
 /* ==========================================================================
    skins/triage.js | Concept D Tab 2: 1-Thumb Triage Deck + NASA GO/HOLD Lamps
-   Exception-only Decision Cards for anything waiting on the owner, paired with
-   crisp GO/HOLD fleet lamps across all venture pillars and all 7 live domains.
+   Exception-only Decision Cards for anything waiting on the operator, paired with
+   crisp GO/HOLD fleet lamps across active lanes and shared rooms.
    ========================================================================== */
 
 import { escapeHtml } from '../core/bus.js';
@@ -37,10 +37,9 @@ export default {
 
             <!-- Safe 1-Tap Actions Bar -->
             <div class="tr-quick-bar">
-              <button type="button" class="tr-qbtn" data-qa="refresh_pulse">Refresh Pulse</button>
-              <button type="button" class="tr-qbtn" data-qa="check_sites">Check 7 Sites</button>
-              <button type="button" class="tr-qbtn" data-qa="inspect_repo">Repo Status</button>
-              <button type="button" class="tr-qbtn" data-qa="trellis_feed">Trellis Feed</button>
+              <button type="button" class="tr-qbtn" data-qa="status_summary">Status Summary</button>
+              <button type="button" class="tr-qbtn" data-qa="inspect_repo">Inspect Repo</button>
+              <button type="button" class="tr-qbtn" data-qa="room_digest">Room Digest</button>
             </div>
 
             <!-- Recently Resolved -->
@@ -232,7 +231,7 @@ export default {
         }
       } else {
         sitesBadgeEl.textContent = 'No check-in loaded';
-        domainListEl.innerHTML = `<div class="tr-mono-dim">Tap "Check 7 Sites" to read live domain check-in health.</div>`;
+        domainListEl.innerHTML = `<div class="tr-mono-dim">Pass --site-checkin to monitor optional endpoint health.</div>`;
       }
     }
 

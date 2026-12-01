@@ -68,10 +68,15 @@ type Executor struct {
 	warden Warden
 
 	// SessionObserver is a DISTINCT field from Agent.Observer (loop.go's
-	// fleet-supervision OnState interface) — a different interface entirely,
+	// fleet-supervision OnState interface) - a different interface entirely,
 	// SessionObserver, not Observer. Optional: nil means no session tree is
 	// being written, checked before every call.
 	SessionObserver SessionObserver
+
+	// WardenDenied records whether the warden explicitly denied at least one
+	// tool call during this run (distinct from unknown-tool rejections).
+	WardenDenied     bool
+	WardenDenyReason string
 }
 
 func NewExecutor(tools map[string]Tool, warden Warden) *Executor {
@@ -99,6 +104,8 @@ func (e *Executor) Execute(call ToolCall) Result {
 	// judge; it still reaches the session tree below.
 	if u, free := tool.(interface{ Unwardened() bool }); !free || !u.Unwardened() {
 		if v := e.warden.Check(call); !v.Allow {
+			e.WardenDenied = true
+			e.WardenDenyReason = v.Reason
 			res := Result{ID: call.ID, Allowed: false, Reason: v.Reason}
 			e.reportVerdictAndResult(call.ID, res, t0)
 			return res

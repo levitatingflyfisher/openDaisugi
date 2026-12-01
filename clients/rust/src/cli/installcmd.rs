@@ -180,7 +180,7 @@ impl Env {
             Err(e) => return self.fail("install", &e),
         };
         // A mise install runs from a versioned path; the hook names mise's
-        // shim, or an Omarchy stub, which survive an upgrade, when one runs
+        // shim, or a mise wrapper stub, which survive an upgrade, when one runs
         // this binary.
         let env = self.env.clone();
         let (me, versioned) = install::hook_path(&me, &self.env, &|tool: &str| install::mise_which(&env, tool));

@@ -31,7 +31,7 @@ func leadSpawnServer(t *testing.T) *Server {
 func TestALeadSpawnRecordsItsFolder(t *testing.T) {
 	s := leadSpawnServer(t)
 	proj := t.TempDir()
-	if _, err := s.spawnLead(proj, "trefoil", "build the reader", ""); err != nil {
+	if _, err := s.spawnLead(proj, "trefoil", "build the reader", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := pando.BranchFolder(s.branchStoreDir(), "trefoil"); got != proj {
@@ -56,7 +56,7 @@ func TestALeadSpawnRefusesAFolderThatNests(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{proj, filepath.Join(proj, "sub")} {
-		_, err := s.spawnLead(dir, "trefoil", "build the reader", "")
+		_, err := s.spawnLead(dir, "trefoil", "build the reader", "", "")
 		if err == nil {
 			t.Fatalf("a lead in %s started inside the folder of branch other", dir)
 		}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -41,6 +42,70 @@ type Steward struct {
 	// lead has no cap: long work is a lead. A pointer, since the TOML
 	// encoder counts an int field as set and would write an empty table.
 	WorkerMaxRunS *int `toml:"worker_max_run_s,omitempty"`
+	// Harness names the harness table for the floor's steward when
+	// floor.steward does not pass one. Empty falls back to top-level
+	// default, then the first configured harness in [harness.*].
+	Harness string `toml:"harness,omitempty"`
+	// LeadHarness names the harness table for long-running leads spawned by
+	// the steward when spawn does not pass harness. Empty falls back to
+	// [steward] harness, then top-level default, then the first configured
+	// harness in [harness.*].
+	LeadHarness string `toml:"lead_harness,omitempty"`
+}
+
+// preferredHarnesses is the deterministic fallback order when a config defines
+// [harness.*] tables with commands but neither default nor [steward] harness.
+var preferredHarnesses = []string{"sprig", "claude", "codex", "opencode", "gemini", "agy", "hermes", "pi"}
+
+// FirstConfiguredHarness returns the first harness in c.Harness with a
+// non-empty command, preferring preferredHarnesses in order and then any
+// remaining configured harness names sorted alphabetically.
+func (c Config) FirstConfiguredHarness() (string, bool) {
+	for _, name := range preferredHarnesses {
+		if h, ok := c.Harness[name]; ok && h.Command != "" {
+			return name, true
+		}
+	}
+	var rest []string
+	for name, h := range c.Harness {
+		if h.Command != "" {
+			rest = append(rest, name)
+		}
+	}
+	if len(rest) == 0 {
+		return "", false
+	}
+	sort.Strings(rest)
+	return rest[0], true
+}
+
+// StewardHarness resolves the harness for the floor's steward: explicit
+// override, else [steward] harness, else top-level default, else the first
+// configured harness in [harness.*].
+func (c Config) StewardHarness(override string) (string, bool) {
+	if h := strings.TrimSpace(override); h != "" {
+		return h, true
+	}
+	if h := strings.TrimSpace(c.Steward.Harness); h != "" {
+		return h, true
+	}
+	if h := strings.TrimSpace(c.Default); h != "" {
+		return h, true
+	}
+	return c.FirstConfiguredHarness()
+}
+
+// LeadHarness resolves the harness for a long-running lead: explicit override,
+// else [steward] lead_harness, else [steward] harness, else top-level default,
+// else the first configured harness in [harness.*].
+func (c Config) LeadHarness(override string) (string, bool) {
+	if h := strings.TrimSpace(override); h != "" {
+		return h, true
+	}
+	if h := strings.TrimSpace(c.Steward.LeadHarness); h != "" {
+		return h, true
+	}
+	return c.StewardHarness("")
 }
 
 // DefaultWorkerMaxRunS is [steward] worker_max_run_s when the file sets none.
@@ -102,6 +167,11 @@ type StewardSettings struct {
 	Store string
 	// Dir is the steward's working dir, ~ expanded; empty means the default.
 	Dir string
+	// Harness is [steward] harness when set; empty means top-level default.
+	Harness string
+	// LeadHarness is [steward] lead_harness when set; empty means [steward]
+	// harness, then top-level default.
+	LeadHarness string
 }
 
 // StewardSettings reads the [steward] table. A value that is not allowed is
@@ -132,6 +202,8 @@ func (c Config) StewardSettings() (StewardSettings, error) {
 		}
 		s.Store = f.Store
 	}
+	s.Harness = strings.TrimSpace(f.Harness)
+	s.LeadHarness = strings.TrimSpace(f.LeadHarness)
 	return s, nil
 }
 

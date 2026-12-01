@@ -123,6 +123,13 @@ func (r *runner) replayOne(cap *pyjson.Object, env *envelope) *decision {
 	rec.PathRaw = cap.Value("path")
 	rec.URLRaw = cap.Value("url")
 	rec.Command, rec.Path, rec.URL = pyStrOr(rec.CommandRaw), pyStrOr(rec.PathRaw), pyStrOr(rec.URLRaw)
+	if step == "network" && pyjson.Truthy(cap.Value("is_web_search")) {
+		rec.IsWebSearch = true
+		if ad, ok := cap.Get("allowed_domains"); ok && ad != nil {
+			rec.HasAllowedDomains = true
+			rec.AllowedDomains = ad
+		}
+	}
 	if step == "file_read" || step == "file_write" {
 		if s, ok := rec.PathRaw.(string); ok && s != "" {
 			rec.SearchPaths = []string{s}

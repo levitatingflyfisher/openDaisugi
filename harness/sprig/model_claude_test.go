@@ -1,10 +1,13 @@
 package sprig
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // claudeEnvelope builds a fixture matching what a real `claude -p
@@ -328,5 +331,151 @@ func TestFormatPromptIncludesAWorkedExample(t *testing.T) {
 	p := formatPrompt([]Message{{Role: "user", Text: "count the TODOs"}})
 	if !strings.Contains(p, "Example") {
 		t.Fatal("prompt must carry a worked example of a call and a finish")
+	}
+}
+
+func TestClaudeCodeNonTTYOpenParentStdinReturnsPromptly(t *testing.T) {
+	dir := t.TempDir()
+	stdinCopy := filepath.Join(dir, "stdin.txt")
+	script := "#!/bin/sh\n" +
+		"cat > " + stdinCopy + "\n" +
+		`printf '%s\n' '{"type":"result","result":"headless-ok","usage":{"input_tokens":3,"output_tokens":2}}'` + "\n"
+	bin := filepath.Join(dir, "claude")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+
+	// Keep the write end of parent stdin open for the entire run (non-TTY pipe
+	// with no EOF) to ensure neither sprig nor its child claude stalls.
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pr.Close()
+	defer pw.Close()
+
+	done := make(chan int, 1)
+	var out, errb bytes.Buffer
+	start := time.Now()
+	go func() {
+		cli := &CLI{Version: "test", NewModel: DefaultNewModel}
+		done <- cli.Run([]string{"-wire", "claude-code", "-warden=false", "-tools", "none", "-pando-store", "none", "-json", "ping"}, pr, &out, &errb)
+	}()
+
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("exit=%d out=%q err=%q", code, out.String(), errb.String())
+		}
+		if elapsed := time.Since(start); elapsed > 5*time.Second {
+			t.Fatalf("non-TTY invocation took too long: %s", elapsed)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("sprig -wire claude-code stalled with an open non-TTY parent stdin pipe")
+	}
+
+	var doc map[string]any
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatalf("invalid json %q: %v", out.String(), err)
+	}
+	if doc["answer"] != "headless-ok" {
+		t.Fatalf("answer = %v, want headless-ok", doc["answer"])
+	}
+	gotStdin, err := os.ReadFile(stdinCopy)
+	if err != nil || !strings.Contains(string(gotStdin), "ping") {
+		t.Fatalf("child claude did not receive prompt on finite stdin: err=%v len=%d", err, len(gotStdin))
+	}
+
+	// Large prompt (>128KB, well past Linux's 64KB pipe buffer) must also
+	// complete cleanly without pipe backpressure stalls.
+	m := NewClaudeCodeModel()
+	m.Binary = bin
+	m.Timeout = 5 * time.Second
+	bigPrompt := strings.Repeat("x", 160*1024)
+	if _, err := m.callClaude(bigPrompt); err != nil {
+		t.Fatalf("callClaude on 160KB prompt failed: %v", err)
+	}
+	gotBig, err := os.ReadFile(stdinCopy)
+	if err != nil || len(gotBig) != len(bigPrompt) {
+		t.Fatalf("child received %d bytes, want %d (err=%v)", len(gotBig), len(bigPrompt), err)
+	}
+}
+
+func TestClaudeCodeXMLInvokeRecoveryAndBuiltInGuard(t *testing.T) {
+	// claudeArgs must disable built-in tools even when --mcp-config is passed.
+	mcpArgs := claudeArgs("claude", "claude-haiku-5-5", false, `{"mcpServers":{"s":{"command":"x"}}}`, []string{"s"})
+	if !hasPair(mcpArgs, "--tools", "") {
+		t.Fatalf("claudeArgs with mcpConfig missing --tools '': %v", mcpArgs)
+	}
+
+	// ClaudeCodeModel.Next includes claudeBuiltInGuard when tools are offered.
+	var sentPrompt string
+	tmpFile := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(tmpFile, []byte("TOKEN-7741\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	step := 0
+	m := &ClaudeCodeModel{
+		Model: "claude-haiku-5-5",
+		Tools: []string{"read"},
+		run: func(prompt string) (string, error) {
+			step++
+			if step == 1 {
+				sentPrompt = prompt
+				// Simulate Haiku 5.5 emitting raw <invoke:Read> XML instead of sprig-tool fence.
+				return claudeEnvelope(t, `<invoke:Read><parameter name="file_path">`+tmpFile+`</parameter></invoke:Read>`, false, nil), nil
+			}
+			if !strings.Contains(prompt, "TOKEN-7741") {
+				t.Errorf("second turn did not receive ReadTool result; prompt=%q", prompt)
+			}
+			return claudeEnvelope(t, "The token is TOKEN-7741.", false, nil), nil
+		},
+	}
+	agent := &Agent{Model: m, Exec: NewExecutor(ToolsFor([]string{"read"}), AllowAll{}), MaxTurns: 4}
+	ans, err := agent.Run("read secret.txt")
+	if err != nil {
+		t.Fatalf("agent.Run failed: %v", err)
+	}
+	if ans != "The token is TOKEN-7741." {
+		t.Fatalf("ans = %q", ans)
+	}
+	if !strings.Contains(sentPrompt, claudeBuiltInGuard) {
+		t.Fatalf("prompt missing claudeBuiltInGuard: %q", sentPrompt)
+	}
+
+	// Attribute-style <invoke name="Bash"> and <invoke:Edit> also map parameters cleanly.
+	bashMsg := parseResponseFor(`<invoke name="Bash"><parameter name="command">echo ok</parameter></invoke>`, []string{"bash"}, false, nil)
+	if len(bashMsg.Calls) != 1 || bashMsg.Calls[0].Name != "bash" || bashMsg.Calls[0].Input["cmd"] != "echo ok" {
+		t.Fatalf("bash XML parse failed: %+v", bashMsg)
+	}
+	editMsg := parseResponseFor(`<invoke:Edit><parameter name="file_path">a.go</parameter><parameter name="old_string">old</parameter><parameter name="new_string">new</parameter></invoke:Edit>`, []string{"edit"}, false, nil)
+	if len(editMsg.Calls) != 1 || editMsg.Calls[0].Name != "edit" || editMsg.Calls[0].Input["path"] != "a.go" || editMsg.Calls[0].Input["old"] != "old" || editMsg.Calls[0].Input["new"] != "new" {
+		t.Fatalf("edit XML parse failed: %+v", editMsg)
+	}
+
+	// Respects tool wall, noTools, and ignores XML quoted inside markdown code fences.
+	if blocked := parseResponseFor(`<invoke:Bash><parameter name="command">id</parameter></invoke:Bash>`, []string{"read"}, false, nil); len(blocked.Calls) != 0 {
+		t.Fatalf("disallowed tool XML must not parse as call: %+v", blocked)
+	}
+	if noTool := parseResponseFor(`<invoke:Read><parameter name="file_path">a.go</parameter></invoke:Read>`, nil, true, nil); len(noTool.Calls) != 0 {
+		t.Fatalf("noTools run must not parse XML call: %+v", noTool)
+	}
+	if quoted := parseResponseFor("Example:\n```xml\n<invoke:Read><parameter name=\"file_path\">a.go</parameter></invoke:Read>\n```", []string{"read"}, false, nil); len(quoted.Calls) != 0 {
+		t.Fatalf("XML inside markdown code fence must stay plain text: %+v", quoted)
+	}
+
+	// Unclosed/malformed <invoke:Read> triggers clarifyNudge instead of returning raw XML.
+	nudgeModel := &scriptModel{turns: []Message{
+		{Role: "assistant", Text: `<invoke:Read><parameter name="file_path">unclosed`},
+		{Role: "assistant", Text: "recovered final answer"},
+	}}
+	nudgeAgent := &Agent{Model: nudgeModel, Exec: NewExecutor(DefaultTools(), AllowAll{}), MaxTurns: 4}
+	out, err := nudgeAgent.Run("check file")
+	if err != nil || out != "recovered final answer" {
+		t.Fatalf("malformed XML nudge failed: out=%q err=%v", out, err)
+	}
+	if !containsUserMsg(nudgeAgent.History, clarifyNudge) {
+		t.Fatal("malformed <invoke:Read> did not trigger clarifyNudge")
 	}
 }

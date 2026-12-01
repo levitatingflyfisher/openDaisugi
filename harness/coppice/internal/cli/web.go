@@ -22,40 +22,35 @@ import (
 )
 
 // webUsage is what coppice web prints with no subcommand, or an unknown one.
-const webUsage = `coppice web - the floor in a browser
+const webUsage = `coppice web - unified operator web console
 
+Examples:
+  coppice web
+      Start the server on loopback and open Workbench in the browser.
+  coppice web serve --tls tailscale --qr
+      Serve on Tailscale HTTPS and print a mobile pairing QR code.
+  coppice web token
+      Print the current bearer token and sign-in QR.
+
+Commands:
   coppice web [--no-open] [--listen ADDR]
-      Start the server if it is not running, serve the floor on this
-      machine only, and open it in the browser, signed in.
+      Start coppice-server if needed, serve on loopback, and open the browser.
 
-  coppice web cert init [--name NAME]... [--ip ADDR]... [--ca-dir DIR] [--ca-listen ADDR] [--qr url|pem|off]
-      Make the local CA if there is none, then issue a server certificate.
-      Prints a QR the phone scans to install the CA.
-  coppice web cert show [--ca-dir DIR]
-      Print what the current certificate covers and when it expires.
-  coppice web cert tailscale [NAME.TAILNET.ts.net] [--dir DIR]
-      Ask tailscale for a Let's Encrypt certificate and write it where
-      coppice web serve --tls tailscale looks for it. With no name, this
-      box's MagicDNS name.
   coppice web serve [--listen ADDR] [--tls tailscale|localca|files|off]
+                    [--bind-tailscale-http] [--skin-dir DIR]
                     [--cert FILE --key FILE] [--ca-dir DIR] [--ca-listen ADDR]
                     [--external-url URL] [--warden-root DIR] [--voice-url URL [--voice-token-file FILE]]
                     [--ntfy URL --ntfy-topic NAME --ntfy-token-env VAR]
-                    [--persist|--forget] [--web-push] [--qr]
-      Serve the phone client. Mints a token on the first run and prints it.
-      With --tls tailscale it does the whole job: it gets the certificate
-      for this box's MagicDNS name, renews it when under 30 days are left,
-      and listens on the tailnet address and loopback only. A --listen
-      with no host (:8443) keeps that and sets the port; a --listen with a
-      host (0.0.0.0:8443) listens there instead.
+                    [--persist|--forget] [--qr]
+      Serve the unified web app (Workbench, Approvals, Rooms, Fleet, Canopy).
+
+  coppice web cert init [--name NAME]... [--ip ADDR]... [--ca-dir DIR] [--ca-listen ADDR] [--qr url|pem|off]
+  coppice web cert show [--ca-dir DIR]
+  coppice web cert tailscale [NAME.TAILNET.ts.net] [--dir DIR]
+
   coppice web token [--for NAME] [--rotate] [--url URL] [--qr] [--listen ADDR]
-      Print the current token, its sign-in URL, and a QR to scan. With
-      --for, the token is the one minted for NAME, and every allow and
-      deny made with it carries that name.
   coppice web token list
-      Print the names that hold a token. It never prints a token.
   coppice web token --revoke NAME
-      Retire the token minted for NAME.
 `
 
 // stringList collects a repeatable flag into a slice, one value per flag.
@@ -321,12 +316,22 @@ func (c *CLI) webServeCommand(args []string) int {
 	wardenRoot := fs.String("warden-root", web.WardenRoot(c.DataDir), "the warden's ask directory")
 	voiceURL := fs.String("voice-url", "", "the address of daisugi voice serve, for the phone's record button")
 	voiceTokenFile := fs.String("voice-token-file", "", "the token file that voice server checks; needed when --voice-url is on another machine")
+	skinDir := fs.String("skin-dir", "", "optional directory of external Canopy skin assets served at /skins/custom/")
+	bindTailscaleHTTP := fs.Bool("bind-tailscale-http", false, "serve plain HTTP strictly on a Tailscale 100.64.0.0/10 or fd7a:115c:a1e0::/48 IP")
 	webPush := fs.Bool("web-push", false, "not built. Use ntfy.")
 	persist := fs.Bool("persist", false, "start with the coppice server from now on")
 	forget := fs.Bool("forget", false, "stop starting with the coppice server, then exit")
 	qr := fs.Bool("qr", true, "print the sign-in QR on start")
 	if err := fs.Parse(args); err != nil {
 		return 1
+	}
+	if *bindTailscaleHTTP {
+		*tlsSource = string(web.TLSOff)
+		if host, port, err := net.SplitHostPort(*listen); err == nil && host == "" {
+			if ts, tsErr := web.ReadTailscale(); tsErr == nil && len(ts.IPs) > 0 {
+				*listen = net.JoinHostPort(ts.IPs[0], port)
+			}
+		}
 	}
 	if *webPush {
 		fmt.Fprintln(c.Err,
@@ -363,7 +368,7 @@ func (c *CLI) webServeCommand(args []string) int {
 		CertFile: *certFile, KeyFile: *keyFile, CADir: *caDir, CAListen: *caListen,
 		Ntfy: *ntfy, NtfyTopic: *ntfyTopic, NtfyTokenEnv: *ntfyTokenEnv,
 		ExternalURL: *externalURL, WardenRoot: *wardenRoot, VoiceURL: *voiceURL,
-		VoiceTokenFile: *voiceTokenFile,
+		VoiceTokenFile: *voiceTokenFile, SkinDir: *skinDir, TailscaleHTTP: *bindTailscaleHTTP,
 	}
 	if *forget {
 		// Turning autostart off must not also forget the ntfy settings the
@@ -432,7 +437,7 @@ func (c *CLI) webServeCommand(args []string) int {
 	// remembering or scanning.
 	if _, _, err := (web.TLSOptions{
 		Source: web.TLSSource(*tlsSource), CertFile: *certFile, KeyFile: *keyFile,
-		CADir: *caDir, Listen: *listen,
+		CADir: *caDir, Listen: *listen, TailscaleHTTP: *bindTailscaleHTTP,
 	}).Resolve(); err != nil {
 		fmt.Fprintf(c.Err, "%v\n", err)
 		return 1
@@ -487,6 +492,10 @@ func (c *CLI) webServeCommand(args []string) int {
 		ExtraDataDirs:  []string{filepath.Join(steward.LogDir(c.DataDir), "work")},
 		VoiceURL:       *voiceURL,
 		VoiceTokenFile: *voiceTokenFile,
+		SkinDir:        *skinDir,
+		PairingURL:     cfg.ExternalURL,
+		Tailscale:      auto,
+		TailscaleHTTP:  *bindTailscaleHTTP,
 		Views:          plugins.ViewsOf(c.loadPlugins()),
 		ViewLib:        plugins.SharedLib(),
 		Listening:      listening,

@@ -162,6 +162,6 @@ Order is the order above. Plans 04, 05, and 08 to 11 keep their files under
 ## What is next
 
 1. Plans 12 to 26 are written. Run plan 12 first, then 13.
-2. A `field-board` skill in iss-skills so a board is one command from a report.
+2. A `field-board` helper script so a board is one command from a report.
 3. Execution resumes when usage allows, one implementer and one reviewer at a
    time, plan 12 first.

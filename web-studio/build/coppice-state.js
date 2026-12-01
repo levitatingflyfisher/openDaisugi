@@ -179,7 +179,7 @@ export function createInitialCoppiceState() {
       {
         id: 'pane-budget',
         name: 'budget-auditor',
-        workspace: 'glean-ledger',
+        workspace: 'finance-ledger',
         harness: 'codex',
         model: 'gpt-5.3-codex',
         rawState: 'waiting',

@@ -13,7 +13,7 @@ An allotment is a plot of shared ground. A town owns a field, divides it into pl
 
 The reason it exists is stated once in the ADR and nowhere else: **the number of agents will grow faster than the hardware.** That is the owner's premise. A household runs one card, maybe two, and a laptop, and one day a Mac. The agents that want those cards will be many, and every one of them is "interactive to some degree". So the design cannot be a lock. It is a negotiation with rules: a caller declares what it is (band), how much it expects to need (estimate), whether it may be interrupted (yield policy), and by when it needs an answer (deadline). The ledger validates the declaration against ceilings the owner set, orders the claims by a tuple, and grants. Policy lives in the callers and in the owner's config. The ledger only keeps the book. That is Omega's lesson [Omega], and it is the house's lesson too: separate what is allowed from what is decided (ADR-0020).
 
-Three house values bind it. **Local-first:** the ledger lives on the machine that owns the card, works with no network, and a laptop off the tailnet still arbitrates its own card. **No daemon, one config section, one CLI noun:** Omarchy simplicity. **Coordination, not security:** a stray `ollama run` bypasses it, and the spec says so. The warden and the fail-closed rule are untouched.
+Three house values bind it. **Local-first:** the ledger lives on the machine that owns the card, works with no network, and a laptop off the tailnet still arbitrates its own card. **No daemon, one config section, one CLI noun:** Minimalist Linux simplicity. **Coordination, not security:** a stray `ollama run` bypasses it, and the spec says so. The warden and the fail-closed rule are untouched.
 
 ## Part 2. The review
 

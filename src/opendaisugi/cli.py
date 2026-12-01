@@ -401,6 +401,15 @@ coppice_app = typer.Typer(
 )
 app.add_typer(coppice_app, name="coppice", hidden=True)
 
+willow_app = typer.Typer(
+    name="willow",
+    help="Willow BFT hash-graph CRDT rooms for multi-human and multi-model sync.",
+    no_args_is_help=True,
+)
+app.add_typer(willow_app, name="willow", rich_help_panel="Garden")
+room_app = willow_app
+app.add_typer(room_app, name="room", hidden=True)
+
 
 _DECOMPOSE_OPT = typer.Option(
     None,
@@ -3512,10 +3521,10 @@ def route_cmd(
         DEFAULT_DATA_DIR, "--data-dir", help="Daisugi data directory (pathway store)."
     ),
     cheap_model: str = typer.Option(
-        "claude-haiku-4-5", "--cheap-model", help="Model recommended for easy tasks."
+        "claude-haiku-5-5", "--cheap-model", help="Model recommended for easy tasks."
     ),
     frontier_model: str = typer.Option(
-        "claude-opus-4-8", "--frontier-model", help="Model recommended for hard tasks."
+        "claude-opus-5", "--frontier-model", help="Model recommended for hard tasks."
     ),
     threshold: float | None = typer.Option(
         None, "--threshold", help="Pathway-match threshold (0-1); default: active backend's."
@@ -3621,7 +3630,7 @@ def router_cmd(
         "(compose — it does trained routing, we add reuse + the journal on top).",
     ),
     cheap_model: str = typer.Option(
-        "claude-haiku-4-5", "--cheap-model", help="Model an easy turn is routed onto."
+        "claude-haiku-5-5", "--cheap-model", help="Model an easy turn is routed onto."
     ),
     data_dir: Path = typer.Option(
         DEFAULT_DATA_DIR, "--data-dir", help="Daisugi data directory (holds the turn journal)."
@@ -8402,6 +8411,589 @@ def batch_prove_cmd(
     if irreversible:
         typer.echo(f"IRREVERSIBLE TARGETS (cannot enter a batch): {irreversible}", err=True)
     raise typer.Exit(code=1)
+
+
+def _echo_room_error(exc: Exception, *, json_output: bool = False) -> None:
+    from opendaisugi.room import RoomError
+
+    if isinstance(exc, RoomError):
+        if json_output:
+            typer.echo(json.dumps(exc.to_error_dict(), ensure_ascii=False), err=True)
+            return
+        typer.echo(f"error: {exc}", err=True)
+        if exc.hint:
+            typer.echo(f"hint: {exc.hint}", err=True)
+        return
+    if json_output:
+        typer.echo(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), err=True)
+        return
+    typer.echo(f"error: {exc}", err=True)
+
+
+@willow_app.command("init")
+def room_init_cmd(
+    name: str = typer.Argument(..., help="Room name (alphanumeric, '.', '_', '-')."),
+    root: Path | None = typer.Option(
+        None, "--root", help="Rooms directory. Default: <data_dir>/rooms."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Machine-readable JSON output."),
+) -> None:
+    """Create a local Willow CRDT room directory (idempotent)."""
+    from opendaisugi.room import (
+        PANDO_MISSING_NOTICE,
+        RoomError,
+        detect_pando_status,
+        init_room,
+        load_room,
+    )
+
+    try:
+        rdir = init_room(name, root=root)
+        room = load_room(rdir)
+    except RoomError as exc:
+        _echo_room_error(exc, json_output=json_output)
+        raise typer.Exit(code=2) from exc
+
+    pando = detect_pando_status()
+    if not pando["pando_detected"]:
+        typer.echo(PANDO_MISSING_NOTICE, err=True)
+
+    info = {
+        "room_id": room.room_id,
+        "path": str(rdir),
+        "digest": room.digest(),
+        "events": len(room.delivered),
+        "summaries": len(room.summaries),
+        "heads": room.heads(),
+        "pando_detected": pando["pando_detected"],
+        "pando_stores": pando["pando_stores"],
+    }
+    if json_output:
+        typer.echo(json.dumps(info, ensure_ascii=False))
+        return
+    typer.echo(f"room: {room.room_id}")
+    typer.echo(f"path: {rdir}")
+    typer.echo(f"digest: {info['digest']}")
+
+
+@willow_app.command("post")
+def room_post_cmd(
+    name: str = typer.Argument(..., help="Room name."),
+    text: str = typer.Argument(
+        ..., help="Message text to append (may end with <summary>...</summary>)."
+    ),
+    author: str = typer.Option(..., "--author", help="Author identifier (human or bot id)."),
+    summary: str | None = typer.Option(
+        None,
+        "--summary",
+        help="One-line summary (1-240 chars). Auto-derived for human posts if omitted; required for bot_reply and system posts (or inline via <summary>...</summary>).",
+    ),
+    kind: str = typer.Option(
+        "human",
+        "--kind",
+        help="Event kind: human | bot_reply | system | lease.",
+    ),
+    reply_to: str | None = typer.Option(
+        None, "--reply-to", help="Parent event_id this message replies to (checked in before(u))."
+    ),
+    model: str | None = typer.Option(
+        None, "--model", help="Optional model identifier for bot replies."
+    ),
+    root: Path | None = typer.Option(
+        None, "--root", help="Rooms directory. Default: <data_dir>/rooms."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Machine-readable JSON output."),
+) -> None:
+    """Append an immutable content-addressed event to a Willow room."""
+    from opendaisugi.room import RoomError, post_event, room_dir
+
+    try:
+        rdir = room_dir(name, root=root)
+        ev = post_event(
+            rdir,
+            author=author,
+            text=text,
+            summary=summary,
+            kind=kind,
+            reply_to=reply_to,
+            model=model,
+        )
+    except RoomError as exc:
+        _echo_room_error(exc, json_output=json_output)
+        raise typer.Exit(code=2) from exc
+
+    if json_output:
+        typer.echo(json.dumps(ev.to_dict(), ensure_ascii=False))
+        return
+    typer.echo(f"{ev.event_id}  {ev.author}  {ev.kind}")
+
+
+@willow_app.command("sync")
+def room_sync_cmd(
+    name: str = typer.Argument(..., help="Room name."),
+    git_remote: str | None = typer.Option(
+        None, "--git", help="Sync via a Git remote URL or bare repo path."
+    ),
+    ssh_target: str | None = typer.Option(
+        None, "--ssh", help="Sync via SSH rsync target ([user@]host:/remote/path)."
+    ),
+    dir_path: Path | None = typer.Option(
+        None, "--dir", help="Sync via a shared local or mounted directory."
+    ),
+    http_url: str | None = typer.Option(
+        None, "--http", help="Sync via a self-hosted `daisugi willow serve` HTTP URL."
+    ),
+    branch: str = typer.Option("main", "--branch", help="Git branch name for --git sync."),
+    auth_token: str | None = typer.Option(
+        None, "--auth-token", "--token", help="Optional Bearer auth secret for --http sync."
+    ),
+    save: bool = typer.Option(
+        True,
+        "--save/--no-save",
+        help="Save the explicit transport as this room's default remote in room.json.",
+    ),
+    root: Path | None = typer.Option(
+        None, "--root", help="Rooms directory. Default: <data_dir>/rooms."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Machine-readable JSON output."),
+) -> None:
+    """Sync a Willow room over Git, SSH, a shared directory, or HTTP."""
+    from opendaisugi.room import (
+        RoomError,
+        read_room_remote,
+        room_dir,
+        save_room_remote,
+        sync_dir,
+        sync_git,
+        sync_http,
+        sync_ssh,
+        sync_with_remote,
+    )
+
+    chosen = sum(x is not None for x in (git_remote, ssh_target, dir_path, http_url))
+    if chosen > 1:
+        typer.echo(
+            "error: pass at most one transport: --git, --ssh, --dir, or --http",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+
+    try:
+        rdir = room_dir(name, root=root)
+        if chosen == 0:
+            saved = read_room_remote(rdir)
+            if saved is None:
+                typer.echo(
+                    "error: no saved remote in room.json; pass one of --git, --ssh, --dir, or --http",
+                    err=True,
+                )
+                raise typer.Exit(code=2)
+            if auth_token is not None and saved.get("transport") == "http":
+                saved = dict(saved, auth_token=auth_token)
+            res = sync_with_remote(rdir, saved)
+        elif git_remote is not None:
+            res = sync_git(rdir, git_remote, branch=branch)
+            if save:
+                save_room_remote(rdir, "git", git_remote, branch=branch)
+        elif ssh_target is not None:
+            res = sync_ssh(rdir, ssh_target)
+            if save:
+                save_room_remote(rdir, "ssh", ssh_target)
+        elif dir_path is not None:
+            res = sync_dir(rdir, dir_path)
+            if save:
+                save_room_remote(rdir, "dir", str(dir_path))
+        else:
+            assert http_url is not None
+            res = sync_http(rdir, http_url, token=auth_token)
+            if save:
+                save_room_remote(rdir, "http", http_url, auth_token=auth_token)
+    except RoomError as exc:
+        _echo_room_error(exc, json_output=json_output)
+        raise typer.Exit(code=1) from exc
+
+    if json_output:
+        typer.echo(json.dumps(res.to_dict(), ensure_ascii=False))
+        return
+    typer.echo(
+        f"room: {res.room_id} ({res.transport}) "
+        f"pulled={res.pulled_events}e/{res.pulled_summaries}s "
+        f"pushed={res.pushed_events}e/{res.pushed_summaries}s "
+        f"rejected={res.rejected_events}e/{res.rejected_summaries}s "
+        f"digest={res.digest[:16]}"
+    )
+
+
+@willow_app.command("view")
+def room_view_cmd(
+    name: str = typer.Argument(..., help="Room name."),
+    fmt: str = typer.Option("md", "--format", help="Output format: md | json."),
+    max_bytes: int = typer.Option(
+        32_768, "--max-bytes", help="Strict UTF-8 byte ceiling for rendered view."
+    ),
+    root: Path | None = typer.Option(
+        None, "--root", help="Rooms directory. Default: <data_dir>/rooms."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Alias for --format json."),
+) -> None:
+    """Render a bounded room view (default <= 32 KiB) for humans or models."""
+    from opendaisugi.room import RoomError, canonical_json, load_room, room_dir
+
+    selected = "json" if json_output else fmt
+    if selected not in ("md", "json"):
+        typer.echo(f"error: --format must be 'md' or 'json', got {selected!r}", err=True)
+        raise typer.Exit(code=2)
+
+    try:
+        room = load_room(room_dir(name, root=root))
+        if selected == "json":
+            typer.echo(canonical_json(room.render_view(max_bytes=max_bytes)), nl=False)
+        else:
+            typer.echo(room.render_markdown(max_bytes=max_bytes), nl=False)
+    except RoomError as exc:
+        _echo_room_error(exc, json_output=selected == "json")
+        raise typer.Exit(code=2) from exc
+
+
+@willow_app.command("show")
+def room_show_cmd(
+    name: str = typer.Argument(..., help="Room name."),
+    event_id: str = typer.Argument(..., help="Full 24-hex event_id or unambiguous hex prefix."),
+    root: Path | None = typer.Option(
+        None, "--root", help="Rooms directory. Default: <data_dir>/rooms."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Print complete event JSON record."),
+) -> None:
+    """Print the complete verbatim text (or full JSON) of any room event/blob."""
+    from opendaisugi.room import RoomError, canonical_json, load_room, room_dir
+
+    try:
+        room = load_room(room_dir(name, root=root))
+        ev = room.get_event(event_id)
+    except RoomError as exc:
+        _echo_room_error(exc, json_output=json_output)
+        raise typer.Exit(code=2) from exc
+
+    if json_output:
+        typer.echo(canonical_json(ev.to_dict()))
+        return
+    text = str(ev.payload.get("text", ""))
+    typer.echo(text, nl=not text.endswith("\n"))
+
+
+@willow_app.command("status")
+def room_status_cmd(
+    name: str = typer.Argument(..., help="Room name."),
+    root: Path | None = typer.Option(
+        None, "--root", help="Rooms directory. Default: <data_dir>/rooms."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Machine-readable JSON output."),
+) -> None:
+    """Show Willow room digest, heads, event counts, and rejections."""
+    from opendaisugi.room import (
+        PANDO_MISSING_NOTICE,
+        RoomError,
+        detect_pando_status,
+        load_room,
+        read_room_remote,
+        room_dir,
+    )
+
+    try:
+        rdir = room_dir(name, root=root)
+        room = load_room(rdir)
+        saved_remote = read_room_remote(rdir)
+    except RoomError as exc:
+        _echo_room_error(exc, json_output=json_output)
+        raise typer.Exit(code=2) from exc
+
+    pando = detect_pando_status()
+    if not pando["pando_detected"]:
+        typer.echo(PANDO_MISSING_NOTICE, err=True)
+
+    info: dict[str, Any] = {
+        "room_id": room.room_id,
+        "path": str(rdir),
+        "digest": room.digest(),
+        "events": len(room.delivered),
+        "summaries": len(room.summaries),
+        "heads": room.heads(),
+        "quarantined": len(room.quarantine),
+        "rejected": len(room.rejected) + len(room.rejected_summaries),
+        "pando_detected": pando["pando_detected"],
+        "pando_stores": pando["pando_stores"],
+    }
+    if saved_remote is not None:
+        safe_remote = {k: v for k, v in saved_remote.items() if k != "auth_token"}
+        if "auth_token" in saved_remote:
+            safe_remote["auth_token_configured"] = True
+        info["remote"] = safe_remote
+
+    if json_output:
+        typer.echo(json.dumps(info, ensure_ascii=False))
+        return
+    typer.echo(f"room: {info['room_id']}")
+    typer.echo(f"path: {info['path']}")
+    typer.echo(f"digest: {info['digest']}")
+    typer.echo(f"events: {info['events']}")
+    typer.echo(f"summaries: {info['summaries']}")
+    typer.echo(f"heads: {', '.join(info['heads']) if info['heads'] else '(none)'}")
+    typer.echo(f"quarantined: {info['quarantined']}")
+    typer.echo(f"rejected: {info['rejected']}")
+    if saved_remote is not None:
+        typer.echo(f"remote: {saved_remote['transport']} {saved_remote['target']}")
+
+
+@willow_app.command("log")
+def room_log_cmd(
+    name: str = typer.Argument(..., help="Room name."),
+    limit: int = typer.Option(20, "--limit", help="Show the newest N causal events (0 for all)."),
+    root: Path | None = typer.Option(
+        None, "--root", help="Rooms directory. Default: <data_dir>/rooms."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Machine-readable JSON output."),
+) -> None:
+    """Print room events in deterministic causal order."""
+    from opendaisugi.room import BLOB_INLINE_THRESHOLD_BYTES, RoomError, load_room, room_dir
+
+    if limit < 0:
+        typer.echo("error: --limit must be >= 0", err=True)
+        raise typer.Exit(code=2)
+    try:
+        room = load_room(room_dir(name, root=root))
+    except RoomError as exc:
+        _echo_room_error(exc, json_output=json_output)
+        raise typer.Exit(code=2) from exc
+
+    events = room.ordered_events()
+    if limit > 0:
+        events = events[-limit:]
+    if json_output:
+        typer.echo(json.dumps([ev.to_dict() for ev in events], ensure_ascii=False))
+        return
+    for ev in events:
+        raw_text = str(ev.payload.get("text", ""))
+        summary = str(ev.payload.get("summary", "")).strip()
+        text_bytes = len(raw_text.encode("utf-8"))
+        if text_bytes > BLOB_INLINE_THRESHOLD_BYTES and summary:
+            display = f"{summary} [blob: {text_bytes} bytes]"
+        else:
+            display = " ".join(raw_text.splitlines()) or summary
+        extra = ""
+        if ev.payload.get("model"):
+            extra += f" model={ev.payload['model']}"
+        if ev.payload.get("reply_to"):
+            extra += f" reply_to={str(ev.payload['reply_to'])[:8]}"
+        typer.echo(f"{ev.event_id[:8]}  {ev.author}  {ev.kind}{extra}  {display}")
+
+
+@willow_app.command("serve")
+def room_serve_cmd(
+    name: str = typer.Argument(..., help="Room name."),
+    bind: str = typer.Option(
+        "127.0.0.1:8097", "--bind", help="Bind address as host:port (default 127.0.0.1:8097)."
+    ),
+    auth_token: str | None = typer.Option(
+        None,
+        "--auth-token",
+        "--token",
+        help="Optional Bearer auth secret required on /manifest, /sync, /status, /view, and /events.",
+    ),
+    root: Path | None = typer.Option(
+        None, "--root", help="Rooms directory. Default: <data_dir>/rooms."
+    ),
+) -> None:
+    """Run a zero-dependency in-memory persistent HTTP JSON relay for one Willow room."""
+    import signal
+
+    from opendaisugi.room import RoomError, make_room_server, room_dir
+
+    try:
+        rdir = room_dir(name, root=root)
+        server = make_room_server(rdir, bind=bind, token=auth_token)
+    except (RoomError, OSError) as exc:
+        _echo_room_error(exc)
+        raise typer.Exit(code=2) from exc
+
+    host, port = server.server_address[:2]
+    typer.echo(f"serving room {server.room_id} on http://{host}:{port}")
+    sys.stdout.flush()
+
+    def _stop(_signum: int, _frame: Any) -> None:
+        raise KeyboardInterrupt
+
+    prev_term = signal.signal(signal.SIGTERM, _stop)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        signal.signal(signal.SIGTERM, prev_term)
+        server.server_close()
+
+
+@willow_app.command("invite")
+def room_invite_cmd(
+    name: str = typer.Argument(..., help="Room name."),
+    git_remote: str | None = typer.Option(None, "--git", help="Git remote URL or bare repo path."),
+    ssh_target: str | None = typer.Option(
+        None, "--ssh", help="SSH rsync target ([user@]host:/remote/path)."
+    ),
+    dir_path: Path | None = typer.Option(None, "--dir", help="Shared local or mounted directory."),
+    http_url: str | None = typer.Option(
+        None, "--http", help="Self-hosted `daisugi willow serve` HTTP URL."
+    ),
+    branch: str = typer.Option("main", "--branch", help="Git branch name for --git invite."),
+    auth_token: str | None = typer.Option(
+        None, "--auth-token", "--token", help="Optional Bearer auth secret for --http invite."
+    ),
+    root: Path | None = typer.Option(
+        None, "--root", help="Rooms directory. Default: <data_dir>/rooms."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Machine-readable JSON output."),
+) -> None:
+    """Build a copy-pasteable willow:// invite URI and 1-line join command."""
+    from opendaisugi.room import (
+        RoomError,
+        build_invite_uri,
+        read_room_remote,
+        room_dir,
+        validate_room_name,
+    )
+
+    chosen = sum(x is not None for x in (git_remote, ssh_target, dir_path, http_url))
+    if chosen > 1:
+        typer.echo(
+            "error: pass at most one transport: --git, --ssh, --dir, or --http",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+
+    try:
+        rid = validate_room_name(name)
+        if chosen == 0:
+            rdir = room_dir(rid, root=root)
+            saved = read_room_remote(rdir)
+            if saved is None:
+                typer.echo(
+                    "error: no saved remote in room.json; pass one of --git, --ssh, --dir, or --http",
+                    err=True,
+                )
+                raise typer.Exit(code=2)
+            transport = saved["transport"]
+            target = saved["target"]
+            eff_branch = saved.get("branch")
+            eff_token = auth_token if auth_token is not None else saved.get("auth_token")
+        elif git_remote is not None:
+            transport, target, eff_branch, eff_token = "git", git_remote, branch, None
+        elif ssh_target is not None:
+            transport, target, eff_branch, eff_token = "ssh", ssh_target, None, None
+        elif dir_path is not None:
+            transport, target, eff_branch, eff_token = "dir", str(dir_path), None, None
+        else:
+            assert http_url is not None
+            transport, target, eff_branch, eff_token = "http", http_url, None, auth_token
+
+        uri = build_invite_uri(rid, transport, target, branch=eff_branch, auth_token=eff_token)
+    except RoomError as exc:
+        _echo_room_error(exc, json_output=json_output)
+        raise typer.Exit(code=2) from exc
+
+    command = f'daisugi willow join "{uri}"'
+    info: dict[str, Any] = {
+        "room_id": rid,
+        "transport": transport,
+        "target": target,
+        "uri": uri,
+        "command": command,
+    }
+    if transport == "git" and eff_branch:
+        info["branch"] = eff_branch
+    if json_output:
+        typer.echo(json.dumps(info, ensure_ascii=False))
+        return
+    typer.echo(f"uri: {uri}")
+    typer.echo(f"join: {command}")
+
+
+@willow_app.command("join")
+def room_join_cmd(
+    uri: str = typer.Argument(..., help="Invite URI (willow://<git|ssh|http|dir>/<room_id>?...)."),
+    root: Path | None = typer.Option(
+        None, "--root", help="Rooms directory. Default: <data_dir>/rooms."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Machine-readable JSON output."),
+) -> None:
+    """Join a Willow room from an invite URI, save its default remote, and sync."""
+    from opendaisugi.room import (
+        PANDO_MISSING_NOTICE,
+        RoomError,
+        detect_pando_status,
+        join_room,
+    )
+
+    try:
+        rdir, res, room = join_room(uri, root=root)
+    except RoomError as exc:
+        _echo_room_error(exc, json_output=json_output)
+        raise typer.Exit(code=2) from exc
+
+    pando = detect_pando_status()
+    if not pando["pando_detected"]:
+        typer.echo(PANDO_MISSING_NOTICE, err=True)
+
+    latest = room.latest_summary()
+    info = {
+        "room_id": room.room_id,
+        "path": str(rdir),
+        "sync": res.to_dict(),
+        "status": {
+            "digest": room.digest(),
+            "events": len(room.delivered),
+            "summaries": len(room.summaries),
+            "heads": room.heads(),
+            "quarantined": len(room.quarantine),
+            "rejected": len(room.rejected) + len(room.rejected_summaries),
+        },
+        "latest_summary": latest,
+        "pando_detected": pando["pando_detected"],
+        "pando_stores": pando["pando_stores"],
+    }
+    if json_output:
+        typer.echo(json.dumps(info, ensure_ascii=False))
+        return
+    typer.echo(f"joined: {room.room_id} ({res.transport})")
+    typer.echo(f"path: {rdir}")
+    typer.echo(
+        f"synced: pulled={res.pulled_events}e/{res.pulled_summaries}s "
+        f"pushed={res.pushed_events}e/{res.pushed_summaries}s"
+    )
+    typer.echo(f"digest: {info['status']['digest']}")
+    typer.echo(f"events: {info['status']['events']}  summaries: {info['status']['summaries']}")
+    if latest:
+        typer.echo(f"latest: {latest}")
+
+
+@willow_app.command("mcp")
+def room_mcp_cmd(
+    room: str | None = typer.Option(
+        None,
+        "--room",
+        help="Optional default room name so MCP tool calls can omit 'room'.",
+    ),
+    root: Path | None = typer.Option(
+        None, "--root", help="Rooms directory. Default: <data_dir>/rooms."
+    ),
+) -> None:
+    """Run an opt-in stdio JSON-RPC 2.0 MCP server exposing 4 Willow room tools."""
+    from opendaisugi.room import RoomError
+    from opendaisugi.room_mcp import serve_stdio
+
+    try:
+        serve_stdio(default_room=room, root=root)
+    except RoomError as exc:
+        _echo_room_error(exc)
+        raise typer.Exit(code=2) from exc
 
 
 if __name__ == "__main__":  # enable `python -m opendaisugi.cli ...`

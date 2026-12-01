@@ -156,12 +156,12 @@ pub fn tool_list() -> Value {
         ]),
         gojson::map(vec![
             ("name", json!("spawn")),
-            ("description", json!("Start a worker on a project with a brief. It returns at once with a label. The worker's report comes back later as a message that starts with the label in brackets. attempts: 2 to 8 runs that many attempts in worktrees of their own, keeps the best by ranking and opens a review card for the operator; it needs why: failed_verify, failed_tests, low_confidence or operator. The report names the card. A worker may ask a question while it works: it comes back as a message that starts with the label and says it asks, and you answer it with reply. branch names the project's branch of the memory, one label such as trellis (a name with a slash is refused: branches are one level, one per lead): a worker with a branch can search and zoom that branch. long_running: true starts a long-running agent instead, in a pane of its own: its chat is that branch (the project name when branch is left out), you see it in the view and in recall, it runs in a folder of its own, which is its branch's, and it never sees the memory above its branch. A lead may start long-running helpers of its own the same way: they share its branch. Use long_running: true for a task with more than a few steps, or with any build or test loop: such a task is a lead with a branch, not a worker. A worker suits a short task: each of its shell steps is killed past the envelope's step cap (30 s by default).")),
+            ("description", json!("Start a worker on a project with a brief. It returns at once with a label. The worker's report comes back later as a message that starts with the label in brackets. attempts: 2 to 8 runs that many attempts in worktrees of their own, keeps the best by ranking and opens a review card for the operator; it needs why: failed_verify, failed_tests, low_confidence or operator. The report names the card. A worker may ask a question while it works: it comes back as a message that starts with the label and says it asks, and you answer it with reply. branch names the project's branch of the memory, one label such as webapp (a name with a slash is refused: branches are one level, one per lead): a worker with a branch can search and zoom that branch. long_running: true starts a long-running agent instead, in a pane of its own on the configured lead or default harness (or the optional harness argument): its chat is that branch (the project name when branch is left out), you see it in the view and in recall, it runs in a folder of its own, which is its branch's, and it never sees the memory above its branch. A lead may start long-running helpers of its own the same way: they share its branch. Use long_running: true for a task with more than a few steps, or with any build or test loop: such a task is a lead with a branch, not a worker. A worker suits a short task: each of its shell steps is killed past the envelope's step cap (30 s by default).")),
             (
                 "inputSchema",
                 object_schema(
                     Some(&["project", "brief"][..]),
-                    vec![("project", s()), ("brief", s()), ("profile", s()), ("model", s()), ("attempts", int()), ("why", s()), ("branch", s()), ("long_running", boolean())],
+                    vec![("project", s()), ("brief", s()), ("profile", s()), ("model", s()), ("harness", s()), ("attempts", int()), ("why", s()), ("branch", s()), ("long_running", boolean())],
                 ),
             ),
         ]),
@@ -361,14 +361,23 @@ pub fn tools_main(
         return 1;
     }
     let sock = if sock.is_empty() {
-        let dir = match data_dir {
-            Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
-            _ => match std::env::var_os("COPPICE_DATA_DIR").filter(|v| !v.is_empty()) {
-                Some(d) => PathBuf::from(d),
-                None => crate::datahome::default().join("coppice"),
-            },
+        let env_sock = if data_dir.is_none_or(|d| d.as_os_str().is_empty()) {
+            std::env::var_os("COPPICE_STEWARD_SOCK").filter(|v| !v.is_empty())
+        } else {
+            None
         };
-        standing_sock(&dir)
+        if let Some(s) = env_sock {
+            PathBuf::from(s)
+        } else {
+            let dir = match data_dir {
+                Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
+                _ => match std::env::var_os("COPPICE_DATA_DIR").filter(|v| !v.is_empty()) {
+                    Some(d) => PathBuf::from(d),
+                    None => crate::datahome::default().join("coppice"),
+                },
+            };
+            standing_sock(&dir)
+        }
     } else {
         PathBuf::from(sock)
     };

@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +28,54 @@ const SrcAgy = "agy"
 // AgyBrainEnv is the environment variable that overrides the default
 // ~/.gemini/antigravity-cli/brain directory.
 const AgyBrainEnv = "AGY_BRAIN_DIR"
+
+// AgyMarkFile is the file in the agy brain dir where a harness that runs agy
+// for its own work (a benchmark, a batch job) lists the requests it sends,
+// one AgyRequestKey per line, before agy starts. The agy source never logs
+// a conversation whose first request is listed: the line is there before
+// the transcript, so no poll can take its first message. A line that is
+// not a key (a comment) is ignored. The file only grows.
+const AgyMarkFile = ".transcript-skip"
+
+// AgyRequestKey is the key of one agy request in AgyMarkFile: "sha256:" and
+// the hex SHA-256 of the request with every run of white space made one
+// space and the ends trimmed. agy wraps the request and may change its line
+// ends; the key does not see that. The text of the request is never kept.
+func AgyRequestKey(request string) string {
+	sum := sha256.Sum256([]byte(strings.Join(strings.Fields(request), " ")))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// agyMarks reads AgyMarkFile under root. A missing file is an empty set.
+func agyMarks(root string) map[string]bool {
+	b, err := os.ReadFile(filepath.Join(root, AgyMarkFile))
+	if err != nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, l := range strings.Split(string(b), "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "sha256:") {
+			out[l] = true
+		}
+	}
+	return out
+}
+
+// marksLocked is the marked requests, read again only when the file
+// changed. The file grows by one line a request; a poll every few seconds
+// must not read it whole each time.
+func (s *AgySource) marksLocked() map[string]bool {
+	fi, err := os.Stat(filepath.Join(s.Root, AgyMarkFile))
+	if err != nil {
+		s.marks, s.marksSig = nil, [2]int64{}
+		return nil
+	}
+	sig := [2]int64{fi.ModTime().UnixNano(), fi.Size()}
+	if s.marks == nil || sig != s.marksSig {
+		s.marks, s.marksSig = agyMarks(s.Root), sig
+	}
+	return s.marks
+}
 
 // AgyBrainDir returns the agy brain directory: AGY_BRAIN_DIR when set,
 // else <home>/.gemini/antigravity-cli/brain.
@@ -61,6 +111,8 @@ type AgySource struct {
 	compactor   map[string]bool
 	parents     map[string]string
 	parentKnown map[string]bool
+	marks       map[string]bool
+	marksSig    [2]int64
 }
 
 // Name implements Source.
@@ -196,6 +248,7 @@ func (s *AgySource) Poll(ctx context.Context, c *Chat, since time.Time) (int, er
 	if skip == nil && c != nil {
 		skip = LoadSkip(SkipListPath(c.cfg.Dir))
 	}
+	marks := s.marksLocked()
 
 	total := 0
 	var firstErr error
@@ -228,7 +281,7 @@ func (s *AgySource) Poll(ctx context.Context, c *Chat, since time.Time) (int, er
 			startOff = prevOff
 		}
 
-		res, perr := s.pollConv(ctx, c, conv, since, cur, hasCursor, startOff, parent)
+		res, perr := s.pollConv(ctx, c, conv, since, cur, hasCursor, startOff, parent, marks)
 		total += res.added
 		if res.parent != "" && parent == "" {
 			s.parents[conv.id] = res.parent
@@ -266,6 +319,7 @@ func (s *AgySource) ScanDry(ctx context.Context, since time.Time, skip SkipSet, 
 	if err != nil {
 		return 0, 0, err
 	}
+	marks := agyMarks(s.Root)
 	for _, conv := range convs {
 		if ctx.Err() != nil {
 			return chats, msgs, ctx.Err()
@@ -277,7 +331,7 @@ func (s *AgySource) ScanDry(ctx context.Context, since time.Time, skip SkipSet, 
 			continue
 		}
 		parent := detectAgyParent(conv.dir, conv.id)
-		res, perr := s.pollConv(ctx, nil, conv, since, 0, false, 0, parent)
+		res, perr := s.pollConv(ctx, nil, conv, since, 0, false, 0, parent, marks)
 		if perr != nil {
 			continue
 		}
@@ -314,7 +368,7 @@ type convPollResult struct {
 	dryMsgs     []Live
 }
 
-func (s *AgySource) pollConv(ctx context.Context, c *Chat, conv agyConv, since time.Time, cursor int64, hasCursor bool, startOff int64, parent string) (convPollResult, error) {
+func (s *AgySource) pollConv(ctx context.Context, c *Chat, conv agyConv, since time.Time, cursor int64, hasCursor bool, startOff int64, parent string, marks map[string]bool) (convPollResult, error) {
 	var res convPollResult
 	res.goodOffset = startOff
 	res.parent = parent
@@ -385,6 +439,12 @@ func (s *AgySource) pollConv(ctx context.Context, c *Chat, conv agyConv, since t
 				if entry.Type == "USER_INPUT" && !seenFirstUser {
 					seenFirstUser = true
 					if strings.Contains(entry.Content, CompactorMarker) {
+						res.isCompactor = true
+					}
+					// A request a harness listed is its own work, not a
+					// chat: the conversation is skipped whole, as the
+					// compactor's own calls are.
+					if len(marks) > 0 && marks[AgyRequestKey(cleanAgyUserContent(entry.Content))] {
 						res.isCompactor = true
 					}
 				}

@@ -54,7 +54,7 @@ Options:
   --store NAME     The store: work (the default) or home, or any a-z0-9- name.
   --data-dir DIR   The data home that holds pando/<store>.
   --json           Print JSON where the command has a list or a record.
-  --branch NAME    Read inside a branch of the store (trellis). Branches are
+  --branch NAME    Read inside a branch of the store (payments). Branches are
                    one level deep.
   -q, --quiet      With tend: do not print a line for each node built.
   --help           Show this message and exit.
@@ -143,10 +143,22 @@ Commands:
   close    Close a branch: NAME. Its messages stay and recall finds them; the
            view above no longer names it.
   flatten  Turn a store of the old shape into flat branches, once [--dry-run]:
-           a branch inside a branch (trellis/ui) becomes trellis.ui, moved
+           a branch inside a branch (payments/ui) becomes payments.ui, moved
            whole; children/ and branch.sessions go to <store>/attic-DATE/; a
            branch's folder comes from its one dir route. It prints the message
            counts before and after.
+  move     Move whole chats out of a store into another, never deleting:
+           --chat PATTERN (a chat id; * matches any run: agy:*)
+           [--first-user-starts WORDS]... (only chats whose first user
+           message starts with WORDS, after its speaker tag) --to STORE
+           [--from STORE] [--dry-run]. The dry run prints counts only: chats,
+           messages, by day and by role. The move copies the chats to STORE
+           (made if new; never work), writes the source's log without them
+           (later messages get new ids), keeps each built node over kept
+           messages that still lines up and leaves the rest pending, puts the
+           old main/, tree/ and view.json in <store>/attic-DATE-move/, and
+           adds the chats to the skip list. It refuses while the follow
+           service or a tend runs on the store.
   usage    Count what the hooks did: views given (and their mean bytes), saves
            (and the messages saved), and misses (and how many were a held store)
            [--since YYYY-MM-DD] [--json]. It reads <store>/hook-usage.jsonl only.
@@ -183,6 +195,8 @@ type cliFlags struct {
 	hasWorkers                                           bool
 	interval                                             int
 	maps                                                 []string
+	to, chat                                             string
+	firstUser                                            []string
 	summ                                                 Summarizer
 	words                                                []string
 }
@@ -295,6 +309,15 @@ func Run(argv []string, env CLIEnv) int {
 			ok = need(&f.child)
 		case "--folder":
 			ok = need(&f.folder)
+		case "--to":
+			ok = need(&f.to)
+		case "--chat":
+			ok = need(&f.chat)
+		case "--first-user-starts":
+			var w string
+			if ok = need(&w); ok {
+				f.firstUser = append(f.firstUser, w)
+			}
 		case "--branch":
 			ok = need(&f.branch)
 		case "--session":
@@ -421,7 +444,7 @@ func Run(argv []string, env CLIEnv) int {
 	}
 	verb, args := f.words[0], f.words[1:]
 	arity := map[string][2]int{"stores": {0, 0}, "status": {0, 0}, "log": {0, 0}, "zoom": {2, 2}, "date": {1, 1},
-		"view": {0, 0}, "recall": {1, 1}, "append": {1, -1}, "tend": {0, 0}, "import": {0, 0}, "migrate": {0, 0}, "serve": {0, 0}, "hook": {0, 0}, "follow": {0, 0}, "profile": {0, 1}, "context": {0, 0}, "branches": {0, 0}, "branch": {1, 1}, "close": {1, 1}, "flatten": {0, 0}, "usage": {0, 0}, "pending": {0, 0}}
+		"view": {0, 0}, "recall": {1, 1}, "append": {1, -1}, "tend": {0, 0}, "import": {0, 0}, "migrate": {0, 0}, "serve": {0, 0}, "hook": {0, 0}, "follow": {0, 0}, "profile": {0, 1}, "context": {0, 0}, "branches": {0, 0}, "branch": {1, 1}, "close": {1, 1}, "flatten": {0, 0}, "usage": {0, 0}, "pending": {0, 0}, "move": {0, 0}}
 	ar, known := arity[verb]
 	if !known {
 		return usageErr(env, "No such command '%s'.", verb)
@@ -497,6 +520,12 @@ func Run(argv []string, env CLIEnv) int {
 	if f.folder != "" && verb != "branch" {
 		return usageErr(env, "--folder goes with branch")
 	}
+	if f.to != "" && verb != "move" {
+		return usageErr(env, "--to goes with move")
+	}
+	if (f.chat != "" || len(f.firstUser) > 0) && verb != "move" {
+		return usageErr(env, "--chat and --first-user-starts go with move")
+	}
 	if f.branch != "" && verb != "import" {
 		if _, err := ParseBranch(f.branch); err != nil {
 			return usageErr(env, "%v", err)
@@ -549,7 +578,7 @@ func Run(argv []string, env CLIEnv) int {
 		// A process in a branch reads its branch and below, and writes
 		// nothing by hand: its hooks and the follow service log it.
 		switch verb {
-		case "stores", "migrate", "append", "tend", "import", "follow", "profile", "close", "branch", "flatten", "pending":
+		case "stores", "migrate", "append", "tend", "import", "follow", "profile", "close", "branch", "flatten", "pending", "move":
 			fmt.Fprintln(env.Err, markedRefusal(branchMark, verb))
 			return 1
 		}
@@ -563,6 +592,9 @@ func Run(argv []string, env CLIEnv) int {
 	}
 	if verb == "flatten" {
 		return cliFlatten(env, dir, f)
+	}
+	if verb == "move" {
+		return cliMove(env, data, f)
 	}
 	if verb != "migrate" && verb != "append" && verb != "import" && verb != "follow" && verb != "close" && verb != "branch" {
 		if st, err := os.Stat(dir); err != nil || !st.IsDir() {

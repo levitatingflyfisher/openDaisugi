@@ -24,18 +24,18 @@ func TestAnUnfencedCallerBindsFromItsOwnProcess(t *testing.T) {
 	real, _ := filepath.EvalSymlinks(ws)
 	lookup := func(k string) (string, bool) {
 		if k == LeadEnv {
-			return "tenjin", true
+			return "planner", true
 		}
 		return "", false
 	}
 	now := time.Date(2026, 11, 15, 9, 0, 0, 0, time.Local)
 	ctx := CallerContext(nil, lookup, ws, home, now)
-	if ctx["workspace"] != real || ctx["lead"] != "tenjin" || ctx["home"] != home || ctx["date"] != "2026-11-15" {
+	if ctx["workspace"] != real || ctx["lead"] != "planner" || ctx["home"] != home || ctx["date"] != "2026-11-15" {
 		t.Fatalf("%v", ctx)
 	}
 	none := func(string) (string, bool) { return "", false }
-	ctx = CallerContext(nil, none, home+"/code/Trellis/lib", home, now)
-	if ctx["venture"] != "Trellis" || ctx["lead_memory_dir"] != home+"/.claude/projects/-home-u-code-Trellis-lib" {
+	ctx = CallerContext(nil, none, home+"/code/Payments/lib", home, now)
+	if ctx["venture"] != "Payments" || ctx["lead_memory_dir"] != home+"/.claude/projects/-home-u-code-Payments-lib" {
 		t.Fatalf("%v", ctx)
 	}
 	if _, has := ctx["lead"]; has {
@@ -45,15 +45,15 @@ func TestAnUnfencedCallerBindsFromItsOwnProcess(t *testing.T) {
 
 func TestAFencedCallerBindsFromItsPaneRecordAndPlan(t *testing.T) {
 	ws := home + "/code/alpha"
-	pane := &Pane{Workspace: ws, PlanWorkspace: ws, Environ: []string{"HOME=/home/u", LeadEnv + "=tenjin"}}
+	pane := &Pane{Workspace: ws, PlanWorkspace: ws, Environ: []string{"HOME=/home/u", LeadEnv + "=planner"}}
 	// The process's own cwd and label are not the pane's.
-	lookup := func(string) (string, bool) { return "kitayama", true }
+	lookup := func(string) (string, bool) { return "corelead", true }
 	ctx := CallerContext(pane, lookup, "/srv/other", home, time.Now())
-	if ctx["workspace"] != ws || ctx["lead"] != "tenjin" || ctx["venture"] != "alpha" ||
+	if ctx["workspace"] != ws || ctx["lead"] != "planner" || ctx["venture"] != "alpha" ||
 		ctx["lead_memory_dir"] != home+"/.claude/projects/-home-u-code-alpha" {
 		t.Fatalf("%v", ctx)
 	}
-	odd := &Pane{Workspace: ws, PlanWorkspace: home + "/code/beta", Environ: []string{LeadEnv + "=tenjin"}}
+	odd := &Pane{Workspace: ws, PlanWorkspace: home + "/code/beta", Environ: []string{LeadEnv + "=planner"}}
 	if _, has := CallerContext(odd, lookup, "", home, time.Now())["workspace"]; has {
 		t.Fatal("a plan file naming another workspace bound one")
 	}

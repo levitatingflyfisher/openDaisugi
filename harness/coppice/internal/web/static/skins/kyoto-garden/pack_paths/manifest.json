@@ -1,0 +1,760 @@
+{
+  "schemaVersion": "7.0.0",
+  "packId": "kyoto-pack-a-paths-bridges-water",
+  "skin": "kyoto-garden",
+  "projection": {
+    "type": "dimetric-isometric",
+    "diamondWidth": 256,
+    "diamondHeight": 128,
+    "propMaxWidth": 256
+  },
+  "count": 14,
+  "totalWebpBytes": 147046,
+  "totalWebpKB": 143.6,
+  "terrain": [
+    {
+      "id": "path_stepping_nw_se",
+      "category": "terrain",
+      "label": "Mossy River-Stone Stepping Path (NW-SE)",
+      "webpFile": "path_stepping_nw_se.webp",
+      "pngFile": "png/path_stepping_nw_se.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 8986,
+      "webpKB": 8.78,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    {
+      "id": "path_stepping_ne_sw",
+      "category": "terrain",
+      "label": "Mossy River-Stone Stepping Path (NE-SW)",
+      "webpFile": "path_stepping_ne_sw.webp",
+      "pngFile": "png/path_stepping_ne_sw.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 8966,
+      "webpKB": 8.76,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    {
+      "id": "path_stepping_corner_n",
+      "category": "terrain",
+      "label": "Curved Stepping Stone Path (NW-NE Corner)",
+      "webpFile": "path_stepping_corner_n.webp",
+      "pngFile": "png/path_stepping_corner_n.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 9192,
+      "webpKB": 8.98,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    {
+      "id": "path_stepping_corner_e",
+      "category": "terrain",
+      "label": "Curved Stepping Stone Path (NE-SE Corner)",
+      "webpFile": "path_stepping_corner_e.webp",
+      "pngFile": "png/path_stepping_corner_e.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 9162,
+      "webpKB": 8.95,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    {
+      "id": "path_stepping_junction",
+      "category": "terrain",
+      "label": "Flat Slate Stepping-Stone Crossroads",
+      "webpFile": "path_stepping_junction.webp",
+      "pngFile": "png/path_stepping_junction.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 8922,
+      "webpKB": 8.71,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    {
+      "id": "path_cobble_mossy",
+      "category": "terrain",
+      "label": "Aged Kyoto Slate Flagstone Promenade",
+      "webpFile": "path_cobble_mossy.webp",
+      "pngFile": "png/path_cobble_mossy.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 8414,
+      "webpKB": 8.22,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    {
+      "id": "sand_raked_nw_se",
+      "category": "terrain",
+      "label": "Karesansui Raked Zen Gravel (NW-SE Waves)",
+      "webpFile": "sand_raked_nw_se.webp",
+      "pngFile": "png/sand_raked_nw_se.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 5942,
+      "webpKB": 5.8,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    {
+      "id": "sand_raked_ripple",
+      "category": "terrain",
+      "label": "Karesansui Concentric Ripple & Mossy Stone",
+      "webpFile": "sand_raked_ripple.webp",
+      "pngFile": "png/sand_raked_ripple.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 6374,
+      "webpKB": 6.22,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    {
+      "id": "pond_koi_lily",
+      "category": "terrain",
+      "label": "Turquoise Koi Pond with Lily Pads & Lotus Bud",
+      "webpFile": "pond_koi_lily.webp",
+      "pngFile": "png/pond_koi_lily.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 6690,
+      "webpKB": 6.53,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    {
+      "id": "stream_edge_moss",
+      "category": "terrain",
+      "label": "Mossy River-Boulder Stream Bank",
+      "webpFile": "stream_edge_moss.webp",
+      "pngFile": "png/stream_edge_moss.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 8334,
+      "webpKB": 8.14,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    }
+  ],
+  "props": [
+    {
+      "id": "bridge_arch_nw_se",
+      "category": "prop",
+      "label": "Arched Hinoki Cedar Footbridge (NW-SE)",
+      "webpFile": "bridge_arch_nw_se.webp",
+      "pngFile": "png/bridge_arch_nw_se.png",
+      "width": 256,
+      "height": 212,
+      "webpBytes": 19090,
+      "webpKB": 18.64,
+      "webpQuality": 90,
+      "opaqueRatio": 0.4453,
+      "sourceCropBox": [
+        25,
+        115,
+        999,
+        918
+      ],
+      "bbox": [
+        2,
+        2,
+        253,
+        209
+      ],
+      "anchorX": 127.5,
+      "anchorY": 151.0,
+      "anchorRatioX": 0.498,
+      "anchorRatioY": 0.7123,
+      "bottomTipY": 209,
+      "qa": {
+        "bgPixelsRemoved": 714294,
+        "innerHolesRemoved": 21200,
+        "edgeMagentaP95": 0.0
+      }
+    },
+    {
+      "id": "bridge_arch_ne_sw",
+      "category": "prop",
+      "label": "Arched Hinoki Cedar Footbridge (NE-SW)",
+      "webpFile": "bridge_arch_ne_sw.webp",
+      "pngFile": "png/bridge_arch_ne_sw.png",
+      "width": 256,
+      "height": 209,
+      "webpBytes": 18936,
+      "webpKB": 18.49,
+      "webpQuality": 90,
+      "opaqueRatio": 0.4453,
+      "sourceCropBox": [
+        35,
+        111,
+        990,
+        886
+      ],
+      "bbox": [
+        2,
+        2,
+        253,
+        206
+      ],
+      "anchorX": 127.5,
+      "anchorY": 148.9,
+      "anchorRatioX": 0.498,
+      "anchorRatioY": 0.7124,
+      "bottomTipY": 206,
+      "qa": {
+        "bgPixelsRemoved": 731829,
+        "innerHolesRemoved": 19836,
+        "edgeMagentaP95": 3.0
+      }
+    },
+    {
+      "id": "zen_boulder_cluster",
+      "category": "prop",
+      "label": "Kyoto Sanzon-Seki Mossy Zen Boulder Triad",
+      "webpFile": "zen_boulder_cluster.webp",
+      "pngFile": "png/zen_boulder_cluster.png",
+      "width": 232,
+      "height": 177,
+      "webpBytes": 17002,
+      "webpKB": 16.6,
+      "webpQuality": 90,
+      "opaqueRatio": 0.6353,
+      "sourceCropBox": [
+        55,
+        149,
+        970,
+        844
+      ],
+      "bbox": [
+        2,
+        2,
+        229,
+        174
+      ],
+      "anchorX": 115.5,
+      "anchorY": 119.0,
+      "anchorRatioX": 0.4978,
+      "anchorRatioY": 0.6723,
+      "bottomTipY": 174,
+      "qa": {
+        "bgPixelsRemoved": 642074,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": 2.0
+      }
+    },
+    {
+      "id": "water_stepping_stones",
+      "category": "prop",
+      "label": "Basalt Water Stepping Stones with Ripples",
+      "webpFile": "water_stepping_stones.webp",
+      "pngFile": "png/water_stepping_stones.png",
+      "width": 256,
+      "height": 135,
+      "webpBytes": 11036,
+      "webpKB": 10.78,
+      "webpQuality": 90,
+      "opaqueRatio": 0.3317,
+      "sourceCropBox": [
+        9,
+        18,
+        242,
+        139
+      ],
+      "bbox": [
+        2,
+        2,
+        253,
+        132
+      ],
+      "anchorX": 127.5,
+      "anchorY": 69.6,
+      "anchorRatioX": 0.498,
+      "anchorRatioY": 0.5156,
+      "bottomTipY": 132,
+      "qa": {
+        "bgPixelsRemoved": 889011,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": 3.0
+      }
+    }
+  ],
+  "byId": {
+    "path_stepping_nw_se": {
+      "id": "path_stepping_nw_se",
+      "category": "terrain",
+      "label": "Mossy River-Stone Stepping Path (NW-SE)",
+      "webpFile": "path_stepping_nw_se.webp",
+      "pngFile": "png/path_stepping_nw_se.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 8986,
+      "webpKB": 8.78,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    "path_stepping_ne_sw": {
+      "id": "path_stepping_ne_sw",
+      "category": "terrain",
+      "label": "Mossy River-Stone Stepping Path (NE-SW)",
+      "webpFile": "path_stepping_ne_sw.webp",
+      "pngFile": "png/path_stepping_ne_sw.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 8966,
+      "webpKB": 8.76,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    "path_stepping_corner_n": {
+      "id": "path_stepping_corner_n",
+      "category": "terrain",
+      "label": "Curved Stepping Stone Path (NW-NE Corner)",
+      "webpFile": "path_stepping_corner_n.webp",
+      "pngFile": "png/path_stepping_corner_n.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 9192,
+      "webpKB": 8.98,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    "path_stepping_corner_e": {
+      "id": "path_stepping_corner_e",
+      "category": "terrain",
+      "label": "Curved Stepping Stone Path (NE-SE Corner)",
+      "webpFile": "path_stepping_corner_e.webp",
+      "pngFile": "png/path_stepping_corner_e.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 9162,
+      "webpKB": 8.95,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    "path_stepping_junction": {
+      "id": "path_stepping_junction",
+      "category": "terrain",
+      "label": "Flat Slate Stepping-Stone Crossroads",
+      "webpFile": "path_stepping_junction.webp",
+      "pngFile": "png/path_stepping_junction.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 8922,
+      "webpKB": 8.71,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    "path_cobble_mossy": {
+      "id": "path_cobble_mossy",
+      "category": "terrain",
+      "label": "Aged Kyoto Slate Flagstone Promenade",
+      "webpFile": "path_cobble_mossy.webp",
+      "pngFile": "png/path_cobble_mossy.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 8414,
+      "webpKB": 8.22,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    "sand_raked_nw_se": {
+      "id": "sand_raked_nw_se",
+      "category": "terrain",
+      "label": "Karesansui Raked Zen Gravel (NW-SE Waves)",
+      "webpFile": "sand_raked_nw_se.webp",
+      "pngFile": "png/sand_raked_nw_se.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 5942,
+      "webpKB": 5.8,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    "sand_raked_ripple": {
+      "id": "sand_raked_ripple",
+      "category": "terrain",
+      "label": "Karesansui Concentric Ripple & Mossy Stone",
+      "webpFile": "sand_raked_ripple.webp",
+      "pngFile": "png/sand_raked_ripple.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 6374,
+      "webpKB": 6.22,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    "pond_koi_lily": {
+      "id": "pond_koi_lily",
+      "category": "terrain",
+      "label": "Turquoise Koi Pond with Lily Pads & Lotus Bud",
+      "webpFile": "pond_koi_lily.webp",
+      "pngFile": "png/pond_koi_lily.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 6690,
+      "webpKB": 6.53,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    "stream_edge_moss": {
+      "id": "stream_edge_moss",
+      "category": "terrain",
+      "label": "Mossy River-Boulder Stream Bank",
+      "webpFile": "stream_edge_moss.webp",
+      "pngFile": "png/stream_edge_moss.png",
+      "width": 256,
+      "height": 128,
+      "webpBytes": 8334,
+      "webpKB": 8.14,
+      "webpQuality": 90,
+      "opaqueRatio": 0.5232,
+      "anchorX": 128.0,
+      "anchorY": 64.0,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.5,
+      "bbox": [
+        0,
+        0,
+        255,
+        127
+      ]
+    },
+    "bridge_arch_nw_se": {
+      "id": "bridge_arch_nw_se",
+      "category": "prop",
+      "label": "Arched Hinoki Cedar Footbridge (NW-SE)",
+      "webpFile": "bridge_arch_nw_se.webp",
+      "pngFile": "png/bridge_arch_nw_se.png",
+      "width": 256,
+      "height": 212,
+      "webpBytes": 19090,
+      "webpKB": 18.64,
+      "webpQuality": 90,
+      "opaqueRatio": 0.4453,
+      "sourceCropBox": [
+        25,
+        115,
+        999,
+        918
+      ],
+      "bbox": [
+        2,
+        2,
+        253,
+        209
+      ],
+      "anchorX": 127.5,
+      "anchorY": 151.0,
+      "anchorRatioX": 0.498,
+      "anchorRatioY": 0.7123,
+      "bottomTipY": 209,
+      "qa": {
+        "bgPixelsRemoved": 714294,
+        "innerHolesRemoved": 21200,
+        "edgeMagentaP95": 0.0
+      }
+    },
+    "bridge_arch_ne_sw": {
+      "id": "bridge_arch_ne_sw",
+      "category": "prop",
+      "label": "Arched Hinoki Cedar Footbridge (NE-SW)",
+      "webpFile": "bridge_arch_ne_sw.webp",
+      "pngFile": "png/bridge_arch_ne_sw.png",
+      "width": 256,
+      "height": 209,
+      "webpBytes": 18936,
+      "webpKB": 18.49,
+      "webpQuality": 90,
+      "opaqueRatio": 0.4453,
+      "sourceCropBox": [
+        35,
+        111,
+        990,
+        886
+      ],
+      "bbox": [
+        2,
+        2,
+        253,
+        206
+      ],
+      "anchorX": 127.5,
+      "anchorY": 148.9,
+      "anchorRatioX": 0.498,
+      "anchorRatioY": 0.7124,
+      "bottomTipY": 206,
+      "qa": {
+        "bgPixelsRemoved": 731829,
+        "innerHolesRemoved": 19836,
+        "edgeMagentaP95": 3.0
+      }
+    },
+    "zen_boulder_cluster": {
+      "id": "zen_boulder_cluster",
+      "category": "prop",
+      "label": "Kyoto Sanzon-Seki Mossy Zen Boulder Triad",
+      "webpFile": "zen_boulder_cluster.webp",
+      "pngFile": "png/zen_boulder_cluster.png",
+      "width": 232,
+      "height": 177,
+      "webpBytes": 17002,
+      "webpKB": 16.6,
+      "webpQuality": 90,
+      "opaqueRatio": 0.6353,
+      "sourceCropBox": [
+        55,
+        149,
+        970,
+        844
+      ],
+      "bbox": [
+        2,
+        2,
+        229,
+        174
+      ],
+      "anchorX": 115.5,
+      "anchorY": 119.0,
+      "anchorRatioX": 0.4978,
+      "anchorRatioY": 0.6723,
+      "bottomTipY": 174,
+      "qa": {
+        "bgPixelsRemoved": 642074,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": 2.0
+      }
+    },
+    "water_stepping_stones": {
+      "id": "water_stepping_stones",
+      "category": "prop",
+      "label": "Basalt Water Stepping Stones with Ripples",
+      "webpFile": "water_stepping_stones.webp",
+      "pngFile": "png/water_stepping_stones.png",
+      "width": 256,
+      "height": 135,
+      "webpBytes": 11036,
+      "webpKB": 10.78,
+      "webpQuality": 90,
+      "opaqueRatio": 0.3317,
+      "sourceCropBox": [
+        9,
+        18,
+        242,
+        139
+      ],
+      "bbox": [
+        2,
+        2,
+        253,
+        132
+      ],
+      "anchorX": 127.5,
+      "anchorY": 69.6,
+      "anchorRatioX": 0.498,
+      "anchorRatioY": 0.5156,
+      "bottomTipY": 132,
+      "qa": {
+        "bgPixelsRemoved": 889011,
+        "innerHolesRemoved": 0,
+        "edgeMagentaP95": 3.0
+      }
+    }
+  }
+}

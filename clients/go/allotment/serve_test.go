@@ -43,7 +43,7 @@ func TestAHigherBandPreemptsAServingLease(t *testing.T) {
 		r := newRun(t, bandPolicy())
 		l := r.grant(serving(Scavenger))
 		r.keep(3*time.Hour, []uint64{l.Token})
-		fx := r.claim(Claim{Owner: ownerFor(by, "trellis"), Holder: "trellis", Band: by})
+		fx := r.claim(Claim{Owner: ownerFor(by, "payments"), Holder: "payments", Band: by})
 		y, ok := find[FxYield](fx)
 		if !ok || y.Token != l.Token {
 			t.Fatalf("%v: effects = %#v", by, fx)

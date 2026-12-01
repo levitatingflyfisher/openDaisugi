@@ -229,7 +229,7 @@ def test_task_step_gets_its_model_from_the_router(tmp_path, monkeypatch):
     steps = [{"id": "t", "type": "task", "prompt": "count", "outputs": {"n": "number"}}]
     code, doc = _run(tmp_path, steps)
     assert code == 0, doc
-    assert seen["t"][0] == "claude-haiku-4-5"
+    assert seen["t"][0] == "claude-haiku-5-5"
     assert "Its keys and their types: n (number)" in seen["t"][1]
     assert doc["weave"]["slots"] == {"t": {"n": 2}}
 

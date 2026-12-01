@@ -1,8 +1,10 @@
 package warden
 
 import (
+	"fmt"
 	"strings"
 
+	"daisugi-verify/internal/lazyre"
 	"daisugi-verify/internal/pmodel"
 	"daisugi-verify/internal/pyjson"
 	"daisugi-verify/internal/pystr"
@@ -144,15 +146,18 @@ type record struct {
 	// Command, Path and URL are str(value or "") of the record's fields,
 	// the form the rules and the log lines read. The *Raw fields are the
 	// values themselves, which a step model validates.
-	Command    string
-	Path       string
-	URL        string
-	CommandRaw any
-	PathRaw    any
-	URLRaw     any
-	MCPServer  string
-	MCPTool    string
-	Arguments  *pyjson.Object
+	Command           string
+	Path              string
+	URL               string
+	CommandRaw        any
+	PathRaw           any
+	URLRaw            any
+	IsWebSearch       bool
+	AllowedDomains    any
+	HasAllowedDomains bool
+	MCPServer         string
+	MCPTool           string
+	Arguments         *pyjson.Object
 	// RawArguments is what the host sent as the call's arguments when that
 	// was no object (a list, a string, a number, null); Arguments is then
 	// empty. An argument rule reads it and denies (hook._mcp_call_arguments).
@@ -282,9 +287,41 @@ func (r *runner) payloadToRecord(p *pyjson.Object, fmt string) (*record, bool) {
 				rec.obj.Set("content_len", pyLenOf(firstRaw(inp, "content", "new_string", "newString")))
 			}
 		case "network":
-			rec.URLRaw = firstURL(inp)
-			rec.URL = pyStrOr(rec.URLRaw)
-			rec.obj.Set("url", rec.URLRaw)
+			if exp, ok := explicitURL(inp); ok {
+				rec.URLRaw = exp
+				rec.URL = pyStrOr(rec.URLRaw)
+				rec.obj.Set("url", rec.URLRaw)
+			} else if name == "WebSearch" {
+				query := ""
+				if rawQ, ok := inp.Value("query").(string); ok {
+					query = pyStrip(rawQ)
+				}
+				if query == "" {
+					rec.URLRaw = ""
+					rec.URL = ""
+					rec.obj.Set("url", rec.URLRaw)
+				} else if isExplicitQueryScheme(query) {
+					rec.URLRaw = query
+					rec.URL = query
+					rec.obj.Set("url", rec.URLRaw)
+				} else {
+					urlVal := "https://web-search.invalid/?q=" + pyURLQuote(query)
+					rec.URLRaw = urlVal
+					rec.URL = urlVal
+					rec.IsWebSearch = true
+					rec.obj.Set("url", rec.URLRaw)
+					rec.obj.Set("is_web_search", true)
+					if ad, ok := inp.Get("allowed_domains"); ok && ad != nil {
+						rec.HasAllowedDomains = true
+						rec.AllowedDomains = ad
+						rec.obj.Set("allowed_domains", ad)
+					}
+				}
+			} else {
+				rec.URLRaw = firstRaw(inp, "query")
+				rec.URL = pyStrOr(rec.URLRaw)
+				rec.obj.Set("url", rec.URLRaw)
+			}
 		}
 	} else {
 		if name == applyPatchTool {
@@ -330,16 +367,50 @@ func (r *runner) payloadToRecord(p *pyjson.Object, fmt string) (*record, bool) {
 	return rec, true
 }
 
-// firstURL is `inp.get("url") or first_url or inp.get("query") or ""`,
-// where first_url is the first of a urls list.
-func firstURL(inp *pyjson.Object) any {
+var webSearchSchemeRe = lazyre.New(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+
+var webSearchExplicitPrefixes = []string{
+	"file:", "data:", "javascript:", "ftp:", "gopher:", "mailto:",
+}
+
+// explicitURL returns inp.get("url") or first_url when truthy.
+func explicitURL(inp *pyjson.Object) (any, bool) {
 	if v := inp.Value("url"); pyjson.Truthy(v) {
-		return v
+		return v, true
 	}
 	if urls, ok := inp.Value("urls").([]any); ok && len(urls) > 0 && pyjson.Truthy(urls[0]) {
-		return urls[0]
+		return urls[0], true
 	}
-	return firstRaw(inp, "query")
+	return nil, false
+}
+
+func isExplicitQueryScheme(query string) bool {
+	if webSearchSchemeRe().MatchString(query) {
+		return true
+	}
+	low := pystr.Lower(query)
+	for _, p := range webSearchExplicitPrefixes {
+		if strings.HasPrefix(low, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// pyURLQuote matches Python's urllib.parse.quote(s) with default safe="/".
+func pyURLQuote(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+			c == '_' || c == '.' || c == '-' || c == '~' || c == '/' {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
 }
 
 // stepFieldCheck is _records_to_steps's step model on the record: the str

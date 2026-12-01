@@ -49,8 +49,8 @@ whether you're fixing a mistake or unknowingly reopening a settled trade-off.
 | [0035](0035-allotment-learned-grants.md) | Allotment, memory grants learned from runs | Proposed |
 | [0036](0036-call-record-and-improver.md) | Record every model call at the door; one improver tends them all | Proposed |
 | [0037](0037-allotment-serving-lease.md) | Allotment, a serving lease for a model server | Proposed |
-| [0037](0037-unified-self-compiling-dag.md) | Unified self-compiling DAG engine (gardener + job improve + CPU-ARC) | Accepted |
 | [0038](0038-sprig-carries-pando.md) | sprig carries the Pando memory; a tree of agents is a tree of conversations | Accepted |
+| [0039](0039-unified-self-compiling-dag.md) | Unified self-compiling DAG engine (gardener + job improve + CPU-ARC) | Accepted |
 
 ## Writing a new one
 

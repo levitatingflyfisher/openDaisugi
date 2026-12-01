@@ -39,6 +39,10 @@ type Config struct {
 	// VoiceTokenFile is the token file VoiceURL's server checks. A
 	// VoiceURL on another machine needs one: the web token stays here.
 	VoiceTokenFile string `json:"voice_token_file,omitempty"`
+	// SkinDir optionally mounts an external skin pack at /skins/custom/.
+	SkinDir string `json:"skin_dir,omitempty"`
+	// TailscaleHTTP allows plain HTTP strictly on a Tailscale CGNAT/ULA IP.
+	TailscaleHTTP bool `json:"tailscale_http,omitempty"`
 }
 
 // LoadConfig reads the file at path. A missing file means the phone server
@@ -93,6 +97,15 @@ func Serve(ctx context.Context, c Config, opts Options) error {
 	if c.VoiceURL != "" {
 		opts.VoiceURL = c.VoiceURL
 		opts.VoiceTokenFile = c.VoiceTokenFile
+	}
+	if c.SkinDir != "" && opts.SkinDir == "" {
+		opts.SkinDir = c.SkinDir
+	}
+	if c.ExternalURL != "" && opts.PairingURL == "" {
+		opts.PairingURL = c.ExternalURL
+	}
+	if c.TailscaleHTTP {
+		opts.TailscaleHTTP = true
 	}
 	source := TLSSource(c.TLS)
 	if source == "" {
@@ -159,9 +172,12 @@ func Serve(ctx context.Context, c Config, opts Options) error {
 			}
 		}
 	}
+	if tailscale {
+		opts.Tailscale = true
+	}
 	certFile, keyFile, err := TLSOptions{
 		Source: source, CertFile: c.CertFile, KeyFile: c.KeyFile,
-		CADir: c.CADir, Listen: c.Listen,
+		CADir: c.CADir, Listen: c.Listen, TailscaleHTTP: c.TailscaleHTTP,
 	}.Resolve()
 	if err != nil {
 		return err

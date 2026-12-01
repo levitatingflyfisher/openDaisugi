@@ -127,6 +127,564 @@ fn depth_note(depth: u32) -> String {
     }
 }
 
+const AWK_HEADS: &[&str] = &["awk", "gawk", "mawk", "nawk"];
+const AWK_KW_REGEX: &[&str] = &["return", "print", "printf", "if", "while", "else", "do", "in"];
+const AWK_MAX_SCRIPT_BYTES: usize = 256 * 1024;
+
+fn awk_inet_re() -> &'static regex::Regex {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"(?i)/(?:inet|inet4|inet6|dev/tcp|dev/udp)/").unwrap())
+}
+
+fn skip_awk_ws_and_comments(chars: &[char], mut i: usize) -> usize {
+    let n = chars.len();
+    while i < n {
+        let c = chars[i];
+        if matches!(c, ' ' | '\t' | '\r' | '\n') {
+            i += 1;
+        } else if c == '#' {
+            while i < n && chars[i] != '\n' {
+                i += 1;
+            }
+        } else {
+            break;
+        }
+    }
+    i
+}
+
+/// Return a refusal reason when an awk program uses shell or network primitives.
+///
+/// Detects:
+/// - `system(...)` shell execution
+/// - `| getline` piped command input
+/// - `|` output pipes (distinct from logical `||` and regex alternation `/a|b/`)
+/// - `|&` coprocess pipes
+/// - `/inet/`, `/inet4/`, `/inet6/`, `/dev/tcp/`, `/dev/udp/` network sockets
+/// - `@load` dynamic extension directives
+pub fn audit_awk_program(prog: &str) -> Option<&'static str> {
+    let chars: Vec<char> = prog.chars().collect();
+    let n = chars.len();
+    let mut i = 0;
+    let mut prev = "start";
+    while i < n {
+        let c = chars[i];
+        if matches!(c, ' ' | '\t' | '\r') {
+            i += 1;
+            continue;
+        }
+        if c == '\n' {
+            prev = "op";
+            i += 1;
+            continue;
+        }
+        if c == '#' {
+            while i < n && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == '"' {
+            i += 1;
+            let mut buf = String::new();
+            while i < n && chars[i] != '"' {
+                if chars[i] == '\\' && i + 1 < n {
+                    buf.push(chars[i + 1]);
+                    i += 2;
+                } else {
+                    buf.push(chars[i]);
+                    i += 1;
+                }
+            }
+            if i < n {
+                i += 1;
+            }
+            if awk_inet_re().is_match(&buf) {
+                return Some("/inet/ network socket primitive");
+            }
+            prev = "str";
+            continue;
+        }
+        if c == '/' && matches!(prev, "start" | "op" | "kw_regex") {
+            i += 1;
+            let mut in_class = false;
+            while i < n {
+                let ch = chars[i];
+                if ch == '\\' && i + 1 < n {
+                    i += 2;
+                    continue;
+                }
+                if ch == '[' && !in_class {
+                    in_class = true;
+                    i += 1;
+                    continue;
+                }
+                if ch == ']' && in_class {
+                    in_class = false;
+                    i += 1;
+                    continue;
+                }
+                if ch == '/' && !in_class {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            prev = "str";
+            continue;
+        }
+        if c == '@' {
+            let mut j = i + 1;
+            while j < n && (chars[j].is_alphanumeric() || chars[j] == '_') {
+                j += 1;
+            }
+            let directive: String = chars[i + 1..j].iter().collect();
+            if directive == "load" {
+                return Some("@load extension directive");
+            }
+            prev = "op";
+            i = j;
+            continue;
+        }
+        if c == '|' {
+            if i + 1 < n && chars[i + 1] == '&' {
+                return Some("|& coprocess pipe");
+            }
+            if i + 1 < n && chars[i + 1] == '|' {
+                prev = "op";
+                i += 2;
+                continue;
+            }
+            let nxt = skip_awk_ws_and_comments(&chars, i + 1);
+            let mut end = nxt;
+            while end < n && (chars[end].is_alphanumeric() || chars[end] == '_') {
+                end += 1;
+            }
+            let next_word: String = chars[nxt..end].iter().collect();
+            if next_word == "getline" {
+                return Some("piped getline command execution");
+            }
+            return Some("output pipe command execution");
+        }
+        if c.is_alphabetic() || c == '_' {
+            let mut j = i + 1;
+            while j < n && (chars[j].is_alphanumeric() || chars[j] == '_') {
+                j += 1;
+            }
+            let ident: String = chars[i..j].iter().collect();
+            if ident == "system" {
+                let nxt = skip_awk_ws_and_comments(&chars, j);
+                if nxt < n && chars[nxt] == '(' {
+                    return Some("system() shell execution");
+                }
+            }
+            prev = if AWK_KW_REGEX.contains(&ident.as_str()) { "kw_regex" } else { "word" };
+            i = j;
+            continue;
+        }
+        if c.is_ascii_digit() {
+            let mut j = i + 1;
+            while j < n && (chars[j].is_ascii_digit() || matches!(chars[j], '.' | 'e' | 'E')) {
+                j += 1;
+            }
+            prev = "num";
+            i = j;
+            continue;
+        }
+        if matches!(c, ')' | ']') {
+            prev = "close";
+            i += 1;
+            continue;
+        }
+        if c == '$' {
+            prev = "dollar";
+            i += 1;
+            continue;
+        }
+        prev = "op";
+        i += 1;
+    }
+    None
+}
+
+/// One awk audit finding shared between `verify.rs` and `warden/check.rs`.
+#[derive(Debug, Clone)]
+pub struct AwkFinding {
+    pub message: String,
+    pub primitive: String,
+    pub command: Option<String>,
+    pub script_file: Option<String>,
+}
+
+fn posix_basename(p: &str) -> &str {
+    match p.rfind('/') {
+        Some(i) => &p[i + 1..],
+        None => p,
+    }
+}
+
+fn posix_join2(base: &str, rel: &str) -> String {
+    if rel.starts_with('/') {
+        rel.to_string()
+    } else if base.is_empty() || base.ends_with('/') {
+        format!("{base}{rel}")
+    } else {
+        format!("{base}/{rel}")
+    }
+}
+
+/// Resolve symlinks on disk (including dangling targets) and flag ELOOP.
+fn resolve_symlink_target_fs(path: &str) -> (String, bool) {
+    if path.is_empty() || !path.starts_with('/') {
+        return (path.to_string(), false);
+    }
+    if let Err(e) = std::fs::metadata(path) {
+        if e.raw_os_error() == Some(libc::ELOOP) {
+            return (String::new(), true);
+        }
+    }
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        return (glob_engine::normpath(&canon.to_string_lossy()), false);
+    }
+    // Walk components with a hop budget to resolve dangling symlinks cleanly.
+    let mut cur = String::from("/");
+    let mut queue: std::collections::VecDeque<String> = path
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != ".")
+        .map(str::to_string)
+        .collect();
+    let mut hops = 0usize;
+    while let Some(seg) = queue.pop_front() {
+        if seg == ".." {
+            cur = glob_engine::normpath(&posix_join2(&cur, ".."));
+            continue;
+        }
+        let next = if cur == "/" { format!("/{seg}") } else { format!("{cur}/{seg}") };
+        match std::fs::symlink_metadata(&next) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                hops += 1;
+                if hops > 40 {
+                    return (String::new(), true);
+                }
+                match std::fs::read_link(&next) {
+                    Ok(target) => {
+                        let t = target.to_string_lossy();
+                        let mut parts: Vec<String> = t
+                            .split('/')
+                            .filter(|s| !s.is_empty() && *s != ".")
+                            .map(str::to_string)
+                            .collect();
+                        if t.starts_with('/') {
+                            cur = String::from("/");
+                        }
+                        while let Some(p) = parts.pop() {
+                            queue.push_front(p);
+                        }
+                    }
+                    Err(_) => return (String::new(), true),
+                }
+            }
+            _ => {
+                cur = next;
+            }
+        }
+    }
+    (glob_engine::normpath(&cur), false)
+}
+
+/// Audit `awk`/`gawk`/`mawk`/`nawk` invocations for shell and network escapes.
+pub fn check_awk_command_with<E, M, R, L>(
+    command: &str,
+    step_id: &str,
+    file_read: &[String],
+    base: Option<&str>,
+    matches_any: M,
+    resolve_symlink: R,
+    format_list: L,
+) -> Result<Vec<AwkFinding>, E>
+where
+    M: Fn(&str, &[String]) -> Result<bool, E>,
+    R: Fn(&str) -> Result<(String, bool), E>,
+    L: Fn(&[String]) -> Result<String, E>,
+{
+    let tokens = match crate::interpreter_parse::shlex_split(command) {
+        Ok(t) => t,
+        Err(_) => {
+            let head_guess = command.trim().split_whitespace().next().unwrap_or("");
+            if AWK_HEADS.contains(&posix_basename(head_guess)) {
+                return Ok(vec![AwkFinding {
+                    message: format!("Step '{step_id}' awk command could not be tokenized safely"),
+                    primitive: "unparseable".into(),
+                    command: Some(command.to_string()),
+                    script_file: None,
+                }]);
+            }
+            return Ok(vec![]);
+        }
+    };
+    let start = crate::interpreter_parse::leading_assignments(&tokens);
+    let tokens = &tokens[start..];
+    if tokens.is_empty() {
+        return Ok(vec![]);
+    }
+    let head_base = posix_basename(&tokens[0]);
+    if !AWK_HEADS.contains(&head_base) {
+        return Ok(vec![]);
+    }
+
+    let mut findings: Vec<AwkFinding> = Vec::new();
+    let mut programs: Vec<String> = Vec::new();
+    let mut script_files: Vec<String> = Vec::new();
+    let args = &tokens[1..];
+    let mut i = 0;
+    let n = args.len();
+    let mut end_opts = false;
+    while i < n {
+        let tok = args[i].as_str();
+        i += 1;
+        if !end_opts && tok == "--" {
+            end_opts = true;
+            continue;
+        }
+        if !end_opts && tok.starts_with('-') && tok != "-" {
+            if tok == "-l"
+                || tok == "--load"
+                || tok.starts_with("-l")
+                || tok.starts_with("--load=")
+            {
+                findings.push(AwkFinding {
+                    message: format!(
+                        "Step '{step_id}' {head_base} dynamic extension loading (-l/--load) is not allowed"
+                    ),
+                    primitive: "load_extension".into(),
+                    command: None,
+                    script_file: None,
+                });
+                if (tok == "-l" || tok == "--load") && i < n {
+                    i += 1;
+                }
+                continue;
+            }
+            if tok == "-e" || tok == "--source" {
+                if i < n {
+                    programs.push(args[i].clone());
+                    i += 1;
+                }
+                continue;
+            }
+            if let Some(rest) = tok.strip_prefix("--source=") {
+                programs.push(rest.to_string());
+                continue;
+            }
+            if let Some(rest) = tok.strip_prefix("-e") {
+                if !rest.is_empty() {
+                    programs.push(rest.to_string());
+                    continue;
+                }
+            }
+            if matches!(tok, "-f" | "--file" | "-i" | "--include" | "-E" | "--exec") {
+                if i < n {
+                    script_files.push(args[i].clone());
+                    i += 1;
+                }
+                continue;
+            }
+            if let Some(rest) = tok
+                .strip_prefix("--file=")
+                .or_else(|| tok.strip_prefix("--include="))
+                .or_else(|| tok.strip_prefix("--exec="))
+            {
+                script_files.push(rest.to_string());
+                continue;
+            }
+            if (tok.starts_with("-f") || tok.starts_with("-i") || tok.starts_with("-E"))
+                && tok.len() > 2
+            {
+                script_files.push(tok[2..].to_string());
+                continue;
+            }
+            if matches!(tok, "-F" | "--field-separator" | "-v" | "--assign" | "-W") {
+                if i < n {
+                    i += 1;
+                }
+                continue;
+            }
+            continue;
+        }
+        if programs.is_empty() && script_files.is_empty() {
+            programs.push(tok.to_string());
+            end_opts = true;
+        }
+    }
+
+    for prog in &programs {
+        if let Some(bad) = audit_awk_program(prog) {
+            findings.push(AwkFinding {
+                message: format!("Step '{step_id}' {head_base} uses disallowed {bad}"),
+                primitive: bad.into(),
+                command: Some(command.to_string()),
+                script_file: None,
+            });
+        }
+    }
+
+    for sf in &script_files {
+        if sf == "-" {
+            findings.push(AwkFinding {
+                message: format!(
+                    "Step '{step_id}' {head_base} -f - reads an unverified script from stdin"
+                ),
+                primitive: "stdin_script".into(),
+                command: None,
+                script_file: None,
+            });
+            continue;
+        }
+        if sf.contains('$') || sf.contains('`') || sf.starts_with('~') {
+            findings.push(AwkFinding {
+                message: format!(
+                    "Step '{step_id}' {head_base} script file '{sf}' cannot be statically placed inside file_read scope"
+                ),
+                primitive: "unresolvable_script_file".into(),
+                command: None,
+                script_file: None,
+            });
+            continue;
+        }
+        let resolved = if sf.starts_with('/') {
+            Some(glob_engine::normpath(sf))
+        } else if let Some(b) = base.filter(|b| b.starts_with('/')) {
+            Some(glob_engine::normpath(&posix_join2(b, sf)))
+        } else {
+            None
+        };
+        if !glob_engine::covers_everything(file_read) {
+            let in_scope = match &resolved {
+                Some(r) => matches_any(r, file_read)?,
+                None => false,
+            };
+            if !in_scope {
+                findings.push(AwkFinding {
+                    message: format!(
+                        "Step '{step_id}' {head_base} script file '{sf}' is outside file_read scope {}",
+                        format_list(file_read)?
+                    ),
+                    primitive: "script_outside_scope".into(),
+                    command: None,
+                    script_file: None,
+                });
+                continue;
+            }
+            let r = resolved.as_deref().unwrap_or("");
+            let (real, is_loop) = resolve_symlink(r)?;
+            if is_loop || (!real.is_empty() && !matches_any(&real, file_read)?) {
+                findings.push(AwkFinding {
+                    message: format!(
+                        "Step '{step_id}' {head_base} script file '{sf}' resolves outside file_read scope {}",
+                        format_list(file_read)?
+                    ),
+                    primitive: "script_outside_scope".into(),
+                    command: None,
+                    script_file: None,
+                });
+                continue;
+            }
+        }
+        if let Some(r) = &resolved {
+            if std::path::Path::new(r).is_file() {
+                use std::io::Read;
+                match std::fs::File::open(r) {
+                    Ok(fh) => {
+                        let mut raw_bytes = Vec::new();
+                        match fh.take((AWK_MAX_SCRIPT_BYTES + 1) as u64).read_to_end(&mut raw_bytes)
+                        {
+                            Ok(_) => {
+                                if raw_bytes.len() > AWK_MAX_SCRIPT_BYTES {
+                                    findings.push(AwkFinding {
+                                        message: format!(
+                                            "Step '{step_id}' {head_base} script file '{sf}' exceeds max audited size"
+                                        ),
+                                        primitive: "script_too_large".into(),
+                                        command: None,
+                                        script_file: None,
+                                    });
+                                    continue;
+                                }
+                                let content = String::from_utf8_lossy(&raw_bytes);
+                                if let Some(bad) = audit_awk_program(&content) {
+                                    findings.push(AwkFinding {
+                                        message: format!(
+                                            "Step '{step_id}' {head_base} script file '{sf}' uses disallowed {bad}"
+                                        ),
+                                        primitive: bad.into(),
+                                        command: None,
+                                        script_file: Some(sf.clone()),
+                                    });
+                                }
+                            }
+                            Err(_) => {
+                                findings.push(AwkFinding {
+                                    message: format!(
+                                        "Step '{step_id}' {head_base} script file '{sf}' could not be read"
+                                    ),
+                                    primitive: "unreadable_script_file".into(),
+                                    command: None,
+                                    script_file: None,
+                                });
+                            }
+                        }
+                    }
+                    Err(_) => {
+                        findings.push(AwkFinding {
+                            message: format!(
+                                "Step '{step_id}' {head_base} script file '{sf}' could not be read"
+                            ),
+                            primitive: "unreadable_script_file".into(),
+                            command: None,
+                            script_file: None,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(findings)
+}
+
+fn check_awk_command(
+    command: &str,
+    step_id: &str,
+    perms: &Permission,
+    base: Option<&str>,
+) -> Vec<Violation> {
+    let findings = check_awk_command_with::<std::convert::Infallible, _, _, _>(
+        command,
+        step_id,
+        &perms.file_read,
+        base,
+        |p, globs| Ok(glob_engine::path_matches_any(p, globs)),
+        |p| Ok(resolve_symlink_target_fs(p)),
+        |globs| Ok(repr_list(globs)),
+    )
+    .unwrap();
+    findings
+        .into_iter()
+        .map(|f| {
+            let mut detail = kv(&[("step", sv(step_id)), ("awk_primitive", sv(&f.primitive))]);
+            if let Some(c) = f.command {
+                detail.set("command", c);
+            }
+            if let Some(sf) = f.script_file {
+                detail.set("script_file", sf);
+            }
+            Violation::step("permissions", step_id.to_string())
+                .msg(f.message)
+                .with(detail, None)
+        })
+        .collect()
+}
+
 /// `_check_shell_command`.
 fn check_shell_command(
     command: &str,
@@ -135,6 +693,7 @@ fn check_shell_command(
     policy: &str,
     depth: u32,
     shell_parser: &mut ShellParser,
+    base: Option<&str>,
 ) -> Vec<Violation> {
     if depth > MAX_INTERPRETER_DEPTH {
         return vec![Violation::step("permissions", step_id.to_string())
@@ -145,6 +704,22 @@ fn check_shell_command(
     if stripped.is_empty() {
         return vec![];
     }
+    let bad_envs = shell_parser.find_dangerous_env_assignments(stripped);
+    if !bad_envs.is_empty() {
+        let names = bad_envs.join(", ");
+        let env_list = PValue::List(bad_envs.iter().map(|s| PValue::Str(s.clone())).collect());
+        return vec![Violation::step("permissions", step_id.to_string())
+            .msg(format!(
+                "Step '{step_id}' shell command assigns disallowed environment variable(s): {names}{}",
+                depth_note(depth)
+            ))
+            .with(
+                kv(&[("step", sv(step_id)), ("dangerous_env", env_list), ("depth", iv(depth))]),
+                Some(format!(
+                    "Remove the {names} environment assignment and invoke the command directly."
+                )),
+            )];
+    }
     if metachar_re().is_match(command) {
         let mut refused = String::new();
         if perms.shell_allow_decomposition && depth <= MAX_INTERPRETER_DEPTH {
@@ -152,7 +727,15 @@ fn check_shell_command(
             if decomp.ok {
                 let mut violations = Vec::new();
                 for simple in &decomp.commands {
-                    violations.extend(verify_simple_command(simple, step_id, perms, policy, depth, shell_parser));
+                    violations.extend(verify_simple_command(
+                        simple,
+                        step_id,
+                        perms,
+                        policy,
+                        depth,
+                        shell_parser,
+                        base,
+                    ));
                 }
                 return violations;
             }
@@ -170,12 +753,12 @@ fn check_shell_command(
             ))
             .with(detail, remediation)];
     }
-    verify_simple_command(stripped, step_id, perms, policy, depth, shell_parser)
+    verify_simple_command(stripped, step_id, perms, policy, depth, shell_parser, base)
 }
 
 /// `_verify_simple_command`. Callers guarantee `command` is one simple
 /// command. `parse_interpreter` is called on the ORIGINAL `command`
-/// argument (not a re-stripped copy) to match the oracle exactly — it
+/// argument (not a re-stripped copy) to match the oracle exactly; it
 /// strips internally.
 fn verify_simple_command(
     command: &str,
@@ -184,6 +767,7 @@ fn verify_simple_command(
     policy: &str,
     depth: u32,
     shell_parser: &mut ShellParser,
+    base: Option<&str>,
 ) -> Vec<Violation> {
     let stripped = command.trim();
     let head = match extract_shell_head(stripped) {
@@ -201,6 +785,10 @@ fn verify_simple_command(
                 kv(&[("step", sv(step_id)), ("command_head", sv(&head)), ("depth", iv(depth))]),
                 Some(format!("Add '{head}' to permissions.shell_allowlist")),
             )];
+    }
+    let awk_vs = check_awk_command(stripped, step_id, perms, base);
+    if !awk_vs.is_empty() {
+        return awk_vs;
     }
     let payload = match parse_interpreter(command) {
         Some(p) => p,
@@ -220,7 +808,15 @@ fn verify_simple_command(
     }
     let mut out = Vec::new();
     for inner in &payload.inner_commands {
-        out.extend(check_shell_command(inner, step_id, perms, policy, depth + 1, shell_parser));
+        out.extend(check_shell_command(
+            inner,
+            step_id,
+            perms,
+            policy,
+            depth + 1,
+            shell_parser,
+            base,
+        ));
     }
     out
 }
@@ -411,8 +1007,15 @@ pub fn check_permissions_fenced(
                     );
                     continue;
                 }
-                let shell_violations =
-                    check_shell_command(command, &step.id, perms, &env.shell_interpreter_policy, 0, shell_parser);
+                let shell_violations = check_shell_command(
+                    command,
+                    &step.id,
+                    perms,
+                    &env.shell_interpreter_policy,
+                    0,
+                    shell_parser,
+                    base,
+                );
                 // A head the allowlist refused already denies the step;
                 // naming its files too would only repeat it.
                 let head_refused = shell_violations
@@ -430,7 +1033,7 @@ pub fn check_permissions_fenced(
                     }
                 }
             }
-            StepKind::Network { url } => {
+            StepKind::Network { url, is_web_search, allowed_domains } => {
                 if !perms.network {
                     out.push(
                         Violation::step("permissions", step.id.clone())
@@ -455,6 +1058,49 @@ pub fn check_permissions_fenced(
                 if !perms.network_hosts.is_empty() {
                     let allowed: std::collections::HashSet<String> =
                         perms.network_hosts.iter().map(|h| h.to_lowercase()).collect();
+                    if *is_web_search && host == "web-search.invalid" {
+                        if let Some(requested_domains) = allowed_domains {
+                            let valid_list = requested_domains.as_array().filter(|arr| {
+                                arr.iter().all(|d| {
+                                    d.as_str().is_some_and(|s| !s.trim().is_empty())
+                                })
+                            });
+                            let Some(items) = valid_list else {
+                                out.push(
+                                    Violation::step("permissions", step.id.clone())
+                                        .msg(format!(
+                                            "Step '{}' WebSearch allowed_domains must be a list of non-empty hostnames",
+                                            step.id
+                                        ))
+                                        .with(kv(&[("step", sv(&step.id)), ("url", sv(url))]), None),
+                                );
+                                continue;
+                            };
+                            for item in items {
+                                let dhost = item.as_str().unwrap_or("").trim().to_lowercase();
+                                if !allowed.contains(&dhost) {
+                                    out.push(
+                                        Violation::step("permissions", step.id.clone())
+                                            .msg(format!(
+                                                "Step '{}' network host '{dhost}' not in network_hosts allowlist {}",
+                                                step.id,
+                                                repr_list(&perms.network_hosts)
+                                            ))
+                                            .with(
+                                                kv(&[
+                                                    ("step", sv(&step.id)),
+                                                    ("host", sv(&dhost)),
+                                                    ("url", sv(url)),
+                                                ]),
+                                                None,
+                                            ),
+                                    );
+                                    break;
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     if !allowed.contains(&host) {
                         out.push(
                             Violation::step("permissions", step.id.clone())

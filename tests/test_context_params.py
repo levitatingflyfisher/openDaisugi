@@ -4,7 +4,7 @@
 intersects a cluster's envelopes, each run's recorded workspace, lead,
 venture, memory dir, home and date in its paths become {workspace},
 {lead} and the like, so two leads' runs keep {workspace}/reports/... instead
-of losing every path (Kitayama's context-parameters plan, step 2). Only
+of losing every path (Corelead's context-parameters plan, step 2). Only
 exact recorded values are lifted, as whole path segments or whole name
 parts; nothing is guessed from shape. Binding at run time is step 3: until
 then a lifted body is never reused.
@@ -72,20 +72,20 @@ def test_the_session_context(tmp_path):
     link.symlink_to(ws)
     payload = {
         "cwd": str(link),
-        "transcript_path": f"{HOME}/.claude/projects/-home-u-code-trellis/s1.jsonl",
+        "transcript_path": f"{HOME}/.claude/projects/-home-u-code-payments/s1.jsonl",
     }
-    ctx = session_context(payload, {"COPPICE_PANE_LABEL": "tenjin"})
+    ctx = session_context(payload, {"COPPICE_PANE_LABEL": "planner"})
     assert ctx == {
         "home": HOME,
         "workspace": str(ws),  # the cwd, resolved
-        "lead": "tenjin",
-        "lead_memory_dir": f"{HOME}/.claude/projects/-home-u-code-trellis",
+        "lead": "planner",
+        "lead_memory_dir": f"{HOME}/.claude/projects/-home-u-code-payments",
     }
 
 
 def test_the_venture_is_the_first_folder_under_code():
-    ctx = session_context({"cwd": f"{HOME}/code/Trellis/lib/x"}, {})
-    assert ctx["venture"] == "Trellis"
+    ctx = session_context({"cwd": f"{HOME}/code/Payments/lib/x"}, {})
+    assert ctx["venture"] == "Payments"
     assert "venture" not in session_context({"cwd": "/srv/other"}, {})
 
 
@@ -96,13 +96,13 @@ def test_a_label_or_a_memory_dir_that_is_not_plain_is_left_out():
 
 
 def test_the_context_is_recorded_once_beside_the_capture(tmp_path, monkeypatch):
-    monkeypatch.setenv("COPPICE_PANE_LABEL", "tenjin")
+    monkeypatch.setenv("COPPICE_PANE_LABEL", "planner")
     root = tmp_path / "captures"
     payload = {"tool_name": "Bash", "tool_input": {"command": "ls"}, "session_id": "s1"}
     hook.record_call({**payload, "cwd": "/srv/a"}, root=root)
     hook.record_call({**payload, "cwd": "/srv/b"}, root=root)
     side = root / f"s1{CONTEXT_SUFFIX}"
-    assert json.loads(side.read_text()) == {"home": HOME, "lead": "tenjin", "workspace": "/srv/a"}
+    assert json.loads(side.read_text()) == {"home": HOME, "lead": "planner", "workspace": "/srv/a"}
     assert side.stat().st_mode & 0o777 == 0o600
     assert read_context(root / "s1.jsonl")["workspace"] == "/srv/a"
     # The capture listing reads the captures only.
@@ -137,7 +137,7 @@ def test_a_converted_trace_carries_the_context_and_its_own_date(tmp_path):
 
 
 def test_whole_segments_longest_first():
-    ctx = _ctx(f"{HOME}/code/alpha", "tenjin")
+    ctx = _ctx(f"{HOME}/code/alpha", "planner")
     assert lift_text(f"{HOME}/code/alpha/reports/x.md", ctx) == "{workspace}/reports/x.md"
     assert lift_text(f"{HOME}/notes/x.md", ctx) == "{home}/notes/x.md"
     assert lift_text(f"{HOME}/code/alpha", ctx) == "{workspace}"
@@ -149,7 +149,7 @@ def test_whole_segments_longest_first():
 
 
 def test_a_value_that_is_not_a_whole_segment_is_never_lifted():
-    ctx = _ctx(f"{HOME}/code/alpha", "tenjin")
+    ctx = _ctx(f"{HOME}/code/alpha", "planner")
     for text, name in (
         (f"{HOME}/code/alphabet/x.md", "{workspace}"),  # a prefix of a segment
         (f"/srv{HOME}/code/alpha/x", "{workspace}"),  # the value inside a longer path
@@ -159,8 +159,8 @@ def test_a_value_that_is_not_a_whole_segment_is_never_lifted():
         ("reports/xtenjin.md", "{lead}"),
         ("reports/night-2026-11-145.md", "{date}"),  # not the run's date
         ("reports/night-2026-11-13.md", "{date}"),  # another day
-        ("echo tenjin 2026-11-14", "{lead}"),  # a name part outside any path
-        ("echo tenjin 2026-11-14", "{date}"),
+        ("echo planner 2026-11-14", "{lead}"),  # a name part outside any path
+        ("echo planner 2026-11-14", "{date}"),
     ):
         assert name not in lift_text(text, ctx), (text, name)
     # Only the whole segments that do match are lifted.
@@ -171,15 +171,15 @@ def test_a_value_that_is_not_a_whole_segment_is_never_lifted():
 
 
 def test_a_name_part_is_lifted_and_the_rest_left_alone():
-    ctx = _ctx(f"{HOME}/code/alpha", "tenjin")
+    ctx = _ctx(f"{HOME}/code/alpha", "planner")
     assert (
-        lift_text(f"{HOME}/code/alpha/reports/tenjin-night-2026-11-14.md", ctx)
+        lift_text(f"{HOME}/code/alpha/reports/planner-night-2026-11-14.md", ctx)
         == "{workspace}/reports/{lead}-night-{date}.md"
     )
-    assert lift_text("scratch/reports/tenjin_2026-11-14.md", ctx) == (
+    assert lift_text("scratch/reports/planner_2026-11-14.md", ctx) == (
         "scratch/reports/{lead}_{date}.md"
     )
-    assert lift_text("notes/alpha/tenjin/x.md", ctx) == "notes/{venture}/{lead}/x.md"
+    assert lift_text("notes/alpha/planner/x.md", ctx) == "notes/{venture}/{lead}/x.md"
 
 
 def test_no_context_lifts_nothing():
@@ -216,7 +216,7 @@ def test_lifting_changes_paths_and_commands_only(tmp_path):
         ok=True, violations=[], warnings=[], envelope_id=env.id, plan_id=plan.id, duration_ms=0.1
     )
     j = Journal(data_dir=tmp_path)
-    tid = j.log(task=env.task, envelope=env, plan=plan, result=result, context=_ctx(ws, "tenjin"))
+    tid = j.log(task=env.task, envelope=env, plan=plan, result=result, context=_ctx(ws, "planner"))
     rec = j.load_trace(tid)
     lifted = lift_record(rec)
     assert lifted.envelope.permissions.file_read == ["{workspace}/**"]
@@ -293,11 +293,11 @@ def _seed_report(journal: Journal, ws: str, lead: str, date: str, i: int) -> str
 def _two_leads(dd: Path) -> Journal:
     j = Journal(data_dir=dd)
     runs = [
-        ("alpha", "tenjin", "2026-11-11"),
-        ("beta", "kataribe", "2026-11-12"),
-        ("alpha", "tenjin", "2026-11-13"),
-        ("beta", "kataribe", "2026-11-14"),
-        ("alpha", "tenjin", "2026-11-15"),
+        ("alpha", "planner", "2026-11-11"),
+        ("beta", "archivist", "2026-11-12"),
+        ("alpha", "planner", "2026-11-13"),
+        ("beta", "archivist", "2026-11-14"),
+        ("alpha", "planner", "2026-11-15"),
     ]
     for i, (venture, lead, date) in enumerate(runs, 1):
         _seed_report(j, f"{HOME}/code/{venture}", lead, date, i)
@@ -341,7 +341,7 @@ async def test_two_leads_reports_give_one_pathway_that_keeps_the_path(tmp_path, 
     assert needs_binding(body)
     # The public view of a lifted pathway holds no real path.
     public = row.model_dump_json()
-    assert HOME not in public and "alpha" not in public and "tenjin" not in public
+    assert HOME not in public and "alpha" not in public and "planner" not in public
     paths = row.envelope.model_dump_json() + row.plan_template.model_dump_json()
     assert "2026-11-1" not in paths
 

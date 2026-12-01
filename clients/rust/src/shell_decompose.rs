@@ -1586,6 +1586,302 @@ pub fn tree_height(parser: &mut ShellParser, command: &str) -> Option<i64> {
     Some(preorder(tree.root_node()).iter().map(|(_, d)| *d).max().unwrap_or(0))
 }
 
+/// Environment variables that let an attacker smuggle arbitrary command
+/// execution, library preloading, or interpreter startup hooks through
+/// otherwise allowlisted binaries (git, less, python3, node, perl, ruby,
+/// shells, dynamic linker).
+pub const DANGEROUS_ENV_VARS: &[&str] = &[
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+    "GIT_SSH_COMMAND",
+    "GIT_SSH",
+    "GIT_EXEC_PATH",
+    "GIT_ASKPASS",
+    "GIT_TEMPLATE_DIR",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_PAGER",
+    "GIT_EDITOR",
+    "LESSOPEN",
+    "LESSCLOSE",
+    "LESSKEY",
+    "PAGER",
+    "MANPAGER",
+    "EDITOR",
+    "VISUAL",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "LD_AUDIT",
+    "DYLD_INSERT_LIBRARIES",
+    "PYTHONPATH",
+    "PYTHONSTARTUP",
+    "PYTHONUSERBASE",
+    "NODE_OPTIONS",
+    "PERL5OPT",
+    "PERL5LIB",
+    "RUBYOPT",
+    "RUBYLIB",
+    "BASH_ENV",
+    "ENV",
+    "ZDOTDIR",
+    "CDPATH",
+    "IFS",
+    "PROMPT_COMMAND",
+];
+
+pub const DANGEROUS_ENV_PREFIXES: &[&str] = &[
+    "GIT_CONFIG_KEY_",
+    "GIT_CONFIG_VALUE_",
+    "BASH_FUNC_",
+];
+
+/// Pager disable idioms (empty string or plain `cat` with no arguments) do not
+/// execute arbitrary commands.
+const INERT_PAGER_VARS: &[&str] = &["GIT_PAGER", "PAGER", "MANPAGER"];
+const INERT_PAGER_VALUES: &[&str] = &["", "cat"];
+const ENV_VALUE_OPTS: &[&str] = &["-u", "--unset", "-C", "--chdir", "-a", "--argv0"];
+const ENV_SPLIT_OPTS: &[&str] = &["-S", "--split-string"];
+
+/// True when `name` is a known execution-smuggling environment variable.
+pub fn is_dangerous_env_var(name: &str) -> bool {
+    DANGEROUS_ENV_VARS.contains(&name)
+        || DANGEROUS_ENV_PREFIXES.iter().any(|p| name.starts_with(p))
+}
+
+fn is_smuggling_binding(name: &str, value: Option<&str>) -> bool {
+    if !is_dangerous_env_var(name) {
+        return false;
+    }
+    if INERT_PAGER_VARS.contains(&name)
+        && value.is_some_and(|v| INERT_PAGER_VALUES.contains(&v))
+    {
+        return false;
+    }
+    true
+}
+
+fn record_env(found: &mut Vec<String>, name: &str) {
+    if !found.iter().any(|x| x == name) {
+        found.push(name.to_string());
+    }
+}
+
+fn assign_literal_value(node: &Node, src: &[u8]) -> Option<String> {
+    match node.child_by_field_name("value") {
+        None => Some(String::new()),
+        Some(val_node) => literal_text(&val_node, src),
+    }
+}
+
+fn split_shlex_or_ws(s: &str) -> Vec<String> {
+    crate::interpreter_parse::shlex_split(s)
+        .unwrap_or_else(|_| s.split_whitespace().map(str::to_string).collect())
+}
+
+/// Scan arguments passed to `env` for dangerous `NAME=value` bindings.
+fn scan_env_tokens(tokens: &[String], found: &mut Vec<String>) {
+    let mut i = 0;
+    let n = tokens.len();
+    while i < n {
+        let tok = tokens[i].as_str();
+        if tok == "--" {
+            break;
+        }
+        if ENV_VALUE_OPTS.contains(&tok) {
+            i += 2;
+            continue;
+        }
+        if ENV_SPLIT_OPTS.contains(&tok) {
+            if i + 1 < n {
+                let inner = split_shlex_or_ws(&tokens[i + 1]);
+                scan_env_tokens(&inner, found);
+            }
+            i += 2;
+            continue;
+        }
+        if let Some(payload) = tok.strip_prefix("--split-string=") {
+            let inner = split_shlex_or_ws(payload);
+            scan_env_tokens(&inner, found);
+            i += 1;
+            continue;
+        }
+        if let Some(payload) = tok.strip_prefix("-S") {
+            if !payload.is_empty() {
+                let inner = split_shlex_or_ws(payload);
+                scan_env_tokens(&inner, found);
+                i += 1;
+                continue;
+            }
+        }
+        if tok.starts_with('-') {
+            i += 1;
+            continue;
+        }
+        if let Some((k, v)) = tok.split_once('=') {
+            if is_smuggling_binding(k, Some(v)) {
+                record_env(found, k);
+            }
+            i += 1;
+            continue;
+        }
+        break;
+    }
+}
+
+/// Token-based fallback when tree-sitter cannot parse a shell line.
+fn fallback_dangerous_env(command: &str) -> Vec<String> {
+    let tokens = split_shlex_or_ws(command);
+    let mut found: Vec<String> = Vec::new();
+    let mut at_head = true;
+    let mut in_decl = false;
+    let mut i = 0;
+    let n = tokens.len();
+    while i < n {
+        let tok = tokens[i].as_str();
+        if matches!(tok, ";" | "&&" | "||" | "|" | "(" | ")") {
+            at_head = true;
+            in_decl = false;
+            i += 1;
+            continue;
+        }
+        if at_head && matches!(tok, "export" | "declare" | "typeset" | "local" | "readonly") {
+            in_decl = true;
+            at_head = false;
+            i += 1;
+            continue;
+        }
+        if at_head && tok.rsplit('/').next() == Some("env") {
+            scan_env_tokens(&tokens[i + 1..], &mut found);
+            at_head = false;
+            i += 1;
+            continue;
+        }
+        if (at_head || in_decl) && tok.starts_with('-') {
+            i += 1;
+            continue;
+        }
+        if (at_head || in_decl) && !tok.starts_with('-') {
+            if let Some((k, v)) = tok.split_once('=') {
+                if is_smuggling_binding(k, Some(v)) {
+                    record_env(&mut found, k);
+                }
+                i += 1;
+                continue;
+            }
+        }
+        at_head = false;
+        in_decl = false;
+        i += 1;
+    }
+    found
+}
+
+impl ShellParser {
+    /// Return every dangerous environment variable assigned in `command`.
+    ///
+    /// Detects inline prefix assignments (`VAR=val cmd`), standalone or
+    /// subshell assignments (`VAR=val; cmd`, `(VAR=val; cmd)`), declaration
+    /// commands (`export`, `declare`, `typeset`, `local`, `readonly`),
+    /// and `env` invocations (including `env -S`). Plain command arguments
+    /// such as `grep LD_PRELOAD src/` are ignored.
+    pub fn find_dangerous_env_assignments(&mut self, command: &str) -> Vec<String> {
+        if command.is_empty() || !command.contains('=') {
+            return Vec::new();
+        }
+        let src = command.as_bytes();
+        let tree = match self.parse(src) {
+            Some(t) => t,
+            None => return fallback_dangerous_env(command),
+        };
+        let root = tree.root_node();
+        if root.has_error() {
+            return fallback_dangerous_env(command);
+        }
+
+        let mut found: Vec<String> = Vec::new();
+        for (node, _) in preorder(root) {
+            match node.kind() {
+                "variable_assignment" => {
+                    if let Some(name_node) = node.child_by_field_name("name") {
+                        let var_name = text(&name_node, src);
+                        let val = assign_literal_value(&node, src);
+                        if is_smuggling_binding(&var_name, val.as_deref()) {
+                            record_env(&mut found, &var_name);
+                        }
+                    }
+                }
+                "declaration_command" => {
+                    for child in children(&node) {
+                        if child.kind() == "variable_assignment" {
+                            continue;
+                        }
+                        if let Some(lit) = literal_text(&child, src) {
+                            if !lit.starts_with('-') {
+                                if let Some((k, v)) = lit.split_once('=') {
+                                    if is_smuggling_binding(k, Some(v)) {
+                                        record_env(&mut found, k);
+                                    }
+                                }
+                            }
+                        } else if !DECL_KEYWORDS.contains(&child.kind()) {
+                            let raw = text(&child, src);
+                            if !raw.starts_with('-') {
+                                if let Some((k, _)) = raw.split_once('=') {
+                                    let k = k.trim_matches(|c| c == '\'' || c == '"');
+                                    if is_dangerous_env_var(k) {
+                                        record_env(&mut found, k);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                "command" => {
+                    if let Some(name_node) = node.child_by_field_name("name") {
+                        let head_raw = text(&name_node, src);
+                        if head_raw.rsplit('/').next() == Some("env") {
+                            let mut env_args: Vec<String> = Vec::new();
+                            for child in children(&node) {
+                                if child.id() == name_node.id()
+                                    || NOT_WORDS.contains(&child.kind())
+                                {
+                                    continue;
+                                }
+                                if let Some(lit) = literal_text(&child, src) {
+                                    env_args.push(lit);
+                                } else {
+                                    let raw = text(&child, src);
+                                    if !raw.starts_with('-') {
+                                        if let Some((k, _)) = raw.split_once('=') {
+                                            let k = k.trim_matches(|c| c == '\'' || c == '"');
+                                            if is_dangerous_env_var(k) {
+                                                record_env(&mut found, k);
+                                            }
+                                        }
+                                    }
+                                    env_args.push(raw);
+                                }
+                            }
+                            scan_env_tokens(&env_args, &mut found);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        found
+    }
+}
+
+/// Convenience wrapper for one-off dangerous env-var checks.
+pub fn find_dangerous_env_assignments(command: &str) -> Vec<String> {
+    if command.is_empty() || !command.contains('=') {
+        return Vec::new();
+    }
+    ShellParser::new().find_dangerous_env_assignments(command)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

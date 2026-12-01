@@ -5,13 +5,16 @@
 :root{
   --paper:#f5f6f1; --paper-2:#fbfbf8; --ink:#1d2420; --muted:#5d665f; --line:#d7dbd2;
   --cedar:#2f5a45; --seal:#b83a26; --seal-ink:#fbf7f2; --focus:#0b57d0;
+  --tool-bg:#e5f0e8; --tool-ink:#1b4d38; --tool-bd:#b7d4c1;
   --serif:"EB Garamond","Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,"Noto Serif",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;
   --cjk:"Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP","Noto Serif JP","Source Han Serif",serif;
 }
 @media (prefers-color-scheme:dark){
   :root{--paper:#141a16; --paper-2:#1a211c; --ink:#e4e8e1; --muted:#9aa49b; --line:#2c352f;
-  --cedar:#7fb89a; --seal:#d9604f; --seal-ink:#141a16; --focus:#8ab4ff;}
+  --cedar:#7fb89a; --seal:#d9604f; --seal-ink:#141a16; --focus:#8ab4ff;
+  --tool-bg:#1d3327; --tool-ink:#9fd6b7; --tool-bd:#355d47;}
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
@@ -42,8 +45,8 @@ h2{font-size:clamp(1.9rem,5.6vw,2.5rem);margin-bottom:1.1rem;color:var(--ink);fo
 h3{font-size:1.5rem;font-weight:600;font-style:normal;color:var(--cedar);margin:2.4rem 0 .5rem}
 p{margin:0 0 1.15rem}
 .kicker{font-size:1rem;color:var(--muted);margin:0 0 .5rem}
-.hero{padding:2.6rem 0 1.4rem}
-.hero h1{font-size:clamp(2rem,6.4vw,2.8rem)}
+.hero{padding:1.35rem 0 .75rem}
+.hero h1{font-size:clamp(1.85rem,6vw,2.55rem)}
 .cta{display:flex;align-items:center;gap:1.6rem;flex-wrap:wrap;margin:1.1rem 0 0}
 .btn{display:inline-block;background:var(--cedar);color:var(--paper);text-decoration:none;font-size:1.05rem;padding:.5rem 1.4rem;border-radius:3px}
 .btn:hover{background:color-mix(in srgb,var(--cedar) 85%,var(--ink))}
@@ -63,11 +66,13 @@ p{margin:0 0 1.15rem}
 .tile:hover svg,.tile:focus-visible svg{color:var(--ink)}
 .tile:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 @media (min-width:48rem){.map{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:1.5rem}.tile .t{font-size:1.08rem}}
-.tile{cursor:pointer;padding:.8rem .7rem .9rem;margin:0 -.7rem;border-radius:2px;transition:color .2s,background .2s}
-.tile:hover,.tile:focus-visible{background:var(--paper-2)}
+.tile{cursor:pointer;padding:.8rem .7rem .9rem;margin:0 -.7rem;border-radius:4px;transition:color .2s,background .2s,border-color .2s}
+.tile:hover,.tile:focus-visible{background:var(--paper-2);border-top-color:var(--cedar)}
 .tile:hover .t .tx,.tile:focus-visible .t .tx{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.2em}
 .tile .ar{display:inline-block;color:var(--cedar);margin-left:.15rem;transition:transform .15s}
 .tile:hover .ar,.tile:focus-visible .ar{transform:translateX(2px)}
+.tile .scent{display:flex;align-items:center;flex-wrap:wrap;gap:.38rem;margin-top:.34rem;font-family:var(--sans);font-size:.74rem;line-height:1.35;color:var(--muted)}
+.tile .scent-tag{display:inline-flex;align-items:center;padding:.04rem .38rem;border:1px solid var(--tool-bd);border-radius:3px;background:var(--tool-bg);color:var(--tool-ink);font-size:.66rem;font-weight:600;letter-spacing:.03em;text-transform:uppercase}
 .lineage{font-size:1.02rem;padding-left:1.2rem;margin:0 0 1.2rem}
 .lineage li{margin:.25rem 0}
 
@@ -414,32 +419,82 @@ html.js .cycle .simlink{display:none}
 .sp-steps li:nth-child(5){background:var(--cedar);color:var(--paper);font-weight:600}
 .hero .spectrum figcaption{font-size:1.02rem;line-height:1.4;color:var(--ink);margin:.55rem 0 0}
 .map-hint{grid-column:1/-1;margin:0 0 .6rem;font-size:1.02rem;color:var(--muted)}
-@media (max-width:30rem){.sp-steps{font-size:.8rem}.sp-steps li{padding:.5rem 13px .5rem 14px}.sp-steps li:first-child{padding-left:6px}.sp-steps li:last-child{padding-right:4px}.sp-steps li+li{margin-left:-8px}}
+@media (max-width:30rem){.sp-steps{font-size:.78rem}.sp-steps li{padding:.42rem 13px .42rem 14px}.sp-steps li:first-child{padding-left:6px}.sp-steps li:last-child{padding-right:4px}.sp-steps li+li{margin-left:-8px}}
 
-/* The first screen: the beats, the install band, then three columns on desktop
-   (token efficiency, runtime safety, the parts you can swap), stacked on a phone. */
+/* The first screen: the beats, the install band, then four columns on wide desktop
+   (token efficiency, runtime safety, the parts you can swap, live collaboration),
+   2x2 on narrow desktop, stacked on a phone. */
 .hero .beat{margin-bottom:0}
-.hero .gap{margin:1.1rem 0 0;padding-left:.9rem;border-left:2px solid var(--seal);color:var(--muted);line-height:1.5}
-.band{margin:2rem 0 0;padding:1.2rem 16px;background:var(--paper-2);border-block:1px solid var(--line)}
+.gap{margin:1.1rem 0 0;padding-left:.9rem;border-left:2px solid var(--seal);color:var(--muted);line-height:1.5}
+.band{margin:1rem 0 0;padding:.85rem 16px;background:var(--paper-2);border-block:1px solid var(--line)}
 .band-in{width:min(100%,35rem);margin:0 auto;display:grid;gap:.6rem;align-items:center}
 .band .kicker{margin:0;color:var(--cedar);font-weight:600}
 .band pre.oneline{margin:0;white-space:pre;overflow-x:auto}
 .band .btn{justify-self:start}
-.band-note{width:min(100%,35rem);margin:.6rem auto 0;font-size:.95rem;color:var(--muted)}
-.halves{width:min(100% - 32px,35rem);margin:2rem auto 0;display:grid;grid-template-columns:minmax(0,1fr);gap:2.6rem}
+.band-note{width:min(100%,35rem);margin:.5rem auto 0;font-size:.92rem;color:var(--muted)}
+.halves{width:min(100% - 32px,35rem);margin:1.3rem auto 0;display:grid;grid-template-columns:minmax(0,1fr);gap:2.2rem}
 @media (min-width:64rem){
-  .band-in,.band-note{width:min(100% - 64px,76rem)}
+  .band-in,.band-note{width:min(100% - 64px,84rem)}
   .band-in{grid-template-columns:auto minmax(0,1fr) auto;gap:1.2rem}
-  .halves{width:min(100% - 64px,76rem);grid-template-columns:repeat(3,minmax(0,1fr));gap:2.4rem}
-  .half+.half{border-left:1px solid var(--line);padding-left:2.4rem}
-  .hero,.hero-end{width:min(100% - 64px,64rem)}
-  .hero .beat,.hero .gap{max-width:46rem}
+  .halves{width:min(100% - 64px,84rem);grid-template-columns:repeat(2,minmax(0,1fr));gap:2.2rem 2rem}
+  .half:nth-child(even){border-left:1px solid var(--line);padding-left:2rem}
+  .half:nth-child(n+3){border-top:1px solid var(--line);padding-top:1.8rem}
+  .hero,.hero-end{width:min(100% - 64px,84rem)}
+  .hero .beat{max-width:none}
+}
+@media (min-width:75rem){
+  .halves{grid-template-columns:repeat(4,minmax(0,1fr));gap:1.35rem}
+  .half:nth-child(n+3){border-top:0;padding-top:0}
+  .half+.half{border-left:1px solid var(--line);padding-left:1.35rem}
+  .half .facts,.half .half-cap,.half .stack-note{font-size:.96rem;line-height:1.45}
+  .half .stack li{padding:.48rem .68rem}
+  .half .stack span{font-size:.86rem}
+  .half .sp-steps{font-size:.7rem}
+  .half .sp-steps li{padding:.44rem 10px .44rem 11px}
+  .half .sp-steps li:first-child{padding-left:5px}
+  .half .sp-steps li:last-child{padding-right:4px}
+  .half .sp-steps li+li{margin-left:-8px}
+}
+@media (max-width:47.99rem){
+  header.top{padding:10px 0 0}
+  header.top .col{gap:.3rem .6rem}
+  nav{font-size:.8rem;gap:.05rem .52rem}
+  nav.sc{letter-spacing:.04em}
+  .hero{padding:.75rem 0 .4rem}
+  .hero h1{font-size:clamp(1.7rem,6.8vw,2.2rem);line-height:1.12}
+  .hero .beat{font-size:1.02rem;line-height:1.28;margin-top:.32rem}
+  .band{margin:.6rem 0 0;padding:.58rem 16px}
+  .band-in{grid-template-columns:1fr auto;gap:.35rem .6rem}
+  .band .kicker{grid-column:1;grid-row:1;font-size:.88rem}
+  .band .btn{grid-column:2;grid-row:1;justify-self:end;padding:.3rem .85rem;font-size:.9rem}
+  .band pre.oneline{grid-column:1/-1;grid-row:2;padding:6px 9px;font-size:.72rem;line-height:1.32}
+  .band-note{margin-top:.35rem;font-size:.78rem;line-height:1.3}
+  .halves{margin-top:.85rem;gap:2rem}
+  .sp-ends{font-size:.82rem;margin-bottom:.12rem}
+  .sp-plants{max-height:70px}
 }
 /* The vertical mark sits left of the wider columns, and hides where it would touch them. */
-@media (min-width:64rem) and (max-width:87.99rem){.vert{display:none}}
-@media (min-width:88rem){.vert{left:calc(50% - 42rem)}}
-.half h2{font-size:clamp(1.45rem,3.4vw,1.75rem);line-height:1.2;margin:0 0 1rem}
-.half .kicker{font-size:1.15rem;color:var(--cedar);font-weight:600}
+@media (min-width:64rem) and (max-width:93.99rem){.vert{display:none}}
+@media (min-width:94rem){.vert{left:calc(50% - 46rem)}}
+/* Pillar hierarchy: green small-caps title leads larger than its explanatory subheading,
+   and desktop columns align their top visual baseline across all four pillars. */
+.half .kicker{font-size:1.32rem;line-height:1.16;letter-spacing:.05em;color:var(--cedar);font-weight:600;margin:0 0 .35rem}
+.half h2{font-size:1.05rem;line-height:1.32;font-weight:400;color:var(--ink);margin:0 0 .85rem}
+@media (min-width:64rem){
+  .half .kicker{font-size:1.42rem;line-height:1.14;min-height:1.2em}
+  .half h2{font-size:1.06rem;line-height:1.34;min-height:2.75em;margin:0 0 .9rem}
+}
+@media (min-width:75rem){
+  .half .kicker{font-size:clamp(1.16rem,1.22vw,1.32rem);line-height:1.16;min-height:1.2em;margin:0 0 .32rem}
+  .half h2{font-size:1.02rem;line-height:1.34;min-height:2.8em;margin:0 0 .85rem}
+}
+@media (min-width:86rem){
+  .half .kicker{font-size:1.32rem}
+}
+@media (max-width:47.99rem){
+  .half .kicker{font-size:1.2rem;margin-bottom:.2rem}
+  .half h2{font-size:1rem;line-height:1.3;margin-bottom:.65rem}
+}
 .half-pic{display:block;margin:0 0 .4rem;max-width:22rem}.half-pic svg{display:block;width:100%;height:auto}
 .half .spectrum{margin:0 0 .4rem;max-width:none}
 .half .spectrum figcaption{display:none}
@@ -457,17 +512,57 @@ html.js .cycle .simlink{display:none}
 /* The robot scenes stay at their drawn size on desktop. */
 .col>figure.cycle,.col>figure.wide.cycle{max-width:30rem}
 #fig-loop .dg-wide{max-width:34rem;margin-inline:0}
-/* In a third of the desktop width the chevrons take the phone's tighter labels. */
-@media (min-width:64rem){.half .sp-steps{font-size:.8rem}.half .sp-steps li{padding:.5rem 13px .5rem 14px}.half .sp-steps li:first-child{padding-left:6px}.half .sp-steps li:last-child{padding-right:4px}.half .sp-steps li+li{margin-left:-8px}}
+/* In 2-up (64rem) and 4-up (75rem) desktop widths the chevrons take compact labels. */
+@media (min-width:64rem){.half .sp-steps{font-size:.82rem}.half .sp-steps li{padding:.5rem 13px .5rem 14px}.half .sp-steps li:first-child{padding-left:6px}.half .sp-steps li:last-child{padding-right:4px}.half .sp-steps li+li{margin-left:-8px}}
+@media (min-width:75rem){.half .sp-steps{font-size:.68rem;line-height:1.12}.half .sp-steps li{padding:.44rem 10px .44rem 11px}.half .sp-steps li:first-child{padding-left:5px}.half .sp-steps li:last-child{padding-right:4px}.half .sp-steps li+li{margin-left:-8px}}
 .half-cap{margin:0 0 .4rem;font-size:.95rem;color:var(--muted);line-height:1.45}
-.stack span.pick{color:var(--cedar)}
+.mod-badges{display:flex;flex-wrap:wrap;gap:.35rem;margin:.16rem 0 .2rem}
+.mod-badge{display:inline-flex;align-items:center;padding:.08rem .52rem;border:1px solid var(--tool-bd);border-radius:4px;background:var(--tool-bg);color:var(--tool-ink);font-family:var(--sans);font-size:.78rem;font-weight:600;letter-spacing:.01em;line-height:1.38}
+.od-tool{display:inline-flex;align-items:baseline;padding:.02em .44em;margin:0 .04em;border:1px solid var(--tool-bd);border-radius:4px;background:var(--tool-bg);color:var(--tool-ink);font-family:var(--sans);font-size:.77em;font-weight:600;letter-spacing:.01em;line-height:1.42;white-space:nowrap;vertical-align:.03em}
+.facts li .od-tool:first-child,.plain li .od-tool:first-child{margin-left:0;margin-right:.24em}
+p>strong:first-child,.facts b,.plain b{font-weight:600;color:var(--ink);letter-spacing:-.005em}
+.facts li{margin:0 0 1.05rem;line-height:1.5}
+.paper :not(pre)>code{background:color-mix(in srgb,var(--ink) 4%,var(--paper));border:1px solid var(--line);border-radius:3px;padding:.04em .32em}
+.paper strong{font-weight:600;color:var(--ink)}
+.paper p{margin:0 0 1.25rem}
+
+/* Sleek expandable editorial asides for secondary technical details */
+details.aside-fold{margin:.75rem 0 1.15rem;border:1px solid var(--line);border-left:3px solid var(--cedar);border-radius:5px;background:var(--paper-2);overflow:hidden}
+details.aside-fold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:.5rem;padding:.46rem .8rem;font-family:var(--sans);font-size:.82rem;font-weight:600;letter-spacing:.01em;color:var(--cedar);user-select:none;transition:background .15s}
+details.aside-fold>summary::-webkit-details-marker{display:none}
+details.aside-fold>summary::before{content:"+";display:inline-grid;place-items:center;width:1.1rem;height:1.1rem;border-radius:3px;background:var(--tool-bg);border:1px solid var(--tool-bd);color:var(--tool-ink);font-family:var(--mono);font-size:.78rem;line-height:1;flex:none}
+details.aside-fold[open]>summary::before{content:"\2212"}
+details.aside-fold>summary:hover{background:color-mix(in srgb,var(--cedar) 6%,var(--paper-2))}
+details.aside-fold>summary:focus-visible{outline:2px solid var(--focus);outline-offset:-2px;border-radius:4px}
+details.aside-fold .aside-body{padding:.55rem .85rem .72rem 2.4rem;border-top:1px solid color-mix(in srgb,var(--line) 75%,transparent);font-size:.94rem;line-height:1.52;color:var(--muted)}
+details.aside-fold .aside-body p{margin:0 0 .6rem}
+details.aside-fold .aside-body p:last-child{margin-bottom:0}
+details.aside-fold .aside-body strong{color:var(--ink);font-weight:600}
+details.aside-fold .aside-body pre{margin:.4rem 0 0}
+.band details.aside-fold.band-fold{width:min(100%,35rem);margin:.55rem auto 0;background:var(--paper)}
+.dg.collab text{font-size:20px}
+.dg.collab .sub{font-size:16px}
+.dg.collab .elab{font-size:16.5px}
+.dg.collab .collab-box{fill:var(--paper-2);stroke:var(--tool-bd);stroke-width:1.25}
+.dg.collab .nd-root{fill:var(--paper);stroke:var(--ink);stroke-width:1.75}
+.dg.collab .nd{fill:var(--paper);stroke:var(--muted);stroke-width:1.75}
+.dg.collab .nd-ok{fill:var(--cedar);stroke:var(--cedar);stroke-width:1.5}
+.collab-credits{margin-top:.65rem;font-size:.9rem;line-height:1.42}
+@media (min-width:64rem){.band details.aside-fold.band-fold{width:min(100% - 64px,84rem)}}
+@media (max-width:47.99rem){
+  .band details.aside-fold.band-fold{margin-top:.38rem}
+  .band details.aside-fold.band-fold>summary{padding:.32rem .6rem;font-size:.75rem;gap:.4rem}
+  .band details.aside-fold.band-fold .aside-body{padding:.45rem .65rem .55rem 1.85rem;font-size:.82rem}
+  .od-tool{font-size:.76em;padding:.02em .38em}
+}
+.collab-peers{font-size:.96rem;color:var(--muted);margin:.8rem 0 0;line-height:1.48}
 
 /* Below the first screen, desktop (64rem and up) is a grid as dense as the top:
    two columns by default (text beside its drawing, or two short sections side by side), three
    only for lists of equals (the robot scenes, the questions). A phone keeps one column. */
 .g2>div>:first-child,.qa>:first-child{margin-top:0}
 @media (min-width:64rem){
-  main>section.col,main>.pairs,main>div.col:has(>.rule),.map{width:min(100% - 64px,76rem);margin-inline:auto}
+  main>section.col,main>.pairs,main>div.col:has(>.rule),.map{width:min(100% - 64px,84rem);margin-inline:auto}
   main section.col>*,main section.col>figure.wide,main section.col>figure.cycle{max-width:none}
   .pairs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3.2rem;align-items:start}
   .pairs>section.col{width:auto;margin:0}
@@ -497,7 +592,7 @@ html.js .cycle .simlink{display:none}
 @media (max-width:30rem){.paper table{min-width:0}}
 /* 3. One left edge on the home page at desktop. */
 @media (min-width:64rem){
-  .home header.top .col,.home footer .col,.home .hero,.home .hero-end{width:min(100% - 64px,76rem)}
+  .home header.top .col,.home footer .col,.home .hero,.home .hero-end{width:min(100% - 64px,84rem)}
   .home .hero-end{margin-bottom:1.4rem}
 }
 /* 4. Install text keeps a reading measure. */

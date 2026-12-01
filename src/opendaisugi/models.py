@@ -494,6 +494,13 @@ class NetworkStep(StepBase):
     url: str
     method: Literal["GET"] = "GET"
     headers: dict[str, str] = Field(default_factory=dict)
+    _is_web_search: bool = PrivateAttr(default=False)
+    _allowed_domains: Any = PrivateAttr(default=None)
+
+    def mark_web_search(self, allowed_domains: Any = None) -> None:
+        """Mark this step as originating from a plain WebSearch query."""
+        self._is_web_search = True
+        self._allowed_domains = allowed_domains
 
 
 @step_type

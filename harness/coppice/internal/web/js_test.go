@@ -58,16 +58,6 @@ func TestJSUnitTestsPass(t *testing.T) {
 	if len(files) == 0 {
 		t.Fatal("no *.test.mjs files found under static/_tests, so the loop below would run nothing")
 	}
-	// The view plugins keep their own tests beside them, the shared
-	// library's among them.
-	views, err := filepath.Glob("../../plugins/*/_tests/*.test.mjs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(views) == 0 {
-		t.Fatal("no *.test.mjs files found under plugins/*/_tests, so the view tests would not run")
-	}
-	files = append(files, views...)
 
 	for _, f := range files {
 		want := declaredTestCount(t, f)

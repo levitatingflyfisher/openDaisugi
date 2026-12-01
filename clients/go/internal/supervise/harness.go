@@ -439,9 +439,13 @@ func (a *agyAdapter) Name() string   { return "agy" }
 func (a *agyAdapter) Binary() string { return a.bin }
 func (a *agyAdapter) Capabilities() HarnessCapabilities {
 	return HarnessCapabilities{
-		JSONOutput:     true,
-		SystemPrompt:   false,
-		WardenSettings: true,
+		JSONOutput:   true,
+		SystemPrompt: false,
+		// No live test has shown agy run a warden hook from --settings,
+		// and agy exits on a settings key it does not know (Jack's review,
+		// 1 Dec 2026). Until one does, enforce refuses agy, as it does
+		// codex, pi and opencode, and no hooks are passed.
+		WardenSettings: false,
 		MCPConfig:      false,
 		ToolAllowlist:  false,
 		MaxTurns:       false,
@@ -452,9 +456,6 @@ func (a *agyAdapter) BuildArgs(req HarnessRequest) ([]string, string) {
 	argv := []string{"--mode", "auto", "--output-format", "json"}
 	if req.Model != "" {
 		argv = append(argv, "--model", req.Model)
-	}
-	if req.WardenMode != WardenOff && req.WardenHooks != "" {
-		argv = append(argv, "--settings", req.WardenHooks)
 	}
 	argv = append(argv, "--print="+combinedPrompt(req.SystemPrompt, req.Prompt))
 	return argv, ""

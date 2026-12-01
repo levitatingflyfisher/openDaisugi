@@ -8,12 +8,10 @@
 import { BACKENDS, BACKEND_LABELS, escapeHtml } from '../core/bus.js';
 
 const QUICK_PROMPTS = [
-  { id: 'rollcall', label: 'Morning Roll Call', type: 'chat', text: 'Give me a concise Morning Roll Call: active work, site health, and top priorities.' },
-  { id: 'sites', label: 'Site Health', type: 'quick', action: 'check_sites', text: 'Check Live Sites' },
-  { id: 'waiting', label: "What's Waiting on Me?", type: 'chat', text: "What's waiting on me right now? List only owner decisions in priority order." },
-  { id: 'trellis', label: 'Trellis Reading Sync', type: 'quick', action: 'trellis_feed', text: 'View Trellis Reading Feed' },
-  { id: 'pulse', label: 'Refresh Pulse', type: 'quick', action: 'refresh_pulse', text: 'Refresh Pulse' },
+  { id: 'summary', label: 'Status Summary', type: 'quick', action: 'status_summary', text: 'Status Summary' },
   { id: 'repo', label: 'Inspect Repo', type: 'quick', action: 'inspect_repo', text: 'Inspect Repo Status' },
+  { id: 'approvals', label: 'Pending Approvals', type: 'chat', text: 'List all pending approvals and owner gates in priority order.' },
+  { id: 'digest', label: 'Room Digest', type: 'quick', action: 'room_digest', text: 'Room Digest' },
 ];
 
 function formatTurnTime(ts) {
@@ -55,7 +53,7 @@ export default {
         <div class="ph-auth-banner" id="ph-auth-banner" hidden>
           <div class="ph-auth-copy">
             <strong>Session locked</strong>
-            <span>Enter your cockpit token once to mint an HttpOnly session cookie.</span>
+            <span>Enter your Canopy token once to mint an HttpOnly session cookie.</span>
           </div>
           <form class="ph-auth-form" id="ph-auth-form">
             <input type="password" id="ph-auth-input" placeholder="Paste token..." autocomplete="off">
@@ -108,13 +106,11 @@ export default {
     function renderPulseBar() {
       const st = bus.state;
       const pending = bus.getPendingCards().length;
-      const sh = st.siteHealth;
-      const sitesText = sh && sh.total > 0 ? `${sh.green}/${sh.total} SITES GO` : 'SITES READY';
-      const sitesOK = !sh || sh.degraded === 0;
+      const rooms = Array.isArray(st.willowRooms) ? st.willowRooms.length : 0;
       const activeUnits = st.agents.filter((a) => a.status === 'working').length;
 
       pulseBarEl.innerHTML = `
-        <span class="lamp ${sitesOK ? 'lamp-go' : 'lamp-hold'}">${escapeHtml(sitesText)}</span>
+        <span class="lamp lamp-go">${rooms} ROOM${rooms === 1 ? '' : 'S'}</span>
         <span class="lamp lamp-neutral">${activeUnits} RUN</span>
         <button type="button" class="lamp ${pending > 0 ? 'lamp-hold' : 'lamp-go'}" id="ph-jump-triage">
           ${pending > 0 ? `${pending} NEED YOU` : '0 GATES'}

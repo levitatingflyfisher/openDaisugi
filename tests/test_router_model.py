@@ -16,7 +16,7 @@ from opendaisugi import router_asgi
 from opendaisugi.router_asgi import make_router_app
 from opendaisugi.router_pipeline import Router
 
-OPUS, HAIKU = "claude-opus-4-8", "claude-haiku-4-5"
+OPUS, HAIKU = "claude-opus-4-8", "claude-haiku-5-5"
 ROUTER, GRADER = "router-m", "grader-m"
 VEC = np.array([1.0, 0.0], dtype="<f4")
 

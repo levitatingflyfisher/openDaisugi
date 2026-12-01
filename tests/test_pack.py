@@ -401,6 +401,69 @@ def test_list_unknown_and_gpu(tmp_path):
     assert err == ["The pack train-cuda needs a GPU build, which this release does not carry."]
 
 
+def _python_with_pip() -> str | None:
+    """The Python the fake CPython runs for a bundle: the system's when it
+    has pip, else the uv-managed one the tests run on, which does. A real
+    pack runs its own python-build-standalone, which ships pip; the fake
+    only stands in for it (board ruling, 1 Dec 2026: no system change)."""
+    for py in (SYSPY, os.path.join(sys.base_prefix, "bin", "python3")):
+        if os.path.isfile(py):
+            r = subprocess.run([py, "-m", "pip", "--version"], capture_output=True, check=False)
+            if r.returncode == 0:
+                return py
+    return None
+
+
+def _fake_python_runs(tmp_path: Path) -> None:
+    """Serve the fake CPython with its python3 running a Python that has
+    pip, and pin the test catalog to that tarball's hash and size. The
+    shared asset, which the Go and Rust cases read, is left as it is."""
+    import gzip
+    import hashlib
+    import io
+    import json
+    import tarfile
+
+    py = _python_with_pip()
+    if py is None:
+        pytest.skip("no Python with pip on this box: neither the system's nor uv's")
+    src = tarfile.open(ASSETS / "cpython-fake-x86_64-linux.tar.gz", "r:gz")
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as out:
+        for m in src.getmembers():
+            if m.name == "python/bin/python3":
+                body = (
+                    f'#!/bin/sh\n# The fake CPython of the pack golden cases.\nexec {py} "$@"\n'
+                ).encode()
+                m.size = len(body)
+                out.addfile(m, io.BytesIO(body))
+            else:
+                out.addfile(m, src.extractfile(m) if m.isfile() else None)
+    data = gzip.compress(buf.getvalue(), mtime=0)
+    (tmp_path / "srv" / "python" / "cpython-fake-x86_64-linux.tar.gz").write_bytes(data)
+    cat_path = tmp_path / "cat" / "catalog.json"
+    cat = json.loads(cat_path.read_text())
+    cat["python"]["sha256"] = hashlib.sha256(data).hexdigest()
+    cat["python"]["size"] = len(data)
+    cat_path.write_text(json.dumps(cat))
+
+
+def _ctx_from_file(tmp_path: Path):
+    """A context on the test catalog as it stands in tmp_path/cat."""
+    from opendaisugi.pack import manage
+
+    out: list[str] = []
+    err: list[str] = []
+    ctx = manage.Ctx(
+        data_dir=tmp_path / "data",
+        cat=catalog.load(tmp_path / "cat" / "catalog.json"),
+        out=out.append,
+        err=err.append,
+        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)},
+    )
+    return ctx, out, err
+
+
 def _serve_fake(tmp_path: Path):
     """The fake tarball and a PEP 503 index of the fake wheels, on a
     loopback port; the caller shuts it down."""
@@ -436,7 +499,9 @@ def test_bundle_tar_then_install_from_it(tmp_path):
 
     httpd = _serve_fake(tmp_path)
     try:
-        ctx, out, err = _ctx(tmp_path, httpd.server_address[1])
+        _ctx(tmp_path, httpd.server_address[1])
+        _fake_python_runs(tmp_path)
+        ctx, out, err = _ctx_from_file(tmp_path)
         tar = tmp_path / "fake-pack.tar"
         assert manage.bundle(ctx, "train", str(tar)) == 0, err
         names = [n for n, _ in ustar.read(tar.read_bytes())]
@@ -655,6 +720,7 @@ def test_the_release_s_pack_bundle_step(tmp_path):
     httpd = _serve_fake(tmp_path)
     try:
         _ctx(tmp_path, httpd.server_address[1])
+        _fake_python_runs(tmp_path)
         wrapper = tmp_path / "daisugi"
         wrapper.write_text(f'#!/bin/sh\nexec {sys.executable} -m opendaisugi.cli "$@"\n')
         wrapper.chmod(0o755)

@@ -20,9 +20,9 @@ envelope says what is allowed; a proof checks each action against the envelope.
 
 | Part | What it is | Language today | Rule |
 |---|---|---|---|
-| **daisugi** | The warden (allow, deny or ask for one call), the verifier, the journal and the garden. Also the router and the router, which save tokens. | Python (the oracle), Go, Rust | daisugi stays importable alone. It never imports the floor or a loop (`tests/test_layer_boundary.py`). |
-| **coppice** | The floor: panes, the agents in them and their state, in a terminal, a browser or a phone. | Go | The floor supervises; it does not decide. State comes from the warden first, the screen second. |
-| **the loop** | Whatever harness runs in a pane: Claude Code, Codex, pi, OpenCode, or sprig, our own. | sprig is Go | sprig and weave are on hold with the owner. grove is retired: coppice replaced it. |
+| **daisugi** | **Warden Verifier** (allow, deny or ask for one call), **Pando R2 Memory**, the journal, **Gardener Script Compiler** (trace-to-script pathway compiler), and **Daisugi Router**. | Python (the oracle), Go, Rust | daisugi stays importable alone. It never imports the floor or a loop (`tests/test_layer_boundary.py`). |
+| **Coppice Console** (& **Canopy**) | Supervision floor: panes, agents, and **Willow Multiplayer** shared rooms in a terminal, browser or phone. | Go | The floor supervises; it does not decide. State comes from Warden Verifier first, the screen second. |
+| **Sprig Harness** (or your loop) | Native active stateless CLI/API loop (`sprig`), or any harness in a pane: Claude Code, Codex, pi, OpenCode. | Go, Rust | Sprig Harness is active and first-class; `grove` is retired (Coppice Console replaced it). |
 
 "The warden" means only the allow-and-deny part. daisugi has three modes, shown on screen in
 words: **enforcing** (checks, blocks, journals), **watching** (checks and journals, never
@@ -106,7 +106,7 @@ boundary where an unknown or failed answer means **deny**.
 | `daisugi-warden` | Go, Rust | The warden hook alone. About 32 MB in each language. |
 | `conform` | Go, Rust | The verifier conformance client ([conformance.md](../spec/conformance.md)). TypeScript and Lean 4 clients also exist (`clients/ts`, `clients/lean`). |
 | `coppice` | Go | The floor: client and server in one binary, the TUI, the web and phone client. Links libghostty-vt through cgo. |
-| `sprig`, `sprig-hook`, `sprig-mcp`, `weave` | Go | The loop and its early relatives. On hold. The warden is off unless `--warden` is given. |
+| `sprig`, `sprig-hook`, `sprig-mcp`, `weave` | Go, Rust | **Sprig Harness** (active native stateless CLI/API loop) and helpers. Checks every tool call with Warden Verifier by default (`--warden=false` opts out). |
 
 The Go and Rust `daisugi` link Z3 5.1.0, tree-sitter and tree-sitter-bash statically, from
 pinned sources. Go builds them with `clients/go/scripts/native.sh`. Rust builds Z3 through the
@@ -293,7 +293,7 @@ flowchart LR
 
 `envelope_subsumes` proves containment across shell, file, network, MCP and robot
 capabilities. With `trusted_signers`, an unsigned or untrusted contract is denied. The
-proposed delegation tree ([design-delegation-tree.md](../plans/2026-09-24-omarchy/design-delegation-tree.md),
+proposed delegation tree (design-delegation-tree.md (archived plan),
 Proposed) uses the same relation on every parent-to-child edge.
 
 ## Supervised execution

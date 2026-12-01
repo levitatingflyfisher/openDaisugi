@@ -7184,7 +7184,7 @@ unable to connect with nothing on screen to explain why."
 - [ ] **Step 1: Set up Playwright through the repo's visual-loop skill**
 
 ```bash
-bash ../iss-skills/skills/visual-loop/scripts/web-setup.sh
+npx playwright install chromium
 ```
 
 That installs Playwright and Chromium into `~/.cache/oh-visual-loop`. If it fails, record the reason: task 12's tests skip and say so, and the rest of the plan still stands.
@@ -7358,7 +7358,7 @@ def main() -> int:
     need(shutil.which("node"), "node is not on PATH. Install Node 22.")
     need(
         (HARNESS_HOME / "node_modules" / "playwright").exists(),
-        "playwright is not installed. Run bash iss-skills/skills/visual-loop/scripts/web-setup.sh",
+        "playwright is not installed. Run npx playwright install chromium",
     )
 
     WORK.mkdir(parents=True, exist_ok=True)
@@ -7481,7 +7481,7 @@ def main() -> int:
             return 1
 
         sheet = (
-            REPO.parent / "iss-skills" / "skills" / "visual-loop" / "scripts" / "contact-sheet.sh"
+            REPO / "scripts" / "contact-sheet.sh"
         )
         if sheet.exists() and shutil.which("magick"):
             subprocess.run(
@@ -7539,7 +7539,7 @@ func TestPhoneSmoke(t *testing.T) {
 	}
 	home, _ := os.UserHomeDir()
 	if _, err := os.Stat(filepath.Join(home, ".cache", "oh-visual-loop", "node_modules", "playwright")); err != nil {
-		t.Skip("playwright is not installed. Run iss-skills/skills/visual-loop/scripts/web-setup.sh")
+		t.Skip("playwright is not installed. Run npx playwright install chromium")
 	}
 	cmd := exec.Command("uv", "run", "--no-sync", "python", "scripts/phone_smoke.py")
 	cmd.Dir = "../../../.."

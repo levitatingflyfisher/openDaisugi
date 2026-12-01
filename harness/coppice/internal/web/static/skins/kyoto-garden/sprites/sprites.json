@@ -1,0 +1,479 @@
+{
+  "schemaVersion": "7.0.0",
+  "skinId": "kyoto-garden",
+  "maxSize": 512,
+  "count": 6,
+  "sprites": [
+    {
+      "id": "k01",
+      "slug": "pagoda_observatory",
+      "label": "Three-Tier Hinoki Pagoda & Golden Glass Sky-Lantern",
+      "role": "Core platforms, orchestration, observatories, and frontier research",
+      "file": "k01.webp",
+      "relativePath": "skins/kyoto-garden/sprites/k01.webp",
+      "width": 470,
+      "height": 512,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        89,
+        57,
+        936,
+        980
+      ],
+      "anchorX": 234.5,
+      "anchorY": 452.9,
+      "anchorRatioX": 0.4989,
+      "anchorRatioY": 0.8845,
+      "bottomTipX": 234.5,
+      "bottomTipY": 508,
+      "plinthWidthPx": 250.5,
+      "opaqueRatio": 0.4519,
+      "qa": {
+        "bgPixelsRemoved": 697902,
+        "innerHolesRemoved": 312,
+        "edgeGreenP95": -1.84,
+        "backdropMode": "pure_chroma_green",
+        "sampledBgRgb": [
+          8,
+          246,
+          4
+        ]
+      },
+      "webpRelativePath": "skins/kyoto-garden/sprites/k01.webp",
+      "webpFile": "k01.webp"
+    },
+    {
+      "id": "k02",
+      "slug": "daisugi_shrine",
+      "label": "Sacred Daisugi Cedar Conservatory Shrine",
+      "role": "Memory vaults, Pando trees, knowledge conservatories, and venture halls",
+      "file": "k02.webp",
+      "relativePath": "skins/kyoto-garden/sprites/k02.webp",
+      "width": 512,
+      "height": 504,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        75,
+        76,
+        945,
+        932
+      ],
+      "anchorX": 255.8,
+      "anchorY": 446.3,
+      "anchorRatioX": 0.4996,
+      "anchorRatioY": 0.8856,
+      "bottomTipX": 255.8,
+      "bottomTipY": 500,
+      "plinthWidthPx": 244.0,
+      "opaqueRatio": 0.5204,
+      "qa": {
+        "bgPixelsRemoved": 662748,
+        "innerHolesRemoved": 404,
+        "edgeGreenP95": -2.0,
+        "backdropMode": "pure_chroma_green",
+        "sampledBgRgb": [
+          54,
+          248,
+          8
+        ]
+      },
+      "webpRelativePath": "skins/kyoto-garden/sprites/k02.webp",
+      "webpFile": "k02.webp"
+    },
+    {
+      "id": "k03",
+      "slug": "engawa_teahouse",
+      "label": "Sunlit Engawa Tea Pavilion & Raked Zen Court",
+      "role": "Household apps, visual studios, product frontends, and tranquil courts",
+      "file": "k03.webp",
+      "relativePath": "skins/kyoto-garden/sprites/k03.webp",
+      "width": 512,
+      "height": 432,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        44,
+        129,
+        978,
+        917
+      ],
+      "anchorX": 255.9,
+      "anchorY": 381.6,
+      "anchorRatioX": 0.4998,
+      "anchorRatioY": 0.8833,
+      "bottomTipX": 255.9,
+      "bottomTipY": 428,
+      "plinthWidthPx": 211.0,
+      "opaqueRatio": 0.559,
+      "qa": {
+        "bgPixelsRemoved": 639501,
+        "innerHolesRemoved": 1703,
+        "edgeGreenP95": -2.28,
+        "backdropMode": "pure_chroma_green",
+        "sampledBgRgb": [
+          9,
+          244,
+          5
+        ]
+      },
+      "webpRelativePath": "skins/kyoto-garden/sprites/k03.webp",
+      "webpFile": "k03.webp"
+    },
+    {
+      "id": "k04",
+      "slug": "torii_library",
+      "label": "Vermilion Torii Archive & Waterfall Pavilion",
+      "role": "Scroll libraries, curricula, governance councils, and reference archives",
+      "file": "k04.webp",
+      "relativePath": "skins/kyoto-garden/sprites/k04.webp",
+      "width": 512,
+      "height": 510,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        47,
+        48,
+        977,
+        974
+      ],
+      "anchorX": 255.7,
+      "anchorY": 446.8,
+      "anchorRatioX": 0.4995,
+      "anchorRatioY": 0.8761,
+      "bottomTipX": 255.7,
+      "bottomTipY": 506,
+      "plinthWidthPx": 269.0,
+      "opaqueRatio": 0.5409,
+      "qa": {
+        "bgPixelsRemoved": 586659,
+        "innerHolesRemoved": 7997,
+        "edgeGreenP95": -2.19,
+        "backdropMode": "pure_chroma_green",
+        "sampledBgRgb": [
+          9,
+          249,
+          5
+        ]
+      },
+      "webpRelativePath": "skins/kyoto-garden/sprites/k04.webp",
+      "webpFile": "k04.webp"
+    },
+    {
+      "id": "k05",
+      "slug": "artisan_atelier",
+      "label": "Kyoto Machiya Craft Studio & Copper Kiln",
+      "role": "Hardware foundries, creative ateliers, media studios, and craft workshops",
+      "file": "k05.webp",
+      "relativePath": "skins/kyoto-garden/sprites/k05.webp",
+      "width": 512,
+      "height": 465,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        69,
+        99,
+        956,
+        904
+      ],
+      "anchorX": 255.3,
+      "anchorY": 411.1,
+      "anchorRatioX": 0.4986,
+      "anchorRatioY": 0.8841,
+      "bottomTipX": 255.3,
+      "bottomTipY": 461,
+      "plinthWidthPx": 226.9,
+      "opaqueRatio": 0.5478,
+      "qa": {
+        "bgPixelsRemoved": 658988,
+        "innerHolesRemoved": 84,
+        "edgeGreenP95": -1.9,
+        "backdropMode": "pure_chroma_green",
+        "sampledBgRgb": [
+          13,
+          248,
+          6
+        ]
+      },
+      "webpRelativePath": "skins/kyoto-garden/sprites/k05.webp",
+      "webpFile": "k05.webp"
+    },
+    {
+      "id": "k06",
+      "slug": "onsen_sanctuary",
+      "label": "Misty Stone Onsen & Lantern Sanctuary Pavilion",
+      "role": "Family sanctuaries, preservation vaults, household operations, and restorative pavilions",
+      "file": "k06.webp",
+      "relativePath": "skins/kyoto-garden/sprites/k06.webp",
+      "width": 512,
+      "height": 499,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        129,
+        167,
+        895,
+        914
+      ],
+      "anchorX": 255.6,
+      "anchorY": 440.1,
+      "anchorRatioX": 0.4991,
+      "anchorRatioY": 0.882,
+      "bottomTipX": 255.6,
+      "bottomTipY": 494,
+      "plinthWidthPx": 245.0,
+      "opaqueRatio": 0.6314,
+      "qa": {
+        "bgPixelsRemoved": 689975,
+        "innerHolesRemoved": 1567,
+        "edgeGreenP95": -2.0,
+        "backdropMode": "pure_chroma_green",
+        "sampledBgRgb": [
+          9,
+          249,
+          5
+        ]
+      },
+      "webpRelativePath": "skins/kyoto-garden/sprites/k06.webp",
+      "webpFile": "k06.webp"
+    }
+  ],
+  "byId": {
+    "k01": {
+      "id": "k01",
+      "slug": "pagoda_observatory",
+      "label": "Three-Tier Hinoki Pagoda & Golden Glass Sky-Lantern",
+      "role": "Core platforms, orchestration, observatories, and frontier research",
+      "file": "k01.webp",
+      "relativePath": "skins/kyoto-garden/sprites/k01.webp",
+      "width": 470,
+      "height": 512,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        89,
+        57,
+        936,
+        980
+      ],
+      "anchorX": 234.5,
+      "anchorY": 452.9,
+      "anchorRatioX": 0.4989,
+      "anchorRatioY": 0.8845,
+      "bottomTipX": 234.5,
+      "bottomTipY": 508,
+      "plinthWidthPx": 250.5,
+      "opaqueRatio": 0.4519,
+      "qa": {
+        "bgPixelsRemoved": 697902,
+        "innerHolesRemoved": 312,
+        "edgeGreenP95": -1.84,
+        "backdropMode": "pure_chroma_green",
+        "sampledBgRgb": [
+          8,
+          246,
+          4
+        ]
+      },
+      "webpRelativePath": "skins/kyoto-garden/sprites/k01.webp",
+      "webpFile": "k01.webp"
+    },
+    "k02": {
+      "id": "k02",
+      "slug": "daisugi_shrine",
+      "label": "Sacred Daisugi Cedar Conservatory Shrine",
+      "role": "Memory vaults, Pando trees, knowledge conservatories, and venture halls",
+      "file": "k02.webp",
+      "relativePath": "skins/kyoto-garden/sprites/k02.webp",
+      "width": 512,
+      "height": 504,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        75,
+        76,
+        945,
+        932
+      ],
+      "anchorX": 255.8,
+      "anchorY": 446.3,
+      "anchorRatioX": 0.4996,
+      "anchorRatioY": 0.8856,
+      "bottomTipX": 255.8,
+      "bottomTipY": 500,
+      "plinthWidthPx": 244.0,
+      "opaqueRatio": 0.5204,
+      "qa": {
+        "bgPixelsRemoved": 662748,
+        "innerHolesRemoved": 404,
+        "edgeGreenP95": -2.0,
+        "backdropMode": "pure_chroma_green",
+        "sampledBgRgb": [
+          54,
+          248,
+          8
+        ]
+      },
+      "webpRelativePath": "skins/kyoto-garden/sprites/k02.webp",
+      "webpFile": "k02.webp"
+    },
+    "k03": {
+      "id": "k03",
+      "slug": "engawa_teahouse",
+      "label": "Sunlit Engawa Tea Pavilion & Raked Zen Court",
+      "role": "Household apps, visual studios, product frontends, and tranquil courts",
+      "file": "k03.webp",
+      "relativePath": "skins/kyoto-garden/sprites/k03.webp",
+      "width": 512,
+      "height": 432,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        44,
+        129,
+        978,
+        917
+      ],
+      "anchorX": 255.9,
+      "anchorY": 381.6,
+      "anchorRatioX": 0.4998,
+      "anchorRatioY": 0.8833,
+      "bottomTipX": 255.9,
+      "bottomTipY": 428,
+      "plinthWidthPx": 211.0,
+      "opaqueRatio": 0.559,
+      "qa": {
+        "bgPixelsRemoved": 639501,
+        "innerHolesRemoved": 1703,
+        "edgeGreenP95": -2.28,
+        "backdropMode": "pure_chroma_green",
+        "sampledBgRgb": [
+          9,
+          244,
+          5
+        ]
+      },
+      "webpRelativePath": "skins/kyoto-garden/sprites/k03.webp",
+      "webpFile": "k03.webp"
+    },
+    "k04": {
+      "id": "k04",
+      "slug": "torii_library",
+      "label": "Vermilion Torii Archive & Waterfall Pavilion",
+      "role": "Scroll libraries, curricula, governance councils, and reference archives",
+      "file": "k04.webp",
+      "relativePath": "skins/kyoto-garden/sprites/k04.webp",
+      "width": 512,
+      "height": 510,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        47,
+        48,
+        977,
+        974
+      ],
+      "anchorX": 255.7,
+      "anchorY": 446.8,
+      "anchorRatioX": 0.4995,
+      "anchorRatioY": 0.8761,
+      "bottomTipX": 255.7,
+      "bottomTipY": 506,
+      "plinthWidthPx": 269.0,
+      "opaqueRatio": 0.5409,
+      "qa": {
+        "bgPixelsRemoved": 586659,
+        "innerHolesRemoved": 7997,
+        "edgeGreenP95": -2.19,
+        "backdropMode": "pure_chroma_green",
+        "sampledBgRgb": [
+          9,
+          249,
+          5
+        ]
+      },
+      "webpRelativePath": "skins/kyoto-garden/sprites/k04.webp",
+      "webpFile": "k04.webp"
+    },
+    "k05": {
+      "id": "k05",
+      "slug": "artisan_atelier",
+      "label": "Kyoto Machiya Craft Studio & Copper Kiln",
+      "role": "Hardware foundries, creative ateliers, media studios, and craft workshops",
+      "file": "k05.webp",
+      "relativePath": "skins/kyoto-garden/sprites/k05.webp",
+      "width": 512,
+      "height": 465,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        69,
+        99,
+        956,
+        904
+      ],
+      "anchorX": 255.3,
+      "anchorY": 411.1,
+      "anchorRatioX": 0.4986,
+      "anchorRatioY": 0.8841,
+      "bottomTipX": 255.3,
+      "bottomTipY": 461,
+      "plinthWidthPx": 226.9,
+      "opaqueRatio": 0.5478,
+      "qa": {
+        "bgPixelsRemoved": 658988,
+        "innerHolesRemoved": 84,
+        "edgeGreenP95": -1.9,
+        "backdropMode": "pure_chroma_green",
+        "sampledBgRgb": [
+          13,
+          248,
+          6
+        ]
+      },
+      "webpRelativePath": "skins/kyoto-garden/sprites/k05.webp",
+      "webpFile": "k05.webp"
+    },
+    "k06": {
+      "id": "k06",
+      "slug": "onsen_sanctuary",
+      "label": "Misty Stone Onsen & Lantern Sanctuary Pavilion",
+      "role": "Family sanctuaries, preservation vaults, household operations, and restorative pavilions",
+      "file": "k06.webp",
+      "relativePath": "skins/kyoto-garden/sprites/k06.webp",
+      "width": 512,
+      "height": 499,
+      "sourceWidth": 1024,
+      "sourceHeight": 1024,
+      "cropBox": [
+        129,
+        167,
+        895,
+        914
+      ],
+      "anchorX": 255.6,
+      "anchorY": 440.1,
+      "anchorRatioX": 0.4991,
+      "anchorRatioY": 0.882,
+      "bottomTipX": 255.6,
+      "bottomTipY": 494,
+      "plinthWidthPx": 245.0,
+      "opaqueRatio": 0.6314,
+      "qa": {
+        "bgPixelsRemoved": 689975,
+        "innerHolesRemoved": 1567,
+        "edgeGreenP95": -2.0,
+        "backdropMode": "pure_chroma_green",
+        "sampledBgRgb": [
+          9,
+          249,
+          5
+        ]
+      },
+      "webpRelativePath": "skins/kyoto-garden/sprites/k06.webp",
+      "webpFile": "k06.webp"
+    }
+  },
+  "webpPreferred": true
+}

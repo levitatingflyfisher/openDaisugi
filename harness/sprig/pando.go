@@ -3,6 +3,8 @@ package sprig
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -51,13 +53,88 @@ type pandoRun struct {
 	start time.Time
 }
 
+// DataDirVar overrides the openDaisugi data directory (holding pando/ and
+// config.yaml) when set to a usable absolute path (leading "~" or "~/"
+// expanded against home).
+const DataDirVar = "DAISUGI_DATA_DIR"
+
+func usableDataPath(v, home string) string {
+	v = strings.TrimSpace(v)
+	switch {
+	case v == "":
+		return ""
+	case v == "~":
+		v = home
+	case strings.HasPrefix(v, "~/"):
+		v = home + v[1:]
+	}
+	if !strings.HasPrefix(v, "/") {
+		return ""
+	}
+	return filepath.Clean(v)
+}
+
+// sprigDataHome resolves the openDaisugi data home for sprig:
+//  1. $DAISUGI_DATA_DIR when usable;
+//  2. else pando.DataHome ($OPENDAISUGI_HOME, then $XDG_DATA_HOME/opendaisugi
+//     when ~/.opendaisugi does not exist, then ~/.opendaisugi).
+func sprigDataHome(getenv func(string) string, home string) string {
+	if getenv == nil {
+		getenv = func(string) string { return "" }
+	}
+	if d := usableDataPath(getenv(DataDirVar), home); d != "" {
+		return d
+	}
+	return pando.DataHome(getenv, home)
+}
+
+var pandoLineTagRe = regexp.MustCompile(`(?is)<pando-line>.*?</pando-line>`)
+
+// stripPandoLineAsk removes pando.LineAsk lines from a rendered view so sprig
+// controls explicitly (via --pando-line ask) whether the model is asked for
+// <pando-line> tags.
+func stripPandoLineAsk(view string) string {
+	if !strings.Contains(view, pando.LineAsk) {
+		return view
+	}
+	lines := strings.Split(view, "\n")
+	out := make([]string, 0, len(lines))
+	for _, l := range lines {
+		if strings.TrimSpace(l) == pando.LineAsk {
+			continue
+		}
+		out = append(out, l)
+	}
+	return strings.TrimRight(strings.Join(out, "\n"), "\n")
+}
+
+// stripPandoLineTags strips <pando-line>...</pando-line> control tags from
+// model output before emitting user-facing answers. If the reply held only a
+// tag, its inner text is returned without tags.
+func stripPandoLineTags(text string) string {
+	if !pandoLineTagRe.MatchString(text) {
+		return text
+	}
+	fallback := pando.ReplyLine(text)
+	cleaned := pandoLineTagRe.ReplaceAllString(text, "")
+	lines := strings.Split(cleaned, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, " \t")
+	}
+	cleaned = strings.TrimSpace(strings.Join(lines, "\n"))
+	if cleaned == "" {
+		return fallback
+	}
+	return cleaned
+}
+
 // openPando opens the run's memory. It returns nil and the one line to
 // print when the run has none.
 func openPando(store, session string, readOnly bool) (*pandoRun, string, error) {
 	cwd, _ := os.Getwd()
 	home := os.Getenv("HOME")
 	mem, notice, err := pando.OpenHarness(pando.HarnessConfig{
-		DataHome: pando.DataHome(os.Getenv, home), Store: store, Harness: "sprig",
+		DataHome: sprigDataHome(os.Getenv, home), Store: store, Harness: "sprig",
 		Session: session, Cwd: cwd, Home: home, Getenv: os.Getenv, ReadOnly: readOnly})
 	if err != nil || mem == nil {
 		return nil, notice, err
@@ -83,7 +160,7 @@ func (p *pandoRun) tools() ([]MCPToolDef, map[string]Tool) {
 // self-summary so the reply skips level-0 model compression.
 func (p *pandoRun) system(base, wire string, defs []MCPToolDef, askLine bool) string {
 	var b strings.Builder
-	if v := p.mem.Context(); v != "" {
+	if v := stripPandoLineAsk(p.mem.Context()); v != "" {
 		b.WriteString(strings.TrimRight(v, "\n"))
 		b.WriteString("\n\n")
 	} else {

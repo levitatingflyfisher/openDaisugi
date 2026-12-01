@@ -155,7 +155,7 @@ func TestHookRecordWritesTheSessionContextOnce(t *testing.T) {
 		var out, errb bytes.Buffer
 		code := Main(&Env{Args: []string{"hook", "record"}, Stdout: &out, Stderr: &errb,
 			Stdin:   strings.NewReader(`{"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": "` + cwd + `"}`),
-			Environ: []string{"HOME=" + home, "PATH=/nonexistent", "COPPICE_PANE_LABEL=tenjin"}})
+			Environ: []string{"HOME=" + home, "PATH=/nonexistent", "COPPICE_PANE_LABEL=planner"}})
 		if code != 0 {
 			t.Fatalf("exit %d %q", code, errb.String())
 		}
@@ -164,7 +164,7 @@ func TestHookRecordWritesTheSessionContextOnce(t *testing.T) {
 	rec("/srv/b")
 	side := filepath.Join(home, ".opendaisugi/captures/s1.context.json")
 	raw, err := os.ReadFile(side)
-	if err != nil || string(raw) != `{"home": "/home/u", "lead": "tenjin", "workspace": "/srv/a"}`+"\n" {
+	if err != nil || string(raw) != `{"home": "/home/u", "lead": "planner", "workspace": "/srv/a"}`+"\n" {
 		t.Fatalf("%q %v", raw, err)
 	}
 	if st, _ := os.Stat(side); st.Mode().Perm() != 0o600 {

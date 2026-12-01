@@ -159,7 +159,7 @@ func (e *Env) install(args []string) error {
 		return e.fail("install", err)
 	}
 	// A mise install runs from a versioned path; the hook names mise's
-	// shim, or an Omarchy stub, which survive an upgrade, when one runs
+	// shim, or a mise wrapper stub, which survive an upgrade, when one runs
 	// this binary.
 	self, versioned := install.HookPath(self, e.env, e.miseWhich)
 	if versioned {

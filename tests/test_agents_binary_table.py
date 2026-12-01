@@ -17,7 +17,7 @@ RETIRED = {"help", OLD_VERB}  # the help verb, and the old name
 # (Python and Rust ports wait until the design proves itself).
 # calls and improve: they read the call record that only the Go allotment
 # doors write (ADR-0036).
-# dag: the unified Action-DAG compiler CLI (ADR-0037) is in the Python oracle
+# dag: the unified Action-DAG compiler CLI (ADR-0039) is in the Python oracle
 # and the Go binary; Rust is frozen and carries the library module only.
 GO_ONLY = {"allotment", "calls", "dag", "improve", "job", "steward"}
 

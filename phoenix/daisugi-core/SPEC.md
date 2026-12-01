@@ -48,7 +48,7 @@ S41. The Pathway store uses SQLite (`pathways.db`) with lexical feature hashing 
 S42. Pathway bundles, contracts, and release manifests are signed and verified with Ed25519 keys (`daisugi registry`, `daisugi release keygen|sign|verify`); registry git invocations scrub inherited `GIT_*` variables and forbid parent traversal.
 
 ## Unified 5-Tier Self-Compiling DAG Engine (`dagcompile`, `dag.v1`)
-S50. Every compilable workflow (`job.yaml`, pathway graph, or door call group) compiles along one 5-tier JIT ladder (`ADR-0037`):
+S50. Every compilable workflow (`job.yaml`, pathway graph, or door call group) compiles along one 5-tier JIT ladder (`ADR-0039`):
     - Tier 0 `frontier` (frontier LLM, Z3 action envelope gate)
     - Tier 1 `local_llm` (smaller/local LLM, 100% structured / 90% prose held-out replay)
     - Tier 2 `cpu_arc` ($0 regex/JSONPath fast path + optional tiny extractor, Draft-07 param schema, pure-stdlib Python `solve(params)`, 100% stored + mutated held-out variants in offline `bwrap` + `python3 -I -S -E` AST sandbox)

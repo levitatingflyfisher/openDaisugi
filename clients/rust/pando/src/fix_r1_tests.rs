@@ -78,7 +78,7 @@ fn backup_stores_are_the_stores_on_disk_and_the_ones_an_archive_names() {
     for s in ["work", "notes-2", "work.broken-20261101T000000Z", ".work.migrating-20261101T000000Z", "Bad"] {
         std::fs::create_dir_all(d.join("pando").join(s).join("main")).unwrap();
     }
-    let archived: Vec<String> = ["home/main/2026-10-24.jsonl", "home/branches/trellis/main/x.jsonl", "../etc/x", "Bad/main/x", "lone"]
+    let archived: Vec<String> = ["home/main/2026-10-24.jsonl", "home/branches/payments/main/x.jsonl", "../etc/x", "Bad/main/x", "lone"]
         .iter()
         .map(|s| s.to_string())
         .collect();

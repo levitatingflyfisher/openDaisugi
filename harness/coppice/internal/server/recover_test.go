@@ -268,7 +268,7 @@ func restartOn(t *testing.T, old *Server) *Server {
 
 func TestAfterTheServerStopsEveryPaneComesBackInTheOwnersOrder(t *testing.T) {
 	a := newPaneServer(t)
-	for _, label := range []string{"Alder", "Rowan", "Yew", "Larch"} {
+	for _, label := range []string{"Alder", "Cedar", "Yew", "Larch"} {
 		startKillable(t, a, label)
 	}
 	// One pane ended by itself before the stop. It must stay ended.
@@ -284,7 +284,7 @@ func TestAfterTheServerStopsEveryPaneComesBackInTheOwnersOrder(t *testing.T) {
 	}
 
 	b := restartOn(t, a)
-	b.cfg.Recover = RecoverConfig{Auto: true, Order: []string{"Yew", "Rowan"}}
+	b.cfg.Recover = RecoverConfig{Auto: true, Order: []string{"Yew", "Cedar"}}
 	if err := b.Restore(); err != nil {
 		t.Fatal(err)
 	}
@@ -293,10 +293,10 @@ func TestAfterTheServerStopsEveryPaneComesBackInTheOwnersOrder(t *testing.T) {
 	for time.Now().Before(deadline) && len(b.recoveredLabels()) < 4 {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if got, want := fmt.Sprint(b.recoveredLabels()), "[Yew Rowan Alder Larch]"; got != want {
+	if got, want := fmt.Sprint(b.recoveredLabels()), "[Yew Cedar Alder Larch]"; got != want {
 		t.Fatalf("panes came back in the order %s, want %s", got, want)
 	}
-	for _, label := range []string{"Alder", "Rowan", "Yew", "Larch"} {
+	for _, label := range []string{"Alder", "Cedar", "Yew", "Larch"} {
 		p := liveByLabel(t, b, label)
 		line := waitQueued(t, b, p.ID, "server stopped")
 		for _, want := range []string{"replay", "git status"} {
@@ -338,14 +338,14 @@ func TestRecoveryWaitsWhileMemoryIsBelowTheFloor(t *testing.T) {
 	liveByLabel(t, b, "Larch")
 }
 
-// After the restart of 11 November only Yew and Rowan came
+// After the restart of 11 November only Yew and Cedar came
 // back before the board resumed the rest by hand. A pane that comes back
 // starts work on its line at once, so it reads working, not idle, and each
 // step waited its whole length for an idle screen. A pane whose screen
 // reads any state has loaded, and the next one starts.
 func TestRecoveryGoesOnOnceAPaneHasLoadedEvenWhileItWorks(t *testing.T) {
 	a := newPaneServer(t)
-	for _, label := range []string{"Yew", "Rowan", "Larch", "Alder"} {
+	for _, label := range []string{"Yew", "Cedar", "Larch", "Alder"} {
 		startKillable(t, a, label)
 	}
 	b := restartOn(t, a)

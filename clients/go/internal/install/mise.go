@@ -16,7 +16,7 @@ import (
 // ~/.local/share/mise/installs/github-.../0.44.0/daisugi. A hook that
 // names that path breaks when mise installs the next version and removes
 // the old one: enforce mode then denies every call, audit mode stops
-// seeing them. mise's shim for daisugi, or the stub Omarchy writes in
+// seeing them. mise's shim for daisugi, or a mise wrapper stub written in
 // ~/.local/bin, stays in one place and runs whichever version is current,
 // so the hook names it instead, when there is one and it runs this very
 // binary.
@@ -54,7 +54,7 @@ func underDir(p, dir string) bool {
 // mise's installs directory it is, in order: mise's daisugi shim, when it
 // exists and `mise which daisugi` names this same binary; else a daisugi
 // stub on PATH in $XDG_BIN_HOME or ~/.local/bin that execs `mise x <tool>
-// -- daisugi` (what omarchy-mise-install writes), when `mise which
+// -- daisugi` (what mise-wrapper-install writes), when `mise which
 // daisugi`, or `mise which --tool <tool> daisugi` for the stub's own tool,
 // names this same binary. versioned is true when self is under mise's
 // installs and neither was found, so the hook keeps the versioned path

@@ -2,6 +2,7 @@ package warden
 
 import (
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -719,7 +720,11 @@ func (r *runner) lineVerdictEnv(command string, cwds []*string, depth int, look 
 	}
 	for i, c := range line.Commands {
 		if i == 0 && depth == 0 {
-			if sure := r.sureFirstCd(command, c, *look, line.FirstCdSure); sure != nil {
+			var firstHere *string
+			if len(heres) == 1 {
+				firstHere = heres[0]
+			}
+			if sure := r.sureFirstCd(command, c, *look, line.FirstCdSure, firstHere, line.AndChain); sure != nil {
 				heres = []*string{sure}
 				continue
 			}
@@ -958,7 +963,12 @@ func (r *runner) shellGlobsSecret(command, cwd string) bool {
 // plain cd /abs, nothing ran before it, so a folder that exists and may be
 // entered when the warden checks is where the shell is after it, and the
 // cwd it left is gone (14 Nov, cmd-ef70b4a66360a045).
-func (r *runner) sureFirstCd(command string, c shell.SimpleCommand, look cdLookup, firstCdSure bool) *string {
+//
+// For an &&-only chain (andChain=true) from a known absolute here with no
+// CDPATH in effect, a plain relative subdirectory with no .. segments that
+// exists and is enterable strictly inside here (with no symlink on the way)
+// also resolves deterministically.
+func (r *runner) sureFirstCd(command string, c shell.SimpleCommand, look cdLookup, firstCdSure bool, here *string, andChain bool) *string {
 	defer r.enter()()
 	if look.shadowed || c.Head == nil || *c.Head != "cd" || len(c.Words) != 1 {
 		return nil
@@ -984,14 +994,33 @@ func (r *runner) sureFirstCd(command string, c shell.SimpleCommand, look cdLooku
 		}
 	}
 	target := r.expandHome(w.Text)
-	if !isabs(target) {
+	if isabs(target) {
+		if st, err := os.Stat(target); err != nil || !st.IsDir() {
+			return nil
+		}
+		if syscall.Access(target, 1) != nil {
+			return nil
+		}
+		return r.nextCwd([]string{"cd", target}, nil)
+	}
+	if !andChain || here == nil || !isabs(*here) || len(look.cdpath) > 0 || look.unknown ||
+		strings.HasPrefix(w.Text, "~") || slices.Contains(strings.Split(w.Text, "/"), "..") {
 		return nil
 	}
-	if st, err := os.Stat(target); err != nil || !st.IsDir() {
+	joined := join(*here, w.Text)
+	if st, err := os.Stat(joined); err != nil || !st.IsDir() {
 		return nil
 	}
-	if syscall.Access(target, 1) != nil {
+	if syscall.Access(joined, 1) != nil {
 		return nil
 	}
-	return r.nextCwd([]string{"cd", target}, nil)
+	resolved := r.nextCwd([]string{"cd", w.Text}, here)
+	if resolved == nil {
+		return nil
+	}
+	basePrefix := strings.TrimRight(*here, "/") + "/"
+	if !strings.HasPrefix(*resolved, basePrefix) {
+		return nil
+	}
+	return resolved
 }

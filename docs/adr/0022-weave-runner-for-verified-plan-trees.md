@@ -9,7 +9,7 @@
 ### The intent
 
 The owner, 2026-08-26, on what weave was for (recorded in
-`docs/plans/2026-09-24-omarchy/strategy-2026-09-26.md`, "What weave was for"): a directed graph
+`archived design notes: strategy-2026-09-26.md`, "What weave was for"): a directed graph
 of distilled actions. Some steps are close to plain scripts, some are small models whose output
 follows a constrained token grammar, and some are large frontier models. Models are good at
 small languages made up on the fly.

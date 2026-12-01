@@ -19,7 +19,7 @@ import (
 
 const dagUsage = `Usage: daisugi dag [OPTIONS] COMMAND [ARGS]...
 
-  Unified self-compiling DAG engine (ADR-0037): inspect, compile, fuse,
+  Unified self-compiling DAG engine (ADR-0039): inspect, compile, fuse,
   and export job, pathway, or dag.v1 graphs down the 5-tier JIT ladder.
 
 Commands:

@@ -365,9 +365,9 @@ mod tests {
             put(&a.0, &format!("pando/{s}/lock"), "");
         }
         put(&a.0, "pando/work/import.json", "{}");
-        put(&a.0, "pando/work/branches/trellis/main/2026-10-24.jsonl", "{\"id\":0}\n");
-        put(&a.0, "pando/work/branches/trellis/folder", "/work/trellis\n");
-        put(&a.0, "pando/work/branches/trellis/lock", "");
+        put(&a.0, "pando/work/branches/webapp/main/2026-10-24.jsonl", "{\"id\":0}\n");
+        put(&a.0, "pando/work/branches/webapp/folder", "/work/webapp\n");
+        put(&a.0, "pando/work/branches/webapp/lock", "");
         put(&a.0, "pando/work/children/w1/main/2026-10-24.jsonl", "{\"id\":0}\n");
         let file = o.0.join("b.tgz").display().to_string();
         let sock = o.0.join("none.sock");
@@ -380,12 +380,12 @@ mod tests {
             "pando/notes/view.json",
             "pando/notes/tree/2026-10-24.jsonl",
             "pando/work/import.json",
-            "pando/work/branches/trellis/main/2026-10-24.jsonl",
-            "pando/work/branches/trellis/folder",
+            "pando/work/branches/webapp/main/2026-10-24.jsonl",
+            "pando/work/branches/webapp/folder",
         ] {
             assert!(b.0.join(p).exists(), "not restored: {p}");
         }
-        for p in ["pando/work/lock", "pando/notes/lock", "pando/work/branches/trellis/lock", "pando/work/children"] {
+        for p in ["pando/work/lock", "pando/notes/lock", "pando/work/branches/webapp/lock", "pando/work/children"] {
             assert!(!b.0.join(p).exists(), "restored a lock or children/: {p}");
         }
     }

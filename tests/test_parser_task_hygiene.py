@@ -33,7 +33,7 @@ def test_user_text_short_message_unchanged():
 def test_skill_injection_becomes_skill_label():
     msg = {
         "role": "user",
-        "content": "Base directory for this skill: /home/x/.claude/plugins/cache/iss-skills/skills/sgcm\n\n"
+        "content": "Base directory for this skill: /home/x/.claude/plugins/cache/local-skills/skills/sgcm\n\n"
         "# SGCM: Scout · Generator · Critic · Mediator\n\nA meta-cognitive framework...",
     }
     t = _user_text(msg)

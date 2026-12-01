@@ -999,9 +999,9 @@ fn the_pane_stewards_memory_tools_read_the_store() {
 #[test]
 fn a_branch_name_with_a_slash_is_refused() {
     let rig = help_rig("slash", "", "");
-    let want = pando::branch::parse_branch("trellis/ui").expect_err("pando takes trellis/ui");
+    let want = pando::branch::parse_branch("webapp/ui").expect_err("pando takes webapp/ui");
     for long in [true, false] {
-        let ps = super::steward_work::PandoSpawn { branch: "trellis/ui".into(), long };
+        let ps = super::steward_work::PandoSpawn { branch: "webapp/ui".into(), long, ..Default::default() };
         let got = rig.s.tool_spawn_full(
             &rig.fc,
             &rig.project,

@@ -113,7 +113,7 @@ func TestPotetoPropertyBodyCapAndRequestIDIdempotency(t *testing.T) {
 			bodyLen := 7168 + delta
 			body := strings.Repeat("a", bodyLen)
 			reqID := fmt.Sprintf("cap-%d", i)
-			id, dup, err := s.Send(SourceLead, "rowan", reqID, body)
+			id, dup, err := s.Send(SourceLead, "worker", reqID, body)
 			if bodyLen > 7168 {
 				if !errors.Is(err, ErrTooLong) {
 					t.Fatalf("iter %d: bodyLen=%d expected ErrTooLong, got (%d, %v, %v)", i, bodyLen, id, dup, err)
@@ -127,7 +127,7 @@ func TestPotetoPropertyBodyCapAndRequestIDIdempotency(t *testing.T) {
 		} else {
 			key := fmt.Sprintf("idem-%d", rng.Intn(64))
 			body := fmt.Sprintf("payload-%d", rng.Intn(1000))
-			id, dup, err := s.Send(SourceLead, "rowan", key, body)
+			id, dup, err := s.Send(SourceLead, "worker", key, body)
 			if err != nil {
 				t.Fatalf("iter %d: send error %v", i, err)
 			}

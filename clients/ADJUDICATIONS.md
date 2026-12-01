@@ -218,7 +218,7 @@ while the chain is intact:
 
 **HONEST LIMIT — this rule is still a leaky over-approximation, proven
 irreducible with real evidence, not merely imprecise at the margins.**
-Direct oracle probing found a case (`e30a93242e2d8867`, a Porch-APK-unzip
+Direct oracle probing found a case (`e30a93242e2d8867`, a Clientapp-APK-unzip
 transcript) where a letter-substituted MINIMAL REPRO of its exact T/(gap)/R
 shape reliably fires under the live oracle, while the real, longer script
 with the identical abstracted structure does NOT fire. This means
@@ -513,7 +513,7 @@ separator and reported the fuller, correct head list — it never
 newly agree with. Spot-checked three commands recognizable from the old
 bucket by content, re-fetched fresh from the regenerated corpus's parsed
 JSON (not hand-retyped, to rule out transcription error) —
-`310f48f3073fdbac` (the same Sundial flutter-test transcript this entry's
+`310f48f3073fdbac` (the same Clockapp flutter-test transcript this entry's
 original write-up bisected as `03410d0fc920f364`), `5be4aea55225f77b`,
 and `73fbafb2360b80a9` — and all three are **still mismatches** against
 the current client build: client `ok=true` with the fuller head list,
@@ -1956,8 +1956,8 @@ stand-in `mise`.
 Status: in force.
 Retires when: does not retire.
 
-**IN-5 (ruling, no oracle case): on Omarchy the hook names the stub.**
-Omarchy runs agents through a stub in `~/.local/bin` that execs `mise x
+**IN-5 (ruling, no oracle case): with a mise wrapper the hook names the stub.**
+Some setups run agents through a stub in `~/.local/bin` that execs `mise x
 <tool> -- <bin>`, not through mise's shims. So the order is: mise's shim
 as in IN-1; else a script named `daisugi` in `$XDG_BIN_HOME` (first) or
 `~/.local/bin`, in a directory on PATH, holding a `mise x <tool> --
@@ -6089,7 +6089,7 @@ Retires when: does not retire.
 
 ## 2026-09-30: `daisugi rank` and the review queue (RK-10)
 
-The design is `docs/plans/2026-09-24-omarchy/design-ranking.md`. These rulings
+The design is `docs/plans/archive/design-ranking.md`. These rulings
 fix what the oracle (`src/opendaisugi/rank.py`) does, so Go and Rust can
 follow them as a spec.
 
@@ -6440,7 +6440,7 @@ Retires when: the case disagrees again with the full output kept (the compare pr
 
 ## 2026-09-30: the delegation tree, steps 1 to 3 (edge_ok, the deadline, the tree ledger)
 
-The design is `docs/plans/2026-09-24-omarchy/design-delegation-tree.md`.
+The design is `docs/plans/archive/design-delegation-tree.md`.
 The owner adopted every recommendation in its open questions (AT-1 to
 AT-7 below). These rulings fix what the oracle (`src/opendaisugi/tree.py`,
 `tree_rule.py`) does, so Go (`internal/tree`) and Rust (`src/tree.rs`)
@@ -7563,7 +7563,7 @@ shape the voice bridge runs it (overtaken by VO-16).
 ## 2026-10-01: stage I, coppice in Rust, slice 1 (the server core)
 
 `harness/coppice-rs` is the Rust coppice; the map and its six slices are
-in `docs/plans/2026-09-24-omarchy/plan-coppice-rust.md`. Slice 1 is the
+in `docs/plans/archive/plan-coppice-rust.md`. Slice 1 is the
 wire codec in both framings, the socket, the start lock and the uid
 check, roles by SO_PEERCRED and the process tree, hello, the guard,
 notes, `agent.allow` and `agent.deny` over the gate's ask files, the
@@ -8829,7 +8829,7 @@ Retires when: does not retire.
 ## 2026-10-02: full parity, the model-asking checks and named definitions
 
 The inventory of what a Go or Rust user still needed Python for is in
-`docs/plans/2026-09-24-omarchy/plan-part2-ports.md` ("Full parity").
+`docs/plans/archive/plan-part2-ports.md` ("Full parity").
 New cases: 32 k2 (`run llm_check *`, `run alias *`, `run postcondition
 expr *`, `orch llm_check *`, `orch alias *`; two cases the ports refused
 before now answered), 10 k3 (`mcp step llm_check
@@ -10029,7 +10029,7 @@ names that differ in case`, `port not a number`, `no_proxy bad port`.
 Status: in force.
 Retires when: httpx's URL parser changes.
 
-## 2026-10-08: the Omarchy and AUR packages (prepared, not published)
+## 2026-10-08: the Arch and AUR packages (prepared, not published)
 
 **PK-R-15 (ruling): `daisugi` is the Go build, and DAISUGI_PORT hands
 `install` to another port.** The owner's ruling of 2026-10-07: the

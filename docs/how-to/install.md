@@ -54,7 +54,7 @@ None of these needs Python at run time.
 - **A release tarball**: `scripts/release.sh VERSION` builds it; `--rust` builds a second
   tarball with the Rust `daisugi`. Unpack with
   `tar -xzf opendaisugi-VERSION-linux-x86_64.tar.gz --strip-components=1 -C ~/.local/bin`.
-- **Omarchy and the AUR**: `omarchy-mise-install github:levitatingflyfisher/openDaisugi coppice`,
+- **Arch and the AUR**: `mise use -g github:levitatingflyfisher/openDaisugi`,
   or the packages in `packaging/aur/`: `opendaisugi` (or `opendaisugi-bin`) puts `daisugi` (the
   Go build), `daisugi-rs`, `daisugi-warden-rs`, `coppice` and `sprig` in `/usr/bin`, and
   `daisugi-py` adds the Python one, so the three can check each other. `daisugi install` writes

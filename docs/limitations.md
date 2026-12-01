@@ -54,6 +54,37 @@ does not find the mistake. What helps: a conservative base envelope, a second ch
 generated envelope by a rule library or another model, human approval for task classes the
 system has not seen, and denial records that feed tighter envelopes. None of these is a proof.
 
+## Formal methods limits: specification, lifting, and verifier assurance
+
+Formal verification on the action boundary does not eliminate three structural gaps documented in
+recent formal-methods and agent-security critiques (notably Max von Hippel's 2026 essays on
+specification bottlenecks, LangSec weird machines, and verifier soundness):
+
+- **Specification-to-world gap on bot-authored envelopes.** Z3 proves that an action plan obeys an
+  envelope, not that an LLM wrote the right envelope for the user's goal. A bot-authored envelope
+  can pass consistency and vacuity checks while still granting overly broad scope (for example,
+  `file_read: ["/**"]` or an unneeded command). Mitigations: start from reviewed copy-paste ceiling
+  templates ([envelope templates](reference/envelope-templates.md)), preview concrete admitted
+  actions with `preview_envelope_witnesses(envelope, max_examples=3)` before approving any envelope,
+  and pin human-reviewed outer ceilings so bots only propose narrower child envelopes proven by
+  `envelope_subsumes(parent, child)`.
+- **POSIX bash and weird-machine lifting gap.** Translating a POSIX shell command into a Z3 string
+  model is a lossy semantic lifting. Everyday tools (`git` with config env variables, `less` with
+  `LESSOPEN`, `rg --pre`, `find -ok`, `python`, `node`, `make`) act as LangSec gadgets that can
+  read files or run commands invisible to a user-space string parser. Chasing complete POSIX
+  emulation in user space does not close this gap. Mitigation: pair the warden (structured JSON and
+  MCP rules, delegation subsumption, and fast diagnostics) with Linux kernel isolation
+  (`daisugi fence` using Landlock, `bwrap`, seccomp, and automatic `bwrap --unshare-net` when an
+  envelope explicitly sets `network=false` with an empty `network_hosts` list).
+- **Assuring the assurer.** A verifier can carry its own soundness bugs, including vacuous proofs
+  where an unsatisfiable inner constraint satisfies `inner => outer` without checking outer rules,
+  lifting drift between the symbolic prover and the runtime checker, or bugs inside the SMT solver
+  itself. Mitigations: fail-closed anti-vacuity checks in `envelope_subsumes` (rejecting
+  unsatisfiable inner admission constraints instead of returning a vacuous pass), seeded
+  differential fuzzing between `envelope_subsumes` and runtime `verify()`
+  (`tests/test_subsumption_fuzz.py`), 4,274 tri-parity golden warden cases cross-checked across
+  Python, Go, and Rust, and the zero-`sorry` Lean 4 core oracle (`clients/lean/DaisugiVerify/`).
+
 ## No temporal properties
 
 The envelope is checked per step, and Z3 checks each constraint at one point in time. A rule such as "never above this speed

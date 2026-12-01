@@ -6,6 +6,7 @@
 
 import { AgentBus, BACKENDS, escapeHtml } from './bus.js';
 import stewardPlugin from '../skins/steward.js';
+import roomsPlugin, { COYOTE_TIME_MS, renderWillowRoomDetail } from '../skins/rooms.js';
 import triagePlugin from '../skins/triage.js';
 import commandPlugin from '../skins/command.js';
 import colonyPlugin from '../skins/colony.js';
@@ -21,6 +22,9 @@ const HASH_ALIASES = {
   kitchen: 'session',
   matrix: 'session',
   belts: 'factorio',
+  willow: 'rooms',
+  shared: 'rooms',
+  console: 'rooms',
 };
 
 function fallbackQrSvg() {
@@ -32,7 +36,7 @@ function fallbackQrSvg() {
     [8,12],[9,12],[11,12],[14,12],[17,12],[20,12],[9,14],[11,14],[13,14],[15,14],[18,14],[10,16],[12,16],[15,16],[17,16],[19,16],[8,18],[11,18],[14,18],[16,18],[20,18],[9,20],[12,20],[15,20],[18,20],[20,20]
   ];
   const d = cells.map(([x, y]) => `M${x + 2},${y + 2}h1v1h-1z`).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 25 25" shape-rendering="crispEdges" role="img" aria-label="Start live coppice-cockpit for scannable QR"><rect width="25" height="25" fill="#ffffff"/><path fill="#111827" d="${d}"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 25 25" shape-rendering="crispEdges" role="img" aria-label="Start live Canopy server for scannable QR"><rect width="25" height="25" fill="#ffffff"/><path fill="#111827" d="${d}"/></svg>`;
 }
 
 export class PluginHost {
@@ -65,14 +69,30 @@ export class PluginHost {
     this.transportBody = document.getElementById('transport-body');
     this.transportClose = document.getElementById('transport-close');
 
+    this.willowDrawerBackdrop = document.getElementById('willow-drawer-backdrop');
+    this.willowDrawerBody = document.getElementById('willow-drawer-body');
+
     this.toastStack = document.getElementById('toast-stack');
 
     this.paletteItems = [];
     this.paletteIndex = 0;
 
+    // Shared Room Drawer coyote-time (~120 ms) and unsent-draft safe-close guard.
+    this._willowDrawerWasOpen = false;
+    this._willowDrawerOpenedAt = 0;
+    this._willowLastInputAt = 0;
+    this._willowBackdropDown = false;
+    this._willowDraftGuardAt = 0;
+    this._willowDraftGuardTimer = null;
+
     this._bindGlobalControls();
     this._bindKeyboard();
-    this.bus.subscribe(() => this._syncHeader());
+    this.bus.subscribe((_st, kind) => {
+      this._syncHeader();
+      if (kind !== 'tick') {
+        this._syncWillowDrawer();
+      }
+    });
     this.bus.onToast((t) => this._showToast(t));
   }
 
@@ -142,12 +162,14 @@ export class PluginHost {
       })
       .join('');
 
-    // Phone Concept D bottom bar: 3 clean 1-thumb tabs (Steward Chat | Triage Deck | Command HUD)
+    // Phone bottom bar: 4 clean 1-thumb tabs (Steward | Rooms | Triage | Command HUD)
     const pendingCount = this.bus.getPendingCards().length;
+    const roomCount = (this.bus.state.willowRooms || []).length;
     const mobileTabs = [
       { id: 'steward', label: 'Steward', icon: '✦', active: activeId === 'steward', badge: '' },
+      { id: 'rooms', label: 'Rooms', icon: '⌂', active: activeId === 'rooms', badge: roomCount > 0 ? String(roomCount) : '' },
       { id: 'triage', label: 'Triage', icon: '☑', active: activeId === 'triage', badge: pendingCount > 0 ? String(pendingCount) : '' },
-      { id: this.lastHudSkin, label: 'Command HUD', icon: '⊞', active: inHud, badge: '' },
+      { id: this.lastHudSkin, label: 'HUD', icon: '⊞', active: inHud, badge: '' },
     ];
     this.mobileNavEl.innerHTML = mobileTabs
       .map(
@@ -234,6 +256,26 @@ export class PluginHost {
       if (e.target === this.transportBackdrop) this.closeTransportModal();
     });
 
+    if (this.willowDrawerBackdrop) {
+      this.willowDrawerBackdrop.addEventListener('pointerdown', (e) => {
+        this._willowBackdropDown = e.target === this.willowDrawerBackdrop;
+      });
+      this.willowDrawerBackdrop.addEventListener('click', (e) => {
+        const startedOnBackdrop = this._willowBackdropDown;
+        this._willowBackdropDown = false;
+        if (startedOnBackdrop && e.target === this.willowDrawerBackdrop) {
+          this.requestCloseWillowDrawer('backdrop');
+        }
+      });
+    }
+
+    if (this.willowDrawerBody) {
+      this.willowDrawerBody.addEventListener('input', () => this._noteWillowDrawerInput());
+      this.willowDrawerBody.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') this._noteWillowDrawerInput();
+      });
+    }
+
     this.paletteInput.addEventListener('input', () => this._renderPaletteSuggestions());
     this.paletteInput.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -260,6 +302,13 @@ export class PluginHost {
   _bindKeyboard() {
     window.addEventListener('keydown', (e) => {
       if (!this.paletteBackdrop.hidden) return;
+      if (this.willowDrawerBackdrop && !this.willowDrawerBackdrop.hidden) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          this.requestCloseWillowDrawer('escape');
+        }
+        return;
+      }
       if (!this.transportBackdrop.hidden) {
         if (e.key === 'Escape') this.closeTransportModal();
         return;
@@ -318,15 +367,16 @@ export class PluginHost {
     const q = this.paletteInput.value.trim().toLowerCase();
     const baseCommands = [
       { cmd: 'skin steward', desc: 'Tab 1: Live Phone Steward Chat' },
-      { cmd: 'skin triage', desc: 'Tab 2: 1-Thumb Decision Cards + GO/HOLD Fleet Lamps' },
+      { cmd: 'skin rooms', desc: 'Shared Rooms: Willow causal branch feed, blobs, and sync' },
+      { cmd: 'skin triage', desc: 'Triage Deck: 1-Thumb Decision Cards + GO/HOLD Fleet Lamps' },
       { cmd: 'skin command', desc: 'HUD 1: Command HUD (Minimap + [1-5] Groups + F1 Jump)' },
       { cmd: 'skin colony', desc: 'HUD 2: Colony Strip (Pawn Bar + 1-4 Priority Matrix)' },
       { cmd: 'skin session', desc: 'HUD 3: Session Matrix (Venture x Stage Clip Launcher)' },
       { cmd: 'skin factorio', desc: 'HUD 4: Belt Graph (Throughput Conveyor View)' },
       { cmd: 'skin vimdeck', desc: 'HUD 5: Vim Deck (Pure Monospace Keyboard Instrument)' },
-      { cmd: 'sites', desc: 'Run 1-tap Check Live Sites' },
-      { cmd: 'pulse', desc: 'Run 1-tap Refresh Workshop Pulse' },
-      { cmd: 'trellis', desc: 'View Trellis Reading Feed' },
+      { cmd: 'summary', desc: 'Run 1-tap Status Summary' },
+      { cmd: 'repo', desc: 'Inspect local git repository status' },
+      { cmd: 'digest', desc: 'View Shared Rooms Digest' },
       { cmd: 'approve', desc: 'Approve top pending Triage Gate' },
       { cmd: 'defer', desc: 'Defer top pending Triage Gate' },
       { cmd: 'pair', desc: 'Open Mobile Pairing QR & Token Login' },
@@ -375,19 +425,24 @@ export class PluginHost {
       return;
     }
 
-    if (verb === 'sites') {
-      this.activate('steward');
-      this.bus.runQuickAction('check_sites');
+    if (verb === 'rooms' || verb === 'willow') {
+      this.activate('rooms');
       return;
     }
-    if (verb === 'pulse') {
+
+    if (verb === 'summary' || verb === 'status') {
       this.activate('steward');
-      this.bus.runQuickAction('refresh_pulse');
+      this.bus.runQuickAction('status_summary');
       return;
     }
-    if (verb === 'trellis') {
+    if (verb === 'repo') {
       this.activate('steward');
-      this.bus.runQuickAction('trellis_feed');
+      this.bus.runQuickAction('inspect_repo', { repo: parts[1] || this.bus.state.selectedRepo });
+      return;
+    }
+    if (verb === 'digest') {
+      this.activate('steward');
+      this.bus.runQuickAction('room_digest');
       return;
     }
 
@@ -467,17 +522,17 @@ export class PluginHost {
         <div class="pair-info-col">
           <div class="transport-card">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-              <strong>Mode: ${isLive ? 'LIVE coppice-cockpit (SSE)' : 'Workshop Snapshot'}</strong>
+              <strong>Mode: ${isLive ? 'LIVE Canopy (SSE)' : 'Workshop Snapshot'}</strong>
               <span class="pill-badge">${escapeHtml(st.lastUpdated || '')}</span>
             </div>
             <p style="margin:6px 0 0;color:var(--fg-muted);font-size:.82rem">
               ${
                 isLive
-                  ? `Streaming live telemetry and Steward turns from ${escapeHtml(st.hostname)}.`
-                  : 'Connect to live coppice-cockpit on Tailscale :8091 for real Steward turns and Pando logging.'
+                  ? `Streaming live telemetry, Shared Rooms, and Steward turns from ${escapeHtml(st.hostname)}.`
+                  : 'Connect to live Canopy on Tailscale :8091 for real Steward turns, Shared Rooms, and Pando logging.'
               }
             </p>
-            <pre>${escapeHtml(st.pairing?.tailscale_cmd || 'coppice-cockpit --bind-tailscale-http --addr <tailscale-ip>:8091')}</pre>
+            <pre>${escapeHtml(st.pairing?.tailscale_cmd || 'coppice --bind-tailscale-http --addr <tailscale-ip>:8091')}</pre>
           </div>
 
           <div class="transport-card">
@@ -498,7 +553,7 @@ export class PluginHost {
                 Status: <strong style="color:${st.authenticated ? 'var(--ok)' : 'var(--warn)'}">${st.authenticated ? 'Authenticated' : 'Locked'}</strong>
               </p>
               <form id="tr-token-form" style="display:flex;gap:6px;margin-top:6px">
-                <input type="password" id="tr-token-input" value="" placeholder="Paste cockpit token..." style="flex:1;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-elev);outline:none">
+                <input type="password" id="tr-token-input" value="" placeholder="Paste Canopy token..." style="flex:1;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-elev);outline:none">
                 <button type="submit" class="btn btn-primary">Unlock</button>
               </form>
             </div>`
@@ -530,6 +585,108 @@ export class PluginHost {
     this.transportBackdrop.hidden = true;
   }
 
+  _noteWillowDrawerInput() {
+    this._willowLastInputAt = Date.now();
+    if (this._willowDraftGuardAt > 0) {
+      this._clearWillowDraftGuard(false);
+    }
+  }
+
+  _isWillowDraftGuardActive() {
+    return this._willowDraftGuardAt > 0 && Date.now() - this._willowDraftGuardAt < 3000;
+  }
+
+  _clearWillowDraftGuard(rerender = true) {
+    const wasActive = this._willowDraftGuardAt > 0;
+    this._willowDraftGuardAt = 0;
+    if (this._willowDraftGuardTimer) {
+      clearTimeout(this._willowDraftGuardTimer);
+      this._willowDraftGuardTimer = null;
+    }
+    if (rerender && wasActive && this.bus.state.willowDrawerOpen) {
+      this._syncWillowDrawer();
+    }
+  }
+
+  _hasUnsentWillowDrawerDraft() {
+    const room = this.bus.state.activeWillowRoom;
+    const saved = room ? this.bus.getWillowDraft(room).trim() : '';
+    const liveInput = this.willowDrawerBody?.querySelector('#wl-msg-input');
+    const liveVal = liveInput ? String(liveInput.value || '').trim() : '';
+    return saved.length > 0 || liveVal.length > 0;
+  }
+
+  requestCloseWillowDrawer(source = 'button', opts = {}) {
+    if (!this.bus.state.willowDrawerOpen) return false;
+    const now = Date.now();
+    const activeRoom = this.bus.state.activeWillowRoom;
+
+    // 120 ms coyote-time forgiveness on backdrop clicks and Escape immediately
+    // after opening a Pavilion or typing in the drawer composer.
+    if (!opts.force && (source === 'backdrop' || source === 'escape')) {
+      if (now - this._willowDrawerOpenedAt < COYOTE_TIME_MS) {
+        return false;
+      }
+      if (now - this._willowLastInputAt < COYOTE_TIME_MS) {
+        return false;
+      }
+    }
+
+    // Safe-close guard when an unsent draft exists in the composer so a stray
+    // double-click or 1-pixel cursor slip never discards active typing.
+    if (!opts.force && this._hasUnsentWillowDrawerDraft()) {
+      if (!this._isWillowDraftGuardActive()) {
+        this._willowDraftGuardAt = now;
+        if (this._willowDraftGuardTimer) clearTimeout(this._willowDraftGuardTimer);
+        this._willowDraftGuardTimer = setTimeout(() => {
+          this._clearWillowDraftGuard(true);
+        }, 3000);
+        if (activeRoom) {
+          this.bus.triggerWillowImpact(activeRoom, 'deny');
+        } else {
+          this._syncWillowDrawer();
+        }
+        return false;
+      }
+      // Require at least COYOTE_TIME_MS between arming and confirming close so
+      // a rapid stray double-click cannot slip past the draft guard.
+      if (now - this._willowDraftGuardAt < COYOTE_TIME_MS) {
+        return false;
+      }
+    }
+
+    if (opts.discardDraft && activeRoom) {
+      this.bus.setWillowDraft(activeRoom, '');
+    }
+    this._clearWillowDraftGuard(false);
+    this.bus.closeWillowDrawer();
+    return true;
+  }
+
+  _syncWillowDrawer() {
+    if (!this.willowDrawerBackdrop || !this.willowDrawerBody) return;
+    const open = Boolean(this.bus.state.willowDrawerOpen);
+    if (open && !this._willowDrawerWasOpen) {
+      this._willowDrawerOpenedAt = Date.now();
+      this._willowBackdropDown = false;
+      this._clearWillowDraftGuard(false);
+    } else if (!open && this._willowDrawerWasOpen) {
+      this._willowBackdropDown = false;
+      this._clearWillowDraftGuard(false);
+    }
+    this._willowDrawerWasOpen = open;
+    this.willowDrawerBackdrop.hidden = !open;
+    if (!open) return;
+    renderWillowRoomDetail(this.willowDrawerBody, this.bus, this.bus.state.activeWillowRoom, {
+      preserveScroll: true,
+      draftGuardActive: this._isWillowDraftGuardActive(),
+      onClose: () => this.requestCloseWillowDrawer('button'),
+      onKeepEditing: () => this._clearWillowDraftGuard(true),
+      onDiscardAndClose: () => this.requestCloseWillowDrawer('discard', { force: true, discardDraft: true }),
+      onComposerActivity: () => this._noteWillowDrawerInput(),
+    });
+  }
+
   _showToast(t) {
     const el = document.createElement('div');
     el.className = `toast ${t.tone || ''}`;
@@ -550,9 +707,11 @@ export class PluginHost {
 const bus = new AgentBus();
 const host = new PluginHost(bus);
 
-window.CoppiceCockpit = { bus, host };
+window.Canopy = { bus, host };
+window.CoppiceCockpit = window.Canopy;
 
 host.registerPlugin(stewardPlugin);
+host.registerPlugin(roomsPlugin);
 host.registerPlugin(triagePlugin);
 host.registerPlugin(commandPlugin);
 host.registerPlugin(colonyPlugin);
@@ -567,8 +726,21 @@ if (params.get('theme') === 'light') {
   bus.setTheme('dark');
 }
 
+const viewParam = (params.get('view') || '').toLowerCase();
+const tabParam = (params.get('tab') || '').toLowerCase();
+if (viewParam === 'console') {
+  document.getElementById('arcade-root')?.classList.add('canopy-console-mode');
+}
+
 const initialHash = location.hash.replace(/^#/, '');
-const startId = initialHash && !initialHash.includes('token=') ? host.resolveId(initialHash) : 'steward';
+const startId =
+  initialHash && !initialHash.includes('token=')
+    ? host.resolveId(initialHash)
+    : tabParam
+      ? host.resolveId(tabParam)
+      : viewParam === 'console'
+        ? 'rooms'
+        : 'steward';
 host.activate(startId, { syncServer: false });
 
 window.addEventListener('hashchange', () => {

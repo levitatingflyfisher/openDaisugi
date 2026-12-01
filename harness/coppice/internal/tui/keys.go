@@ -2,122 +2,96 @@ package tui
 
 import "strings"
 
-// Action is what one rail key does.
+// Action is one global binding in the 2-state Calm TUI keymap.
 type Action string
 
 const (
-	GoIn     Action = "goin"
-	Window   Action = "window"
-	New      Action = "new"
-	NewIn    Action = "project"
-	Rename   Action = "rename"
-	Stop     Action = "stop"
-	NextNeed Action = "next"
-	Peek     Action = "peek"
-	Talk     Action = "talk"
-	Up       Action = "up"
-	Journal  Action = "journal"
-	Mode     Action = "mode"
-	Swap     Action = "swap"
-	None     Action = ""
+	ActPalette     Action = "palette"
+	ActSidebar     Action = "sidebar"
+	ActNew         Action = "new"
+	ActApprovals   Action = "approvals"
+	ActApproveOnce Action = "approve_once"
+	ActDeny        Action = "deny"
+	ActRawTerminal Action = "raw_terminal"
+	ActDetach      Action = "detach"
+	ActRedraw      Action = "redraw"
+	ActQuickSwitch Action = "quick_switch"
+	ActInterrupt   Action = "interrupt"
+	ActUp          Action = "up"
+	None           Action = ""
 )
 
-// Binding is one rail key: its name as the footer shows it, what it
-// does, and the word the footer prints beside it.
+// Binding is one key in the 1-line scaffolding footer.
 type Binding struct {
 	Keys   string
 	Action Action
 	Help   string
 }
 
-// Table is the rail keys, in the order the footer shows them. The footer
-// is printed from it, so the two can never differ. The talk key and j,
-// which opens the journal, join the footer's end only when that costs no
-// line; see footerLines.
+// Table returns the primary Conversation Focus bindings shown in the 1-line
+// scaffolding footer.
 func Table() []Binding {
 	return []Binding{
-		{"Enter", GoIn, "go in"},
-		{"1-9", Window, "to window"},
-		{"n", New, "new"},
-		{"N", NewIn, "new in project"},
-		{"r", Rename, "rename"},
-		{"ctrl-w", Stop, "stop"},
-		{"m", Mode, "mode"},
-		{"shift-tab", NextNeed, "next need"},
-		{"Space", Peek, "peek or fill"},
-		{"ctrl-t", Talk, "talk"},
-		{"Esc", Up, "up"},
+		{"^K", ActPalette, "switch/cmd"},
+		{"^B", ActSidebar, "list"},
+		{"^N", ActNew, "new"},
+		{"^G", ActApprovals, "approvals"},
+		{"^T", ActRawTerminal, "raw terminal"},
+		{"^Q", ActDetach, "detach"},
 	}
 }
 
-// Keys is the footer text on a row with no daisugi mode to set: every
-// binding's keys and help, two spaces apart, but m. On an agent a warden
-// hook reports for, the footer adds m mode (see footerText).
+// Keys returns the canonical 1-line footer string for Conversation Focus.
 func Keys() string {
-	return joinKeys(withoutMode(Table()))
+	return joinKeys(Table())
 }
 
-// withoutMode is table without the m binding.
-func withoutMode(table []Binding) []Binding {
-	out := make([]Binding, 0, len(table))
-	for _, b := range table {
-		if b.Action != Mode {
-			out = append(out, b)
-		}
-	}
-	return out
-}
-
-// modeSettable is true for a live agent row a warden hook reports a mode
-// for: the row m acts on.
-func modeSettable(r Row) bool {
-	return r.Parent == "" && (r.Mode == "enforcing" || r.Marker == "watching")
-}
-
-// joinKeys prints bindings the way the footer shows them.
+// joinKeys prints bindings with generous spacing matching the 1-line scaffolding footer.
 func joinKeys(table []Binding) string {
 	parts := make([]string, 0, len(table))
 	for _, b := range table {
 		parts = append(parts, b.Keys+" "+b.Help)
 	}
-	return strings.Join(parts, "  ")
+	return strings.Join(parts, "   ")
 }
 
-// Bind returns the action one decoded keystroke binds to on the rail. Any
-// other keystroke is None: an arrow, a click, or a key the rail does not
-// use.
+// Bind maps a decoded keystroke in Conversation Focus to a global Action.
+// Printable characters always return None so they go directly into the active
+// conversation composer (zero single-letter rail traps).
 func Bind(k key) Action {
 	switch k.kind {
-	case keyShiftTab:
-		return NextNeed
 	case keyEsc:
-		return Up
+		return ActUp
+	case keyAltNum:
+		return ActQuickSwitch
+	case keyShiftTab:
+		return ActApprovals
 	case keyByte:
 		switch k.b {
-		case 0x14:
-			return Talk
-		case 0x17:
-			return Stop
-		case ' ':
-			return Peek
-		case '\r', '\n':
-			return GoIn
-		case 'n':
-			return New
-		case 'N':
-			return NewIn
-		case 'r':
-			return Rename
-		case 'j':
-			return Journal
-		case 'm':
-			return Mode
-		case 's':
-			return Swap
-		}
-		if k.b >= '1' && k.b <= '9' {
-			return Window
+		case 0x0b: // ctrl-k
+			return ActPalette
+		case 0x02: // ctrl-b
+			return ActSidebar
+		case 0x0e: // ctrl-n
+			return ActNew
+		case 0x07: // ctrl-g
+			return ActApprovals
+		case 0x19: // ctrl-y
+			return ActApproveOnce
+		case 0x14: // ctrl-t
+			return ActRawTerminal
+		case 0x11: // ctrl-q
+			return ActDetach
+		case 0x0c: // ctrl-l
+			return ActRedraw
+		case 0x03: // ctrl-c
+			return ActInterrupt
 		}
 	}
 	return None
+}
+
+// modeSettable is true for a live agent row a warden hook reports a mode for.
+func modeSettable(r Row) bool {
+	return r.Parent == "" && (r.Mode == "enforcing" || r.Marker == "watching")
 }

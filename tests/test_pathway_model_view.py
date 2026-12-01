@@ -30,8 +30,8 @@ from opendaisugi.pathway import CompiledPathway, PathwayMatch
 from opendaisugi.pathway_public import public_view
 from opendaisugi.pathway_store import PathwayStore
 
-PROMPT = "move the Glean budget rows for our family into the new sheet"
-WORDS = ["Glean", "budget", "family", "sheet"]
+PROMPT = "move the Ledger budget rows for our family into the new sheet"
+WORDS = ["Ledger", "budget", "family", "sheet"]
 
 
 def _env() -> Envelope:
@@ -312,7 +312,7 @@ async def test_adapt_plan_gives_no_plan_for_a_pathway_the_view_refuses(monkeypat
     called: list[str] = []
     monkeypatch.setattr(dist_mod, "get_model_client", lambda model: called.append(model))
     p = _pathway().model_copy(deep=True)
-    p.plan_template.steps = [AgenticStep(id="s1", prompt="move the Glean rows", workspace="/w")]
+    p.plan_template.steps = [AgenticStep(id="s1", prompt="move the Ledger rows", workspace="/w")]
     plan = await dist_mod.adapt_plan(
         PathwayMatch(pathway=p, similarity=0.9), "t", model="anthropic/claude-x", z3_timeout_ms=500
     )

@@ -64,8 +64,10 @@ from opendaisugi.effects import (
 )
 from opendaisugi.floor_config import (
     DAISUGI_CONFIG_REFUSAL,
+    HOME_OPAQUE_REFUSAL,
     OPENCODE_PLUGIN_REFUSAL,
     daisugi_config_hit,
+    home_opaque_hit,
     opencode_plugin_hit,
 )
 from opendaisugi.harness_hook_rule import hook_config_hit
@@ -1544,6 +1546,8 @@ def _decide(
         # lift one.
         if pane_rule_hit(payload, judged, root):
             return hard(PANE_REFUSAL)
+        if home_opaque_hit(payload, judged):
+            return hard(HOME_OPAQUE_REFUSAL)
         if daisugi_config_hit(payload, judged, root=root):
             return hard(DAISUGI_CONFIG_REFUSAL)
         if opencode_plugin_hit(payload, judged):

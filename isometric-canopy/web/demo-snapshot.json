@@ -1,0 +1,1955 @@
+{
+  "schemaVersion": "7.0.0",
+  "canopyVersion": "8.7.0",
+  "generatedAt": "2026-12-03T23:49:24Z",
+  "previewMode": "static_preview_daemon_offline",
+  "previewBadge": "Static Preview · Local Daemon Offline",
+  "world": {
+    "schemaVersion": "6.0.0",
+    "canopyVersion": "8.7.0",
+    "worldMode": "universal_l0_folder",
+    "defaultViewMode": "filesystem",
+    "generatedAt": "2026-12-03T23:49:24Z",
+    "title": "Canopy v6.0 - workspace",
+    "rootDir": "/tmp/canopy_snap_5xwtmk9e/home/workspace",
+    "boxRoots": {
+      "root": "/tmp/canopy_snap_5xwtmk9e/home/workspace",
+      "localBridgeUrl": "http://127.0.0.1:8096"
+    },
+    "gridSpec": {
+      "projection": "2:1_dimetric_isometric",
+      "angleDeg": 26.565,
+      "tilePitch": 3,
+      "minBuildingSpacing": 3.0,
+      "infiniteTerrain": true,
+      "coordinateRange": {
+        "minGx": -9,
+        "maxGx": 9,
+        "minGy": -9,
+        "maxGy": 9
+      },
+      "grandCrossCanal": {
+        "xAxisCenter": 0,
+        "yAxisCenter": 0,
+        "corridorHalfWidth": 2
+      }
+    },
+    "stats": {
+      "totalEntries": 4,
+      "totalGitRepos": 4,
+      "dirtyGitRepos": 0,
+      "workshopLeadsCount": 4,
+      "liveGitScannedAt": "2026-12-03T23:49:24Z",
+      "byQuarter": {
+        "Q1_PLATFORM": {
+          "jdBand": "10-19",
+          "name": "Core & Systems",
+          "totalEntries": 1,
+          "gitRepos": 1
+        },
+        "Q2_APPS": {
+          "jdBand": "20-29",
+          "name": "Apps & Products",
+          "totalEntries": 0,
+          "gitRepos": 0
+        },
+        "Q3_LIBRARIES": {
+          "jdBand": "30-39",
+          "name": "Libraries & Docs",
+          "totalEntries": 1,
+          "gitRepos": 1
+        },
+        "Q4_RESEARCH": {
+          "jdBand": "40-49",
+          "name": "Labs & Research",
+          "totalEntries": 2,
+          "gitRepos": 2
+        },
+        "Q5_ARCHIVE": {
+          "jdBand": "50-59",
+          "name": "Archive & Utilities",
+          "totalEntries": 0,
+          "gitRepos": 0
+        }
+      },
+      "spriteDistribution": {
+        "b01": 0,
+        "b02": 0,
+        "b03": 0,
+        "b04": 1,
+        "b05": 0,
+        "b06": 0,
+        "b07": 2,
+        "b08": 0,
+        "b09": 0,
+        "b10": 0,
+        "b11": 0,
+        "b12": 1,
+        "b13": 0,
+        "b14": 0
+      }
+    },
+    "quarters": [
+      {
+        "id": "Q1_PLATFORM",
+        "jdBand": "",
+        "shortLabel": "Core",
+        "name": "Core & Systems",
+        "cardinal": "NE",
+        "ring": "core",
+        "dayColor": "#137f84",
+        "nightColor": "#2ee8c5",
+        "banner": "CORE & SYSTEMS",
+        "summary": "Core engines, CLIs, infrastructure, Rust/Go/C systems, and platform tooling.",
+        "center": {
+          "gx": 9.0,
+          "gy": -9.0
+        },
+        "bounds": {
+          "minGx": 9,
+          "maxGx": 9,
+          "minGy": -9,
+          "maxGy": -9
+        },
+        "buildingCount": 1
+      },
+      {
+        "id": "Q2_APPS",
+        "jdBand": "",
+        "shortLabel": "Apps",
+        "name": "Apps & Products",
+        "cardinal": "SW",
+        "ring": "core",
+        "dayColor": "#2b8a58",
+        "nightColor": "#56e39f",
+        "banner": "APPS & PRODUCTS",
+        "summary": "Web, mobile, desktop applications, UI kits, and user-facing services.",
+        "center": {
+          "gx": 0.0,
+          "gy": 0.0
+        },
+        "bounds": {
+          "minGx": 0,
+          "maxGx": 0,
+          "minGy": 0,
+          "maxGy": 0
+        },
+        "buildingCount": 0
+      },
+      {
+        "id": "Q3_LIBRARIES",
+        "jdBand": "",
+        "shortLabel": "Docs",
+        "name": "Libraries & Docs",
+        "cardinal": "NW",
+        "ring": "core",
+        "dayColor": "#b47b26",
+        "nightColor": "#f5be58",
+        "banner": "LIBRARIES & DOCS",
+        "summary": "Shared libraries, specifications, notes, content, and publishing projects.",
+        "center": {
+          "gx": -9.0,
+          "gy": -9.0
+        },
+        "bounds": {
+          "minGx": -9,
+          "maxGx": -9,
+          "minGy": -9,
+          "maxGy": -9
+        },
+        "buildingCount": 1
+      },
+      {
+        "id": "Q4_RESEARCH",
+        "jdBand": "",
+        "shortLabel": "Labs",
+        "name": "Labs & Research",
+        "cardinal": "SE",
+        "ring": "core",
+        "dayColor": "#7f55a8",
+        "nightColor": "#c39bff",
+        "banner": "LABS & RESEARCH",
+        "summary": "Python/ML experiments, data pipelines, simulations, and prototypes.",
+        "center": {
+          "gx": 6.0,
+          "gy": 7.5
+        },
+        "bounds": {
+          "minGx": 6,
+          "maxGx": 6,
+          "minGy": 6,
+          "maxGy": 9
+        },
+        "buildingCount": 2
+      },
+      {
+        "id": "Q5_ARCHIVE",
+        "jdBand": "",
+        "shortLabel": "Utils",
+        "name": "Archive & Utilities",
+        "cardinal": "E",
+        "ring": "outer",
+        "dayColor": "#5e7266",
+        "nightColor": "#8cb69e",
+        "banner": "ARCHIVE & UTILS",
+        "summary": "Scripts, worktrees, scratchpads, backups, and archived repositories.",
+        "center": {
+          "gx": 0.0,
+          "gy": 0.0
+        },
+        "bounds": {
+          "minGx": 0,
+          "maxGx": 0,
+          "minGy": 0,
+          "maxGy": 0
+        },
+        "buildingCount": 0
+      }
+    ],
+    "entries": [
+      {
+        "id": "docs-hub",
+        "repo_id": "docs-hub",
+        "jdId": "01",
+        "name": "docs-hub",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/docs-hub",
+        "existsOnDisk": true,
+        "quarterId": "Q3_LIBRARIES",
+        "para": "project",
+        "promotionLevel": 1,
+        "kind": "git-repo",
+        "language": "Markdown/Docs",
+        "summary": "Markdown/Docs · branch main",
+        "git": {
+          "isGitRepo": true,
+          "isBare": false,
+          "isBroken": false,
+          "branch": "main",
+          "dirtyCount": 0,
+          "isDirty": false,
+          "commit": "b1aebc6",
+          "commitDate": "2026-12-03",
+          "commitSubject": "Update architecture notes and getting-started guide"
+        },
+        "spriteId": "b04",
+        "spriteFile": "assets/sprites/b04.png",
+        "spriteName": "Arbor Library",
+        "isHero": false,
+        "scale": 0.96,
+        "elevation": 0,
+        "gx": -9,
+        "gy": -9
+      },
+      {
+        "id": "opendaisugi",
+        "repo_id": "opendaisugi",
+        "jdId": "02",
+        "name": "openDaisugi",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/openDaisugi",
+        "existsOnDisk": true,
+        "quarterId": "Q4_RESEARCH",
+        "para": "project",
+        "promotionLevel": 1,
+        "kind": "git-repo",
+        "language": "Markdown/Docs",
+        "summary": "Markdown/Docs · branch main",
+        "git": {
+          "isGitRepo": true,
+          "isBare": false,
+          "isBroken": false,
+          "branch": "main",
+          "dirtyCount": 0,
+          "isDirty": false,
+          "commit": "2b8f84d",
+          "commitDate": "2026-12-03",
+          "commitSubject": "Add Willow room sync and Z3 verifier checks"
+        },
+        "spriteId": "b07",
+        "spriteFile": "assets/sprites/b07.png",
+        "spriteName": "Martian Biodome",
+        "isHero": false,
+        "scale": 0.96,
+        "elevation": 1,
+        "gx": 6,
+        "gy": 9
+      },
+      {
+        "id": "research-lab",
+        "repo_id": "research-lab",
+        "jdId": "03",
+        "name": "research-lab",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/research-lab",
+        "existsOnDisk": true,
+        "quarterId": "Q4_RESEARCH",
+        "para": "project",
+        "promotionLevel": 1,
+        "kind": "git-repo",
+        "language": "Markdown/Docs",
+        "summary": "Markdown/Docs · branch main",
+        "git": {
+          "isGitRepo": true,
+          "isBare": false,
+          "isBroken": false,
+          "branch": "main",
+          "dirtyCount": 0,
+          "isDirty": false,
+          "commit": "14ce2c6",
+          "commitDate": "2026-12-03",
+          "commitSubject": "Benchmark local summarizer latency on CPU"
+        },
+        "spriteId": "b07",
+        "spriteFile": "assets/sprites/b07.png",
+        "spriteName": "Martian Biodome",
+        "isHero": false,
+        "scale": 0.96,
+        "elevation": 1,
+        "gx": 6,
+        "gy": 6
+      },
+      {
+        "id": "web-studio",
+        "repo_id": "web-studio",
+        "jdId": "04",
+        "name": "web-studio",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/web-studio",
+        "existsOnDisk": true,
+        "quarterId": "Q1_PLATFORM",
+        "para": "project",
+        "promotionLevel": 1,
+        "kind": "git-repo",
+        "language": "Markdown/Docs",
+        "summary": "Markdown/Docs · branch main",
+        "git": {
+          "isGitRepo": true,
+          "isBare": false,
+          "isBroken": false,
+          "branch": "main",
+          "dirtyCount": 0,
+          "isDirty": false,
+          "commit": "3579bad",
+          "commitDate": "2026-12-03",
+          "commitSubject": "Refine canvas DAG layout and mobile inspector"
+        },
+        "spriteId": "b12",
+        "spriteFile": "assets/sprites/b12.png",
+        "spriteName": "Martian Solar-Sail Observatory Spire",
+        "isHero": false,
+        "scale": 0.96,
+        "elevation": 1,
+        "gx": 9,
+        "gy": -9
+      }
+    ],
+    "workshopLeads": [
+      {
+        "id": "docs-hub",
+        "repo_id": "docs-hub",
+        "jdId": "01",
+        "name": "docs-hub",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/docs-hub",
+        "existsOnDisk": true,
+        "quarterId": "Q3_LIBRARIES",
+        "para": "project",
+        "promotionLevel": 1,
+        "kind": "git-repo",
+        "language": "Markdown/Docs",
+        "summary": "Markdown/Docs · branch main",
+        "git": {
+          "isGitRepo": true,
+          "isBare": false,
+          "isBroken": false,
+          "branch": "main",
+          "dirtyCount": 0,
+          "isDirty": false,
+          "commit": "b1aebc6",
+          "commitDate": "2026-12-03",
+          "commitSubject": "Update architecture notes and getting-started guide"
+        },
+        "spriteId": "b04",
+        "spriteFile": "assets/sprites/b04.png",
+        "spriteName": "Arbor Library",
+        "isHero": false,
+        "scale": 0.96,
+        "elevation": 0,
+        "gx": -9,
+        "gy": -9,
+        "isLeadEstate": false,
+        "childRepos": [
+          {
+            "id": "docs-hub",
+            "jdId": "01",
+            "name": "docs-hub",
+            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/docs-hub",
+            "branch": "main",
+            "isGitRepo": true,
+            "isDirty": false,
+            "dirtyCount": 0,
+            "spriteId": "b04"
+          }
+        ],
+        "childRepoCount": 1
+      },
+      {
+        "id": "opendaisugi",
+        "repo_id": "opendaisugi",
+        "jdId": "02",
+        "name": "openDaisugi",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/openDaisugi",
+        "existsOnDisk": true,
+        "quarterId": "Q4_RESEARCH",
+        "para": "project",
+        "promotionLevel": 1,
+        "kind": "git-repo",
+        "language": "Markdown/Docs",
+        "summary": "Markdown/Docs · branch main",
+        "git": {
+          "isGitRepo": true,
+          "isBare": false,
+          "isBroken": false,
+          "branch": "main",
+          "dirtyCount": 0,
+          "isDirty": false,
+          "commit": "2b8f84d",
+          "commitDate": "2026-12-03",
+          "commitSubject": "Add Willow room sync and Z3 verifier checks"
+        },
+        "spriteId": "b07",
+        "spriteFile": "assets/sprites/b07.png",
+        "spriteName": "Martian Biodome",
+        "isHero": false,
+        "scale": 0.96,
+        "elevation": 1,
+        "gx": 6,
+        "gy": 9,
+        "isLeadEstate": false,
+        "childRepos": [
+          {
+            "id": "opendaisugi",
+            "jdId": "02",
+            "name": "openDaisugi",
+            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/openDaisugi",
+            "branch": "main",
+            "isGitRepo": true,
+            "isDirty": false,
+            "dirtyCount": 0,
+            "spriteId": "b07"
+          }
+        ],
+        "childRepoCount": 1
+      },
+      {
+        "id": "research-lab",
+        "repo_id": "research-lab",
+        "jdId": "03",
+        "name": "research-lab",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/research-lab",
+        "existsOnDisk": true,
+        "quarterId": "Q4_RESEARCH",
+        "para": "project",
+        "promotionLevel": 1,
+        "kind": "git-repo",
+        "language": "Markdown/Docs",
+        "summary": "Markdown/Docs · branch main",
+        "git": {
+          "isGitRepo": true,
+          "isBare": false,
+          "isBroken": false,
+          "branch": "main",
+          "dirtyCount": 0,
+          "isDirty": false,
+          "commit": "14ce2c6",
+          "commitDate": "2026-12-03",
+          "commitSubject": "Benchmark local summarizer latency on CPU"
+        },
+        "spriteId": "b07",
+        "spriteFile": "assets/sprites/b07.png",
+        "spriteName": "Martian Biodome",
+        "isHero": false,
+        "scale": 0.96,
+        "elevation": 1,
+        "gx": 6,
+        "gy": 6,
+        "isLeadEstate": false,
+        "childRepos": [
+          {
+            "id": "research-lab",
+            "jdId": "03",
+            "name": "research-lab",
+            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/research-lab",
+            "branch": "main",
+            "isGitRepo": true,
+            "isDirty": false,
+            "dirtyCount": 0,
+            "spriteId": "b07"
+          }
+        ],
+        "childRepoCount": 1
+      },
+      {
+        "id": "web-studio",
+        "repo_id": "web-studio",
+        "jdId": "04",
+        "name": "web-studio",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/web-studio",
+        "existsOnDisk": true,
+        "quarterId": "Q1_PLATFORM",
+        "para": "project",
+        "promotionLevel": 1,
+        "kind": "git-repo",
+        "language": "Markdown/Docs",
+        "summary": "Markdown/Docs · branch main",
+        "git": {
+          "isGitRepo": true,
+          "isBare": false,
+          "isBroken": false,
+          "branch": "main",
+          "dirtyCount": 0,
+          "isDirty": false,
+          "commit": "3579bad",
+          "commitDate": "2026-12-03",
+          "commitSubject": "Refine canvas DAG layout and mobile inspector"
+        },
+        "spriteId": "b12",
+        "spriteFile": "assets/sprites/b12.png",
+        "spriteName": "Martian Solar-Sail Observatory Spire",
+        "isHero": false,
+        "scale": 0.96,
+        "elevation": 1,
+        "gx": 9,
+        "gy": -9,
+        "isLeadEstate": false,
+        "childRepos": [
+          {
+            "id": "web-studio",
+            "jdId": "04",
+            "name": "web-studio",
+            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/web-studio",
+            "branch": "main",
+            "isGitRepo": true,
+            "isDirty": false,
+            "dirtyCount": 0,
+            "spriteId": "b12"
+          }
+        ],
+        "childRepoCount": 1
+      }
+    ],
+    "leadAqueductLinks": [],
+    "spritesCatalog": {
+      "b01": {
+        "id": "b01",
+        "file": "assets/sprites/b01.png",
+        "name": "Citadel Observatory",
+        "role": "Core platforms, infrastructure, governance, and orchestration tools",
+        "traditions": "Greco-Roman fluted colonnade + Martian glass-and-brass dome + hinoki eaves"
+      },
+      "b02": {
+        "id": "b02",
+        "file": "assets/sprites/b02.png",
+        "name": "Pando Conservatory",
+        "role": "Knowledge bases, notes, memory vaults, and documentation hubs",
+        "traditions": "Classical limestone & cedar rotunda + botanical glass dome + daisugi cedar"
+      },
+      "b03": {
+        "id": "b03",
+        "file": "assets/sprites/b03.png",
+        "name": "Hearth Villa",
+        "role": "Primary applications, product frontends, and household apps",
+        "traditions": "Tuscan hilltop stone villa + Japandi timber engawa + warm terracotta roof"
+      },
+      "b04": {
+        "id": "b04",
+        "file": "assets/sprites/b04.png",
+        "name": "Arbor Library",
+        "role": "Books, curricula, specs, skills, and reference collections",
+        "traditions": "Greco-Roman pedimented travertine library + cypress garden + skylight spire"
+      },
+      "b05": {
+        "id": "b05",
+        "file": "assets/sprites/b05.png",
+        "name": "Lantern Amphitheater",
+        "role": "Web sites, media studios, portals, and publishing platforms",
+        "traditions": "Classical guildhall & bell-tower + vaulted glass dome + brass astrolabe"
+      },
+      "b06": {
+        "id": "b06",
+        "file": "assets/sprites/b06.png",
+        "name": "Craft Foundry",
+        "role": "Systems libraries, Rust/Go/C engines, hardware, and backend services",
+        "traditions": "Stone-and-hinoki foundry + hammered-copper cupola + brass solar petals"
+      },
+      "b07": {
+        "id": "b07",
+        "file": "assets/sprites/b07.png",
+        "name": "Martian Biodome",
+        "role": "Research labs, ML/AI experiments, simulators, and prototypes",
+        "traditions": "Geodesic glass-and-brass biodome + classical travertine podium"
+      },
+      "b08": {
+        "id": "b08",
+        "file": "assets/sprites/b08.png",
+        "name": "Garden Pavilion",
+        "role": "Archives, backups, security stores, and preservation vaults",
+        "traditions": "Biophilic Japandi cedar-and-limestone pavilion + koi pond terrace"
+      },
+      "b09": {
+        "id": "b09",
+        "file": "assets/sprites/b09.png",
+        "name": "Village Villa",
+        "role": "Companion utilities, scripts, worktrees, and compact repos",
+        "traditions": "Classical European-Japandi stone townhouse + rooftop greenhouse pod"
+      },
+      "b10": {
+        "id": "b10",
+        "file": "assets/sprites/b10.png",
+        "name": "Solarpunk Atelier",
+        "role": "Design systems, art engines, UI kits, and creative tooling",
+        "traditions": "Travertine-and-cedar corner atelier + faceted brass-and-glass cupola"
+      },
+      "b11": {
+        "id": "b11",
+        "file": "assets/sprites/b11.png",
+        "name": "Terraced Botanical Aqueduct Hall",
+        "role": "Shared services, infrastructure bridges, sync engines, and aqueduct hubs",
+        "traditions": "Classical travertine colonnade + cascading canal basin + pergola terrace"
+      },
+      "b12": {
+        "id": "b12",
+        "file": "assets/sprites/b12.png",
+        "name": "Martian Solar-Sail Observatory Spire",
+        "role": "Visual studios, spatial interfaces, telemetry spires, and frontend craft",
+        "traditions": "Fluted limestone watchtower + golden lotus solar sails + hinoki lantern gallery"
+      },
+      "b13": {
+        "id": "b13",
+        "file": "assets/sprites/b13.png",
+        "name": "Mediterranean Market Loggia & Trade Exchange",
+        "role": "Ventures, publishing houses, books, storefronts, and commercial exchanges",
+        "traditions": "Arcaded Tuscan travertine market courtyard + fountain plaza + bougainvillea"
+      },
+      "b14": {
+        "id": "b14",
+        "file": "assets/sprites/b14.png",
+        "name": "Steward's Civic Rotunda",
+        "role": "Stateless orchestration, governance councils, and workshop coordination",
+        "traditions": "Pantheon-inspired travertine rotunda + cedar oculus dome + classical portico"
+      }
+    },
+    "aqueductLinks": [],
+    "developableParcels": [
+      {
+        "gx": 6,
+        "gy": -18,
+        "suggestedQuarter": "Q1_PLATFORM",
+        "label": "North Acropolis Crest"
+      },
+      {
+        "gx": 15,
+        "gy": -15,
+        "suggestedQuarter": "Q1_PLATFORM",
+        "label": "Solar Sail Overlook"
+      },
+      {
+        "gx": -18,
+        "gy": 6,
+        "suggestedQuarter": "Q2_APPS",
+        "label": "Southwest Orchard Meadow"
+      },
+      {
+        "gx": -15,
+        "gy": 18,
+        "suggestedQuarter": "Q2_APPS",
+        "label": "South Brook Terrace"
+      },
+      {
+        "gx": -18,
+        "gy": -12,
+        "suggestedQuarter": "Q3_LIBRARIES",
+        "label": "West Cypress Ridge"
+      },
+      {
+        "gx": -12,
+        "gy": -18,
+        "suggestedQuarter": "Q3_LIBRARIES",
+        "label": "Northwest Olive Terrace"
+      },
+      {
+        "gx": 9,
+        "gy": 18,
+        "suggestedQuarter": "Q4_RESEARCH",
+        "label": "Observatory Ridge South"
+      },
+      {
+        "gx": 15,
+        "gy": 15,
+        "suggestedQuarter": "Q4_RESEARCH",
+        "label": "East Biodome Spur"
+      },
+      {
+        "gx": 24,
+        "gy": 3,
+        "suggestedQuarter": "Q5_ARCHIVE",
+        "label": "Far East Sanctuary Slope"
+      },
+      {
+        "gx": 24,
+        "gy": 9,
+        "suggestedQuarter": "Q5_ARCHIVE",
+        "label": "Terraced Pine Meadow"
+      }
+    ]
+  },
+  "stack": {
+    "ok": true,
+    "canopy_version": "8.7.0",
+    "generated_at": "2026-12-03T23:49:24Z",
+    "root_dir": "/tmp/canopy_snap_5xwtmk9e/home/workspace",
+    "zero_lock_in": true,
+    "l0_ready": true,
+    "highest_active_level": "L0",
+    "active_levels": [
+      "L0"
+    ],
+    "daisugi_installed": false,
+    "coppice_installed": false,
+    "layers": [
+      {
+        "id": "l0_world",
+        "level": "L0",
+        "name": "Universal Folder & Git Scanner",
+        "optional": false,
+        "installed": true,
+        "wired": true,
+        "status": "active",
+        "summary": "Scanning /tmp/canopy_snap_5xwtmk9e/home/workspace with zero config (git=available).",
+        "why_it_helps": "Maps any plain folder of git repos into an instant isometric city with branch and dirty badges. Zero lock-in.",
+        "detected_details": {
+          "root_dir": "/tmp/canopy_snap_5xwtmk9e/home/workspace",
+          "root_exists": true,
+          "git_bin": "/usr/bin/git"
+        },
+        "setup_commands": [
+          "python3 isometric-canopy/canopy_daemon.py --root /tmp/canopy_snap_5xwtmk9e/home/workspace --port 8096"
+        ],
+        "verify_command": "python3 isometric-canopy/coppice_shadow.py --root /tmp/canopy_snap_5xwtmk9e/home/workspace --list"
+      },
+      {
+        "id": "l1_harnesses",
+        "level": "L1",
+        "name": "Agent Harnesses & Terminal Panes",
+        "optional": true,
+        "installed": true,
+        "wired": false,
+        "status": "available_unwired",
+        "summary": "0/8 harness stores active.",
+        "why_it_helps": "Auto-discovers agy, omp, pi, claude, codex, opencode, tmux, and coppice threads read-only.",
+        "harnesses": [
+          {
+            "id": "harness_agy",
+            "harness": "agy",
+            "level": "L1",
+            "name": "Antigravity CLI (agy)",
+            "optional": true,
+            "installed": true,
+            "wired": false,
+            "status": "available_unwired",
+            "session_count": 0,
+            "summary": "Binary found at /usr/bin/agy; start a session to populate local store.",
+            "why_it_helps": "Discovers live Antigravity conversations with 1-click conversation:// and `agy --resume` jump.",
+            "detected_details": {
+              "binary": "/usr/bin/agy",
+              "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.gemini/antigravity-cli/brain",
+              "store_present": false
+            },
+            "setup_commands": [
+              "agy --continue",
+              "daisugi pando follow --source agy --once"
+            ],
+            "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.gemini/antigravity-cli/brain"
+          },
+          {
+            "id": "harness_omp",
+            "harness": "omp",
+            "level": "L1",
+            "name": "oh-my-pi (omp)",
+            "optional": true,
+            "installed": false,
+            "wired": false,
+            "status": "not_installed",
+            "session_count": 0,
+            "summary": "Not installed (optional).",
+            "why_it_helps": "Reads ~/.omp/agent/agent.db and ~/.omp/agent/sessions/ read-only so omp sessions map to your repo parcels.",
+            "detected_details": {
+              "binary": "",
+              "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.omp/agent/agent.db",
+              "store_present": false
+            },
+            "setup_commands": [
+              "mise use -g omp # or install oh-my-pi",
+              "omp --cwd /tmp/canopy_snap_5xwtmk9e/home/workspace",
+              "omp --continue"
+            ],
+            "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.omp/agent/agent.db"
+          },
+          {
+            "id": "harness_pi",
+            "harness": "pi",
+            "level": "L1",
+            "name": "pi Coding Agent",
+            "optional": true,
+            "installed": false,
+            "wired": false,
+            "status": "not_installed",
+            "session_count": 0,
+            "summary": "Not installed (optional).",
+            "why_it_helps": "Reads ~/.pi/agent/sessions/ read-only and gives 1-click `pi --session` resume per repo.",
+            "detected_details": {
+              "binary": "",
+              "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.pi/agent/sessions",
+              "store_present": false
+            },
+            "setup_commands": [
+              "npm i -g @mariozechner/pi-coding-agent",
+              "cd /tmp/canopy_snap_5xwtmk9e/home/workspace && pi",
+              "pi --resume"
+            ],
+            "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.pi/agent/sessions"
+          },
+          {
+            "id": "harness_claude",
+            "harness": "claude",
+            "level": "L1",
+            "name": "Claude Code",
+            "optional": true,
+            "installed": false,
+            "wired": false,
+            "status": "not_installed",
+            "session_count": 0,
+            "summary": "Not installed (optional).",
+            "why_it_helps": "Maps ~/.claude/projects/ threads to every repo parcel with 1-click `claude --resume <id>`.",
+            "detected_details": {
+              "binary": "",
+              "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.claude/projects",
+              "store_present": false
+            },
+            "setup_commands": [
+              "npm i -g @anthropic-ai/claude-code",
+              "cd /tmp/canopy_snap_5xwtmk9e/home/workspace && claude",
+              "daisugi install --harness claude"
+            ],
+            "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.claude/projects"
+          },
+          {
+            "id": "harness_codex",
+            "harness": "codex",
+            "level": "L1",
+            "name": "OpenAI Codex CLI",
+            "optional": true,
+            "installed": false,
+            "wired": false,
+            "status": "not_installed",
+            "session_count": 0,
+            "summary": "Not installed (optional).",
+            "why_it_helps": "Reads ~/.codex/state_5.sqlite read-only to list Codex threads and `codex resume <id>` commands.",
+            "detected_details": {
+              "binary": "",
+              "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.codex/state_5.sqlite",
+              "store_present": false
+            },
+            "setup_commands": [
+              "npm i -g @openai/codex",
+              "cd /tmp/canopy_snap_5xwtmk9e/home/workspace && codex",
+              "codex resume --last"
+            ],
+            "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.codex/state_5.sqlite"
+          },
+          {
+            "id": "harness_opencode",
+            "harness": "opencode",
+            "level": "L1",
+            "name": "OpenCode",
+            "optional": true,
+            "installed": false,
+            "wired": false,
+            "status": "not_installed",
+            "session_count": 0,
+            "summary": "Not installed (optional).",
+            "why_it_helps": "Reads OpenCode's local SQLite store read-only (`?mode=ro&immutable=1`) for repo session drill-down.",
+            "detected_details": {
+              "binary": "",
+              "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.local/share/opencode/opencode.db",
+              "store_present": false
+            },
+            "setup_commands": [
+              "curl -fsSL https://opencode.ai/install | bash",
+              "opencode /tmp/canopy_snap_5xwtmk9e/home/workspace"
+            ],
+            "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.local/share/opencode/opencode.db"
+          },
+          {
+            "id": "harness_tmux",
+            "harness": "tmux",
+            "level": "L1",
+            "name": "tmux Live Panes",
+            "optional": true,
+            "installed": true,
+            "wired": false,
+            "status": "available_unwired",
+            "session_count": 0,
+            "summary": "tmux installed; no active server running.",
+            "why_it_helps": "Shows live terminal panes per repo with 1-click `tmux attach` commands.",
+            "detected_details": {
+              "installed": true,
+              "running": false,
+              "note": "directory /tmp/tmux-1000 has unsafe permissions"
+            },
+            "setup_commands": [
+              "tmux new-session -s canopy -c /tmp/canopy_snap_5xwtmk9e/home/workspace"
+            ],
+            "verify_command": "tmux list-panes -a"
+          },
+          {
+            "id": "harness_coppice",
+            "harness": "coppice",
+            "level": "L1",
+            "name": "Coppice Pane Transport",
+            "optional": true,
+            "installed": false,
+            "wired": false,
+            "status": "not_installed",
+            "session_count": 0,
+            "summary": "Not installed (optional).",
+            "why_it_helps": "Pairs with Canopy's Terminal Shadow for seamless keyboard-first GUI <-> TUI switching.",
+            "detected_details": {
+              "installed": false,
+              "running": false
+            },
+            "setup_commands": [
+              "coppice server start",
+              "coppice workspace create --cwd /tmp/canopy_snap_5xwtmk9e/home/workspace --label canopy",
+              "python3 isometric-canopy/coppice_shadow.py --root /tmp/canopy_snap_5xwtmk9e/home/workspace"
+            ],
+            "verify_command": "coppice pane list"
+          }
+        ],
+        "setup_commands": [
+          "python3 isometric-canopy/coppice_shadow.py --root /tmp/canopy_snap_5xwtmk9e/home/workspace --stack"
+        ],
+        "verify_command": "curl -s http://127.0.0.1:8096/api/sessions"
+      },
+      {
+        "id": "l2_warden",
+        "level": "L2",
+        "name": "Daisugi Warden (Runtime Assurance)",
+        "optional": true,
+        "installed": false,
+        "wired": false,
+        "status": "not_installed",
+        "summary": "daisugi not installed (optional).",
+        "why_it_helps": "Verifies agent tool calls against declarative envelopes in audit or enforce mode.",
+        "detected_details": {
+          "ok": false,
+          "installed": false,
+          "wired": false,
+          "mode": "unavailable",
+          "dir_info": {
+            "warden_dir": "/tmp/canopy_snap_5xwtmk9e/home/.opendaisugi/warden",
+            "dir_present": false,
+            "disarmed_marker": false,
+            "envelopes_count": 0,
+            "proposals_count": 0
+          }
+        },
+        "setup_commands": [
+          "cd /tmp/canopy_snap_5xwtmk9e/home/workspace && daisugi warden init",
+          "daisugi install --harness claude",
+          "daisugi warden status --json"
+        ],
+        "verify_command": "daisugi warden status --json"
+      },
+      {
+        "id": "l3_pando",
+        "level": "L3",
+        "name": "Pando R2 (O(log N) Memory Tree)",
+        "optional": true,
+        "installed": false,
+        "wired": false,
+        "status": "not_installed",
+        "summary": "daisugi not installed (optional).",
+        "why_it_helps": "Verbatim hierarchical conversation memory with O(log N) zoom drill-down into exact history.",
+        "detected_details": {
+          "ok": false,
+          "installed": false,
+          "wired": false,
+          "store": "work",
+          "store_present": false
+        },
+        "setup_commands": [
+          "daisugi pando --store work follow --once",
+          "daisugi pando --store work status --json",
+          "daisugi pando --store work zoom 1 1"
+        ],
+        "verify_command": "daisugi pando --json status"
+      },
+      {
+        "id": "l4_steward",
+        "level": "L4",
+        "name": "Pure Steward (Stateless Dispatch)",
+        "optional": true,
+        "installed": false,
+        "wired": false,
+        "status": "not_installed",
+        "summary": "daisugi not installed (optional).",
+        "why_it_helps": "Stateless idempotent inbox/ledger/cost dispatch capped strictly under 7 KiB per message.",
+        "detected_details": {
+          "state_dir": "/tmp/canopy_snap_5xwtmk9e/home/.opendaisugi/steward",
+          "db_present": false,
+          "config_path": "/tmp/canopy_snap_5xwtmk9e/home/.opendaisugi/steward/config.json",
+          "config_present": false,
+          "run_once_ready": false,
+          "missing_keys": [
+            "workspace",
+            "envelope"
+          ],
+          "note": "/tmp/canopy_snap_5xwtmk9e/home/.opendaisugi/steward/config.json is not created yet. Stateless send/inbox/ledger/cost work immediately; run-once requires workspace and envelope in config.json."
+        },
+        "setup_commands": [
+          "mkdir -p /tmp/canopy_snap_5xwtmk9e/home/.opendaisugi/steward",
+          "daisugi steward inbox --all --json",
+          "daisugi steward send --from canopy --source owner --request-id hello-1 -- \"Status check\""
+        ],
+        "verify_command": "daisugi steward inbox --all --json"
+      }
+    ],
+    "harnesses": [
+      {
+        "id": "harness_agy",
+        "harness": "agy",
+        "level": "L1",
+        "name": "Antigravity CLI (agy)",
+        "optional": true,
+        "installed": true,
+        "wired": false,
+        "status": "available_unwired",
+        "session_count": 0,
+        "summary": "Binary found at /usr/bin/agy; start a session to populate local store.",
+        "why_it_helps": "Discovers live Antigravity conversations with 1-click conversation:// and `agy --resume` jump.",
+        "detected_details": {
+          "binary": "/usr/bin/agy",
+          "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.gemini/antigravity-cli/brain",
+          "store_present": false
+        },
+        "setup_commands": [
+          "agy --continue",
+          "daisugi pando follow --source agy --once"
+        ],
+        "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.gemini/antigravity-cli/brain"
+      },
+      {
+        "id": "harness_omp",
+        "harness": "omp",
+        "level": "L1",
+        "name": "oh-my-pi (omp)",
+        "optional": true,
+        "installed": false,
+        "wired": false,
+        "status": "not_installed",
+        "session_count": 0,
+        "summary": "Not installed (optional).",
+        "why_it_helps": "Reads ~/.omp/agent/agent.db and ~/.omp/agent/sessions/ read-only so omp sessions map to your repo parcels.",
+        "detected_details": {
+          "binary": "",
+          "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.omp/agent/agent.db",
+          "store_present": false
+        },
+        "setup_commands": [
+          "mise use -g omp # or install oh-my-pi",
+          "omp --cwd /tmp/canopy_snap_5xwtmk9e/home/workspace",
+          "omp --continue"
+        ],
+        "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.omp/agent/agent.db"
+      },
+      {
+        "id": "harness_pi",
+        "harness": "pi",
+        "level": "L1",
+        "name": "pi Coding Agent",
+        "optional": true,
+        "installed": false,
+        "wired": false,
+        "status": "not_installed",
+        "session_count": 0,
+        "summary": "Not installed (optional).",
+        "why_it_helps": "Reads ~/.pi/agent/sessions/ read-only and gives 1-click `pi --session` resume per repo.",
+        "detected_details": {
+          "binary": "",
+          "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.pi/agent/sessions",
+          "store_present": false
+        },
+        "setup_commands": [
+          "npm i -g @mariozechner/pi-coding-agent",
+          "cd /tmp/canopy_snap_5xwtmk9e/home/workspace && pi",
+          "pi --resume"
+        ],
+        "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.pi/agent/sessions"
+      },
+      {
+        "id": "harness_claude",
+        "harness": "claude",
+        "level": "L1",
+        "name": "Claude Code",
+        "optional": true,
+        "installed": false,
+        "wired": false,
+        "status": "not_installed",
+        "session_count": 0,
+        "summary": "Not installed (optional).",
+        "why_it_helps": "Maps ~/.claude/projects/ threads to every repo parcel with 1-click `claude --resume <id>`.",
+        "detected_details": {
+          "binary": "",
+          "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.claude/projects",
+          "store_present": false
+        },
+        "setup_commands": [
+          "npm i -g @anthropic-ai/claude-code",
+          "cd /tmp/canopy_snap_5xwtmk9e/home/workspace && claude",
+          "daisugi install --harness claude"
+        ],
+        "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.claude/projects"
+      },
+      {
+        "id": "harness_codex",
+        "harness": "codex",
+        "level": "L1",
+        "name": "OpenAI Codex CLI",
+        "optional": true,
+        "installed": false,
+        "wired": false,
+        "status": "not_installed",
+        "session_count": 0,
+        "summary": "Not installed (optional).",
+        "why_it_helps": "Reads ~/.codex/state_5.sqlite read-only to list Codex threads and `codex resume <id>` commands.",
+        "detected_details": {
+          "binary": "",
+          "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.codex/state_5.sqlite",
+          "store_present": false
+        },
+        "setup_commands": [
+          "npm i -g @openai/codex",
+          "cd /tmp/canopy_snap_5xwtmk9e/home/workspace && codex",
+          "codex resume --last"
+        ],
+        "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.codex/state_5.sqlite"
+      },
+      {
+        "id": "harness_opencode",
+        "harness": "opencode",
+        "level": "L1",
+        "name": "OpenCode",
+        "optional": true,
+        "installed": false,
+        "wired": false,
+        "status": "not_installed",
+        "session_count": 0,
+        "summary": "Not installed (optional).",
+        "why_it_helps": "Reads OpenCode's local SQLite store read-only (`?mode=ro&immutable=1`) for repo session drill-down.",
+        "detected_details": {
+          "binary": "",
+          "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.local/share/opencode/opencode.db",
+          "store_present": false
+        },
+        "setup_commands": [
+          "curl -fsSL https://opencode.ai/install | bash",
+          "opencode /tmp/canopy_snap_5xwtmk9e/home/workspace"
+        ],
+        "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.local/share/opencode/opencode.db"
+      },
+      {
+        "id": "harness_tmux",
+        "harness": "tmux",
+        "level": "L1",
+        "name": "tmux Live Panes",
+        "optional": true,
+        "installed": true,
+        "wired": false,
+        "status": "available_unwired",
+        "session_count": 0,
+        "summary": "tmux installed; no active server running.",
+        "why_it_helps": "Shows live terminal panes per repo with 1-click `tmux attach` commands.",
+        "detected_details": {
+          "installed": true,
+          "running": false,
+          "note": "directory /tmp/tmux-1000 has unsafe permissions"
+        },
+        "setup_commands": [
+          "tmux new-session -s canopy -c /tmp/canopy_snap_5xwtmk9e/home/workspace"
+        ],
+        "verify_command": "tmux list-panes -a"
+      },
+      {
+        "id": "harness_coppice",
+        "harness": "coppice",
+        "level": "L1",
+        "name": "Coppice Pane Transport",
+        "optional": true,
+        "installed": false,
+        "wired": false,
+        "status": "not_installed",
+        "session_count": 0,
+        "summary": "Not installed (optional).",
+        "why_it_helps": "Pairs with Canopy's Terminal Shadow for seamless keyboard-first GUI <-> TUI switching.",
+        "detected_details": {
+          "installed": false,
+          "running": false
+        },
+        "setup_commands": [
+          "coppice server start",
+          "coppice workspace create --cwd /tmp/canopy_snap_5xwtmk9e/home/workspace --label canopy",
+          "python3 isometric-canopy/coppice_shadow.py --root /tmp/canopy_snap_5xwtmk9e/home/workspace"
+        ],
+        "verify_command": "coppice pane list"
+      }
+    ]
+  },
+  "colony": {
+    "ok": true,
+    "lens": "colony",
+    "ordering_law": "OG_LAW_1_NEEDS_INPUT_FIRST",
+    "stateless": true,
+    "view_mode": "filesystem",
+    "source_of_truth": {
+      "world_generated_at": "2026-12-03T23:49:24Z",
+      "world_mode": "universal_l0_folder",
+      "total_sessions": 0,
+      "steward_wired": false,
+      "warden_wired": false
+    },
+    "counts": {
+      "needs_input": 0,
+      "active_agents": 0,
+      "dirty_repos": 0,
+      "calm": 4,
+      "total": 4
+    },
+    "steward_summary": {
+      "pending_inbox": 0,
+      "wired": false
+    },
+    "warden_summary": {
+      "pending_proposals": 0,
+      "wired": false
+    },
+    "stateless_summary": {
+      "migrated": 0,
+      "total": 0,
+      "ratio": "0/0",
+      "badge": "0/0 Leads Stateless",
+      "total_todos": 0
+    },
+    "groups": [
+      {
+        "id": "needs_input",
+        "title": "Needs Input",
+        "priority": 1,
+        "pinned": true,
+        "count": 0,
+        "items": []
+      },
+      {
+        "id": "active_agents",
+        "title": "Active Agents",
+        "priority": 2,
+        "pinned": false,
+        "count": 0,
+        "items": []
+      },
+      {
+        "id": "dirty_repos",
+        "title": "Dirty Repos",
+        "priority": 3,
+        "pinned": false,
+        "count": 0,
+        "items": []
+      },
+      {
+        "id": "calm",
+        "title": "Calm",
+        "priority": 4,
+        "pinned": false,
+        "count": 4,
+        "items": [
+          {
+            "id": "docs-hub",
+            "repo_id": "docs-hub",
+            "name": "docs-hub",
+            "lead": "",
+            "quarter_id": "Q3_LIBRARIES",
+            "gx": -9,
+            "gy": -9,
+            "sprite_id": "b04",
+            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/docs-hub",
+            "pando_key": "docs-hub",
+            "summary": "Markdown/Docs · branch main",
+            "branch": "main",
+            "is_dirty": false,
+            "dirty_count": 0,
+            "is_broken": false,
+            "member_count": 1,
+            "sessions_count": 0,
+            "active_sessions": 0,
+            "harnesses": [],
+            "cache_warmth": {
+              "level": "cold",
+              "label": "Cold",
+              "age_seconds": null
+            },
+            "latest_session": null,
+            "resume_command": "",
+            "steward_queued": 0,
+            "needs_input": false,
+            "needs_input_reasons": [],
+            "is_active": false,
+            "freshest_age_seconds": null,
+            "lane": "calm",
+            "priority_rank": 3
+          },
+          {
+            "id": "opendaisugi",
+            "repo_id": "opendaisugi",
+            "name": "openDaisugi",
+            "lead": "",
+            "quarter_id": "Q4_RESEARCH",
+            "gx": 6,
+            "gy": 9,
+            "sprite_id": "b07",
+            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/openDaisugi",
+            "pando_key": "openDaisugi",
+            "summary": "Markdown/Docs · branch main",
+            "branch": "main",
+            "is_dirty": false,
+            "dirty_count": 0,
+            "is_broken": false,
+            "member_count": 1,
+            "sessions_count": 0,
+            "active_sessions": 0,
+            "harnesses": [],
+            "cache_warmth": {
+              "level": "cold",
+              "label": "Cold",
+              "age_seconds": null
+            },
+            "latest_session": null,
+            "resume_command": "",
+            "steward_queued": 0,
+            "needs_input": false,
+            "needs_input_reasons": [],
+            "is_active": false,
+            "freshest_age_seconds": null,
+            "lane": "calm",
+            "priority_rank": 3
+          },
+          {
+            "id": "research-lab",
+            "repo_id": "research-lab",
+            "name": "research-lab",
+            "lead": "",
+            "quarter_id": "Q4_RESEARCH",
+            "gx": 6,
+            "gy": 6,
+            "sprite_id": "b07",
+            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/research-lab",
+            "pando_key": "research-lab",
+            "summary": "Markdown/Docs · branch main",
+            "branch": "main",
+            "is_dirty": false,
+            "dirty_count": 0,
+            "is_broken": false,
+            "member_count": 1,
+            "sessions_count": 0,
+            "active_sessions": 0,
+            "harnesses": [],
+            "cache_warmth": {
+              "level": "cold",
+              "label": "Cold",
+              "age_seconds": null
+            },
+            "latest_session": null,
+            "resume_command": "",
+            "steward_queued": 0,
+            "needs_input": false,
+            "needs_input_reasons": [],
+            "is_active": false,
+            "freshest_age_seconds": null,
+            "lane": "calm",
+            "priority_rank": 3
+          },
+          {
+            "id": "web-studio",
+            "repo_id": "web-studio",
+            "name": "web-studio",
+            "lead": "",
+            "quarter_id": "Q1_PLATFORM",
+            "gx": 9,
+            "gy": -9,
+            "sprite_id": "b12",
+            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/web-studio",
+            "pando_key": "web-studio",
+            "summary": "Markdown/Docs · branch main",
+            "branch": "main",
+            "is_dirty": false,
+            "dirty_count": 0,
+            "is_broken": false,
+            "member_count": 1,
+            "sessions_count": 0,
+            "active_sessions": 0,
+            "harnesses": [],
+            "cache_warmth": {
+              "level": "cold",
+              "label": "Cold",
+              "age_seconds": null
+            },
+            "latest_session": null,
+            "resume_command": "",
+            "steward_queued": 0,
+            "needs_input": false,
+            "needs_input_reasons": [],
+            "is_active": false,
+            "freshest_age_seconds": null,
+            "lane": "calm",
+            "priority_rank": 3
+          }
+        ]
+      }
+    ],
+    "items": [
+      {
+        "id": "docs-hub",
+        "repo_id": "docs-hub",
+        "name": "docs-hub",
+        "lead": "",
+        "quarter_id": "Q3_LIBRARIES",
+        "gx": -9,
+        "gy": -9,
+        "sprite_id": "b04",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/docs-hub",
+        "pando_key": "docs-hub",
+        "summary": "Markdown/Docs · branch main",
+        "branch": "main",
+        "is_dirty": false,
+        "dirty_count": 0,
+        "is_broken": false,
+        "member_count": 1,
+        "sessions_count": 0,
+        "active_sessions": 0,
+        "harnesses": [],
+        "cache_warmth": {
+          "level": "cold",
+          "label": "Cold",
+          "age_seconds": null
+        },
+        "latest_session": null,
+        "resume_command": "",
+        "steward_queued": 0,
+        "needs_input": false,
+        "needs_input_reasons": [],
+        "is_active": false,
+        "freshest_age_seconds": null,
+        "lane": "calm",
+        "priority_rank": 3
+      },
+      {
+        "id": "opendaisugi",
+        "repo_id": "opendaisugi",
+        "name": "openDaisugi",
+        "lead": "",
+        "quarter_id": "Q4_RESEARCH",
+        "gx": 6,
+        "gy": 9,
+        "sprite_id": "b07",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/openDaisugi",
+        "pando_key": "openDaisugi",
+        "summary": "Markdown/Docs · branch main",
+        "branch": "main",
+        "is_dirty": false,
+        "dirty_count": 0,
+        "is_broken": false,
+        "member_count": 1,
+        "sessions_count": 0,
+        "active_sessions": 0,
+        "harnesses": [],
+        "cache_warmth": {
+          "level": "cold",
+          "label": "Cold",
+          "age_seconds": null
+        },
+        "latest_session": null,
+        "resume_command": "",
+        "steward_queued": 0,
+        "needs_input": false,
+        "needs_input_reasons": [],
+        "is_active": false,
+        "freshest_age_seconds": null,
+        "lane": "calm",
+        "priority_rank": 3
+      },
+      {
+        "id": "research-lab",
+        "repo_id": "research-lab",
+        "name": "research-lab",
+        "lead": "",
+        "quarter_id": "Q4_RESEARCH",
+        "gx": 6,
+        "gy": 6,
+        "sprite_id": "b07",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/research-lab",
+        "pando_key": "research-lab",
+        "summary": "Markdown/Docs · branch main",
+        "branch": "main",
+        "is_dirty": false,
+        "dirty_count": 0,
+        "is_broken": false,
+        "member_count": 1,
+        "sessions_count": 0,
+        "active_sessions": 0,
+        "harnesses": [],
+        "cache_warmth": {
+          "level": "cold",
+          "label": "Cold",
+          "age_seconds": null
+        },
+        "latest_session": null,
+        "resume_command": "",
+        "steward_queued": 0,
+        "needs_input": false,
+        "needs_input_reasons": [],
+        "is_active": false,
+        "freshest_age_seconds": null,
+        "lane": "calm",
+        "priority_rank": 3
+      },
+      {
+        "id": "web-studio",
+        "repo_id": "web-studio",
+        "name": "web-studio",
+        "lead": "",
+        "quarter_id": "Q1_PLATFORM",
+        "gx": 9,
+        "gy": -9,
+        "sprite_id": "b12",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/web-studio",
+        "pando_key": "web-studio",
+        "summary": "Markdown/Docs · branch main",
+        "branch": "main",
+        "is_dirty": false,
+        "dirty_count": 0,
+        "is_broken": false,
+        "member_count": 1,
+        "sessions_count": 0,
+        "active_sessions": 0,
+        "harnesses": [],
+        "cache_warmth": {
+          "level": "cold",
+          "label": "Cold",
+          "age_seconds": null
+        },
+        "latest_session": null,
+        "resume_command": "",
+        "steward_queued": 0,
+        "needs_input": false,
+        "needs_input_reasons": [],
+        "is_active": false,
+        "freshest_age_seconds": null,
+        "lane": "calm",
+        "priority_rank": 3
+      }
+    ],
+    "generated_at": "2026-12-03T23:49:24Z"
+  },
+  "kanban": {
+    "ok": true,
+    "lens": "kanban",
+    "stateless": true,
+    "view_mode": "filesystem",
+    "source_of_truth": {
+      "world_generated_at": "2026-12-03T23:49:24Z",
+      "world_mode": "universal_l0_folder",
+      "total_sessions": 0,
+      "steward_wired": false,
+      "warden_wired": false
+    },
+    "counts": {
+      "needs_input": 0,
+      "active": 0,
+      "dirty_queued": 0,
+      "clean_done": 4,
+      "total": 4
+    },
+    "steward_summary": {
+      "pending_inbox": 0,
+      "wired": false
+    },
+    "warden_summary": {
+      "pending_proposals": 0,
+      "wired": false
+    },
+    "stateless_summary": {
+      "migrated": 0,
+      "total": 0,
+      "ratio": "0/0",
+      "badge": "0/0 Leads Stateless",
+      "total_todos": 0
+    },
+    "columns": [
+      {
+        "id": "needs_input",
+        "title": "Needs Input",
+        "count": 0,
+        "cards": []
+      },
+      {
+        "id": "active",
+        "title": "Active",
+        "count": 0,
+        "cards": []
+      },
+      {
+        "id": "dirty_queued",
+        "title": "Dirty / Queued",
+        "count": 0,
+        "cards": []
+      },
+      {
+        "id": "clean_done",
+        "title": "Clean / Done",
+        "count": 4,
+        "cards": [
+          {
+            "id": "docs-hub",
+            "repo_id": "docs-hub",
+            "name": "docs-hub",
+            "lead": "",
+            "quarter_id": "Q3_LIBRARIES",
+            "gx": -9,
+            "gy": -9,
+            "sprite_id": "b04",
+            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/docs-hub",
+            "pando_key": "docs-hub",
+            "summary": "Markdown/Docs · branch main",
+            "branch": "main",
+            "is_dirty": false,
+            "dirty_count": 0,
+            "is_broken": false,
+            "member_count": 1,
+            "sessions_count": 0,
+            "active_sessions": 0,
+            "harnesses": [],
+            "cache_warmth": {
+              "level": "cold",
+              "label": "Cold",
+              "age_seconds": null
+            },
+            "latest_session": null,
+            "resume_command": "",
+            "steward_queued": 0,
+            "needs_input": false,
+            "needs_input_reasons": [],
+            "is_active": false,
+            "freshest_age_seconds": null,
+            "column_id": "clean_done"
+          },
+          {
+            "id": "opendaisugi",
+            "repo_id": "opendaisugi",
+            "name": "openDaisugi",
+            "lead": "",
+            "quarter_id": "Q4_RESEARCH",
+            "gx": 6,
+            "gy": 9,
+            "sprite_id": "b07",
+            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/openDaisugi",
+            "pando_key": "openDaisugi",
+            "summary": "Markdown/Docs · branch main",
+            "branch": "main",
+            "is_dirty": false,
+            "dirty_count": 0,
+            "is_broken": false,
+            "member_count": 1,
+            "sessions_count": 0,
+            "active_sessions": 0,
+            "harnesses": [],
+            "cache_warmth": {
+              "level": "cold",
+              "label": "Cold",
+              "age_seconds": null
+            },
+            "latest_session": null,
+            "resume_command": "",
+            "steward_queued": 0,
+            "needs_input": false,
+            "needs_input_reasons": [],
+            "is_active": false,
+            "freshest_age_seconds": null,
+            "column_id": "clean_done"
+          },
+          {
+            "id": "research-lab",
+            "repo_id": "research-lab",
+            "name": "research-lab",
+            "lead": "",
+            "quarter_id": "Q4_RESEARCH",
+            "gx": 6,
+            "gy": 6,
+            "sprite_id": "b07",
+            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/research-lab",
+            "pando_key": "research-lab",
+            "summary": "Markdown/Docs · branch main",
+            "branch": "main",
+            "is_dirty": false,
+            "dirty_count": 0,
+            "is_broken": false,
+            "member_count": 1,
+            "sessions_count": 0,
+            "active_sessions": 0,
+            "harnesses": [],
+            "cache_warmth": {
+              "level": "cold",
+              "label": "Cold",
+              "age_seconds": null
+            },
+            "latest_session": null,
+            "resume_command": "",
+            "steward_queued": 0,
+            "needs_input": false,
+            "needs_input_reasons": [],
+            "is_active": false,
+            "freshest_age_seconds": null,
+            "column_id": "clean_done"
+          },
+          {
+            "id": "web-studio",
+            "repo_id": "web-studio",
+            "name": "web-studio",
+            "lead": "",
+            "quarter_id": "Q1_PLATFORM",
+            "gx": 9,
+            "gy": -9,
+            "sprite_id": "b12",
+            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/web-studio",
+            "pando_key": "web-studio",
+            "summary": "Markdown/Docs · branch main",
+            "branch": "main",
+            "is_dirty": false,
+            "dirty_count": 0,
+            "is_broken": false,
+            "member_count": 1,
+            "sessions_count": 0,
+            "active_sessions": 0,
+            "harnesses": [],
+            "cache_warmth": {
+              "level": "cold",
+              "label": "Cold",
+              "age_seconds": null
+            },
+            "latest_session": null,
+            "resume_command": "",
+            "steward_queued": 0,
+            "needs_input": false,
+            "needs_input_reasons": [],
+            "is_active": false,
+            "freshest_age_seconds": null,
+            "column_id": "clean_done"
+          }
+        ]
+      }
+    ],
+    "cards": [
+      {
+        "id": "docs-hub",
+        "repo_id": "docs-hub",
+        "name": "docs-hub",
+        "lead": "",
+        "quarter_id": "Q3_LIBRARIES",
+        "gx": -9,
+        "gy": -9,
+        "sprite_id": "b04",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/docs-hub",
+        "pando_key": "docs-hub",
+        "summary": "Markdown/Docs · branch main",
+        "branch": "main",
+        "is_dirty": false,
+        "dirty_count": 0,
+        "is_broken": false,
+        "member_count": 1,
+        "sessions_count": 0,
+        "active_sessions": 0,
+        "harnesses": [],
+        "cache_warmth": {
+          "level": "cold",
+          "label": "Cold",
+          "age_seconds": null
+        },
+        "latest_session": null,
+        "resume_command": "",
+        "steward_queued": 0,
+        "needs_input": false,
+        "needs_input_reasons": [],
+        "is_active": false,
+        "freshest_age_seconds": null,
+        "column_id": "clean_done"
+      },
+      {
+        "id": "opendaisugi",
+        "repo_id": "opendaisugi",
+        "name": "openDaisugi",
+        "lead": "",
+        "quarter_id": "Q4_RESEARCH",
+        "gx": 6,
+        "gy": 9,
+        "sprite_id": "b07",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/openDaisugi",
+        "pando_key": "openDaisugi",
+        "summary": "Markdown/Docs · branch main",
+        "branch": "main",
+        "is_dirty": false,
+        "dirty_count": 0,
+        "is_broken": false,
+        "member_count": 1,
+        "sessions_count": 0,
+        "active_sessions": 0,
+        "harnesses": [],
+        "cache_warmth": {
+          "level": "cold",
+          "label": "Cold",
+          "age_seconds": null
+        },
+        "latest_session": null,
+        "resume_command": "",
+        "steward_queued": 0,
+        "needs_input": false,
+        "needs_input_reasons": [],
+        "is_active": false,
+        "freshest_age_seconds": null,
+        "column_id": "clean_done"
+      },
+      {
+        "id": "research-lab",
+        "repo_id": "research-lab",
+        "name": "research-lab",
+        "lead": "",
+        "quarter_id": "Q4_RESEARCH",
+        "gx": 6,
+        "gy": 6,
+        "sprite_id": "b07",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/research-lab",
+        "pando_key": "research-lab",
+        "summary": "Markdown/Docs · branch main",
+        "branch": "main",
+        "is_dirty": false,
+        "dirty_count": 0,
+        "is_broken": false,
+        "member_count": 1,
+        "sessions_count": 0,
+        "active_sessions": 0,
+        "harnesses": [],
+        "cache_warmth": {
+          "level": "cold",
+          "label": "Cold",
+          "age_seconds": null
+        },
+        "latest_session": null,
+        "resume_command": "",
+        "steward_queued": 0,
+        "needs_input": false,
+        "needs_input_reasons": [],
+        "is_active": false,
+        "freshest_age_seconds": null,
+        "column_id": "clean_done"
+      },
+      {
+        "id": "web-studio",
+        "repo_id": "web-studio",
+        "name": "web-studio",
+        "lead": "",
+        "quarter_id": "Q1_PLATFORM",
+        "gx": 9,
+        "gy": -9,
+        "sprite_id": "b12",
+        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/web-studio",
+        "pando_key": "web-studio",
+        "summary": "Markdown/Docs · branch main",
+        "branch": "main",
+        "is_dirty": false,
+        "dirty_count": 0,
+        "is_broken": false,
+        "member_count": 1,
+        "sessions_count": 0,
+        "active_sessions": 0,
+        "harnesses": [],
+        "cache_warmth": {
+          "level": "cold",
+          "label": "Cold",
+          "age_seconds": null
+        },
+        "latest_session": null,
+        "resume_command": "",
+        "steward_queued": 0,
+        "needs_input": false,
+        "needs_input_reasons": [],
+        "is_active": false,
+        "freshest_age_seconds": null,
+        "column_id": "clean_done"
+      }
+    ],
+    "generated_at": "2026-12-03T23:49:24Z"
+  },
+  "voice": {
+    "ok": true,
+    "stt_local": false,
+    "stt_engine": "browser-webspeech",
+    "partial_streaming": false,
+    "tts_local": false,
+    "tts_engine": "browser-speech-synthesis",
+    "tts_url": "http://127.0.0.1:8880",
+    "browser_fallback": true,
+    "setup_hint": "daisugi voice serve"
+  },
+  "sessions": {
+    "total": 0,
+    "counts": {
+      "agy": 0,
+      "omp": 0,
+      "pi": 0,
+      "claude": 0,
+      "codex": 0,
+      "opencode": 0,
+      "tmux": 0,
+      "coppice": 0
+    },
+    "items": [],
+    "diagnostics": {
+      "omp": {
+        "db_path": "/tmp/canopy_snap_5xwtmk9e/home/.omp/agent/agent.db",
+        "db_present": false,
+        "tables": [],
+        "sessions_dir_present": false,
+        "readonly_immutable": true,
+        "telemetry_only": false
+      },
+      "pi": {
+        "sessions_dir": "/tmp/canopy_snap_5xwtmk9e/home/.pi/agent/sessions",
+        "sessions_dir_present": false,
+        "workspace_dirs": [],
+        "session_count": 0
+      },
+      "tmux": {
+        "installed": true,
+        "running": false,
+        "note": "directory /tmp/tmux-1000 has unsafe permissions"
+      },
+      "coppice": {
+        "installed": false,
+        "running": false
+      }
+    }
+  }
+}

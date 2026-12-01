@@ -172,7 +172,7 @@ those statements into fewer, wrong heads) mismatched against it as
 "superset_heads." That parsing behavior is unmodified in this revision.
 Spot-checked three commands recognizable from the old bucket by content
 (re-fetched fresh from the regenerated corpus's JSON, not hand-retyped,
-to rule out transcription error) — `310f48f3073fdbac` (the same Sundial
+to rule out transcription error) — `310f48f3073fdbac` (the same Clockapp
 flutter-test transcript investigated in the original L-1 entry),
 `5be4aea55225f77b`, and `73fbafb2360b80a9` — and all three are **still
 mismatches** against the current client build: the client still reports

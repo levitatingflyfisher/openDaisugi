@@ -63,6 +63,7 @@ mod pathwayscmd;
 mod registrycmd;
 mod replaycmd;
 mod releasecmd;
+mod room;
 mod routecmd;
 mod routingcmd;
 mod routeknn;
@@ -557,6 +558,19 @@ Journal:
   journal parse    Parse an agent transcript into episodes.
   journal ingest   Ingest parsed episodes into the journal.
 
+Willow:
+  willow init      Create a local Willow CRDT room directory (idempotent).
+  willow post      Append an immutable content-addressed event to a Willow room.
+  willow sync      Sync a Willow room over Git, SSH, a shared directory, or HTTP.
+  willow serve     Run an in-memory persistent HTTP JSON relay for one Willow room.
+  willow view      Render a bounded room view (default <= 32 KiB) for humans or models.
+  willow show      Print the complete verbatim text (or full JSON) of any room event/blob.
+  willow status    Show Willow room digest, heads, event counts, and rejections.
+  willow log       Print room events in deterministic causal order.
+  willow invite    Build a copy-pasteable willow:// invite URI and 1-line join command.
+  willow join      Join a Willow room from an invite URI, save its default remote, and sync.
+  willow mcp       Run an opt-in stdio JSON-RPC 2.0 MCP server exposing 4 Willow room tools.
+
 Not yet in this binary (use the Python CLI, opendaisugi.cli):
 ";
 
@@ -742,6 +756,7 @@ impl Env {
             "dashboard" => return self.dashboard_cmd(&args[1..]),
             "metrics" => return self.metrics_cmd(&args[1..]),
             "registry" => return self.registry_cmd(&args[1..]),
+            "willow" | "room" => return self.room_cmd(&args[1..]),
             "batch" => return self.batch_cmd(&args[1..]),
             "release" => return self.release_cmd(&args[1..]),
             "voice" => return self.voice_cmd(&args[1..]),

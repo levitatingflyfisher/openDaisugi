@@ -2196,30 +2196,144 @@ fn sort_ended_newest_first(panes: &mut [layout::Pane]) {
     panes.sort_by(|a, b| b.ended_at.cmp(&a.ended_at).then_with(|| b.id.cmp(&a.id)));
 }
 
+/// Builds model and initial prompt arguments for a long-running lead pane
+/// according to the target harness CLI contract.
+fn lead_extra_args(
+    harness: &str,
+    command: &str,
+    base_args: &[String],
+    model: &str,
+    brief: &str,
+) -> Vec<String> {
+    let kind = super::steward_standing::harness_kind(harness, command);
+    let mut extra = Vec::new();
+    match kind.as_str() {
+        "hermes" => {
+            if base_args.first().map(String::as_str) != Some("chat") {
+                extra.push("chat".to_string());
+            }
+            if !model.is_empty() {
+                extra.push("--model".to_string());
+                extra.push(model.to_string());
+            }
+            extra.push("-q".to_string());
+            extra.push(brief.to_string());
+        }
+        "opencode" => {
+            if !model.is_empty() {
+                extra.push("--model".to_string());
+                extra.push(model.to_string());
+            }
+            extra.push("--prompt".to_string());
+            extra.push(brief.to_string());
+        }
+        "agy" => {
+            if !model.is_empty() {
+                extra.push("--model".to_string());
+                extra.push(model.to_string());
+            }
+            extra.push("--prompt-interactive".to_string());
+            extra.push(brief.to_string());
+        }
+        "gemini" => {
+            if !model.is_empty() {
+                extra.push("--model".to_string());
+                extra.push(model.to_string());
+            }
+            extra.push("-i".to_string());
+            extra.push(brief.to_string());
+        }
+        _ => {
+            if !model.is_empty() {
+                extra.push("--model".to_string());
+                extra.push(model.to_string());
+            }
+            extra.push(brief.to_string());
+        }
+    }
+    extra
+}
+
 impl Server {
+    /// Resolves the configured harness for a long-running lead in priority
+    /// order: explicit override -> [steward] lead_harness -> server
+    /// StewardConfig.lead_harness -> [steward] harness -> server
+    /// StewardConfig.harness -> top-level default -> first configured harness.
+    fn resolve_lead_harness(&self, override_h: &str) -> Result<(String, config::Harness), String> {
+        let cfg = match config::load() {
+            Ok(Some(c)) => c,
+            Ok(None) => {
+                return Err(format!(
+                    "no harness configured in {} for a long-running agent. Run coppice open HARNESS once to set one.",
+                    config::path().display()
+                ));
+            }
+            Err(e) => {
+                return Err(format!(
+                    "cannot read {} to start a long-running agent: {e}",
+                    config::path().display()
+                ));
+            }
+        };
+        let mut chosen = override_h.trim().to_string();
+        if chosen.is_empty() {
+            chosen = cfg.steward.lead_harness.trim().to_string();
+        }
+        if chosen.is_empty() {
+            chosen = self.cfg.steward.lead_harness.trim().to_string();
+        }
+        if chosen.is_empty() {
+            chosen = cfg.steward.harness.trim().to_string();
+        }
+        if chosen.is_empty() {
+            chosen = self.cfg.steward.harness.trim().to_string();
+        }
+        if chosen.is_empty() {
+            chosen = cfg.lead_harness("").unwrap_or_default();
+        }
+        if chosen.is_empty() {
+            return Err(format!(
+                "no harness configured in {} for a long-running agent. Run coppice open HARNESS once, or set [steward] lead_harness.",
+                config::path().display()
+            ));
+        }
+        let Some(h) = cfg.harness.get(&chosen).filter(|h| !h.command.is_empty()).cloned() else {
+            return Err(format!(
+                "long-running agent harness {} is not configured in {}. Add [harness.{chosen}] with command = {}, or pick another harness.",
+                crate::sys::go_quote(&chosen),
+                config::path().display(),
+                crate::sys::go_quote(&chosen),
+            ));
+        };
+        Ok((chosen, h))
+    }
+
     /// Starts a long-running agent for the steward (round 8b; the Go
-    /// spawnLead): a claude pane in the project with the brief as its first
-    /// prompt and the branch in its env.
-    pub(super) fn spawn_lead(self: &Arc<Server>, dir: &str, branch: &str, brief: &str) -> Result<String, String> {
+    /// spawnLead): a pane on the resolved harness in the project with the
+    /// brief as its first prompt and the branch in its env.
+    pub(super) fn spawn_lead(
+        self: &Arc<Server>,
+        dir: &str,
+        branch: &str,
+        brief: &str,
+        model: &str,
+        harness: &str,
+    ) -> Result<String, String> {
         if self.is_closed() {
             return Err("the server is closing".into());
         }
-        let argv = match config::load() {
-            Ok(Some(cfg)) => cfg.harness.get("claude").filter(|h| !h.command.is_empty()).map(|h| {
-                let mut a = vec![h.command.clone()];
-                a.extend(h.args().iter().cloned());
-                a
-            }),
-            _ => None,
-        };
-        let Some(argv) = argv else {
-            return Err("a long-running agent starts on claude, and coppice.toml names no claude harness".into());
-        };
-        self.start_lead(dir, branch, brief, argv)
+        let (chosen, h) = self.resolve_lead_harness(harness)?;
+        let base_args = h.args();
+        let extra = lead_extra_args(&chosen, &h.command, base_args, model, brief);
+        let mut argv = vec![h.command.clone()];
+        argv.extend(base_args.iter().cloned());
+        argv.extend(extra.iter().cloned());
+        self.start_lead_with_harness(dir, branch, &chosen, argv, extra)
     }
 
-    /// spawn_lead with the claude argv (the program and its args) in hand:
-    /// the lead's dir, its folder on the branch, and its pane.
+    /// spawn_lead with the argv (the program and its base args) in hand for
+    /// tests: appends brief and starts the lead pane.
+    #[cfg(test)]
     pub(super) fn start_lead(
         self: &Arc<Server>,
         dir: &str,
@@ -2227,16 +2341,27 @@ impl Server {
         brief: &str,
         mut argv: Vec<String>,
     ) -> Result<String, String> {
+        let extra = vec![brief.to_string()];
         argv.push(brief.to_string());
-        // A lead runs in a worktree of its own, so its Claude project dir
-        // is not the owner's (F1). A project that is not a git repo runs
-        // the lead in the project itself, and the answer says so.
+        self.start_lead_with_harness(dir, branch, "claude", argv, extra)
+    }
+
+    fn start_lead_with_harness(
+        self: &Arc<Server>,
+        dir: &str,
+        branch: &str,
+        harness: &str,
+        argv: Vec<String>,
+        extra: Vec<String>,
+    ) -> Result<String, String> {
+        // A lead runs in a worktree of its own, so its project session dir
+        // is separate from the owner's (F1). A project that is not a git repo
+        // runs the lead in the project itself, and the answer says so.
         let (cwd, where_) = self.lead_worktree(dir, branch)?;
-        // The lead's folder is its branch's: every chat in it, a `claude -p`
-        // or a model call of the lead's included, belongs to the branch
-        // (F3). It makes the branch, or opens a closed one again (H6), and
-        // it refuses a folder that nests with another branch's: a chat has
-        // one branch.
+        // The lead's folder is its branch's: every chat in it, including any
+        // sub-runs started by the lead, belongs to the branch (F3). It makes
+        // the branch, or opens a closed one again (H6), and it refuses a
+        // folder that nests with another branch's: a chat has one branch.
         pando::branch::set_branch_folder(&self.branch_store_dir(), branch, &cwd)
             .map_err(|e| format!("the lead for branch {branch} does not start: {e}"))?;
         let g = self.label_mu.lock().unwrap_or_else(|e| e.into_inner());
@@ -2258,10 +2383,10 @@ impl Server {
                 argv: Some(argv),
                 env,
                 kind: layout::KIND_PTY.into(),
-                harness: "claude".into(),
+                harness: harness.into(),
                 cols: 120,
                 rows: 40,
-                extra_args: vec![brief.to_string()],
+                extra_args: extra,
                 started_at: unix_secs(),
                 ..Default::default()
             },
@@ -2277,7 +2402,7 @@ impl Server {
         }
         self.mark_layout_dirty();
         Ok(format!(
-            "started a long-running agent in pane {} ({}), {where_}. Its chat is the branch {branch}: recall finds it, and zoom with branch={} reads it.",
+            "started a long-running agent ({harness}) in pane {} ({}), {where_}. Its chat is the branch {branch}: recall finds it, and zoom with branch={} reads it.",
             rec.id,
             rec.label,
             sys::go_quote(branch)

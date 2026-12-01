@@ -5,182 +5,158 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/opendaisugi/coppice/internal/config"
 	"github.com/opendaisugi/coppice/internal/textwidth"
+	"github.com/opendaisugi/coppice/internal/tiles"
 )
 
-// SGR codes the roster uses. Every colored line ends with sgrReset.
+// SGR codes used across the Calm TUI. Every styled line ends with sgrReset.
 const (
-	sgrAmber   = "\x1b[33m"
-	sgrBlue    = "\x1b[34m"
-	sgrGreen   = "\x1b[32m"
-	sgrFaint   = "\x1b[2m"
-	sgrReverse = "\x1b[7m"
-	sgrAccent  = "\x1b[1;36m"
-	sgrReset   = "\x1b[0m"
+	sgrAmber      = "\x1b[33m"
+	sgrAmberBadge = "\x1b[1;30;43m"
+	sgrBlue       = "\x1b[34m"
+	sgrGreen      = "\x1b[32m"
+	sgrRed        = "\x1b[31m"
+	sgrFaint      = "\x1b[2m"
+	sgrReverse    = "\x1b[7m"
+	sgrAccent     = "\x1b[1;36m"
+	sgrReset      = "\x1b[0m"
 )
 
-// promptMark leads the prompt line and marks the cursor row.
+// promptMark leads the composer line and marks the active row.
 const promptMark = "› "
 
-// divider stands between the rail and the windows, and between two
-// windows. accentDivider stands on each side of the window that has the
-// keys, so it reads as a thick border.
+// divider stands between the sidebar and the conversation viewport, or between split panes.
 const (
 	divider       = "│"
 	accentDivider = "┃"
 )
 
-// closeMark ends every live row and window header. A click on it asks to
-// stop that agent. On an ended row it forgets the record.
+// closeMark ends live conversation headers for mouse stop.
 const closeMark = "×"
 
-// railCols is the width of the rail beside the windows. minWindow is the
-// narrowest a window may be and still read: 80 columns.
+// Responsive sidebar layout constants: 24-column Conversation List shown
+// automatically when cols >= 110 (toggleable anywhere with ctrl-b).
 const (
-	railCols  = 38
-	minWindow = 80
+	sidebarCols    = 24
+	sidebarMinCols = 110
+	minSplitPane   = 40
+	maxIndent      = 4
 )
 
-// slimCols is the width of the slim rail: the cursor mark, the window
-// number, the state dot and two letters of the label, and one space. A
-// screen from slimFrom columns up to the width where the full rail and a
-// window fit draws the rail this way, so one window of at least 80
-// columns shows beside it.
+// composerPlaceholder is shown in the composer when the draft is empty.
 const (
-	slimCols = 6
-	slimFrom = 88
-)
-
-// slimRail reports whether a screen of cols columns draws the slim rail.
-func slimRail(cols int) bool {
-	return cols >= slimFrom && cols < railCols+minWindow+1
-}
-
-// railWidth is the width of the rail on a screen of cols columns.
-func railWidth(cols int) int {
-	if slimRail(cols) {
-		return slimCols
-	}
-	return railCols
-}
-
-// emptySlotText is the header of a window with no agent in it.
-const emptySlotText = "Empty. Select a row and press this window's number."
-
-// headlessPlaceholder is the foot line of a headless agent's window
-// while its input line is empty. headlessMark leads the line whenever it
-// holds text, typed or left over from before.
-const (
-	headlessPlaceholder = "This agent takes whole messages. Type and press Enter."
+	composerPlaceholder = "Message active conversation and press Enter...  (^K switch/cmd)"
+	headlessPlaceholder = composerPlaceholder
 	headlessMark        = "> "
 )
 
-// typingWords end the header of the window that has the keys.
-func typingWords(leave byte) string {
-	return "typing here · " + config.KeyName(leave) + " leaves"
+// sidebarVisible reports whether the 24-column Conversation List sidebar is drawn.
+func sidebarVisible(m *Model, cols int) bool {
+	if cols < sidebarCols+20 {
+		return false
+	}
+	if m != nil && m.SidebarSet {
+		return m.SidebarOpen
+	}
+	return cols >= sidebarMinCols
 }
 
-// footerText is the key line for what has the keys now: the rail keys
-// for a live row, the keys of a Recent item, or while a window, the
-// prompt line, a question, the picker or the tree has the keys, the ways
-// on and back from there.
+// windowCount returns how many conversation viewports fit under the active layout.
+// Default layout is tiles.One (1 conversation = 1 full viewport at any width).
+// Split view (tiles.Focus or tiles.All) is strictly opt-in via the ctrl-k palette.
+func windowCount(cols int) int {
+	if cols < 20 {
+		return 0
+	}
+	return 1
+}
+
+// viewportCount returns the active number of conversation viewports for m at cols.
+func viewportCount(m *Model, cols int) int {
+	if cols < 20 {
+		return 0
+	}
+	if m == nil || m.Tiles == nil || m.Tiles.Layout == tiles.One {
+		return 1
+	}
+	avail := cols
+	if sidebarVisible(m, cols) {
+		avail -= sidebarCols + 1
+	}
+	n := avail / (minSplitPane + 1)
+	if n < 1 {
+		return 1
+	}
+	if n > 2 && m.Tiles.Layout == tiles.Focus {
+		return 2
+	}
+	return n
+}
+
+// splitWidths distributes columns between optional sidebar (0 or 24 cols) and n viewports.
+func splitWidths(m *Model, cols, n int) (rail int, widths []int) {
+	if sidebarVisible(m, cols) {
+		rail = sidebarCols
+	}
+	if n < 1 {
+		n = 1
+	}
+	dividers := n - 1
+	if rail > 0 {
+		dividers++
+	}
+	avail := cols - rail - dividers
+	if avail < 0 {
+		avail = 0
+	}
+	widths = make([]int, n)
+	each := avail / n
+	for i := range widths {
+		widths[i] = each
+	}
+	widths[n-1] += avail - each*n
+	return rail, widths
+}
+
+// footerText returns the permanent, honest 1-line scaffolding footer for the
+// current explicit state.
 func footerText(m *Model) string {
-	if m.Restarted > 0 && m.Typing == "" && !m.modal() {
-		return "R resume all  " + footerBase(m)
-	}
-	return footerBase(m)
-}
-
-// footerBase is the footer without the restart offer.
-func footerBase(m *Model) string {
 	switch {
-	case m.Typing != "":
-		back := ""
-		if m.Typing == m.StewardID && m.ChatScreen {
-			back = "  click Chat to read the chat"
+	case m.RawPTY:
+		return "RAW TERMINAL   ctrl-] return to coppice"
+	case m.Palette != nil:
+		if m.Palette.Mode == PaletteRename || m.Palette.Mode == PaletteSwap {
+			return "Enter confirm   Esc close"
 		}
-		return config.KeyName(m.Leave) + " back to the rail, then ctrl-c quits  click another window to type there  " +
-			m.talkName() + " speak" + back
+		return "↑↓ select   Enter run   Esc close"
 	case m.Confirm != "" || m.ClearAll:
-		return "Enter yes  Esc no"
-	case m.Renaming != "":
-		return "Enter renames  Esc keeps the name"
-	case m.Swapping != "":
-		return "Enter swaps  Esc keeps things as they are"
-	case m.Talking:
-		return "Enter runs the line  Esc lets it go"
-	case m.Picker != nil:
-		return "1-9, 0 or Enter starts " + m.defaultHarness() + " there  x removes missing  Up Down move  Esc closes"
-	case m.Tree != nil:
-		return "Enter goes into the task  Up Down move  Esc closes"
+		return "Enter confirm   Esc cancel"
+	case m.InlineApproval != nil:
+		return "^Y allow once   ^N deny   ^K details/cmd   ^Q detach"
 	case m.Journal != nil:
-		return "Up Down scroll  Esc or j closes"
+		return "↑↓ scroll   Esc close journal   ^K switch/cmd   ^Q detach"
 	}
-	if it, ok := m.SelectedItem(); ok {
-		switch it.kind {
-		case itemFold:
-			if m.RecentOpen {
-				return "Enter closes Recent  n new  N new in project  ctrl-t talk"
-			}
-			return "Enter opens Recent  n new  N new in project  ctrl-t talk"
-		case itemGroup:
-			if m.Folded[it.group.Key] {
-				return "Enter or Space opens the group  n new  N new in project  shift-tab next need  ctrl-t talk"
-			}
-			return "Enter or Space folds the group  n new  N new in project  shift-tab next need  ctrl-t talk"
-		case itemResumeAll:
-			return "Enter resumes every ended agent  Esc up"
-		case itemClearAll:
-			return "Enter forgets every ended agent  Esc up"
-		case itemEnded:
-			return "Enter resume  ctrl-w forget  Esc up"
-		}
+	approvals := "^G approvals"
+	if m.NeedYou > 0 {
+		approvals = fmt.Sprintf("^G approvals (%d)", m.NeedYou)
 	}
-	table := Table()
-	// m shows only on an agent it can act on, so a floor with no warden
-	// keeps its footer short.
-	if r, ok := m.Selected(); !ok || !modeSettable(r) {
-		table = withoutMode(table)
-	}
-	if m.Peek.Answerable() {
-		// The peek's answer keys win over n while an ask shows.
-		for i := range table {
-			if table[i].Action == New {
-				table[i].Help = "deny"
-			}
-		}
-	}
-	return joinKeys(table)
+	return fmt.Sprintf("^K switch/cmd   ^B list   ^N new   %s   ^T raw terminal   ^Q detach", approvals)
 }
 
-// footerLines wraps the footer text at its two-space gaps into lines of
-// at most cols cells, so every key stays on screen at any width. It never
-// gives more than three lines, and cuts the last one when it must. The
-// rail's own key line names the talk key and the journal key too, each
-// when that costs no line; the typing footer always names the talk key.
+// footerLines always emits a single honest 1-line scaffolding footer.
 func footerLines(m *Model, cols int) []string {
 	text := footerText(m)
-	lines := wrapFooter(text, cols)
-	if m.Typing == "" && strings.HasSuffix(text, "Esc up") {
-		extras := []string{m.talkName() + " speak", "j journal"}
-		if r, ok := m.Selected(); ok {
-			if mdl, rtr, lp := swaps(r); mdl || rtr || lp {
-				extras = append(extras, "s swap")
-			}
-		}
-		for _, extra := range extras {
-			if more := wrapFooter(text+"  "+extra, cols); len(more) == len(lines) {
-				text += "  " + extra
-				lines = more
-			}
-		}
+	padded := textwidth.Pad(textwidth.Truncate(text, cols), cols)
+	if m.RawPTY {
+		return []string{sgrAmberBadge + padded + sgrReset}
 	}
-	return lines
+	if m.InlineApproval != nil {
+		return []string{sgrAmber + padded + sgrReset}
+	}
+	return []string{sgrFaint + padded + sgrReset}
 }
 
-// wrapWords wraps text at its spaces into at most max lines of at most
-// cols cells. The last line keeps the rest and is cut when it must be.
+// wrapWords wraps text at spaces into at most max lines of at most cols cells.
 func wrapWords(text string, cols, max int) []string {
 	var lines []string
 	cur := ""
@@ -201,76 +177,7 @@ func wrapWords(text string, cols, max int) []string {
 	return lines
 }
 
-// wrapFooter wraps text at its two-space gaps into lines of at most cols
-// cells, never more than three, and cuts the last one when it must.
-func wrapFooter(text string, cols int) []string {
-	parts := strings.Split(text, "  ")
-	var lines []string
-	cur := ""
-	for _, p := range parts {
-		switch {
-		case cur == "":
-			cur = p
-		case textwidth.Width(cur+"  "+p) <= cols:
-			cur += "  " + p
-		default:
-			lines = append(lines, cur)
-			cur = p
-		}
-	}
-	lines = append(lines, cur)
-	if len(lines) > 3 {
-		lines = append(lines[:2], strings.Join(lines[2:], "  "))
-	}
-	for i := range lines {
-		lines[i] = textwidth.Pad(lines[i], cols)
-	}
-	return lines
-}
-
-// windowCount is how many windows a screen of cols columns shows: as many
-// as fit beside the rail at minWindow columns each, with one divider
-// column before each window. The slim rail leaves room for one.
-func windowCount(cols int) int {
-	if slimRail(cols) {
-		return 1
-	}
-	n := (cols - railCols) / (minWindow + 1)
-	if n < 0 {
-		return 0
-	}
-	return n
-}
-
-// splitWidths gives the rail and each of n windows its width on a screen
-// of cols columns. The rail takes railCols. The windows share the rest
-// with one divider column before each, and the last window takes any
-// remainder.
-func splitWidths(cols, n int) (rail int, widths []int) {
-	rail = railWidth(cols)
-	if rail > cols {
-		rail = cols
-	}
-	if n < 1 {
-		n = 1
-	}
-	avail := cols - rail - n
-	if avail < 0 {
-		avail = 0
-	}
-	widths = make([]int, n)
-	each := avail / n
-	for i := range widths {
-		widths[i] = each
-	}
-	widths[n-1] += avail - each*n
-	return rail, widths
-}
-
-// cutSGR cuts a colored line to exactly w cells. SGR codes take no cells
-// and stay where they are. The visible text is cut with textwidth.Truncate,
-// so a cut line ends with the ellipsis. The result ends with the reset and
-// is padded with spaces after it.
+// cutSGR cuts a colored line to exactly w cells while preserving SGR sequences.
 func cutSGR(s string, w int) string {
 	if w <= 0 {
 		return ""
@@ -319,11 +226,14 @@ func cutSGR(s string, w int) string {
 	return b.String()
 }
 
-// stateColor is the SGR code for one pane state.
+// stateColor encodes operator state only: amber = needs you, red = failed,
+// muted blue = working, green = done, faint = idle.
 func stateColor(state string) string {
 	switch state {
 	case "blocked", replyMark:
 		return sgrAmber
+	case "failed":
+		return sgrRed
 	case "working":
 		return sgrBlue
 	case "done":
@@ -332,7 +242,7 @@ func stateColor(state string) string {
 	return sgrFaint
 }
 
-// stripSGR removes every SGR sequence, ESC [ ... m, from s.
+// stripSGR removes every SGR sequence (ESC [ ... m) from s.
 func stripSGR(s string) string {
 	if !strings.Contains(s, "\x1b[") {
 		return s
@@ -354,60 +264,60 @@ func stripSGR(s string) string {
 	return b.String()
 }
 
-// ageText is a row's age in the coarsest unit that is not zero.
+// ageText quantizes age into coarse buckets so idle conversation rows never
+// churn on every poll tick: now (<1m), 1m (<5m), 5m (<15m), 15m (<1h), 1h+.
 func ageText(age float64) string {
 	switch {
-	case age < 1:
-		return "now"
 	case age < 60:
-		return fmt.Sprintf("%ds", int(age))
-	case age < 3600:
-		return fmt.Sprintf("%dm", int(age/60))
+		return "now"
+	case age < 5*60:
+		return "1m"
+	case age < 15*60:
+		return "5m"
+	case age < 60*60:
+		return "15m"
+	default:
+		return "1h+"
 	}
-	return fmt.Sprintf("%dh", int(age/3600))
 }
 
-// bar is line 0: the program name, the path of tasks the roster is pushed
-// into, and how many of the panes it shows need the operator.
+// bar is line 0: canonical title · agent · state + approvals summary.
 func bar(m *Model) string { return barLine(m, 0) }
 
-// barLine is the bar for a screen of cols columns, or with no limit when
-// cols is 0. On the slim rail the cursor row's name shows after the path,
-// cut so the count at the end always stays on screen.
+// barLine renders the top status bar using canonical operator vocabulary.
 func barLine(m *Model, cols int) string {
 	head := "coppice"
 	for _, id := range m.Path {
 		head += " › " + textwidth.Printable(m.taskLabel(id), 0)
 	}
+	if id := m.activeConversation(); id != "" {
+		if r, ok := m.row(id); ok {
+			parts := []string{textwidth.Printable(railName(r), 0)}
+			if h := textwidth.Printable(r.Harness, 0); h != "" {
+				parts = append(parts, h)
+			}
+			parts = append(parts, canonicalState(r.State))
+			head += " · " + strings.Join(parts, " · ")
+		}
+	}
 	var suffix string
 	switch m.NeedYou {
 	case 0:
-		suffix = " · quiet"
+		suffix = " · all clear"
 	case 1:
 		suffix = " · 1 needs you"
 	default:
 		suffix = fmt.Sprintf(" · %d need you", m.NeedYou)
 	}
-	if m.slim {
-		// The slim rail has two letters a row. The cursor row's name shows
-		// here, where it can be read in full.
-		if r, ok := m.Selected(); ok {
-			name := textwidth.Printable(railName(r), 0)
-			if cols > 0 {
-				name = textwidth.Truncate(name, cols-textwidth.Width(head)-textwidth.Width(suffix)-3)
-			}
-			if name != "" {
-				head += " · " + name
-			}
+	if cols > 0 && textwidth.Width(head+suffix) > cols {
+		room := cols - textwidth.Width(suffix)
+		if room > 4 {
+			head = textwidth.Truncate(head, room)
 		}
 	}
 	return head + suffix
 }
 
-// lookingText is "· alice looking" for the people attached to a pane, or
-// "" when nobody looks.
-// changedText is the rail's word on a fenced run that changed a watched
-// workspace file, or "" (FN-R-13).
 func changedText(files []string) string {
 	if len(files) == 0 {
 		return ""
@@ -430,7 +340,6 @@ func lookingText(names []string) string {
 	return "· " + strings.Join(shown, ", ") + " looking"
 }
 
-// noRows is n entries of -1: screen lines that hold no roster row.
 func noRows(n int) []int {
 	at := make([]int, n)
 	for i := range at {
@@ -439,7 +348,6 @@ func noRows(n int) []int {
 	return at
 }
 
-// fit cuts lines to at most height entries.
 func fit(lines []string, height int) []string {
 	if height < 0 {
 		height = 0
@@ -450,7 +358,6 @@ func fit(lines []string, height int) []string {
 	return lines
 }
 
-// fitAt cuts a row map to at most height entries.
 func fitAt(at []int, height int) []int {
 	if height < 0 {
 		height = 0
@@ -461,28 +368,7 @@ func fitAt(at []int, height int) []int {
 	return at
 }
 
-// railFocused is true while the rail has the keys: no window types, and
-// no prompt, question, picker or tree has them.
-func (m *Model) railFocused() bool {
-	return m.Typing == "" && !m.Talking && m.Renaming == "" && m.Swapping == "" && m.Confirm == "" &&
-		!m.ClearAll && m.Picker == nil && m.Tree == nil && m.Journal == nil
-}
-
-// windowTag is the window number a row shows, as "1 ", or two spaces
-// when the row's agent is in no shown window. It is "" when the screen
-// shows no windows.
-func (m *Model) windowTag(id string) string {
-	if m.shown == 0 || m.Tiles == nil {
-		return ""
-	}
-	if slot, ok := m.Tiles.SlotOf(id); ok && slot < m.shown {
-		return fmt.Sprintf("%d ", slot+1)
-	}
-	return "  "
-}
-
-// railName is a row's label, or its id when it has none. A subagent
-// without a label shows its child name.
+// railName is a conversation's title (label, or id when unlabeled).
 func railName(r Row) string {
 	label := textwidth.Printable(r.Label, 0)
 	if label == "" {
@@ -494,230 +380,61 @@ func railName(r Row) string {
 	return label
 }
 
-// firstCells is the first n cells of s, cut at a rune boundary and padded
-// with spaces to exactly n cells.
-func firstCells(s string, n int) string {
-	w := 0
-	var b strings.Builder
-	for _, r := range s {
-		rw := textwidth.Width(string(r))
-		if w+rw > n {
-			break
-		}
-		b.WriteRune(r)
-		w += rw
-	}
-	return b.String() + strings.Repeat(" ", n-w)
-}
-
-// slimLabels gives each row of the item list its two cells on the slim
-// rail: the shortest prefix, one cell or two, that no other row shares.
-// Rows that still collide keep the first cell of the prefix and take a
-// digit for the second, counted from 1 among the rows that share the
-// prefix, in list order.
-func slimLabels(items []item) map[string]string {
-	names := map[string]string{}
-	one, two := map[string]int{}, map[string]int{}
-	for _, it := range items {
-		if it.kind != itemRow {
-			continue
-		}
-		n := railName(it.row)
-		names[it.row.ID] = n
-		one[firstCells(n, 1)]++
-		two[firstCells(n, 2)]++
-	}
-	out := map[string]string{}
-	seen := map[string]int{}
-	for _, it := range items {
-		if it.kind != itemRow {
-			continue
-		}
-		n := names[it.row.ID]
-		p1, p2 := firstCells(n, 1), firstCells(n, 2)
-		switch {
-		case one[p1] == 1 && strings.TrimSpace(p1) != "":
-			out[it.row.ID] = firstCells(p1, 2)
-		case two[p2] == 1:
-			out[it.row.ID] = p2
-		default:
-			seen[p2]++
-			out[it.row.ID] = p1 + fmt.Sprint(seen[p2]%10)
-		}
-	}
-	return out
-}
-
-// maxIndent is the most levels of subtask the full rail indents.
-const maxIndent = 4
-
-// slimRowLine is one pane's line on the slim rail, exactly slimCols cells:
-// the cursor mark, the window number, the state dot, two letters of the
-// label and a space. A subagent has no window number.
-func slimRowLine(r Row, cursor, dim, focused bool, tag, label string, reply bool) string {
+// sidebarRowLine renders one conversation row inside the 24-col Conversation List.
+func sidebarRowLine(r Row, active, cursor bool, cols int) string {
 	mark := " "
-	if cursor {
+	if active {
 		mark = "›"
 	}
-	num := " "
-	if tag != "" && r.Parent == "" {
-		num = tag[:1]
+	dot := "○"
+	switch r.State {
+	case "blocked":
+		dot = "!"
+	case "working":
+		dot = "●"
+	case "done":
+		dot = "✓"
+	case "failed":
+		dot = "×"
 	}
-	color := stateColor(r.State)
-	if r.Held != nil {
-		color = stateColor("working")
-	}
-	if dim {
-		color = sgrFaint
-	}
-	if cursor && focused {
-		color += sgrReverse
-	}
-	dot := "●"
-	if reply {
-		dot = "*"
-	}
-	return color + mark + num + dot + label + " " + sgrReset
-}
-
-// slimGroupLine is a group header on the slim rail, exactly slimCols
-// cells: the mark, the fold arrow and three cells of the title.
-func slimGroupLine(m *Model, g railGroup, cursor, focused bool) string {
-	mark := " "
-	if cursor {
-		mark = "›"
-	}
-	arrow := "▾"
-	if m.Folded[g.Key] {
-		arrow = "▸"
-	}
-	color := ""
-	if g.needs() > 0 {
-		color = sgrAmber
-	}
-	if cursor && focused {
-		color += sgrReverse
-	}
-	if g.Depth > 0 {
-		// A subtask header leads its title with a dot, so it does not read
-		// as a sibling of the task above it.
-		return color + mark + arrow + "·" + firstCells(g.Title, 2) + " " + sgrReset
-	}
-	return color + mark + arrow + firstCells(g.Title, 3) + " " + sgrReset
-}
-
-// slimRecentLine is a Recent item on the slim rail, exactly slimCols
-// cells.
-func slimRecentLine(m *Model, it item, cursor, focused bool) string {
-	mark := " "
-	if cursor {
-		mark = "›"
-	}
-	text := ""
-	switch it.kind {
-	case itemFold:
-		arrow := "▸"
-		if m.RecentOpen {
-			arrow = "▾"
-		}
-		text = arrow + fmt.Sprint(len(m.recent()))
-	case itemResumeAll:
-		text = " res"
-	case itemClearAll:
-		text = " clr"
-	default:
-		text = "x" + railName(it.row)
-	}
-	color := sgrFaint
-	if cursor && focused {
-		color += sgrReverse
-	}
-	return color + mark + firstCells(text, 4) + " " + sgrReset
-}
-
-// rowLine is one pane's line. The cursor row carries the mark, every
-// other row two spaces in its place. tag is the window number. A dim row
-// draws faint in place of its state's color. The cursor row draws in
-// reverse while the rail has the keys. A live row ends with the close
-// mark.
-func rowLine(r Row, cursor, dim, focused bool, tag string, cols int) string {
-	mark := "  "
-	if cursor {
-		mark = promptMark
-	}
-	label := textwidth.Printable(r.Label, 0)
-	if label == "" {
-		label = r.ID
-	}
-	indent := ""
+	age := ageText(r.Age)
+	name := railName(r)
 	if r.Parent != "" {
-		// A subagent sits two spaces in under its parent.
-		indent = "  "
-		if label == r.ID {
-			label = r.Child
-		}
+		name = " " + name
 	}
-	state, line := r.State, textwidth.Printable(r.Line, 0)
+	prefix := mark + " " + dot + " "
+	suffix := " " + age
+	avail := cols - textwidth.Width(prefix) - textwidth.Width(suffix)
+	if avail < 3 {
+		avail = max(cols-textwidth.Width(prefix), 1)
+		suffix = ""
+	}
+	line := textwidth.Pad(prefix+textwidth.Pad(textwidth.Truncate(name, avail), avail)+suffix, cols)
 	color := stateColor(r.State)
-	if r.Held != nil {
-		// A held ask waits on a steward, not on the operator.
-		state = "held"
-		line = "waiting on " + textwidth.Printable(r.Held.TaskLabel, 0) + "'s steward · " + ageText(r.Held.Waited)
-		color = stateColor("working")
-	}
-	fields := []string{label, textwidth.Printable(r.Harness, 0), state, ageText(r.Age), line, lookingText(r.Looking),
-		changedText(r.Changed)}
-	kept := fields[:0]
-	for _, f := range fields {
-		if f != "" {
-			kept = append(kept, f)
-		}
-	}
-	text := "  " + mark + tag + indent + strings.Join(kept, "  ")
-	plain := textwidth.Pad(text, cols)
-	if r.Parent == "" && cols > 4 {
-		plain = textwidth.Pad(text, cols-2) + " " + closeMark
-	}
-	if dim {
-		color = sgrFaint
-	}
-	if cursor && focused {
+	if active || cursor {
 		color += sgrReverse
 	}
-	return color + plain + sgrReset
+	return color + line + sgrReset
 }
 
-// roster is the rail when no peek is open: a header line for every task
-// or project group, then one line per agent unless the group is folded,
-// then the Recent fold. The line
-// under the cursor is marked. While a window types, every row draws dim.
-// When the lines do not fit in height, the view slides so the cursor line
-// stays on screen. at holds, per line, the cursor-order index of the item
-// drawn there, or -1. It records the cursor's line in m.bodyCur.
-func roster(m *Model, cols, height int) (lines []string, at []int) {
-	rows := m.visible()
+// sidebarBody renders the 24-column Conversation List sidebar.
+func sidebarBody(m *Model, cols, height int) (lines []string, at []int) {
+	if height <= 0 {
+		return nil, nil
+	}
 	items := m.items()
 	m.norm(items)
-	focused := m.railFocused()
-	var labels map[string]string
-	if m.slim {
-		labels = slimLabels(items)
-	}
-	cursorAt := -1
-	if len(rows) == 0 {
-		text := "Nothing running. Enter opens " + m.defaultHarness() + "."
-		switch {
-		case m.scope() != "":
-			text = "No panes in " + textwidth.Printable(m.taskLabel(m.scope()), 0) + ". Esc goes back."
-		case len(items) > 0:
-			text = "Nothing running. n starts " + m.defaultHarness() + "."
-		}
-		lines = append(lines, textwidth.Pad(text, cols))
+	activeID := m.activeConversation()
+
+	lines = append(lines, sgrFaint+textwidth.Pad(textwidth.Truncate(" CONVERSATIONS", cols), cols)+sgrReset)
+	at = append(at, -1)
+
+	if len(m.visible()) == 0 {
+		lines = append(lines, sgrFaint+textwidth.Pad(textwidth.Truncate(" No active threads", cols), cols)+sgrReset)
 		at = append(at, -1)
 	}
-	if m.slim && len(lines) > 0 {
-		lines[0] = textwidth.Pad(textwidth.Truncate("none", cols), cols)
-	}
+
+	cursorAt := -1
 	for i, it := range items {
 		if it.kind == itemFold {
 			lines = append(lines, textwidth.Pad("", cols))
@@ -728,46 +445,29 @@ func roster(m *Model, cols, height int) (lines []string, at []int) {
 		}
 		switch it.kind {
 		case itemGroup:
-			if m.slim {
-				lines = append(lines, slimGroupLine(m, it.group, i == m.Cursor, focused))
-				break
-			}
-			lines = append(lines, groupLine(m, it.group, i == m.Cursor, focused, cols))
+			lines = append(lines, groupLine(m, it.group, false, false, cols))
 		case itemRow:
 			r := it.row
-			tag := m.windowTag(r.ID)
-			if r.Parent != "" && tag != "" {
-				tag = "  "
-			}
-			if m.slim {
-				lines = append(lines, slimRowLine(r, i == m.Cursor, m.Typing != "", focused, tag, labels[r.ID], m.replyWaiting(r.ID)))
-				break
-			}
-			tag += strings.Repeat("  ", min(it.depth, maxIndent))
-			if m.replyWaiting(r.ID) {
-				// The steward has a reply and no window to show it in.
-				r.State = replyMark
-			}
-			lines = append(lines, rowLine(r, i == m.Cursor, m.Typing != "", focused, tag, cols))
+			lines = append(lines, sidebarRowLine(r, r.ID == activeID, i == m.Cursor, cols))
 		default:
-			if m.slim {
-				lines = append(lines, slimRecentLine(m, it, i == m.Cursor, focused))
-				break
-			}
-			lines = append(lines, recentLine(m, it, i == m.Cursor, focused, cols))
+			lines = append(lines, recentLine(m, it, i == m.Cursor, false, cols))
 		}
 		at = append(at, i)
 	}
 	if height > 0 && cursorAt >= height {
-		lines = lines[cursorAt-height+1:]
-		at = at[cursorAt-height+1:]
+		shift := cursorAt - height + 1
+		lines = lines[shift:]
+		at = at[shift:]
 		cursorAt = height - 1
 	}
 	m.bodyCur = cursorAt
+	for len(lines) < height {
+		lines = append(lines, textwidth.Pad("", cols))
+		at = append(at, -1)
+	}
 	return fit(lines, height), fitAt(at, height)
 }
 
-// defaultHarness is the harness Enter opens on an empty floor.
 func (m *Model) defaultHarness() string {
 	if m.Default == "" {
 		return "claude"
@@ -775,111 +475,6 @@ func (m *Model) defaultHarness() string {
 	return m.Default
 }
 
-// treeBody draws the open tree in height lines. The cursor line carries
-// the mark, every other line two spaces in its place. When the lines do
-// not fit, the view slides so the cursor line stays on screen. cur is the
-// cursor's line, or -1.
-func treeBody(v *TreeView, cols, height int) (lines []string, cur int) {
-	if len(v.Lines) == 0 {
-		return fit([]string{textwidth.Pad("No tasks. Run: coppice task create --label NAME", cols)}, height), -1
-	}
-	lines = make([]string, 0, len(v.Lines))
-	for i, l := range v.Lines {
-		mark := "  "
-		if i == v.Cursor {
-			mark = promptMark
-		}
-		lines = append(lines, textwidth.Pad(textwidth.Truncate("  "+mark+l, cols), cols))
-	}
-	cur = v.Cursor
-	if height > 0 && v.Cursor >= height {
-		lines = lines[v.Cursor-height+1:]
-		cur = height - 1
-	}
-	return fit(lines, height), cur
-}
-
-// pickerBody draws the open project picker in height lines: a title, then
-// one numbered line per project, the pinned ones first. cur is the
-// cursor's line, or -1.
-func pickerBody(m *Model, cols, height int) (lines []string, cur int) {
-	p := m.Picker
-	lines = append(lines, textwidth.Pad("Start "+m.defaultHarness()+" in a project", cols))
-	if len(p.Projects) == 0 {
-		lines = append(lines, textwidth.Pad("  No projects yet. Pin one with: coppice project add DIR", cols))
-		return fit(lines, height), -1
-	}
-	cur = -1
-	for i, pr := range p.Projects {
-		mark := "  "
-		if i == p.Cursor {
-			mark = promptMark
-			cur = len(lines)
-		}
-		num := "  "
-		if i < 9 {
-			num = fmt.Sprintf("%d ", i+1)
-		} else if i == 9 {
-			num = "0 "
-		}
-		pin := ""
-		if pr.Pinned {
-			pin = "  pinned"
-		}
-		name := textwidth.Printable(pr.Name, 0)
-		color := ""
-		if pr.Missing {
-			name += " (missing)"
-			color = sgrFaint
-		} else if c := m.ProjectCounts(pr.Path); c != "" {
-			name += "  " + c
-		}
-		text := "  " + mark + num + name + "  " + textwidth.Printable(pr.Path, 0) + pin
-		line := textwidth.Pad(text, cols)
-		if color != "" {
-			line = color + line + sgrReset
-		}
-		lines = append(lines, line)
-	}
-	if height > 0 && cur >= height {
-		lines = lines[cur-height+1:]
-		cur = height - 1
-	}
-	return fit(lines, height), cur
-}
-
-// body is everything between the bar and the lines under it: the roster,
-// and the peek in the lower half when one is open, or the picker or the
-// tree in place of them. at maps every line to the rail item drawn there,
-// or -1. It records the cursor's line in m.bodyCur.
-func body(m *Model, cols, height int) (lines []string, at []int) {
-	m.bodyCur = -1
-	if height <= 0 {
-		return nil, nil
-	}
-	if m.Picker != nil {
-		lines, m.bodyCur = pickerBody(m, cols, height)
-		return lines, noRows(len(lines))
-	}
-	if m.Tree != nil {
-		lines, m.bodyCur = treeBody(m.Tree, cols, height)
-		return lines, noRows(len(lines))
-	}
-	if m.Peek == nil {
-		return roster(m, cols, height)
-	}
-	peekH := height / 2
-	lines, at = roster(m, cols, height-peekH)
-	for len(lines) < height-peekH {
-		lines = append(lines, textwidth.Pad("", cols))
-	}
-	peek := peekLines(m.Peek, cols, peekH)
-	lines = append(lines, peek...)
-	return lines, append(at, noRows(len(lines)-len(at))...)
-}
-
-// stackLines is how many lines the window of pane id gives its stack
-// line: one when the server sent a stack, warden or tokens field, else none.
 func (m *Model) stackLines(id string) int {
 	if r, ok := m.row(id); ok && r.Stack != "" {
 		return 1
@@ -887,12 +482,6 @@ func (m *Model) stackLines(id string) int {
 	return 0
 }
 
-// dropCells removes the first n cells of s, cutting only at rune
-// boundaries: a rune whose own cells straddle n stays whole on the far
-// side of the cut, so the result never starts mid-rune. dropped is the
-// width actually removed, which can be more than n by up to one wide
-// rune's own cells when n itself falls inside one; the caller must use
-// dropped, not n, for anything measured from the cut.
 func dropCells(s string, n int) (rest string, dropped int) {
 	w := 0
 	for i, r := range s {
@@ -904,18 +493,6 @@ func dropCells(s string, n int) (rest string, dropped int) {
 	return "", w
 }
 
-// headlessVisible is the w-cell window of headlessMark+line to show for
-// a non-empty line, and the column within it where the cursor (a byte
-// offset into line) sits. It scrolls only as far as the cursor has moved
-// past the window, never further, so text before the cursor stays put
-// until it, too, would no longer fit: the cursor is what stays visible,
-// not the whole line, the same choice the pty branch below makes by
-// hiding a cursor its own window cannot show rather than lying about
-// where it is. The column comes from dropCells' own report of what it
-// cut, not from what was asked for: a wide rune straddling the cut can
-// take more cells than asked, and using the ask instead would put the
-// cursor a cell past where the cut actually landed, inside that rune's
-// own second cell on a CJK line.
 func headlessVisible(line string, cur, w int) (text string, cursorCol int) {
 	if w <= 0 {
 		return "", 0
@@ -923,8 +500,8 @@ func headlessVisible(line string, cur, w int) (text string, cursorCol int) {
 	if cur < 0 || cur > len(line) {
 		cur = len(line)
 	}
-	full := headlessMark + line
-	cursorW := textwidth.Width(headlessMark + line[:cur])
+	full := promptMark + line
+	cursorW := textwidth.Width(promptMark + line[:cur])
 	want := cursorW - (w - 1)
 	if want < 0 {
 		want = 0
@@ -933,238 +510,153 @@ func headlessVisible(line string, cur, w int) (text string, cursorCol int) {
 	return textwidth.Pad(textwidth.Truncate(shown, w), w), cursorW - dropped
 }
 
-// headlessFootLine is the last line of a headless agent's window: its own
-// input line, scrolled to keep the cursor visible when it is wider than
-// the window, or headlessPlaceholder while it holds nothing. The window
-// that has the keys draws it in the normal color; any other window
-// showing a headless agent draws it dim, since keys typed there would go
-// to the rail instead.
-func headlessFootLine(m *Model, id string, w int) string {
-	line := m.HeadlessLine[id]
-	var shown string
-	if line == "" {
-		hint := headlessPlaceholder
-		if m.chatWindow(id) {
-			hint = chatPlaceholder
-		}
-		shown = textwidth.Pad(textwidth.Truncate(hint, w), w)
-	} else {
-		shown, _ = headlessVisible(line, m.HeadlessCursor[id], w)
+// approvalCardLines renders the inline Approval card directly above the composer.
+func approvalCardLines(a *ApprovalCard, cols int) []string {
+	if a == nil || cols < 16 {
+		return nil
 	}
-	if id == m.Typing {
-		return shown
+	inner := cols - 2
+	title := " APPROVAL NEEDED "
+	if a.Trust {
+		title = " TRUST WORKSPACE "
 	}
-	return sgrFaint + shown + sgrReset
+	dashes := inner - textwidth.Width(title)
+	if dashes < 0 {
+		dashes = 0
+	}
+	actionLine := textwidth.Printable(a.Summary, 0)
+	if actionLine == "" {
+		actionLine = "Agent requested permission"
+	}
+	meta := []string{}
+	if a.Scope != "" {
+		meta = append(meta, "scope: "+a.Scope)
+	}
+	if a.Reason != "" {
+		meta = append(meta, a.Reason)
+	}
+	metaText := strings.Join(meta, " · ")
+	if metaText == "" {
+		metaText = "Press ^Y to allow once or ^N to deny (Enter never approves)"
+	}
+
+	out := []string{
+		sgrAmber + "┌" + textwidth.Truncate(title, inner) + strings.Repeat("─", dashes) + "┐" + sgrReset,
+		sgrAmber + "│" + sgrReset + textwidth.Pad(textwidth.Truncate(" "+actionLine, inner), inner) + sgrAmber + "│" + sgrReset,
+		sgrAmber + "│" + sgrReset + sgrFaint + textwidth.Pad(textwidth.Truncate(" "+metaText, inner), inner) + sgrReset + sgrAmber + "│" + sgrReset,
+		sgrAmber + "└" + strings.Repeat("─", inner) + "┘" + sgrReset,
+	}
+	return out
 }
 
-// tileLines draws one window of w by h cells for slot i holding pane id.
-// The header carries the window number, the cursor mark when the slot is
-// focused, then the agent's label, harness and state in the state's
-// color, and the close mark. The window that has the keys draws its header
-// in the accent color and reverse video and ends it with the typing
-// words, which keep their place when the label is cut. The stack line
-// follows when the agent has one. An empty slot says what to do instead.
-// The agent's screen rows follow, each cut to w cells, and the window is
-// cut or padded to h lines. A headless agent's window gives up its last
-// line to its own input line instead of showing more screen rows there.
-func tileLines(m *Model, id string, i, w, h int) []string {
+// viewportLines renders one conversation viewport of w x h cells.
+func viewportLines(m *Model, id string, i, w, h int, showSplitNum bool) []string {
 	if h <= 0 {
 		return nil
 	}
-	mark := "  "
-	if m.Tiles != nil && i == m.Tiles.Focus {
-		mark = promptMark
-	}
-	color, text := sgrFaint, emptySlotText
-	if id == "" && len(m.visible()) == 0 {
-		// F10: with no rows there is nothing to select; n starts the default.
-		text = "Empty. Press n to start " + m.defaultHarness() + "."
-	}
-	if id != "" {
-		text = id
-		if r, ok := m.row(id); ok {
-			color = stateColor(r.State)
-			label := textwidth.Printable(r.Label, 0)
-			if label == "" {
-				label = r.ID
-			}
-			var parts []string
-			for _, f := range []string{label, textwidth.Printable(r.Harness, 0), r.State} {
-				if f != "" {
-					parts = append(parts, f)
-				}
-			}
-			text = strings.Join(parts, "  ")
+	if id == "" {
+		lines := []string{
+			sgrFaint + textwidth.Pad(textwidth.Truncate("No active conversation. Press ^N to start "+m.defaultHarness()+", or ^K for commands.", w), w) + sgrReset,
 		}
+		for len(lines) < h {
+			lines = append(lines, textwidth.Pad("", w))
+		}
+		return lines
 	}
-	head := fmt.Sprintf("%d%s%s", i+1, mark, text)
+
+	color := sgrFaint
+	title := id
+	if r, ok := m.row(id); ok {
+		color = stateColor(r.State)
+		parts := []string{railName(r)}
+		if r.Harness != "" {
+			parts = append(parts, textwidth.Printable(r.Harness, 0))
+		}
+		parts = append(parts, canonicalState(r.State))
+		if r.Worktree != "" {
+			parts = append(parts, dirBase(r.Worktree))
+		}
+		title = strings.Join(parts, " · ")
+	}
+	prefix := ""
+	if showSplitNum {
+		prefix = fmt.Sprintf("%d ", i+1)
+	}
+	active := id == m.activeConversation()
+	if active && m.RawPTY {
+		color = sgrAmberBadge
+	} else if active {
+		color = sgrAccent
+	}
+
 	end := ""
-	if id != "" && w > 4 {
+	if w > 8 {
 		end = " " + closeMark
-		if word := m.toggleWord(id); word != "" && w > 20 {
-			end = " " + word + end
-		}
 	}
-	room := w - textwidth.Width(end)
-	if id != "" && id == m.Typing {
-		color = sgrAccent + sgrReverse
-		words := "  " + typingWords(m.Leave)
-		head = textwidth.Truncate(head, room-textwidth.Width(words)) + words
-	}
-	lines := []string{color + textwidth.Pad(head, room) + end + sgrReset}
-	if r, ok := m.row(id); ok && id != "" && r.Stack != "" && len(lines) < h {
+	room := max(w-textwidth.Width(end), 1)
+	lines := []string{color + textwidth.Pad(textwidth.Truncate(prefix+title, room), room) + end + sgrReset}
+
+	if r, ok := m.row(id); ok && r.Stack != "" && len(lines) < h {
 		lines = append(lines, sgrFaint+textwidth.Pad(textwidth.Truncate("  "+r.Stack, w), w)+sgrReset)
 	}
-	headless := id != "" && m.takesLine(id) && h >= 2
-	budget := h
-	if headless {
-		budget = h - 1
-	}
 	if m.chatWindow(id) {
-		// The window has shown the steward's newest reply.
 		m.ChatSeen = lastReply(m.Chat)
-		lines = append(lines, chatLines(m, w, budget-len(lines))...)
-	} else if sc := m.Screens[id]; id != "" && sc != nil {
+		lines = append(lines, chatLines(m, w, h-len(lines))...)
+	} else if sc := m.Screens[id]; sc != nil {
 		for _, l := range sc.Lines() {
-			if len(lines) >= budget {
+			if len(lines) >= h {
 				break
 			}
 			lines = append(lines, cutSGR(l, w))
 		}
+	} else if r, ok := m.row(id); ok && r.Line != "" && len(lines) < h {
+		lines = append(lines, textwidth.Pad(textwidth.Truncate("  "+textwidth.Printable(r.Line, 0), w), w))
 	}
-	for len(lines) < budget {
+	for len(lines) < h {
 		lines = append(lines, textwidth.Pad("", w))
 	}
-	if headless {
-		lines = append(lines, headlessFootLine(m, id, w))
-	}
-	return lines
+	return lines[:h]
 }
 
-// split lays the body out with the rail on the left and the windows on
-// the right, a divider before each window. It draws one window per shown
-// slot, up to n, and one empty window when the tiles have no slot. The
-// dividers on both sides of the window that has the keys are thick and
-// in the accent color. Every line is exactly cols cells. at maps every
-// line to the rail item drawn there, or -1. tileAt maps every column to
-// the shown slot drawn there, or -1. It records the inner size of every
-// shown window in m.TileSizes, and where each window starts and how wide
-// it is in m.TileX and m.TileW.
-func split(m *Model, cols, height, n int) (lines []string, at, tileAt []int) {
-	shown := m.Tiles.Shown(n)
-	m.shown = len(shown)
-	if n = len(shown); n < 1 {
-		n = 1
-	}
-	railW, widths := splitWidths(cols, n)
-	m.RailW = railW
-	tileAt = noRows(cols)
-	x := railW
-	for i, w := range widths {
-		x++
-		m.TileX = append(m.TileX, x)
-		m.TileW = append(m.TileW, w)
-		for k := 0; k < w && x+k < cols; k++ {
-			if i < len(shown) {
-				tileAt[x+k] = i
-			}
-		}
-		x += w
-	}
-	if height <= 0 {
-		return nil, nil, tileAt
-	}
-	left, at := body(m, railW, height)
-	for len(left) < height {
-		left = append(left, textwidth.Pad("", railW))
-	}
-	at = append(at, noRows(height-len(at))...)
-	ids := make([]string, n)
-	tiles := make([][]string, n)
-	for i := range tiles {
-		if i < len(shown) {
-			ids[i] = shown[i]
-		}
-		id := ids[i]
-		tiles[i] = tileLines(m, id, i, widths[i], height)
-		inner := height - 1 - m.stackLines(id)
-		if id != "" && m.takesLine(id) && height >= 2 {
-			inner--
-		}
-		if _, seen := m.TileSizes[id]; id != "" && !seen && widths[i] > 0 && inner > 0 {
-			m.TileSizes[id] = Size{Cols: widths[i], Rows: inner}
-		}
-	}
-	// The journal covers the windows and leaves the rail in sight.
-	var journal []string
-	if m.Journal != nil {
-		journal = journalLines(m, max(cols-railW-1, 0), height)
-		tileAt = noRows(cols)
-	}
-	lines = make([]string, height)
-	for y := range lines {
-		var b strings.Builder
-		b.WriteString(left[y])
-		if journal != nil {
-			b.WriteString(divider)
-			b.WriteString(journal[y])
-			lines[y] = b.String()
-			continue
-		}
-		for i := range tiles {
-			typing := ids[i] != "" && ids[i] == m.Typing
-			prevTyping := i > 0 && ids[i-1] != "" && ids[i-1] == m.Typing
-			if typing || prevTyping {
-				b.WriteString(sgrAccent + accentDivider + sgrReset)
-			} else {
-				b.WriteString(divider)
-			}
-			b.WriteString(tiles[i][y])
-		}
-		lines[y] = b.String()
-	}
-	return lines, at, tileAt
-}
-
-// Render lays the floor out as exactly rows lines of exactly cols cells,
-// SGR aside. Line 0 is the bar. Under the body come the notes, the ended
-// line, the message line, the footer, one to three lines, and last the
-// prompt. The body fills what is left. On a screen wide enough for
-// windows, and a model that has them, the body splits into the rail and
-// the windows. A screen too short for all of that keeps its last lines,
-// so the prompt is always the last line drawn. Render also fills m.RowAt,
-// m.TileAt and m.TileY for hit testing on the frame it returns, m.TileSizes
-// with the inner size of every shown window, and m.CursorX and m.CursorY
-// with where the hardware cursor goes.
+// Render lays out the Calm TUI as exactly rows lines of exactly cols cells.
+// Structure:
+//   Line 0: Top status bar (title · agent · state · all clear / N need you)
+//   Middle: Optional 24-col Conversation List sidebar (cols >= 110 or ^B) +
+//           Active Conversation full viewport (or 2-pane split if opted in via ^K)
+//   Above composer: Optional inline Approval card + status messages
+//   Composer line: Active conversation draft (omitted while in Raw Terminal)
+//   Last line: Permanent honest 1-line scaffolding footer
+//   Overlay: Centered ctrl-k Palette / Switcher when open
 func Render(m *Model, cols, rows int) []string {
 	m.RowAt, m.TileAt, m.TileY, m.TileSizes = nil, nil, nil, map[string]Size{}
-	m.TileX, m.TileW, m.HeaderY, m.EndedY, m.shown, m.RailW = nil, nil, -1, -1, 0, cols
+	m.TileX, m.TileW, m.HeaderY, m.EndedY, m.shown, m.RailW = nil, nil, -1, -1, 0, 0
 	m.CursorX, m.CursorY, m.CursorHidden, m.WinRows = 0, 0, false, 0
 	if rows <= 0 || cols <= 0 {
 		return nil
 	}
-	// The slim rail gives way to the whole screen while the peek, the
-	// picker or the tree is open: they need more than 6 columns.
-	m.slim = slimRail(cols) && m.Tiles != nil && m.Peek == nil && m.Picker == nil && m.Tree == nil
+
+	m.syncInlineApproval()
+
 	head := []string{textwidth.Pad(barLine(m, cols), cols)}
 	if m.Facts != nil && cols >= factsMinCols {
 		head = append(head, sgrFaint+textwidth.Pad(textwidth.Truncate(factsLine(m), cols), cols)+sgrReset)
 	}
-	// With no warden hook and no agent guarded, the floor says how to turn
-	// the warden on, on any screen wide enough for the line.
 	if wardenHintShown(m.Facts) && cols >= hintMinCols {
 		head = append(head, textwidth.Pad(wardenHint, cols))
 	}
+
 	var tail []string
+	if m.InlineApproval != nil && !m.RawPTY {
+		tail = append(tail, approvalCardLines(m.InlineApproval, cols)...)
+	}
 	for _, n := range m.Notes {
 		n = textwidth.Printable(n, 0)
 		tail = append(tail, sgrFaint+textwidth.Pad(textwidth.Truncate("  "+n, cols), cols)+sgrReset)
 	}
 	if m.Paused != "" {
-		tail = append(tail, sgrAmber+textwidth.Pad(textwidth.Printable(m.Paused, 0), cols)+sgrReset)
+		tail = append(tail, sgrAmber+textwidth.Pad(textwidth.Truncate(textwidth.Printable(m.Paused, 0), cols), cols)+sgrReset)
 	}
-	// The voice line wraps, since its end is the fix.
-	for _, l := range wrapWords(textwidth.Printable(m.Voice, 0), cols, 3) {
+	for _, l := range wrapWords(textwidth.Printable(m.Voice, 0), cols, 2) {
 		tail = append(tail, sgrAmber+textwidth.Pad(textwidth.Truncate(l, cols), cols)+sgrReset)
 	}
 	endedAt := -1
@@ -1174,52 +666,153 @@ func Render(m *Model, cols, rows int) []string {
 			color = sgrAmber
 		}
 		endedAt = len(tail)
-		tail = append(tail, color+textwidth.Pad(textwidth.Printable(m.EndedLine, 0), cols)+sgrReset)
+		tail = append(tail, color+textwidth.Pad(textwidth.Truncate(textwidth.Printable(m.EndedLine, 0), cols), cols)+sgrReset)
 	}
 	if m.Unconfined != "" {
 		tail = append(tail, sgrAmber+textwidth.Pad(textwidth.Truncate(textwidth.Printable(m.Unconfined, 0), cols), cols)+sgrReset)
 	}
 	if m.Message != "" {
-		// The message can hold a label or a server's words, so it is drawn
-		// with no control characters.
-		tail = append(tail, textwidth.Pad(textwidth.Printable(m.Message, 0), cols))
+		tail = append(tail, textwidth.Pad(textwidth.Truncate(textwidth.Printable(m.Message, 0), cols), cols))
 	}
+
+	// Composer line sits directly above the 1-line footer (except in Raw Terminal).
+	composerLineIdx := -1
+	composerPrompt := ""
+	if !m.RawPTY {
+		composerLineIdx = len(tail)
+		if m.Confirm != "" || m.ClearAll {
+			composerPrompt = promptMark + m.PromptLine()
+			tail = append(tail, sgrAmber+textwidth.Pad(textwidth.Truncate(composerPrompt, cols), cols)+sgrReset)
+		} else {
+			draft, cur := m.Draft(m.activeConversation())
+			if draft == "" {
+				tail = append(tail, sgrFaint+textwidth.Pad(textwidth.Truncate(promptMark+composerPlaceholder, cols), cols)+sgrReset)
+				composerPrompt = promptMark
+			} else {
+				shown, _ := headlessVisible(draft, cur, cols)
+				tail = append(tail, shown)
+				composerPrompt = promptMark + draft
+			}
+		}
+	}
+
+	// Permanent 1-line scaffolding footer is always the last line.
 	tail = append(tail, footerLines(m, cols)...)
-	prompt := promptMark + m.PromptLine()
-	if m.Confirm != "" || m.ClearAll {
-		tail = append(tail, sgrAmber+textwidth.Pad(prompt, cols)+sgrReset)
-	} else {
-		tail = append(tail, textwidth.Pad(prompt, cols))
-	}
+
 	bodyH := rows - len(head) - len(tail)
-	var lines []string
-	var mid []string
-	var at, tileAt []int
-	tiled := false
-	if n := windowCount(cols); n > 0 && m.Tiles != nil && (!slimRail(cols) || m.slim) {
-		mid, at, tileAt = split(m, cols, bodyH, n)
-		tiled = true
-	} else if m.Journal != nil {
-		mid, at = journalLines(m, cols, bodyH), noRows(bodyH)
-		tileAt = noRows(cols)
+	if bodyH < 0 {
+		bodyH = 0
+	}
+
+	nPanes := viewportCount(m, cols)
+	var shownIDs []string
+	if m.Tiles != nil && nPanes > 0 {
+		shownIDs = m.Tiles.Shown(nPanes)
+	}
+	if len(shownIDs) == 0 {
+		if active := m.activeConversation(); active != "" {
+			shownIDs = []string{active}
+		}
+	}
+	if len(shownIDs) > nPanes && nPanes > 0 {
+		shownIDs = shownIDs[:nPanes]
+	}
+	m.shown = len(shownIDs)
+
+	railW, widths := splitWidths(m, cols, max(len(shownIDs), 1))
+	m.RailW = railW
+	tileAt := noRows(cols)
+	x := railW
+	if railW > 0 {
+		x++
+	}
+	for i, w := range widths {
+		if i > 0 {
+			x++
+		}
+		m.TileX = append(m.TileX, x)
+		m.TileW = append(m.TileW, w)
+		for k := 0; k < w && x+k < cols; k++ {
+			if i < len(shownIDs) {
+				tileAt[x+k] = i
+			}
+		}
+		x += w
+	}
+
+	var left []string
+	var at []int
+	if railW > 0 {
+		left, at = sidebarBody(m, railW, bodyH)
 	} else {
-		mid, at = body(m, cols, bodyH)
+		at = noRows(bodyH)
+	}
+
+	paneLines := make([][]string, len(widths))
+	for i, w := range widths {
+		id := ""
+		if i < len(shownIDs) {
+			id = shownIDs[i]
+		}
+		paneLines[i] = viewportLines(m, id, i, w, bodyH, len(widths) > 1)
+		innerH := bodyH - 1 - m.stackLines(id)
+		if id != "" && w > 0 && innerH > 0 {
+			m.TileSizes[id] = Size{Cols: w, Rows: innerH}
+		}
+	}
+
+	var journal []string
+	if m.Journal != nil {
+		jw := cols
+		if railW > 0 {
+			jw = max(cols-railW-1, 0)
+		}
+		journal = journalLines(m, jw, bodyH)
 		tileAt = noRows(cols)
 	}
+
+	mid := make([]string, bodyH)
+	for y := 0; y < bodyH; y++ {
+		var b strings.Builder
+		if railW > 0 {
+			b.WriteString(left[y])
+			if m.RawPTY {
+				b.WriteString(sgrAmber + accentDivider + sgrReset)
+			} else {
+				b.WriteString(sgrFaint + divider + sgrReset)
+			}
+		}
+		if journal != nil {
+			b.WriteString(journal[y])
+		} else {
+			for i := range paneLines {
+				if i > 0 {
+					b.WriteString(sgrFaint + divider + sgrReset)
+				}
+				b.WriteString(paneLines[i][y])
+			}
+		}
+		mid[y] = b.String()
+	}
+
+	lines := make([]string, 0, rows)
 	lines = append(lines, head...)
 	lines = append(lines, mid...)
 	at = append(noRows(len(head)), at...)
 	onTiles := make([]bool, len(lines))
 	for i := len(head); i < len(onTiles); i++ {
-		onTiles[i] = tiled
+		onTiles[i] = journal == nil
 	}
 	for len(lines) < rows-len(tail) {
 		lines = append(lines, textwidth.Pad("", cols))
+		at = append(at, -1)
+		onTiles = append(onTiles, false)
 	}
 	tailTop := len(lines)
 	lines = append(lines, tail...)
 	at = append(at, noRows(len(lines)-len(at))...)
 	onTiles = append(onTiles, make([]bool, len(lines)-len(onTiles))...)
+
 	drop := 0
 	if len(lines) > rows {
 		drop = len(lines) - rows
@@ -1229,147 +822,64 @@ func Render(m *Model, cols, rows int) []string {
 	}
 	m.RowAt, m.TileAt, m.TileY = at, tileAt, onTiles
 	bodyTop := len(head) - drop
-	if tiled && bodyH > 0 {
+	if bodyH > 0 {
 		m.HeaderY = bodyTop
 		m.WinRows = bodyH - 1
 	}
 	if endedAt >= 0 {
 		m.EndedY = tailTop + endedAt - drop
 	}
-	placeCursor(m, cols, rows, bodyTop, bodyH, prompt)
+
+	// Place hardware cursor cleanly.
+	placeCursor(m, cols, rows, bodyTop, bodyH, tailTop-drop, composerLineIdx, composerPrompt)
+
+	// Composite centered ctrl-k Palette overlay on top when open.
+	if m.Palette != nil {
+		lines = renderPaletteOverlay(lines, m.Palette, cols, rows)
+	}
 	return lines
 }
 
-// placeCursor sets m.CursorX and m.CursorY: at the end of the prompt line
-// while it has the keys, at the typing agent's own cursor inside its
-// window, or at the mark of the cursor line in the body. The result is
-// always on screen.
-func placeCursor(m *Model, cols, rows, bodyTop, bodyH int, prompt string) {
-	x, y := 0, bodyTop
+func placeCursor(m *Model, cols, rows, bodyTop, bodyH, tailTop, composerLineIdx int, composerPrompt string) {
+	x, y := 0, rows-2
 	switch {
-	case m.Talking || m.Renaming != "" || m.Swapping != "" || m.Confirm != "" || m.ClearAll:
-		x, y = textwidth.Width(prompt), rows-1
-	case m.Typing != "" && m.takesLine(m.Typing) && len(m.TileX) > 0:
-		slot := -1
-		for i, id := range m.Tiles.Shown(len(m.TileX)) {
-			if id == m.Typing {
-				slot = i
+	case m.Palette != nil:
+		m.CursorHidden = true
+	case m.RawPTY && len(m.TileX) > 0:
+		active := m.activeConversation()
+		slot := 0
+		if m.Tiles != nil {
+			for i, id := range m.Tiles.Shown(len(m.TileX)) {
+				if id == active {
+					slot = i
+					break
+				}
 			}
-		}
-		if slot < 0 || bodyH < 2 {
-			break
-		}
-		line, cur := m.headlessBuf(m.Typing)
-		var cx int
-		if line == "" {
-			// The placeholder shows in place of an empty line, and its
-			// own text carries no cursor, so this matches headlessMark's
-			// own width the way headlessFootLine's empty branch does.
-			cx = textwidth.Width(headlessMark)
-		} else {
-			_, cx = headlessVisible(line, cur, m.TileW[slot])
-		}
-		cx = min(max(cx, 0), m.TileW[slot]-1)
-		x, y = m.TileX[slot]+cx, bodyTop+bodyH-1
-	case m.Typing != "" && len(m.TileX) > 0:
-		slot := -1
-		for i, id := range m.Tiles.Shown(len(m.TileX)) {
-			if id == m.Typing {
-				slot = i
-			}
-		}
-		if slot < 0 {
-			break
 		}
 		cx, cy := 0, 0
-		if sc := m.Screens[m.Typing]; sc != nil {
+		if sc := m.Screens[active]; sc != nil {
 			cx, cy = sc.Cursor()
 		}
-		top := 1 + m.stackLines(m.Typing)
+		top := 1 + m.stackLines(active)
 		if cx < 0 || cy < 0 || cx >= m.TileW[slot] || cy >= bodyH-top {
-			// The agent's cursor is outside what the window shows. A
-			// cursor clamped to the edge would lie, so it hides. The frame
-			// does not say when the agent itself hides its cursor, so that
-			// case still shows one.
 			m.CursorHidden = true
 		}
-		cx = min(max(cx, 0), m.TileW[slot]-1)
-		cy = min(max(cy, 0), bodyH-top-1)
+		cx = min(max(cx, 0), max(m.TileW[slot]-1, 0))
+		cy = min(max(cy, 0), max(bodyH-top-1, 0))
 		x, y = m.TileX[slot]+cx, bodyTop+top+cy
-	case m.bodyCur >= 0:
-		x, y = 2, bodyTop+m.bodyCur
+	case composerLineIdx >= 0:
+		y = tailTop + composerLineIdx
+		if m.Confirm != "" || m.ClearAll {
+			x = textwidth.Width(composerPrompt)
+		} else {
+			draft, cur := m.Draft(m.activeConversation())
+			if draft == "" {
+				x = textwidth.Width(promptMark)
+			} else {
+				_, x = headlessVisible(draft, cur, cols)
+			}
+		}
 	}
-	m.CursorX = min(max(x, 0), cols-1)
-	m.CursorY = min(max(y, 0), rows-1)
-}
-
-// peekLines lays the peek out in height lines: a header, the ask when the
-// pane holds one, the warden's verdict when the data carries one, then the
-// last lines of the pane's text that fit.
-func peekLines(p *PeekView, cols, height int) []string {
-	if height <= 0 {
-		return nil
-	}
-	head := []string{textwidth.Pad(strings.TrimRight("peek "+p.Pane+" "+textwidth.Printable(p.Label, 0), " "), cols)}
-	if p.Ask != "" {
-		head = append(head, textwidth.Pad("asks: "+p.Ask, cols))
-	}
-	if p.HasWarden {
-		head = append(head, textwidth.Pad(verdictText(p.Verdict, p.Rule), cols))
-	}
-	for _, line := range trustLines(p) {
-		head = append(head, textwidth.Pad(line, cols))
-	}
-	for _, line := range tierLines(p) {
-		head = append(head, textwidth.Pad(line, cols))
-	}
-	head = fit(head, height)
-	room := height - len(head)
-	text := strings.Split(strings.TrimRight(p.Text, "\n"), "\n")
-	if len(text) > room {
-		text = text[len(text)-room:]
-	}
-	lines := head
-	for _, t := range text {
-		lines = append(lines, textwidth.Pad(t, cols))
-	}
-	for len(lines) < height {
-		lines = append(lines, textwidth.Pad("", cols))
-	}
-	return lines
-}
-
-// tierLines are the lines that say how to answer the peek's ask. Deny is
-// always one key. An undoable ask allows with one key. A permanent ask
-// allows only when the operator types the pane name and presses Enter.
-// The rail keys are not text, so the line says to press ctrl-t first.
-func tierLines(p *PeekView) []string {
-	if !p.Answerable() {
-		return nil
-	}
-	if !p.Permanent() {
-		return []string{"Deny is the default.", "y allow once  t allow for this task  n deny"}
-	}
-	name := textwidth.Printable(p.Name(), 0)
-	return []string{"Deny is the default.", "n deny   to allow, press ctrl-t, type " + name + " and enter"}
-}
-
-// trustLines are the lines a peek on Claude's folder trust screen shows.
-func trustLines(p *PeekView) []string {
-	if !p.Trust {
-		return nil
-	}
-	return []string{"Claude asks to trust this folder.", TrustKeys}
-}
-
-// TrustKeys is the peek's line of keys for the trust screen. Not now
-// presses Esc, which ends Claude.
-const TrustKeys = "y trust this folder  n not now, which ends Claude"
-
-// verdictText is the one line that says what the warden decided.
-func verdictText(verdict string, rule int) string {
-	if verdict == "allow" {
-		return "The warden says yes"
-	}
-	return fmt.Sprintf("The warden says no, rule %d", rule)
+	m.CursorX = min(max(x, 0), max(cols-1, 0))
+	m.CursorY = min(max(y, 0), max(rows-1, 0))
 }

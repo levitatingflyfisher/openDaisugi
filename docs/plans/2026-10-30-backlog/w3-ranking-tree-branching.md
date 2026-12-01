@@ -8,11 +8,11 @@
 
 **Tech Stack:** Python 3.12 (stdlib json, sqlite3, hashlib, subprocess; httpx `MockTransport` in unit tests), Go (cgo, Z3 5.1.0), Rust, the fake `sprig` of `clients/agentic_fakes.py`, the fake model server of `clients/garden_cases.py`, `node --test` for the view's JavaScript (run by `harness/coppice/internal/web/js_test.go`).
 
-**Spec:** `docs/plans/2026-09-24-omarchy/design-ranking.md` (the contract, the judge step, the review queue, the pivot, judge trust, the staged plan), `docs/plans/2026-09-24-omarchy/design-delegation-tree.md` (Option 3, "How a child is started", steps 4 and 5), `docs/plans/2026-09-24-omarchy/design-sprig.md` (opinion 4, "Branching search, with a budget"), `docs/roadmap.md` sections 6 and 7. Rulings: `docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md` (Ranking and Tree tables, RK-10, ST-5), `clients/ADJUDICATIONS.md` (RK-R-1 to RK-R-16, TR-R-1 to TR-R-12, MX-R-1 to MX-R-16, SW-11, SEC-3), the owner's words in `.superpowers/sdd/omarchy/progress.md` (2026-09-28: "branching search OK with token care"; 2026-10-07: human ranking of attempts is not part of sprig's edge; 2026-10-24: branching parked at the ship cut).
+**Spec:** `archived design notes: design-ranking.md` (the contract, the judge step, the review queue, the pivot, judge trust, the staged plan), `archived design notes: design-delegation-tree.md` (Option 3, "How a child is started", steps 4 and 5), `archived design notes: design-sprig.md` (opinion 4, "Branching search, with a budget"), `docs/roadmap.md` sections 6 and 7. Rulings: `archived design notes: DECISIONS-PENDING.md` (Ranking and Tree tables, RK-10, ST-5), `clients/ADJUDICATIONS.md` (RK-R-1 to RK-R-16, TR-R-1 to TR-R-12, MX-R-1 to MX-R-16, SW-11, SEC-3), the owner's words in `.superpowers/sdd/floor/progress.md` (2026-09-28: "branching search OK with token care"; 2026-10-07: human ranking of attempts is not part of sprig's edge; 2026-10-24: branching parked at the ship cut).
 
 ## What is already built (do not plan it again)
 
-Evidence read on 2026-10-30 from `src/opendaisugi/`, `clients/`, `harness/`, `clients/ADJUDICATIONS.md`, `docs/feature-status.md` and `.superpowers/sdd/omarchy/progress.md`. `docs/roadmap.md` section 6 still says "Designed, not built"; that line is stale and Task 23 fixes it.
+Evidence read on 2026-10-30 from `src/opendaisugi/`, `clients/`, `harness/`, `clients/ADJUDICATIONS.md`, `docs/feature-status.md` and `.superpowers/sdd/floor/progress.md`. `docs/roadmap.md` section 6 still says "Designed, not built"; that line is stale and Task 23 fixes it.
 
 | Part | State | Where |
 |---|---|---|
@@ -526,7 +526,7 @@ Owner ruling A7 (2026-10-30): an unreviewed card closes as "kept" at the first o
 **Files:**
 - Modify: `src/opendaisugi/rank.py:58` (`DECAY_SECONDS = 14 * 86400`), `clients/go/internal/rank/cards.go:23` (`const DecaySeconds = 14 * 86400`), `clients/rust/src/rank.rs:23` (`pub const DECAY_SECONDS: f64 = 14.0 * 86400.0;`)
 - Modify: `clients/rank_cases.py` (the cases that open a card with `age_days=8` to test decay, lines near 571, 653 and 771 to 773, move to `age_days=15`; add `queue not yet decayed at 13 days` with `age_days=13` and `decays_in_days` 1), then regenerate `clients/fixtures/rank`
-- Modify: `docs/feature-status.md` row 106 ("decay at follow-up-only or 14 days"), `docs/plans/2026-09-24-omarchy/design-ranking.md` where it says 7 days
+- Modify: `docs/feature-status.md` row 106 ("decay at follow-up-only or 14 days"), `archived design notes: design-ranking.md` where it says 7 days
 - Test: `tests/test_rank.py`
 
 - [ ] **Step 1: Write the failing test**
@@ -557,7 +557,7 @@ Run: `uv run --no-sync pytest -q tests/test_rank.py`
 Expected: green.
 
 ```bash
-git add src/opendaisugi/rank.py clients/go/internal/rank/cards.go clients/rust/src/rank.rs clients/rank_cases.py clients/fixtures/rank docs/feature-status.md docs/plans/2026-09-24-omarchy/design-ranking.md tests/test_rank.py
+git add src/opendaisugi/rank.py clients/go/internal/rank/cards.go clients/rust/src/rank.rs clients/rank_cases.py clients/fixtures/rank docs/feature-status.md archived design notes: design-ranking.md tests/test_rank.py
 git commit -m "rank: an unreviewed card decays after 14 days, not 7 (RK-10, owner ruling A7)
 
 A week is short for a reviewer who looks at cards on weekends."
@@ -1372,13 +1372,13 @@ git commit -m "coppice: the steward's spawn branches with attempts and why; the 
 **Files:**
 - Create: `docs/how-to/review-cards.md` (the arena: open the cards view, the two levels, the sorts, what Keep, Switch and Drop record, decay, the pivot and its honest limits)
 - Create: `docs/how-to/branching.md` (when a parent branches, what it costs, the `why`, the checks file key, how to read `tree status` and prune)
-- Modify: `docs/README.md` (the two how-to lines), `docs/feature-status.md` (rows 106, 107, 116: the judge step, trust, pivot, cards view built; the coppice tree row from Proposed to Built; a branching row), `docs/roadmap.md` (section 6 "Where it stands": built in Python, Go and Rust with the stages named, the arena in coppice; section 7: step 4 built, the tree on the floor, branching; both still "problems, not dated lists"), `docs/plans/2026-09-24-omarchy/design-ranking.md` and `design-delegation-tree.md` (the status paragraph at the top: what this plan built, with the ruling ids), `design-sprig.md` ("Built since" gains branching), `docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md` (RK-5, RK-6, RK-7, RK-8 "Retires when" cells: the build they named happened, with the date; AT-1: step 4 built; a new row block "This plan, W3K-1 to W3K-16" pointing here), `clients/ADJUDICATIONS.md` (MX-R-10 marked retired by Task 16; RK-R-1 "Retires when" met), `harness/coppice/README.md` (the cards view line), `AGENTS.md` (the table row "The data model / what runs": `tree_branch.py`, `rank_judge.py`, `rank_pivot.py`)
+- Modify: `docs/README.md` (the two how-to lines), `docs/feature-status.md` (rows 106, 107, 116: the judge step, trust, pivot, cards view built; the coppice tree row from Proposed to Built; a branching row), `docs/roadmap.md` (section 6 "Where it stands": built in Python, Go and Rust with the stages named, the arena in coppice; section 7: step 4 built, the tree on the floor, branching; both still "problems, not dated lists"), `archived design notes: design-ranking.md` and `design-delegation-tree.md` (the status paragraph at the top: what this plan built, with the ruling ids), `design-sprig.md` ("Built since" gains branching), `archived design notes: DECISIONS-PENDING.md` (RK-5, RK-6, RK-7, RK-8 "Retires when" cells: the build they named happened, with the date; AT-1: step 4 built; a new row block "This plan, W3K-1 to W3K-16" pointing here), `clients/ADJUDICATIONS.md` (MX-R-10 marked retired by Task 16; RK-R-1 "Retires when" met), `harness/coppice/README.md` (the cards view line), `AGENTS.md` (the table row "The data model / what runs": `tree_branch.py`, `rank_judge.py`, `rank_pivot.py`)
 - Test: `scripts/names-check.sh` (from W2) passes; a test in `tests/test_docs.py` (or the existing doc test file) asserts `docs/roadmap.md` section 6 no longer says "Designed, not built"
 
 ```bash
 scripts/names-check.sh
 uv run --no-sync pytest -q tests/test_docs.py
-git add docs/how-to/review-cards.md docs/how-to/branching.md docs/README.md docs/feature-status.md docs/roadmap.md docs/plans/2026-09-24-omarchy/design-ranking.md docs/plans/2026-09-24-omarchy/design-delegation-tree.md docs/plans/2026-09-24-omarchy/design-sprig.md docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md clients/ADJUDICATIONS.md harness/coppice/README.md AGENTS.md tests/test_docs.py
+git add docs/how-to/review-cards.md docs/how-to/branching.md docs/README.md docs/feature-status.md docs/roadmap.md archived design notes: design-ranking.md archived design notes: design-delegation-tree.md archived design notes: design-sprig.md archived design notes: DECISIONS-PENDING.md clients/ADJUDICATIONS.md harness/coppice/README.md AGENTS.md tests/test_docs.py
 git commit -m "docs: ranking, the delegation tree on the floor and branching as they stand; the roadmap's stale 'not built' line goes"
 ```
 

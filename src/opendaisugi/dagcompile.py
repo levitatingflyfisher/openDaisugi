@@ -1,4 +1,4 @@
-"""Unified self-compiling DAG engine (ADR-0037).
+"""Unified self-compiling DAG engine (ADR-0039).
 
 Unifies openDaisugi's pathway gardener, job improver, and ADR-0036 CPU-ARC
 call improver into a single self-compiling DAG engine with:
@@ -1053,6 +1053,24 @@ def _coerce_param(typ: str, raw: Any) -> Any:
         if isinstance(raw, bool):
             return raw
         return str(raw).strip().lower() in ("true", "1", "yes")
+    if t in ("array", "list"):
+        if isinstance(raw, list):
+            return raw
+        if isinstance(raw, str):
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return parsed
+        raise ValueError(f"expected JSON array, got {type(raw).__name__}")
+    if t in ("object", "dict", "mapping"):
+        if isinstance(raw, dict):
+            return raw
+        if isinstance(raw, str):
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+        raise ValueError(f"expected JSON object, got {type(raw).__name__}")
+    if isinstance(raw, (list, dict)):
+        return raw
     return str(raw)
 
 
@@ -1360,35 +1378,95 @@ def shared_prompt_tokens(texts: Sequence[str]) -> set[str]:
     return set.intersection(*sets) if sets else set()
 
 
+def _json_keys(val: Any) -> set[str]:
+    keys: set[str] = set()
+    if isinstance(val, dict):
+        for k, v in val.items():
+            if isinstance(k, str):
+                keys.add(k)
+            keys.update(_json_keys(v))
+    elif isinstance(val, list):
+        for item in val:
+            keys.update(_json_keys(item))
+    return keys
+
+
+def _json_has_derived_shapes(val: Any) -> bool:
+    if isinstance(val, bool) or isinstance(val, list):
+        return True
+    if isinstance(val, dict):
+        return any(_json_has_derived_shapes(v) for v in val.values())
+    return False
+
+
 def build_variant(
     user_input: str, output: str, keep: set[str], salt: int = 1
 ) -> tuple[str, str, bool]:
-    """Mutate variable tokens (IDs, dates, integers) shared between input and output."""
+    """Mutate pass-through variable tokens shared between input and output.
+
+    Prefers prefixed identifiers (such as INC-101) and non-key identifier strings.
+    Only mutates a bare integer when it appears once in the input and is the sole
+    numeric token in an output without derived list or boolean fields, avoiding
+    corrupting computed counts, totals, or repeated coordinates.
+    """
     mutated_in = user_input
     mutated_out = output
     changed = False
 
-    # Mutate numbers not in keep that appear as whole tokens in both input and output.
-    for match in re.finditer(r"\b(\d+)\b", user_input):
-        tok = match.group(1)
-        if tok in keep or len(tok) > 8:
+    in_is_json, in_obj = _parse_json_value(user_input)
+    out_is_json, out_obj = _parse_json_value(output)
+    protected_keys = (_json_keys(in_obj) if in_is_json else set()) | (
+        _json_keys(out_obj) if out_is_json else set()
+    )
+    protected_literals = {"true", "false", "null", "True", "False", "None"}
+
+    # 1. Prefixed identifiers with a numeric suffix (e.g. INC-101 -> INC-119).
+    for match in re.finditer(r"\b([A-Za-z][A-Za-z0-9_]*-)(\d+)\b", user_input):
+        full_tok = match.group(0)
+        prefix, num = match.group(1), match.group(2)
+        if full_tok in keep or num in keep or len(num) > 8:
             continue
-        new_tok = str(int(tok) + 17 + salt)
-        if re.search(rf"\b{re.escape(tok)}\b", mutated_out):
-            mutated_in = re.sub(rf"\b{re.escape(tok)}\b", new_tok, mutated_in, count=1)
+        pat = rf"\b{re.escape(full_tok)}\b"
+        if len(re.findall(pat, user_input)) != 1:
+            continue
+        if re.search(pat, mutated_out):
+            new_tok = f"{prefix}{int(num) + 17 + salt}"
+            mutated_in = re.sub(pat, new_tok, mutated_in, count=1)
+            mutated_out = re.sub(pat, new_tok, mutated_out)
+            changed = True
+            break
+
+    # 2. Bare integer pass-through, only when it cannot corrupt derived numeric outputs.
+    if not changed and not (out_is_json and _json_has_derived_shapes(out_obj)):
+        out_numbers = set(re.findall(r"\b\d+(?:\.\d+)?\b", output))
+        for match in re.finditer(r"(?<![.\w])(\d+)(?![.\w])", user_input):
+            tok = match.group(1)
+            if tok in keep or len(tok) > 8:
+                continue
+            pat = rf"(?<![.\w]){re.escape(tok)}(?![.\w])"
+            if len(re.findall(pat, user_input)) != 1:
+                continue
+            if out_numbers != {tok}:
+                continue
+            new_tok = str(int(tok) + 17 + salt)
+            mutated_in = re.sub(pat, new_tok, mutated_in, count=1)
             mutated_out = re.sub(rf"\b{re.escape(tok)}\b", new_tok, mutated_out)
             changed = True
             break
 
+    # 3. Non-numeric pass-through identifier tokens (excluding JSON keys and literals).
     if not changed:
         for match in re.finditer(r"\b([A-Za-z][A-Za-z0-9_-]{2,})\b", user_input):
             tok = match.group(1)
-            if tok in keep:
+            if tok in keep or tok in protected_keys or tok in protected_literals:
                 continue
-            new_tok = f"{tok}_v{salt}"
-            if re.search(rf"\b{re.escape(tok)}\b", mutated_out):
-                mutated_in = re.sub(rf"\b{re.escape(tok)}\b", new_tok, mutated_in, count=1)
-                mutated_out = re.sub(rf"\b{re.escape(tok)}\b", new_tok, mutated_out)
+            pat = rf"\b{re.escape(tok)}\b"
+            if len(re.findall(pat, user_input)) != 1:
+                continue
+            if re.search(pat, mutated_out):
+                new_tok = f"{tok}_v{salt}"
+                mutated_in = re.sub(pat, new_tok, mutated_in, count=1)
+                mutated_out = re.sub(pat, new_tok, mutated_out)
                 changed = True
                 break
 
@@ -1588,26 +1666,26 @@ def compile_node(
             except Exception:
                 sample_score.record(AnswerMatch(False), True)
 
-        for idx, rec in enumerate(ordered, start=1):
-            if variant_score.calls >= max(DEFAULT_VARIANT_SIZE, o.min_variants):
-                break
-            v_in, v_out, ok = build_variant(rec.user_input, rec.output, keep, salt=idx)
-            if not ok:
-                continue
-            try:
-                got = o.replayer(o.local_model, v_in)
-                m = compare_answers(kind, v_out, got, rec.tool_calls)
-                variant_score.record(m, False)
-            except Exception:
-                variant_score.record(AnswerMatch(False), True)
+        if o.min_variants > 0:
+            for idx, rec in enumerate(ordered, start=1):
+                if variant_score.calls >= max(DEFAULT_VARIANT_SIZE, o.min_variants):
+                    break
+                v_in, v_out, ok = build_variant(rec.user_input, rec.output, keep, salt=idx)
+                if not ok:
+                    continue
+                try:
+                    got = o.replayer(o.local_model, v_in)
+                    m = compare_answers(kind, v_out, got, rec.tool_calls)
+                    variant_score.record(m, False)
+                except Exception:
+                    variant_score.record(AnswerMatch(False), True)
 
         res.sample_score = sample_score
         res.variant_score = variant_score
-        if (
-            sample_score.rate() >= bar
-            and variant_score.calls >= o.min_variants
-            and variant_score.rate() >= bar
-        ):
+        variants_ok = o.min_variants == 0 or (
+            variant_score.calls >= o.min_variants and variant_score.rate() >= bar
+        )
+        if sample_score.rate() >= bar and variants_ok:
             prev_tier = node.tier
             prev_model = node.model
             node.tier = TIER_LOCAL_LLM
@@ -1707,27 +1785,28 @@ def compile_node(
             except Exception:
                 sample_score.record(AnswerMatch(False), True)
 
-        variant_sources = list(ordered[builder_n:]) + list(ordered[:builder_n])
-        for idx, rec in enumerate(variant_sources, start=1):
-            if variant_score.calls >= max(DEFAULT_VARIANT_SIZE, o.min_variants):
-                break
-            v_in, v_out, ok = build_variant(rec.user_input, rec.output, keep, salt=idx)
-            if not ok:
-                continue
-            try:
-                got_text, got_tools, pt = execute_pure_script(
-                    compiled,
-                    user_text=v_in,
-                    output_schema=node.output_schema,
-                    check_lookup=False,
-                )
-                if pt:
+        if o.min_variants > 0:
+            variant_sources = list(ordered[builder_n:]) + list(ordered[:builder_n])
+            for idx, rec in enumerate(variant_sources, start=1):
+                if variant_score.calls >= max(DEFAULT_VARIANT_SIZE, o.min_variants):
+                    break
+                v_in, v_out, ok = build_variant(rec.user_input, rec.output, keep, salt=idx)
+                if not ok:
+                    continue
+                try:
+                    got_text, got_tools, pt = execute_pure_script(
+                        compiled,
+                        user_text=v_in,
+                        output_schema=node.output_schema,
+                        check_lookup=False,
+                    )
+                    if pt:
+                        variant_score.record(AnswerMatch(False), True)
+                    else:
+                        m = compare_answers(kind, v_out, got_text, rec.tool_calls, got_tools)
+                        variant_score.record(m, False)
+                except Exception:
                     variant_score.record(AnswerMatch(False), True)
-                else:
-                    m = compare_answers(kind, v_out, got_text, rec.tool_calls, got_tools)
-                    variant_score.record(m, False)
-            except Exception:
-                variant_score.record(AnswerMatch(False), True)
 
         res.sample_score = sample_score
         res.variant_score = variant_score
@@ -1739,17 +1818,20 @@ def compile_node(
                     "passed (need 100%)"
                 )
             return res
-        if variant_score.calls < o.min_variants:
-            if not res.promoted:
-                res.reason = f"only {variant_score.calls} variants built (need {o.min_variants})"
-            return res
-        if variant_score.rate() < SCRIPT_BAR:
-            if not res.promoted:
-                res.reason = (
-                    f"script on held-out variants: {variant_score.passed}/{variant_score.calls} "
-                    "passed (need 100%)"
-                )
-            return res
+        if o.min_variants > 0:
+            if variant_score.calls < o.min_variants:
+                if not res.promoted:
+                    res.reason = (
+                        f"only {variant_score.calls} variants built (need {o.min_variants})"
+                    )
+                return res
+            if variant_score.rate() < SCRIPT_BAR:
+                if not res.promoted:
+                    res.reason = (
+                        f"script on held-out variants: {variant_score.passed}/{variant_score.calls} "
+                        "passed (need 100%)"
+                    )
+                return res
 
         target_tier = TIER_CPU_ARC if form == FORM_PARAM_SCRIPT else TIER_PLAIN_SCRIPT
         if o.target_tier == TIER_CPU_ARC and target_tier == TIER_PLAIN_SCRIPT:
@@ -1910,10 +1992,10 @@ def _prove_chain_envelope_subsumption(
             invariants.extend(n.envelope.invariants)
 
         for port in n.inputs:
-            if port.path and parent_env.permissions.file_read:
+            if port.path:
                 read_set.add(_strip_placeholders(port.path))
         for port in n.outputs:
-            if port.path and parent_env.permissions.file_write:
+            if port.path:
                 write_set.add(_strip_placeholders(port.path))
 
         if n.script is not None and n.script.run_command.strip():

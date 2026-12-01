@@ -78,7 +78,7 @@ func fileWrite(env *pyjson.Object) []any {
 
 func TestTwoWorkspacesBindTheSameLiftedPathwayToTheirOwnPaths(t *testing.T) {
 	s, _ := liftedStore(t, false)
-	for _, c := range []struct{ ws, lead string }{{"/home/u/code/alpha", "tenjin"}, {"/home/u/code/beta", "kataribe"}} {
+	for _, c := range []struct{ ws, lead string }{{"/home/u/code/alpha", "planner"}, {"/home/u/code/beta", "archivist"}} {
 		o := Options{Task: "anything", Store: s, MatcherKey: "lexical", Stakes: "medium", MaxTaskChars: 4000,
 			FencedCaller: true, BindContext: paneCtx(c.ws, c.lead)}
 		o.Defaults()
@@ -95,28 +95,28 @@ func TestTwoWorkspacesBindTheSameLiftedPathwayToTheirOwnPaths(t *testing.T) {
 
 func TestARequestThatNamesAnotherWorkspaceIsIgnored(t *testing.T) {
 	s, _ := liftedStore(t, false)
-	ctx := "workspace: /home/u/code/beta\nlead: kataribe"
-	o := Options{Task: "anything in /home/u/code/beta as kataribe", Context: &ctx, Store: s, MatcherKey: "lexical",
-		Stakes: "medium", MaxTaskChars: 4000, FencedCaller: true, BindContext: paneCtx("/home/u/code/alpha", "tenjin")}
+	ctx := "workspace: /home/u/code/beta\nlead: archivist"
+	o := Options{Task: "anything in /home/u/code/beta as archivist", Context: &ctx, Store: s, MatcherKey: "lexical",
+		Stakes: "medium", MaxTaskChars: 4000, FencedCaller: true, BindContext: paneCtx("/home/u/code/alpha", "planner")}
 	o.Defaults()
 	o.Threshold = new(float64) // match whatever the request says
 	res, err := Generate(o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := fileWrite(res.Envelope); !reflect.DeepEqual(got, []any{"/home/u/code/alpha/reports/tenjin-night-" + today + ".md"}) {
+	if got := fileWrite(res.Envelope); !reflect.DeepEqual(got, []any{"/home/u/code/alpha/reports/planner-night-" + today + ".md"}) {
 		t.Fatalf("%v", got)
 	}
 }
 
 func TestAMissingLeadMeansNoReuse(t *testing.T) {
 	s, _ := liftedStore(t, false)
-	ctx := paneCtx("/home/u/code/alpha", "tenjin")
+	ctx := paneCtx("/home/u/code/alpha", "planner")
 	delete(ctx, "lead")
 	if body, err := pathways.LocalPathwayBound(s, "pw", ctx); err != nil || body != nil {
 		t.Fatalf("bound with no lead: %v %v", body, err)
 	}
-	if body, err := pathways.LocalPathwayBound(s, "pw", paneCtx("/home/u/code/alpha", "tenjin")); err != nil || body == nil {
+	if body, err := pathways.LocalPathwayBound(s, "pw", paneCtx("/home/u/code/alpha", "planner")); err != nil || body == nil {
 		t.Fatalf("not bound: %v", err)
 	}
 	if body, err := pathways.LocalPathway(s, "pw"); err != nil || body != nil {
@@ -126,7 +126,7 @@ func TestAMissingLeadMeansNoReuse(t *testing.T) {
 
 func TestABoundPathOutsideTheCallersEnvelopeFailsVerify(t *testing.T) {
 	s, _ := liftedStore(t, false)
-	body, err := pathways.LocalPathwayBound(s, "pw", paneCtx("/home/u/code/alpha", "tenjin"))
+	body, err := pathways.LocalPathwayBound(s, "pw", paneCtx("/home/u/code/alpha", "planner"))
 	if err != nil || body == nil {
 		t.Fatal(err)
 	}
@@ -150,22 +150,22 @@ func TestABoundPathOutsideTheCallersEnvelopeFailsVerify(t *testing.T) {
 func TestAFencedOnlyLiftedPathwayServesOnlyAFencedCallerInItsOwnWorkspace(t *testing.T) {
 	s, _ := liftedStore(t, true)
 	o := Options{Task: "anything", Store: s, MatcherKey: "lexical", Stakes: "medium", MaxTaskChars: 4000,
-		FencedCaller: true, BindContext: paneCtx("/home/u/code/beta", "kataribe")}
+		FencedCaller: true, BindContext: paneCtx("/home/u/code/beta", "archivist")}
 	o.Defaults()
 	res, err := Generate(o)
 	if err != nil || res.Envelope == nil {
 		t.Fatal(err)
 	}
-	if got := fileWrite(res.Envelope); !reflect.DeepEqual(got, []any{"/home/u/code/beta/reports/kataribe-night-" + today + ".md"}) {
+	if got := fileWrite(res.Envelope); !reflect.DeepEqual(got, []any{"/home/u/code/beta/reports/archivist-night-" + today + ".md"}) {
 		t.Fatalf("%v", got)
 	}
-	body, _ := pathways.LocalPathwayBound(s, "pw", paneCtx("/home/u/code/beta", "kataribe"))
+	body, _ := pathways.LocalPathwayBound(s, "pw", paneCtx("/home/u/code/beta", "archivist"))
 	if body.Obj.Value("fenced_only") != true {
 		t.Fatal("binding lost the fenced_only mark")
 	}
 	// An unfenced caller binds from its own process but gets no hit.
 	o.FencedCaller = false
-	o.BindContext = ctxparams.CallerContext(nil, func(string) (string, bool) { return "kataribe", true },
+	o.BindContext = ctxparams.CallerContext(nil, func(string) (string, bool) { return "archivist", true },
 		"/home/u/code/beta", "/home/u", time.Now())
 	// No key: the fresh generation an unfenced caller falls to fails.
 	o.LLM = llm.New(llm.Env{Getenv: func(k string) (string, bool) {

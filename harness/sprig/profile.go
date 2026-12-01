@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"daisugi-verify/pando"
 )
 
 // ProfileConfig is one entry from config.yaml's agent_profiles table, loaded
@@ -30,7 +28,7 @@ func loadProfileConfig(name string, getenv func(string) string) (*ProfileConfig,
 	if name == "default" {
 		return &ProfileConfig{Wire: "claude-code"}, nil
 	}
-	dataHome := pando.DataHome(getenv, getenv("HOME"))
+	dataHome := sprigDataHome(getenv, getenv("HOME"))
 	path := filepath.Join(dataHome, "config.yaml")
 	raw, err := os.ReadFile(path)
 	if err != nil {

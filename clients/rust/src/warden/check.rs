@@ -117,7 +117,8 @@ impl Runner {
                 }
                 // check_permissions
                 let _p = frame();
-                vs = self.check_shell_command(&rec.command, step, env, 0)?;
+                let base_dir = crate::dialect::dialect_base(base.as_deref());
+                vs = self.check_shell_command(&rec.command, step, env, 0, base_dir.as_deref())?;
                 // A head the allowlist refused already denies the step;
                 // naming its files too would only repeat it.
                 let head_refused = vs.iter().any(|v| v.detail.as_ref().is_some_and(|d| d.get("command_head").is_some()));
@@ -140,7 +141,7 @@ impl Runner {
                     }
                 }
             }
-            "network" => vs = check_network(&rec.url, step, env)?,
+            "network" => vs = check_network(rec, step, env)?,
             "file_read" => {
                 if !path_matches_any(&rec.path, &env.file_read)? {
                     vs.push(Violation::new(
@@ -228,8 +229,15 @@ impl Runner {
         Ok((vs, timeouts))
     }
 
-        /// `verify._check_shell_command`.
-    fn check_shell_command(&self, command: &str, step: &str, env: &Envelope, depth: i64) -> R<Vec<Violation>> {
+    /// `verify._check_shell_command`.
+    fn check_shell_command(
+        &self,
+        command: &str,
+        step: &str,
+        env: &Envelope,
+        depth: i64,
+        base: Option<&str>,
+    ) -> R<Vec<Violation>> {
         if depth > MAX_INTERPRETER_DEPTH {
             return Ok(vec![Violation::new(
                 "permissions",
@@ -242,8 +250,29 @@ impl Runner {
         if stripped.is_empty() {
             return Ok(vec![]);
         }
+        let bad_envs = self.find_dangerous_env_assignments(stripped);
+        if !bad_envs.is_empty() {
+            let names = bad_envs.join(", ");
+            let env_vals: Vec<Value> = bad_envs.iter().map(|s| Value::Str(s.clone())).collect();
+            return Ok(vec![Violation {
+                stage: "permissions".into(),
+                message: format!(
+                    "Step '{step}' shell command assigns disallowed environment variable(s): {names}{}",
+                    depth_suffix(depth)
+                ),
+                detail: Some(
+                    Object::new()
+                        .with("step", step)
+                        .with("dangerous_env", Value::List(env_vals))
+                        .with("depth", depth),
+                ),
+                remediation: Some(format!(
+                    "Remove the {names} environment assignment and invoke the command directly."
+                )),
+            }]);
+        }
         if !shell_metachar_hit(command) {
-            return self.verify_simple_command(stripped, step, env, depth);
+            return self.verify_simple_command(stripped, step, env, depth, base);
         }
         let mut refused = String::new();
         if env.shell_allow_decomposition {
@@ -251,7 +280,7 @@ impl Runner {
             if d.ok {
                 let mut vs = Vec::new();
                 for simple in &d.commands {
-                    vs.extend(self.verify_simple_command(simple, step, env, depth)?);
+                    vs.extend(self.verify_simple_command(simple, step, env, depth, base)?);
                 }
                 return Ok(vs);
             }
@@ -273,7 +302,14 @@ impl Runner {
     }
 
     /// `verify._verify_simple_command`.
-    fn verify_simple_command(&self, command: &str, step: &str, env: &Envelope, depth: i64) -> R<Vec<Violation>> {
+    fn verify_simple_command(
+        &self,
+        command: &str,
+        step: &str,
+        env: &Envelope,
+        depth: i64,
+        base: Option<&str>,
+    ) -> R<Vec<Violation>> {
         let _f = frame();
         let stripped = py_strip(command);
         let head = match shell_head(stripped) {
@@ -291,6 +327,10 @@ impl Runner {
                 detail: Some(Object::new().with("step", step).with("command_head", head.as_str()).with("depth", depth)),
                 remediation: Some(format!("Add '{head}' to permissions.shell_allowlist")),
             }]);
+        }
+        let awk_vs = self.check_awk_command(stripped, step, env, base)?;
+        if !awk_vs.is_empty() {
+            return Ok(awk_vs);
         }
         let payload = match parse_interpreter(command) {
             None => return Ok(vec![]),
@@ -312,9 +352,58 @@ impl Runner {
         }
         let mut vs = Vec::new();
         for inner in &payload.inner_commands {
-            vs.extend(self.check_shell_command(inner, step, env, depth + 1)?);
+            vs.extend(self.check_shell_command(inner, step, env, depth + 1, base)?);
         }
         Ok(vs)
+    }
+
+    fn find_dangerous_env_assignments(&self, command: &str) -> Vec<String> {
+        PARSER.with(|p| {
+            p.borrow_mut()
+                .get_or_insert_with(ShellParser::new)
+                .find_dangerous_env_assignments(command)
+        })
+    }
+
+    fn check_awk_command(
+        &self,
+        command: &str,
+        step: &str,
+        env: &Envelope,
+        base: Option<&str>,
+    ) -> R<Vec<Violation>> {
+        let findings = crate::verify::check_awk_command_with(
+            command,
+            step,
+            &env.file_read,
+            base,
+            |p, globs| path_matches_any(p, globs),
+            |p| {
+                if p.is_empty() || !super::paths::isabs(p) {
+                    return Ok((p.to_string(), false));
+                }
+                match super::catch(self.resolve(p))? {
+                    Ok(real) => Ok((super::paths::normpath(&real), false)),
+                    Err(_) => Ok((String::new(), true)),
+                }
+            },
+            |globs| repr_list(globs),
+        )?;
+        Ok(findings
+            .into_iter()
+            .map(|f| {
+                let mut detail = Object::new()
+                    .with("step", step)
+                    .with("awk_primitive", f.primitive.as_str());
+                if let Some(c) = f.command {
+                    detail.set("command", c);
+                }
+                if let Some(sf) = f.script_file {
+                    detail.set("script_file", sf);
+                }
+                Violation::new("permissions", f.message, detail)
+            })
+            .collect())
     }
 
     /// `shell_decompose.decompose_command(command)`, called with the Python
@@ -636,7 +725,8 @@ pub fn split_compound_shell(command: &str) -> Vec<String> {
     parts
 }
 
-fn check_network(raw_url: &str, step: &str, env: &Envelope) -> R<Vec<Violation>> {
+fn check_network(rec: &Record, step: &str, env: &Envelope) -> R<Vec<Violation>> {
+    let raw_url = rec.url.as_str();
     if !env.network {
         return Ok(vec![Violation::new(
             "permissions",
@@ -658,7 +748,46 @@ fn check_network(raw_url: &str, step: &str, env: &Envelope) -> R<Vec<Violation>>
         )]);
     }
     if !env.network_hosts.is_empty() {
-        let host = hostname(&split.netloc).unwrap_or_default();
+        let host = lower(&hostname(&split.netloc).unwrap_or_default());
+        if rec.is_web_search && host == "web-search.invalid" {
+            if let Some(requested_domains) = &rec.allowed_domains {
+                let items = match requested_domains {
+                    Value::List(list)
+                        if list
+                            .iter()
+                            .all(|d| matches!(d, Value::Str(s) if !s.trim().is_empty())) =>
+                    {
+                        list
+                    }
+                    _ => {
+                        return Ok(vec![Violation::new(
+                            "permissions",
+                            format!(
+                                "Step '{step}' WebSearch allowed_domains must be a list of non-empty hostnames"
+                            ),
+                            Object::new().with("step", step).with("url", raw_url),
+                        )]);
+                    }
+                };
+                for item in items {
+                    if let Value::Str(domain) = item {
+                        let dhost = lower(domain.trim());
+                        let found = env.network_hosts.iter().any(|h| lower(h) == dhost);
+                        if !found {
+                            return Ok(vec![Violation::new(
+                                "permissions",
+                                format!(
+                                    "Step '{step}' network host '{dhost}' not in network_hosts allowlist {}",
+                                    repr_list(&env.network_hosts)?
+                                ),
+                                Object::new().with("step", step).with("host", dhost.as_str()).with("url", raw_url),
+                            )]);
+                        }
+                    }
+                }
+            }
+            return Ok(vec![]);
+        }
         let found = env.network_hosts.iter().any(|h| lower(h) == host);
         if !found {
             return Ok(vec![Violation::new(

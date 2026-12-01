@@ -11,7 +11,7 @@
 
 - Merged Wave 1-4 branches and pruned obsolete worktrees/branches cleanly into `openDaisugi` (4,187/4,187 Go vs Python warden parity, 442 pytest + 61/63 Go pkg pass).
 - Closed Warden Class A (45 false refusals), Oracle rescue & allotment folds (831/831 pass), model-agnostic agy wire + security fixes (800/800 pass), Pando SubStore tend + `--mode corpus` + `--readonly` (413/413 -race), CPU-ARC ADR-0036 (411/411 -race), and blank-HOME setup docs (969/969 pass).
-- Built Unified Gardener + CPU-ARC Self-Compiling DAG Engine (`internal/dagcompile`, ADR-0037: 5-tier JIT ladder, real in-process Z3 fusion ceiling proof, Simplex auto-demotion, `dag.v1` JSON/YAML, 370/370 Go -race pass).
+- Built Unified Gardener + CPU-ARC Self-Compiling DAG Engine (`internal/dagcompile`, ADR-0039: 5-tier JIT ladder, real in-process Z3 fusion ceiling proof, Simplex auto-demotion, `dag.v1` JSON/YAML, 370/370 Go -race pass).
 - Extracted standalone `pando` (0 external deps, 399/399 Go -race pass, bidirectional Obsidian `[[wikilink]]` sync, stdio MCP bridge, interactive graph viewer, 0 lens coupling) and launched 4-Way Lean Comparison Lab (OG 40.5k vs `pando-mini.py` ~250L vs `pando-mini.go` ~450L vs `pando-slim` ~1.4kL).
 - Shipped BitterPhoenix `coppice` Browser Studio (10/10 Laws L1-L6), 45-Cell Modular Matrix (45/45 PASS, caught `sprig --pando-store none` bug), BitterPhoenix SEED/SPEC/LAWS for all 4 pillars + 48-cell Tri-Language runner, and Python Parity (313/313 pass, caught O42 ANSI/bidi bug + built `dagcompile.py` & native Gemini wire), with Go & Rust parity finishing.
 
