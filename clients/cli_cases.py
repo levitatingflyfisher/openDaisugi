@@ -443,7 +443,8 @@ def read_tree(home: Path) -> dict[str, Any]:
     if not home.exists():
         return out
     for dirpath, dirnames, filenames in os.walk(home):
-        dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+        # Descend in name order, as garden_cases.read_tree does.
+        dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
         for name in sorted(dirnames) + sorted(filenames):
             p = Path(dirpath) / name
             rel = str(p.relative_to(home))

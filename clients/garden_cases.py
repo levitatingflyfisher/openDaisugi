@@ -322,7 +322,9 @@ def read_tree(home: Path) -> dict[str, Any]:
     if not home.exists():
         return out
     for dirpath, dirnames, filenames in os.walk(home):
-        dirnames[:] = [d for d in dirnames if not (Path(dirpath) == home and d == ".cache")]
+        # Descend in name order: the walk order is the order minted ids are
+        # numbered in, and the disk returns folders in its own order.
+        dirnames[:] = sorted(d for d in dirnames if not (Path(dirpath) == home and d == ".cache"))
         for name in sorted(dirnames) + sorted(filenames):
             p = Path(dirpath) / name
             rel = str(p.relative_to(home))

@@ -446,6 +446,8 @@ def read_tree(home: Path) -> dict[str, Any]:
     if not home.exists():
         return out
     for dirpath, dirnames, filenames in os.walk(home):
+        # Descend in name order, as garden_cases.read_tree does.
+        dirnames.sort()
         for name in sorted(dirnames) + sorted(filenames):
             p = Path(dirpath) / name
             rel = str(p.relative_to(home))
