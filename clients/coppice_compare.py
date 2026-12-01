@@ -992,14 +992,15 @@ def git_env(home: Path) -> dict[str, str]:
 
 def mask_file(rel: str, text: str) -> str:
     """CP-R-19: the values in a data dir file that differ by process. The
-    end time of an ended record is the clock's, as in a reply (CP-R-2), and
-    the start lock holds the server's pid, and the verdict journal's "at" is
-    the server clock."""
+    start and end times of a record are each server's clock, as in a reply
+    (CP-R-2): two servers started side by side can make the same record in
+    different seconds. The start lock holds the server's pid, and the
+    verdict journal's "at" is the server clock."""
     if rel == "server.lock":
         return re.sub(r"^\d+", "{MASKED}", text)
     if rel == "journal/verdicts.jsonl":
         return re.sub(r'"at": ?[0-9.eE+-]+', '"at":"{MASKED}"', text)
-    return re.sub(r'"ended_at": ?\d+', '"ended_at": "{MASKED}"', text)
+    return re.sub(r'"(started_at|ended_at)": ?\d+', r'"\1": "{MASKED}"', text)
 
 
 def pane_pids(sock: str, work: str) -> list[int]:
