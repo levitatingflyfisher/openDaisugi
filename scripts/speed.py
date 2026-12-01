@@ -225,6 +225,9 @@ def make_world(scratch_parent: Path) -> tuple[Path, dict[str, str], Path]:
         "CUDA_VISIBLE_DEVICES": "",
         "NO_COLOR": "1",
         "LC_ALL": "C.UTF-8",
+        # The frozen Rust warden answers a hook only when run for offline
+        # comparison, and a timing run in a scratch world is one.
+        "DAISUGI_RUST_ALLOW_RX1": "1",
     }
     return world, env, warden_root
 
