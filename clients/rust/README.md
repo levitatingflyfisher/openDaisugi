@@ -282,7 +282,9 @@ allows. Most of its other records differ too, because it does not log which
 policy layers applied. The gaps are in lines one program hands to another,
 in what a line does to its environment, in awk scripts and in the policy
 files. Use the Go warden. This one is kept as a second reading of the rules
-it has.
+it has. If an older package or tarball installed `daisugi-rs`, its hooks still
+run it: run `daisugi install` again with the Go `daisugi` (and no
+`DAISUGI_PORT`), and remove `daisugi-rs`.
 
 The second port of the warden hook, beside the Go one
 (`clients/go/README.md`, "daisugi-warden"). Every tool call an agent makes
