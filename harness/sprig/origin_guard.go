@@ -22,6 +22,16 @@ var RecommendedLocalModels = []string{
 	"piper / kokoro (local TTS)",
 }
 
+// RecommendedVLAModels names the default Western and open-weight Vision-Language-Action
+// checkpoints for digital GUI control and physical edge robotics.
+var RecommendedVLAModels = []string{
+	"lerobot/smolvla_base (Hugging Face SmolVLA 450M, Apache-2.0, edge robotics)",
+	"openvla/openvla-7b-oft (OpenVLA-OFT, Apache-2.0, parallel action chunking)",
+	"physical-intelligence/pi0.5 (OpenPi pi0.5, Apache-2.0, generalist robotics)",
+	"google/gemma-4-e4b-it (Google Gemma 4 E4B, Apache-2.0, local GUI vision)",
+	"gemini-2.5-flash / claude-sonnet-4-5 (frontier GUI vision)",
+}
+
 type restrictedOriginRule struct {
 	label   string
 	pattern *regexp.Regexp
@@ -44,6 +54,10 @@ var restrictedOriginRules = []restrictedOriginRule{
 	{label: "sparkdesk", pattern: regexp.MustCompile(`(?i)sparkdesk`)},
 	{label: "stepfun", pattern: regexp.MustCompile(`(?i)stepfun`)},
 	{label: "sensechat", pattern: regexp.MustCompile(`(?i)sensechat`)},
+	{label: "ui-tars", pattern: regexp.MustCompile(`(?i)ui[-_]?tars`)},
+	{label: "autoglm", pattern: regexp.MustCompile(`(?i)autoglm`)},
+	{label: "cogagent", pattern: regexp.MustCompile(`(?i)cogagent`)},
+	{label: "seed-vla", pattern: regexp.MustCompile(`(?i)(^|[^a-z])seed[-_](vl|vla|1\.5|2)`)},
 }
 
 // OriginGuard enforces the default fail-closed non-Chinese model weight policy.
