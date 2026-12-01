@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+
+	"daisugi-verify/pando"
 )
 
 // Routes are the valid values for --route.
@@ -97,6 +99,9 @@ func BackendFixHint(backend string) string {
 	case "gemini":
 		return "gemini: set GEMINI_API_KEY (or pass --key-fd 3) for direct Gemini REST API"
 	case "agy":
+		if agyHeld {
+			return pando.AgyHeldReason
+		}
 		return "agy: install Antigravity CLI and ensure 'agy' is on PATH"
 	case "claude":
 		return "claude: install Claude Code ('npm i -g @anthropic-ai/claude-code') and run 'claude login'"
@@ -164,6 +169,9 @@ func probeBackend(backend, baseURL string, probe RouteProbe) (bool, string) {
 			return true, "auto selected gemini (GEMINI_API_KEY set)"
 		}
 	case "agy":
+		if agyHeld {
+			return false, ""
+		}
 		if _, err := probe.lookPath("agy"); err == nil {
 			return true, "auto selected agy (binary on PATH)"
 		}

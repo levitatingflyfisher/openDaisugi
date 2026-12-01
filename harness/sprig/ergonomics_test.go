@@ -163,6 +163,7 @@ func TestAutoRoutePinningAcrossResume(t *testing.T) {
 
 	// Session 2 (resume): agy is now ALSO available, which normally beats opencode in auto order.
 	// Resuming without explicit --route must stay pinned on opencode!
+	allowAgy(t)
 	probe2 := probeFrom(map[string]bool{"agy": true, "opencode": true}, nil)
 	var secondOpts ModelOptions
 	cli2 := &CLI{

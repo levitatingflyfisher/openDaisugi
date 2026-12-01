@@ -248,7 +248,13 @@ func stripAgySessionEnv(env []string) []string {
 	return out
 }
 
+// agyHeld is pando.AgyHeld; a test of the turn itself clears it.
+var agyHeld = pando.AgyHeld
+
 func startAgySession(binary, model string) (*agySession, error) {
+	if agyHeld {
+		return nil, errors.New(pando.AgyHeldReason)
+	}
 	workDir := stableNeutralDir()
 	args := agyArgs(binary, model)
 	cmd := exec.Command(args[0], args[1:]...)

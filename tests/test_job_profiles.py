@@ -231,7 +231,7 @@ def test_the_configured_table_resolves_wires_and_locality(tmp_path):
     try:
         ag.call("hi", [])
     except RuntimeError as exc:
-        assert "agy is not on PATH" in str(exc)
+        assert "agy is switched off" in str(exc)
     else:
         raise AssertionError("agy off PATH must fail the call")
     oc, _ = resolve("oc")
@@ -247,9 +247,26 @@ def test_the_configured_table_resolves_wires_and_locality(tmp_path):
     assert "no agent profile named 'ghost'" in why
 
 
-def test_agy_runs_locked_down_and_its_stream_is_read(tmp_path):
+def test_agy_is_held_and_starts_nothing(tmp_path):
+    from opendaisugi.job.profiles import AGY_HELD_REASON, agy_call
+
+    started = tmp_path / "started"
+    fake = write(tmp_path / "bin" / "agy", f"#!/bin/sh\n: > {started}\n")
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    try:
+        agy_call("", "add", 10, {"PATH": str(tmp_path / "bin")})
+    except RuntimeError as exc:
+        assert str(exc) == AGY_HELD_REASON
+    else:
+        raise AssertionError("agy must be refused")
+    assert not started.exists()
+
+
+def test_agy_runs_locked_down_and_its_stream_is_read(tmp_path, monkeypatch):
+    from opendaisugi.job import profiles
     from opendaisugi.job.profiles import agy_args, agy_call
 
+    monkeypatch.setattr(profiles, "AGY_HELD", False)
     bindir = tmp_path / "bin"
     seen = tmp_path / "argv"
     fake = write(
@@ -304,7 +321,7 @@ def test_the_agy_argv_is_the_binary_argv():
     its own test pins to the same file."""
     from pathlib import Path
 
-    from opendaisugi.job.profiles import agy_args
+    from opendaisugi.job.profiles import AGY_HELD, AGY_HELD_REASON, agy_args
 
     want = json.loads(
         (
@@ -313,3 +330,4 @@ def test_the_agy_argv_is_the_binary_argv():
     )
     assert agy_args(want["model"]) == want["argv"]
     assert agy_args("") == want["argv_no_model"]
+    assert (AGY_HELD, AGY_HELD_REASON) == (want["held"], want["held_reason"])

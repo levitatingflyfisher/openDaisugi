@@ -79,7 +79,9 @@ func collectDoctorChecks(probe RouteProbe) []DoctorCheck {
 		{"backend:claude", "claude", BackendFixHint("claude")},
 		{"backend:opencode", "opencode", BackendFixHint("opencode")},
 	} {
-		if path, err := probe.lookPath(b.bin); err == nil {
+		if b.bin == "agy" && agyHeld {
+			checks = append(checks, DoctorCheck{Name: b.name, Status: "warn", Detail: "switched off", Fix: b.fix})
+		} else if path, err := probe.lookPath(b.bin); err == nil {
 			checks = append(checks, DoctorCheck{Name: b.name, Status: "ok", Detail: path})
 		} else {
 			checks = append(checks, DoctorCheck{Name: b.name, Status: "warn", Detail: "not found on PATH", Fix: b.fix})

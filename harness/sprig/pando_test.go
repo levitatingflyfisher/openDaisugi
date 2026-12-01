@@ -295,6 +295,7 @@ d = ` + "`" + dir + "`" + `
 		"    sys.stdout.write(json.dumps({'event': 'result', 'result': res}) + '\\n')\n" +
 		"    sys.stdout.flush()\n" +
 		"    turn += 1\n"
+	allowAgy(t)
 	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte(py), 0o755); err != nil {
 		t.Fatal(err)
 	}

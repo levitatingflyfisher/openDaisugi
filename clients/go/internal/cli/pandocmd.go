@@ -262,11 +262,17 @@ func (e *Env) claudeCall(ctx context.Context, model, system, prompt string, time
 
 const pandoAgyMaxLineBytes = 16 << 20
 
+// agyHeld is pando.AgyHeld; a test of the turn itself clears it.
+var agyHeld = pando.AgyHeld
+
 // agyCall asks Antigravity CLI (`agy`) for one summary answer over its
 // stream-json wire in a private empty directory with every action of its
 // own tools denied (pando.AgyArgs). The stream is read under
 // pando.AgyEventCheck; any tool event or denied action fails closed.
 func (e *Env) agyCall(ctx context.Context, model, system, prompt string, timeout time.Duration) (string, pando.CallUsage, error) {
+	if agyHeld {
+		return "", pando.CallUsage{}, errors.New(pando.AgyHeldReason)
+	}
 	bin, err := lookPath("agy", e.env["PATH"])
 	if err != nil {
 		return "", pando.CallUsage{}, errors.New("tend needs agy on PATH for wire agy")

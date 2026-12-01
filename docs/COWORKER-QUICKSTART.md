@@ -141,7 +141,7 @@ daisugi install --yes
 |---|---|---|---|---|
 | **Sprig Harness (API / Local)** | Native stateless CLI + Canopy | `--wire anthropic\|openai` / `--route auto` | In-process view + `recall`/`zoom`/`date` + causal leases | Built-in fail-closed Z3 Warden Verifier |
 | **Claude Code** | Full stream-json + PTY | `--route claude` | Full live hooks + MCP + `follow` | Full (`daisugi install`) |
-| **Antigravity (`agy`)** | Stateless `--print` + PTY | `--route agy` | MCP + `pando follow --source agy` | Skill + MCP |
+| **Antigravity (`agy`)** | Stateless `--print` + PTY | `--route agy` (switched off for now) | MCP + `pando follow --source agy` | Skill + MCP |
 | **Codex** | Stateless `codex exec` + PTY | n/a | MCP + `pando import --from codex` | Skill + MCP + hooks |
 | **pi** | Full RPC + PTY | n/a | Extension (`--harness pi`) | Warden Verifier + PandoR2 extensions |
 | **OpenCode** | PTY (v2.x); v1 headless | `--route opencode` | Stdio MCP (`daisugi pando serve`) | Dual v1/v2 Warden Verifier plugin |

@@ -70,8 +70,10 @@ The model wire and the key:
     wire with zero API key and zero network calls).
   - `claude-code` runs `claude -p`. `anthropic` speaks the Messages API (`SPRIG_BACKEND=api` picks
     it too). `openai` speaks chat completions with native function calls: OpenAI, Ollama,
-    llama.cpp, vLLM, or a router such as Switchyard. `agy` (`SPRIG_BACKEND=agy` picks it too) runs
-    `agy` in `--mode plan` over `--input-format stream-json --output-format stream-json`: one child
+    llama.cpp, vLLM, or a router such as Switchyard. `agy` (`SPRIG_BACKEND=agy` picks it too) is
+    switched off until a recorded turn proves that agy denies its outward tools, and `--route auto`
+    passes it over. When on, it runs
+    `agy` over `--input-format stream-json --output-format stream-json`: one child
     process stays open across the turns of a run so later steps send only the new tool results,
     while every tool call still rides as a `sprig-tool` block and executes in sprig behind the
     warden. `opencode` drives `opencode run`. The model id is free text on every wire.

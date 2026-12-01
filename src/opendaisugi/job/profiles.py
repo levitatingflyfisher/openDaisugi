@@ -198,6 +198,8 @@ def agy_call(model: str, prompt: str, timeout: float, env: Mapping[str, str]) ->
     empty folder with every action of its own tools denied."""
     from opendaisugi.claude_code_llm import _skip_env
 
+    if AGY_HELD:
+        raise RuntimeError(AGY_HELD_REASON)
     binary = shutil.which("agy", path=env.get("PATH"))
     if binary is None:
         raise RuntimeError("agy is not on PATH")
@@ -280,6 +282,12 @@ def read_agy_stream(out: str) -> tuple[str, str | None]:
 # table clients/fixtures/agy_stream/cases.json pins all three. Only kinds
 # known to carry no action pass; a new kind may be a new tool event, so it
 # fails closed. A tool block anywhere in a passing line fails it too.
+# agy is switched off in every caller, as the binary's pando.AgyHeld: no
+# deny rule is documented to cover the tools it offers that act outward. No
+# setting or variable turns it on.
+AGY_HELD = True
+AGY_HELD_REASON = "agy is switched off: no recorded turn proves that agy denies its outward tools"
+
 # The one mode a turn may run in (the binary's pando.AgyPermissionMode).
 AGY_PERMISSION_MODE = "request-review"
 AGY_QUIET_KINDS = frozenset({"init", "user", "assistant"})

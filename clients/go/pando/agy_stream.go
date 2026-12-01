@@ -16,6 +16,18 @@ import (
 // anywhere in the line fails it too: agy's settings deny every tool, and
 // the reader is the second line behind them.
 
+// AgyHeld keeps agy switched off in every caller of AgyArgs: pando tend,
+// job steps and sprig, and the oracle's port. agy offers its model tools
+// that act outward (send_message, schedule, run_workflow, the browser
+// tools), and no deny rule is documented to cover them. AgyEventCheck sees
+// such a step only after it may have run. It is a constant, with no setting
+// or variable to turn it off: it goes when a recorded turn shows those
+// tools denied.
+const AgyHeld = true
+
+// AgyHeldReason is what a caller says in place of starting agy.
+const AgyHeldReason = "agy is switched off: no recorded turn proves that agy denies its outward tools"
+
 // AgyPermissionMode is the one mode an agy turn may run in: it asks before
 // a tool, and a headless turn cannot answer, so no tool runs unasked. agy
 // has had modes that do not ask since 1.5.7; the init line names the mode.

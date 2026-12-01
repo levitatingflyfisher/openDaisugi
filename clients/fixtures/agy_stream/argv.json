@@ -16,5 +16,7 @@
   "stream-json",
   "--output-format",
   "stream-json"
- ]
+ ],
+ "held": true,
+ "held_reason": "agy is switched off: no recorded turn proves that agy denies its outward tools"
 }

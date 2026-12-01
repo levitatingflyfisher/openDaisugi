@@ -48,11 +48,52 @@ func TestAgyArgsDisableSlashCommandsAndStreamJSON(t *testing.T) {
 	}
 }
 
+// allowAgy lets one test run the turn behind the hold, on its fake agy.
+func allowAgy(t *testing.T) {
+	t.Helper()
+	old := agyHeld
+	agyHeld = false
+	t.Cleanup(func() { agyHeld = old })
+}
+
+// agy is switched off: an explicit route starts no process and says why,
+// and auto passes it over for the next backend.
+func TestAgyIsHeld(t *testing.T) {
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started")
+	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte("#!/bin/sh\n: > "+started+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	for _, argv := range [][]string{{"--wire", "agy"}, {"--route", "agy"}} {
+		code, _, errs := runSprig(t, append(argv, "--warden=false", "hi")...)
+		if code == 0 || !strings.Contains(errs, pando.AgyHeldReason) {
+			t.Errorf("%v: exit %d %q", argv, code, errs)
+		}
+	}
+	if _, err := os.Stat(started); !os.IsNotExist(err) {
+		t.Fatalf("agy was started: %v", err)
+	}
+	got, err := ResolveRoute("auto", "", "", probeFrom(map[string]bool{"agy": true, "claude": true}, nil))
+	if err != nil || got.Backend != "claude" {
+		t.Fatalf("auto: %+v %v", got, err)
+	}
+	if _, err := ResolveRoute("auto", "", "", probeFrom(map[string]bool{"agy": true}, nil)); err == nil || !strings.Contains(err.Error(), pando.AgyHeldReason) {
+		t.Fatalf("auto with agy alone: %v", err)
+	}
+	for _, c := range collectDoctorChecks(probeFrom(map[string]bool{"agy": true}, nil)) {
+		if c.Name == "backend:agy" && (c.Status == "ok" || c.Fix != pando.AgyHeldReason) {
+			t.Fatalf("doctor: %+v", c)
+		}
+	}
+}
+
 // writeFakeAgy writes a fake agy script into dir/agy that speaks agy's
 // --input-format stream-json / --output-format stream-json NDJSON wire.
 // It records each started process's pid, argv, cwd, env, and every stdin line.
 func writeFakeAgy(t *testing.T, dir string, scriptBody string) string {
 	t.Helper()
+	allowAgy(t)
 	bin := filepath.Join(dir, "agy")
 	src := "#!/usr/bin/env python3\nimport json, os, sys, time\n" + scriptBody
 	if err := os.WriteFile(bin, []byte(src), 0o755); err != nil {

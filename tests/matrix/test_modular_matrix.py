@@ -470,55 +470,19 @@ for raw in sys.stdin:
     return path
 
 
-def _write_mock_agy(path: Path, read_target: str, *, emit_denied_action: bool = False) -> Path:
-    """Write a deterministic offline agy CLI speaking stream-json NDJSON."""
-    src = f"""#!/usr/bin/env python3
-import json, sys
-
-turn = 0
-for raw in sys.stdin:
-    raw = raw.strip()
-    if not raw:
-        continue
-    msg = json.loads(raw)
-    if msg.get("event") != "user":
-        continue
-    if turn == 0:
-        sys.stdout.write(json.dumps({{"event": "init", "conversation_id": "agy-m1"}}) + "\\n")
-        if {emit_denied_action!r}:
-            res = {{
-                "conversation_id": "agy-m1",
-                "status": "SUCCESS",
-                "response": "attempted builtin",
-                "denied_actions": ["read_file"],
-                "usage": {{"input_tokens": 5, "output_tokens": 2}},
-            }}
-        else:
-            body = json.dumps({{"tool": "read", "input": {{"path": {read_target!r}}}}})
-            fence = chr(96) * 3
-            res = {{
-                "conversation_id": "agy-m1",
-                "status": "SUCCESS",
-                "response": f"Checking.\\n{{fence}}sprig-tool\\n{{body}}\\n{{fence}}",
-                "usage": {{"input_tokens": 18, "output_tokens": 6}},
-            }}
-        sys.stdout.write(json.dumps({{"event": "result", "result": res}}) + "\\n")
-        sys.stdout.flush()
-    else:
-        tail = msg["message"]["content"].splitlines()[-1]
-        res = {{
-            "conversation_id": "agy-m1",
-            "status": "SUCCESS",
-            "response": "agy-final:" + tail,
-            "usage": {{"input_tokens": 22, "output_tokens": 7}},
-        }}
-        sys.stdout.write(json.dumps({{"event": "result", "result": res}}) + "\\n")
-        sys.stdout.flush()
-    turn += 1
-"""
-    path.write_text(src)
+def _write_mock_agy(path: Path) -> Path:
+    """A fake agy that leaves a mark when it is started. agy is switched off
+    (pando.AgyHeld), so no run may leave one; the wire's own turns are
+    tested in harness/sprig and clients/go."""
+    started = path.parent / "started"
+    path.write_text(f"#!/bin/sh\n: > {shlex.quote(str(started))}\n")
     path.chmod(0o755)
-    return path
+    return started
+
+
+def _assert_agy_held(res: subprocess.CompletedProcess, started: Path) -> None:
+    assert res.returncode != 0 and "agy is switched off" in res.stderr, res.stderr
+    assert not started.exists(), "agy was started"
 
 
 def _seed_workspace_envelope(root: Path, workspace: Path) -> Path:
@@ -576,7 +540,7 @@ def _seed_pando_store_files(data_home: Path, name: str, mode: str) -> Path:
 
 
 class TestAxis1Harnesses:
-    def test_harness_1_agy_stream_json_and_fail_closed_denied_action(
+    def test_harness_1_agy_profile_resolves_and_the_wire_is_held(
         self, tmp_path: Path, sprig_binary: Path
     ) -> None:
         home = tmp_path / "home"
@@ -594,10 +558,10 @@ class TestAxis1Harnesses:
         )
         assert "ag" in profs.valid and profs.valid["ag"].wire == "agy"
 
-        # Persistent mock agy stream-json wire with real warden check.
+        # The wire is switched off: sprig says so and starts nothing.
         agy_bin_dir = tmp_path / "agy-ok"
         agy_bin_dir.mkdir()
-        _write_mock_agy(agy_bin_dir / "agy", str(ok_file), emit_denied_action=False)
+        started = _write_mock_agy(agy_bin_dir / "agy")
         warden_cmd = f"{shlex.quote(sys.executable)} -m opendaisugi.warden --mode enforce --root {shlex.quote(str(root))}"
         res = subprocess.run(
             [
@@ -619,31 +583,7 @@ class TestAxis1Harnesses:
             timeout=30,
             check=False,
         )
-        assert res.returncode == 0, f"agy run failed: stdout={res.stdout} stderr={res.stderr}"
-        assert "agy-final:" in res.stdout
-
-        # Fail-closed check: non-empty denied_actions from agy aborts run non-zero.
-        agy_bad_dir = tmp_path / "agy-bad"
-        agy_bad_dir.mkdir()
-        _write_mock_agy(agy_bad_dir / "agy", str(ok_file), emit_denied_action=True)
-        res_bad = subprocess.run(
-            [
-                str(sprig_binary),
-                "--wire",
-                "agy",
-                "--pando-store",
-                "none",
-                "--warden=false",
-                "trigger denied_actions",
-            ],
-            cwd=ws,
-            env=_bare_env(home, extra_bin=[agy_bad_dir]),
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        assert res_bad.returncode != 0, "agy wire must fail closed on non-empty denied_actions"
+        _assert_agy_held(res, started)
 
     def test_harness_2_sprig_end_to_end(
         self, tmp_path: Path, sprig_binary: Path, fake_upstream: MultiWireFakeServer
@@ -1839,7 +1779,7 @@ async def test_orthogonal_cross_axis_matrix(
     if wire == "agy":
         agy_dir = tmp_path / "agy-bin"
         agy_dir.mkdir()
-        _write_mock_agy(agy_dir / "agy", str(ok_file))
+        agy_started = _write_mock_agy(agy_dir / "agy")
         extra_bins.append(agy_dir)
         argv = [
             str(sprig_binary),
@@ -1890,6 +1830,9 @@ async def test_orthogonal_cross_axis_matrix(
     res = subprocess.run(
         argv, cwd=ws, env=env, capture_output=True, text=True, timeout=30, check=False
     )
+    if wire == "agy":
+        _assert_agy_held(res, agy_started)
+        return
     assert res.returncode == 0, (
         f"cell ({wire},{memory},{warden_mode},{router_mode}) failed: {res.stderr}"
     )

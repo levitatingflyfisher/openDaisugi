@@ -26,8 +26,13 @@ func TestAgyArgsMatchTheSharedArgv(t *testing.T) {
 		Model       string   `json:"model"`
 		Argv        []string `json:"argv"`
 		ArgvNoModel []string `json:"argv_no_model"`
+		Held        bool     `json:"held"`
+		HeldReason  string   `json:"held_reason"`
 	}
 	agyFixture(t, "argv.json", &want)
+	if AgyHeld != want.Held || AgyHeldReason != want.HeldReason {
+		t.Fatalf("held %v %q, want %v %q", AgyHeld, AgyHeldReason, want.Held, want.HeldReason)
+	}
 	if got := AgyArgs(want.Model); !reflect.DeepEqual(got, want.Argv) {
 		t.Fatalf("got %q\nwant %q", got, want.Argv)
 	}

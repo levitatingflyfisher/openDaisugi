@@ -227,6 +227,16 @@ func TestPandoTendSupportsAgyAndClaudeCodeCLIProfilesAndDefaultProfile(t *testin
 	if code != 0 || !strings.Contains(out, "profile ag: wire agy, model gemini-2.5-flash") {
 		t.Fatalf("show-profile default_profile: %d %q %q", code, out, errs)
 	}
+	// agy is switched off: tend says why, starts nothing and builds nothing.
+	code, out, errs = pandoRun(t, data, "", []string{"PATH=" + bin + ":/usr/bin:/bin"}, "pando", "tend")
+	if code == 0 || !strings.Contains(out+errs, pando.AgyHeldReason) {
+		t.Fatalf("held tend: %d %q %q", code, out, errs)
+	}
+	if _, err := os.Stat(seen); !os.IsNotExist(err) {
+		t.Fatalf("agy was started: %v", err)
+	}
+	agyHeld = false
+	t.Cleanup(func() { agyHeld = pando.AgyHeld })
 	// Running tend with no --profile invokes agy via default_profile.
 	code, out, errs = pandoRun(t, data, "", []string{"PATH=" + bin + ":/usr/bin:/bin"}, "pando", "tend")
 	if code != 0 || !strings.Contains(out, "built: 1") || !strings.Contains(out, "pending: 0") {

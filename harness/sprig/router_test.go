@@ -101,6 +101,7 @@ func TestResolveRouteAllFourExplicitAndAutoPriority(t *testing.T) {
 		},
 	}
 
+	allowAgy(t)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := ResolveRoute(tc.route, "", "", probeFrom(tc.bins, tc.env))

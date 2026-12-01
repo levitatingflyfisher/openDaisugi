@@ -111,6 +111,9 @@ func (e *Env) jobTarget(name string, p *agentprof.Profile, dataDir string, clien
 // tools denied (pando.AgyArgs).
 func (e *Env) jobAgyCall(model, prompt string, timeout float64) (string, error) {
 	fail := func(class, msg string) (string, error) { return "", &job.CallError{Class: class, Msg: msg} }
+	if agyHeld {
+		return fail("RuntimeError", pando.AgyHeldReason)
+	}
 	bin, err := lookPath("agy", e.env["PATH"])
 	if err != nil {
 		return fail("RuntimeError", "agy is not on PATH")

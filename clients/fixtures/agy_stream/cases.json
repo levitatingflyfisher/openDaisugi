@@ -31,5 +31,6 @@
  {"name": "a turn in a mode that does not ask", "stream": "{\"event\":\"init\",\"init\":{\"permission_mode\":\"auto\"}}\n{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"x\"}}\n", "text": "", "error": "agy emitted a turn in permission mode \"auto\""},
  {"name": "an init that names no mode", "stream": "{\"event\":\"init\",\"conversation_id\":\"c-1\"}\n{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"x\"}}\n", "text": "", "error": "agy emitted a turn in permission mode \"\""},
  {"name": "an init that is not an object", "stream": "{\"event\":\"init\",\"init\":\"request-review\"}\n{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"x\"}}\n", "text": "", "error": "agy stream-json gave invalid JSON"},
- {"name": "a mode that is not text", "stream": "{\"event\":\"init\",\"init\":{\"permission_mode\":1}}\n{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"x\"}}\n", "text": "", "error": "agy stream-json gave invalid JSON"}
+ {"name": "a mode that is not text", "stream": "{\"event\":\"init\",\"init\":{\"permission_mode\":1}}\n{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"x\"}}\n", "text": "", "error": "agy stream-json gave invalid JSON"},
+ {"name": "a turn in a mode that approves every tool", "stream": "{\"event\":\"init\",\"init\":{\"permission_mode\":\"always-proceed\"}}\n{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"x\"}}\n", "text": "", "error": "agy emitted a turn in permission mode \"always-proceed\""}
 ]
