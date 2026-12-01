@@ -115,9 +115,7 @@ def model_is_local(
     """Whether ``model``'s requests stay local, resolved as the model client
     resolves them: the backend, the wire, and its URL against the endpoints
     recorded in ``data_dir`` (default: the data home)."""
-    from opendaisugi.datahome import data_home
     from opendaisugi.llm import resolve_backend
-    from opendaisugi.llm_client import resolve_wire
 
     env = os.environ if env is None else env
     try:
@@ -126,6 +124,23 @@ def model_is_local(
         return False
     if backend.strip() != "api":
         return False
+    return wire_is_local(model, base_url=base_url, data_dir=data_dir, env=env)
+
+
+def wire_is_local(
+    model: str,
+    *,
+    base_url: str | None = None,
+    data_dir: Path | str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> bool:
+    """Whether an HTTP call for ``model`` at ``base_url`` stays local: the
+    chat wire, not a cloud model, at an endpoint recorded in ``data_dir``.
+    An agent profile names its wire, so no backend is asked."""
+    from opendaisugi.datahome import data_home
+    from opendaisugi.llm_client import resolve_wire
+
+    env = os.environ if env is None else env
     try:
         wire = resolve_wire(model, base_url=base_url, env=env)
     except Exception:
