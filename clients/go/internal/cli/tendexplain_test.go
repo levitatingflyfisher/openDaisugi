@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"daisugi-verify/internal/pmodel"
 	"daisugi-verify/internal/pyjson"
@@ -41,6 +42,8 @@ func explainFloor(t *testing.T) (home, dd string) {
 		t.Fatal(err)
 	}
 	defer j.Close()
+	// A day ago, so the traces stay inside tend's 30-day window on any date.
+	day := time.Now().UTC().Add(-24 * time.Hour).Format("2006-01-02")
 	k := 0
 	for i := 0; i < 3; i++ {
 		for _, project := range []string{"-work-alpha", "-work-beta"} {
@@ -49,7 +52,7 @@ func explainFloor(t *testing.T) (home, dd string) {
 			if err := os.MkdirAll(filepath.Dir(tr), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			row := `{"type":"user","timestamp":"2026-11-14T10:00:00.000Z","message":{"content":"tidy the notes ` + explainCanary + `"}}`
+			row := `{"type":"user","timestamp":"` + day + `T10:00:00.000Z","message":{"content":"tidy the notes ` + explainCanary + `"}}`
 			if err := os.WriteFile(tr, []byte(row+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -61,7 +64,7 @@ func explainFloor(t *testing.T) (home, dd string) {
 				`"steps":[{"id":"s1","type":"shell","command":%q}]}`, k, task, cmd))
 			res := pyjson.NewObject().Set("ok", true).Set("violations", []any{}).Set("warnings", []any{}).
 				Set("envelope_id", fmt.Sprintf("env_%d", k)).Set("plan_id", fmt.Sprintf("plan_%d", k)).Set("duration_ms", 0.1)
-			if err := j.Log(task, env, plan, res, fmt.Sprintf("trace_%d", k), fmt.Sprintf("2026-11-14T10:00:0%dZ", k)); err != nil {
+			if err := j.Log(task, env, plan, res, fmt.Sprintf("trace_%d", k), fmt.Sprintf("%sT10:00:0%dZ", day, k)); err != nil {
 				t.Fatal(err)
 			}
 			k++
@@ -207,7 +210,11 @@ func TestTendCompareMatchersHoldsNoPromptAndFetchesNothing(t *testing.T) {
 		"matcher potion: not available: its model is not in the local cache",
 		"matcher int8: not available: this binary does not carry it",
 	}
-	if got := strings.Split(strings.TrimSuffix(out, "\n"), "\n")[2:]; !reflect.DeepEqual(got, want) {
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("out %q errs %q", out, errs)
+	}
+	if got := lines[2:]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("%q", got)
 	}
 	if after := snapshotDir(t, home); !reflect.DeepEqual(after, before) {
