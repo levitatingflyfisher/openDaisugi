@@ -114,6 +114,7 @@ func (e *Env) jobOptions(cmd string, p *parsed) (*job.Options, error) {
 		SelfImprove:  cfg.SelfImprove,
 		Environ:      e.Environ,
 	}
+	opts.ResolveProfile = e.jobProfileResolver(data, client)
 	if p.has("--meta") {
 		opts.MetaDir = wardenroot.PathStr(p.str("--meta", ""))
 	}
@@ -357,16 +358,38 @@ func (e *Env) jobRun(args []string) error {
 			help: "The run's date, YYYY-MM-DD or YYYY-MM-DD-suffix. Default: today."},
 		{names: []string{"--dry-run"}, help: "Run the scripts in their dry form and make no model call."},
 		{names: []string{"--from"}, value: true, metavar: "TEXT", help: "Start at this step."},
+		{names: []string{"--profile"}, value: true, metavar: "TEXT",
+			help: "The agent profile an llm step that names no model or profiles runs on."},
+		{names: []string{"--fallback-profiles"}, value: true, metavar: "TEXT",
+			help: "Profiles to try in order, comma-separated, when the --profile call fails."},
 		jobDataOpt, jobJSONOpt,
 	}
 	p, dir, err := e.jobArgs(cmd, "JOB_DIR", "Run a job's steps in graph order.", args, opts, 1)
 	if err != nil {
 		return helped(err)
 	}
+	var names []string
+	if p.has("--profile") {
+		names = append(names, p.str("--profile", ""))
+	}
+	if p.has("--fallback-profiles") {
+		if !p.has("--profile") {
+			e.echo("--fallback-profiles needs --profile\n")
+			return exit(2)
+		}
+		for _, n := range strings.Split(p.str("--fallback-profiles", ""), ",") {
+			names = append(names, pystr.Strip(n))
+		}
+	}
+	if bad := job.ProfileList(names); bad != "" {
+		e.echo("%s\n", bad)
+		return exit(2)
+	}
 	o, err := e.jobOptions(cmd, p)
 	if err != nil {
 		return err
 	}
+	o.Profiles = names
 	var date, from *string
 	if p.has("--date") {
 		v := p.str("--date", "")

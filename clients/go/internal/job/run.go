@@ -102,6 +102,36 @@ type Options struct {
 	// Environ is the environment a script step runs in; nil is this
 	// process's.
 	Environ []string
+	// Profiles is the agent profiles (--profile then --fallback-profiles)
+	// a step that names neither model nor profiles runs on; empty keeps
+	// the configured model.
+	Profiles []string
+	// ResolveProfile is a profile ready to call, or why not. A step with
+	// profiles and no ResolveProfile has every profile passed over.
+	ResolveProfile func(name string) (*Target, string)
+}
+
+// Target is profiles.Target: a profile ready to take a step, its wire
+// and model, whether its requests stay on this machine, and its call.
+type Target struct {
+	Name, Wire, Model string
+	Local             bool
+	Call              func(prompt string, tools []string) (string, error)
+}
+
+// SearchWire is the wire that gives a step the search tool.
+const SearchWire = "claude-code"
+
+// PassOver is profiles.pass_over: why a resolved profile cannot take this
+// step, or "".
+func PassOver(t *Target, captured bool, tools []string) string {
+	if captured && !t.Local {
+		return fmt.Sprintf("the inputs come from captured sessions and profile %s is not local", t.Name)
+	}
+	if len(tools) > 0 && t.Wire != SearchWire {
+		return fmt.Sprintf("the search tool needs the claude-code wire; profile %s uses %s", t.Name, t.Wire)
+	}
+	return ""
 }
 
 // RunResult is what a run came to. Status is succeeded, failed, waiting
@@ -453,6 +483,13 @@ func RunJobAt(jobDir string, dateArg *string, dry bool, from *string, opts *Opti
 		}
 		extra.Set("from", *from)
 	}
+	if len(opts.Profiles) > 0 {
+		names := make([]any, len(opts.Profiles))
+		for i, n := range opts.Profiles {
+			names[i] = n
+		}
+		extra.Set("profiles", names)
+	}
 	r, err := startRun(job, env, opts, date, dry, extra)
 	if err != nil {
 		return &RunResult{Status: "invalid", Err: err}
@@ -497,6 +534,15 @@ func AnswerJob(jobDir, runID, stepID, file string, yes bool, opts *Options) *Run
 	record := readRecord(filepath.Join(path, recordName))
 	if record == nil {
 		return noRun
+	}
+	if names, ok := record.Value("profiles").([]any); ok {
+		// A run goes on with the profiles it started with.
+		o := *opts
+		o.Profiles = make([]string, len(names))
+		for i, n := range names {
+			o.Profiles[i] = fmt.Sprint(n)
+		}
+		opts = &o
 	}
 	r := &run{job: job, env: env, opts: opts, record: record, dir: path}
 	entry, step := r.entry(stepID), job.Step(stepID)
@@ -1071,19 +1117,51 @@ func runLLM(r *run, step *Step, stem, file string, captured bool, note string) *
 	if schema == nil {
 		return failed("refused: " + problems[0])
 	}
-	model := step.Model
-	if model == "" {
-		model = r.opts.DefaultModel
+	names := step.Profiles
+	if len(names) == 0 && step.Model == "" {
+		names = r.opts.Profiles
 	}
-	if model == "" {
-		return failed("refused: no model is configured")
+	tries := []any{}
+	try := func(name, result string) {
+		tries = append(tries, obj().Set("profile", name).Set("result", result))
 	}
-	if captured && (r.opts.IsLocal == nil || !r.opts.IsLocal(model)) {
-		return failed(fmt.Sprintf("refused: the inputs come from captured sessions and %s is not a local model", model))
-	}
-	if len(step.Tools) > 0 && r.opts.ToolRefusal != nil {
-		if why := r.opts.ToolRefusal(model, append([]string{}, step.Tools...)); why != "" {
-			return failed("refused: " + why)
+	var targets []*Target
+	var model string
+	if len(names) > 0 {
+		for _, n := range names {
+			var t *Target
+			why := "no agent profile named '" + n + "'"
+			if r.opts.ResolveProfile != nil {
+				t, why = r.opts.ResolveProfile(n)
+			}
+			if t != nil {
+				why = PassOver(t, captured, step.Tools)
+			}
+			if why != "" {
+				try(n, "skipped: "+why)
+			} else {
+				targets = append(targets, t)
+			}
+		}
+		if len(targets) == 0 {
+			return failed("refused: no profile named can take this step").Set("tries", tries)
+		}
+		model = targets[0].Model
+	} else {
+		model = step.Model
+		if model == "" {
+			model = r.opts.DefaultModel
+		}
+		if model == "" {
+			return failed("refused: no model is configured")
+		}
+		if captured && (r.opts.IsLocal == nil || !r.opts.IsLocal(model)) {
+			return failed(fmt.Sprintf("refused: the inputs come from captured sessions and %s is not a local model", model))
+		}
+		if len(step.Tools) > 0 && r.opts.ToolRefusal != nil {
+			if why := r.opts.ToolRefusal(model, append([]string{}, step.Tools...)); why != "" {
+				return failed("refused: " + why)
+			}
 		}
 	}
 	inputs, filesHash := hashFiles(jobDir, files, r.date())
@@ -1096,6 +1174,9 @@ func runLLM(r *run, step *Step, stem, file string, captured bool, note string) *
 	}
 	e := entry(step, "failed").Set("input_hash", hashJSON([]any{promptSHA, schemaSHA, filesHash})).
 		Set("model", model).Set("prompt_sha256", promptSHA).Set("schema_sha256", schemaSHA).Set("inputs", inputs)
+	if len(names) > 0 {
+		e.Set("profile", targets[0].Name)
+	}
 	prompt := BuildPrompt(jobDir, step, files, r.date(), stem) + note
 	name := step.ID
 	if stem != "" {
@@ -1104,10 +1185,25 @@ func runLLM(r *run, step *Step, stem, file string, captured bool, note string) *
 	logs := filepath.Join(r.dir, "logs")
 	asked := prompt
 	var value any
+	queue := targets
+	var current *Target
+	// tried sets the entry's tries last, as the oracle's dict holds the
+	// list it keeps appending to.
+	tried := func(o *pyjson.Object) *pyjson.Object {
+		if len(names) > 0 {
+			o.Set("tries", tries)
+		}
+		return o
+	}
 	for attempt := 0; attempt < 2; attempt++ {
 		var answer string
 		var callErr error = &CallError{Class: "RuntimeError", Msg: "no model client is set"}
-		if r.opts.ModelCall != nil {
+		var target *Target
+		if len(queue) > 0 {
+			target = queue[0]
+			current = target
+			answer, callErr = target.Call(asked, append([]string{}, step.Tools...))
+		} else if r.opts.ModelCall != nil {
 			answer, callErr = r.opts.ModelCall(model, asked, append([]string{}, step.Tools...))
 		}
 		if callErr != nil {
@@ -1118,8 +1214,25 @@ func runLLM(r *run, step *Step, stem, file string, captured bool, note string) *
 				class = ce.Class
 			}
 			_ = os.MkdirAll(logs, 0o777)
-			_ = os.WriteFile(filepath.Join(logs, name+".log"), []byte(fmt.Sprintf("%s: %s\n", class, callErr.Error())), 0o666)
-			return e.Set("validation", "the model call failed: "+class)
+			e.Set("validation", "the model call failed: "+class)
+			if target == nil {
+				_ = os.WriteFile(filepath.Join(logs, name+".log"), []byte(fmt.Sprintf("%s: %s\n", class, callErr.Error())), 0o666)
+				return e
+			}
+			// A call that fails moves on to the next profile, asked afresh.
+			if f, err := os.OpenFile(filepath.Join(logs, name+".log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o666); err == nil {
+				fmt.Fprintf(f, "profile %s: %s: %s\n", target.Name, class, callErr.Error())
+				f.Close()
+			}
+			try(target.Name, "failed: "+class)
+			queue = queue[1:]
+			if len(queue) == 0 {
+				return tried(e)
+			}
+			e.Set("profile", queue[0].Name).Set("model", queue[0].Model)
+			e.Delete("retried")
+			asked, attempt = prompt, -1
+			continue
 		}
 		var bad string
 		value, bad = ParseAnswer(answer)
@@ -1140,12 +1253,19 @@ func runLLM(r *run, step *Step, stem, file string, captured bool, note string) *
 		}
 		e.Set("validation", "invalid: "+bad)
 		if attempt == 1 {
-			return e
+			if target != nil {
+				try(target.Name, "invalid")
+			}
+			return tried(e)
 		}
 		e.Set("retried", "invalid: "+bad)
 		asked = prompt + "\n\nYour last answer was invalid: " + bad +
 			". Answer again with only the JSON the schema asks for, and nothing else.\n"
 	}
+	if current != nil {
+		try(current.Name, "ok")
+	}
+	tried(e)
 	out := r.outputs(step, stem)[0]
 	data := []byte(Canonical(value))
 	target := filepath.Join(jobDir, out)
