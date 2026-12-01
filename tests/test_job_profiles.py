@@ -274,11 +274,11 @@ def test_the_agy_stream_fails_closed():
     assert read_agy_stream(ok) == ("x", None)
     assert (
         read_agy_stream('{"event":"tool_call"}\n' + ok)[1]
-        == "agy emitted disallowed event 'tool_call'"
+        == 'agy emitted disallowed event "tool_call"'
     )
     denied = '{"event":"result","result":{"status":"SUCCESS","denied_actions":[1]}}'
     assert read_agy_stream(denied)[1] == "agy attempted a disabled built-in tool"
     assert read_agy_stream("not json")[1] == "agy stream-json gave invalid JSON"
     assert read_agy_stream("")[1] == "agy exited before returning a result"
     bad = '{"event":"result","result":{"status":"ERROR"}}'
-    assert read_agy_stream(bad)[1] == "agy reported ERROR"
+    assert read_agy_stream(bad)[1] == "agy reported ERROR: "

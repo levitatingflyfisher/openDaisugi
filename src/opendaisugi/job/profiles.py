@@ -231,13 +231,16 @@ def read_agy_stream(out: str) -> tuple[str, str | None]:
             return "", "agy stream-json gave invalid JSON"
         kind = ev.get("event")
         if kind == "error":
-            return "", "agy stream error"
+            err = ev.get("error")
+            raw = "" if err is None else json.dumps(err, ensure_ascii=False, separators=(",", ":"))
+            return "", f"agy stream error: {raw}"
         if kind in ("tool_call", "tool_use", "tool_result", "action", "denied_action"):
-            return "", f"agy emitted disallowed event {kind!r}"
+            return "", f"agy emitted disallowed event {json.dumps(kind)}"
         if kind == "step_update":
-            st = str(ev.get("step_type") or "").lower()
+            raw_type = str(ev.get("step_type") or "")
+            st = raw_type.lower()
             if "tool" in st or "command" in st or "action" in st:
-                return "", "agy emitted a disallowed step"
+                return "", f"agy emitted disallowed step_type {json.dumps(raw_type)}"
         if kind == "result":
             res = ev.get("result")
             if not isinstance(res, dict):
@@ -247,6 +250,6 @@ def read_agy_stream(out: str) -> tuple[str, str | None]:
             if res.get("finished_reason"):
                 return "", f"agy ended early ({res['finished_reason']})"
             if res.get("status") != "SUCCESS":
-                return "", f"agy reported {res.get('status')}"
+                return "", f"agy reported {res.get('status') or ''}: {res.get('error') or ''}"
             return str(res.get("response") or "").strip(), None
     return "", "agy exited before returning a result"
