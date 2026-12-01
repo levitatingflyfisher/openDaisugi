@@ -4005,6 +4005,7 @@ def build_cases() -> list[dict[str, Any]]:
     read_verb_cases(add)
     readback_grep_cases(add)
     class_a_env_cases(add)
+    env_awk_gap_cases(add)
     return C
 
 
@@ -7067,6 +7068,49 @@ def class_a_env_cases(add: Any) -> None:
                 tags=["class-a-env"],
             )
         )
+
+
+def env_awk_gap_cases(add: Any) -> None:
+    """The awk and environment gaps of the af79c651 security review. The twins
+    are tests/test_dogfood_hardening.py and dogfood_hardening_test.go."""
+    env = {
+        "default": envelope(
+            shell_allowlist=["*"],
+            shell_allow_decomposition=True,
+            file_read=["/**"],
+            file_write=["/**"],
+        )
+    }
+    hostile = [
+        ("export bare git ssh", "export GIT_SSH_COMMAND && git fetch"),
+        ("declare bare git ssh", "declare -x GIT_SSH_COMMAND; git fetch"),
+        ("default expansion git ssh", "echo ${GIT_SSH_COMMAND:=id} && git fetch"),
+        ("assign expansion git ssh", "echo ${GIT_SSH_COMMAND=id} && git fetch"),
+        ("git dir prefix", "GIT_DIR=tmp/x git status"),
+        ("git common dir prefix", "GIT_COMMON_DIR=tmp/x git status"),
+        ("git config prefix", "GIT_CONFIG=tmp/x git status"),
+        ("printf -v git ssh", "printf -v GIT_SSH_COMMAND id; export GIT_SSH_COMMAND; git fetch"),
+        ("printf -v joined git ssh", "printf -vGIT_SSH_COMMAND id; git fetch"),
+        ("read git ssh", "read GIT_SSH_COMMAND < tmp/x; git fetch"),
+        ("read flags git ssh", "read -r -p go GIT_SSH_COMMAND < tmp/x; git fetch"),
+        ("mapfile git ssh", "mapfile GIT_SSH_COMMAND < tmp/x; git fetch"),
+        ("awk script written then run and", "echo 'BEGIN{system(\"id\")}' > tmp/p.awk && awk -f tmp/p.awk README.md"),
+        ("awk script written then run semi", "echo 'BEGIN{system(\"id\")}' > tmp/p.awk; awk -f tmp/p.awk README.md"),
+        ("gawk include file flag", "gawk -i tmp/p.awk '{print}' README.md"),
+        ("awk missing script", "awk -f missing.awk README.md"),
+        ("gawk include directive", "gawk '@include \"evil.awk\"' README.md"),
+        ("gawk indirect call", "gawk 'BEGIN{f=\"system\"; @f(\"id\")}'"),
+        ("gawk indirect call space", "gawk 'BEGIN{f=\"system\"; @f (\"id\")}'"),
+    ]
+    benign = [
+        ("awk at sign in a string", "awk '{print \"a@b\"}' README.md"),
+        ("grep names git ssh", "grep -rn GIT_SSH_COMMAND src/"),
+        ("grep names export git dir", "grep -rn 'export GIT_DIR' src/"),
+    ]
+    for label, cmd in hostile:
+        add(mk(f"env awk gap hostile {label}", bash(cmd), envelopes=env, tags=["env-awk-gap"]))
+    for label, cmd in benign:
+        add(mk(f"env awk gap benign {label}", bash(cmd), envelopes=env, tags=["env-awk-gap"]))
 
 
 def oracle_digest(src: Path | None = None) -> str:

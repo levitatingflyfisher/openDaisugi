@@ -16356,3 +16356,23 @@ adds `SPRIG_CLAUDE_TIMEOUT_S` and `SPRIG_AGY_TIMEOUT_S` (`0` removes the per-tur
 cap), and accepts `mcp__*` tool names inside `json` fences and bare JSON calls.
 Rust sprig is frozen and lists only `claude-code, anthropic, openai` on an
 unknown `--wire` flag.
+
+## 2026-12-01: the awk and environment gaps (EA-1)
+
+**EA-1 (ruling, Python and Go; debt, Rust): a name set with no `=` word, and
+awk scripts that run code.** The af79c651 security review found two gaps
+that Python and Go now close. A dangerous name counts when it is set with no
+`=` word: a bare name after `export` or `declare`, an operand of `read`,
+`mapfile`, `readarray` or `getopts`, `printf -v NAME`, and `${NAME:=value}`
+or `${NAME=value}`. `GIT_DIR`, `GIT_COMMON_DIR` and `GIT_CONFIG` join the
+list. awk refuses a `-f` or `-i` script that is missing or not a regular
+file, and any `@name` in a program (`@include`, gawk's indirect call
+`@f()`). The 22 cases tagged `env-awk-gap` in `warden_cases.py` (19 hostile,
+3 benign) hold the verdicts. Rust is frozen and has none of this:
+`clients/rust/src/verify.rs` still admits these lines, so a Rust compare
+disagrees on the hostile cases. The debt is open until the Rust port is
+built and compared again, which waits for the box's free disk.
+
+Status: in force; the Rust half is open debt.
+Retires when: the Rust verify.rs takes the same rules and its compare shows
+no disagreement on the `env-awk-gap` cases, or the Rust port is retired.
