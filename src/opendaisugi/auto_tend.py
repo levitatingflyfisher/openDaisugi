@@ -110,9 +110,9 @@ def model_env(choice: TendModel) -> dict[str, str]:
         key = "OPENAI_API_BASE" if choice.model.startswith("openai/") else "OLLAMA_API_BASE"
         env[key] = choice.base_url
         if key == "OPENAI_API_BASE":
-            # The address is the config's, so the environment's own key, which
-            # nobody named for it, does not go along.
-            env["OPENAI_API_KEY"] = ""
+            from opendaisugi.llm_client import CONFIG_BASE_ENV
+
+            env[CONFIG_BASE_ENV] = "1"
     return env
 
 

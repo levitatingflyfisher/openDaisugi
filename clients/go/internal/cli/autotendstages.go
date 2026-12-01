@@ -10,6 +10,7 @@ import (
 
 	"daisugi-verify/internal/config"
 	"daisugi-verify/internal/distill"
+	"daisugi-verify/internal/llm"
 	"daisugi-verify/internal/pathways"
 	"daisugi-verify/internal/tracejournal"
 	"daisugi-verify/pando"
@@ -97,9 +98,7 @@ func modelEnv(m tendModel) map[string]string {
 		}
 		env[key] = m.BaseURL
 		if key == "OPENAI_API_BASE" {
-			// The address is the config's, so the environment's own key,
-			// which nobody named for it, does not go along.
-			env["OPENAI_API_KEY"] = ""
+			env[llm.ConfigBaseEnv] = "1"
 		}
 	}
 	return env

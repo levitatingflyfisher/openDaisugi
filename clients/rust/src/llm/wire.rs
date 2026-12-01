@@ -14,6 +14,10 @@ pub const DEFAULT_MAX_TOKENS: i64 = 8192;
 pub const DEFAULT_TIMEOUT: f64 = 600.0;
 pub const CUT_TEXT: &str = "The output is incomplete due to a max_tokens length limit.";
 pub const NO_KEY_TEXT: &str = "no ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is set";
+/// `llm_client.CONFIG_BASE_ENV`. auto-tend sets it beside OPENAI_API_BASE: the
+/// address is a config's, so the environment's key follows the rule for a base
+/// URL that the call hands over.
+pub const CONFIG_BASE_ENV: &str = "OPENDAISUGI_OPENAI_BASE_FROM_CONFIG";
 pub const REASK_TEXT: &str = "Correct your JSON ONLY RESPONSE, based on the following errors:\n";
 
 fn key_re() -> &'static regex::Regex {
@@ -185,6 +189,8 @@ pub fn resolve(model: &str, base_url: &str, api_key: &str, get: &dyn Fn(&str) ->
     }
     if let Some(name) = model.strip_prefix("openai/") {
         let env_base = first(get, &["OPENAI_API_BASE", "OPENAI_BASE_URL"]);
+        let from_config = !first(get, &[CONFIG_BASE_ENV]).is_empty();
+        let base_url = if from_config && base_url.is_empty() { env_base.as_str() } else { base_url };
         let base = or(base_url, &env_base);
         let url = join(&or(&base, "https://api.openai.com/v1"), "/chat/completions");
         let (_, key, held) = if api_key.is_empty() {
@@ -487,6 +493,15 @@ mod tests {
         let token = |n: &str| (n == "ANTHROPIC_AUTH_TOKEN").then(|| "t".to_string());
         let e = resolve("claude-x", "https://gw.example", "", &token).unwrap_err();
         assert!(e.starts_with("ANTHROPIC_AUTH_TOKEN is not sent to gw.example: "), "{e}");
+        let pinned = |n: &str| match n {
+            "OPENAI_API_KEY" => Some("o".to_string()),
+            "OPENAI_API_BASE" => Some("https://box.example/v1".to_string()),
+            CONFIG_BASE_ENV => Some("1".to_string()),
+            _ => None,
+        };
+        let w = resolve("openai/m", "", "", &pinned).unwrap();
+        assert_eq!(header(&w, "authorization"), None);
+        assert!(w.held.starts_with("OPENAI_API_KEY is not sent to box.example: "), "{}", w.held);
         let key = |n: &str| (n == "OPENAI_API_KEY").then(|| "o".to_string());
         let w = resolve("openai/m", "https://gw.example/v1", "", &key).unwrap();
         let refused = read_reply(&w, 401, "no").err().unwrap();

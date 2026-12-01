@@ -101,7 +101,7 @@ func TestModelEnvPinsALocalRun(t *testing.T) {
 		t.Fatalf("ollama: %v", got)
 	}
 	if got := modelEnv(tendModel{"openai/m", "http://h:8080/v1", true, "x"}); !reflect.DeepEqual(got,
-		map[string]string{"OPENDAISUGI_LLM_BACKEND": "api", "OPENAI_API_BASE": "http://h:8080/v1", "OPENAI_API_KEY": ""}) {
+		map[string]string{"OPENDAISUGI_LLM_BACKEND": "api", "OPENAI_API_BASE": "http://h:8080/v1", "OPENDAISUGI_OPENAI_BASE_FROM_CONFIG": "1"}) {
 		t.Fatalf("openai: %v", got)
 	}
 	if got := modelEnv(tendModel{"anthropic/x", "", false, "paid"}); len(got) != 0 {

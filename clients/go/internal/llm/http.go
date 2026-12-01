@@ -51,6 +51,11 @@ func Clean(s string) string {
 
 func fail(s string) *Error { return &Error{Clean(s)} }
 
+// ConfigBaseEnv is llm_client.CONFIG_BASE_ENV. auto-tend sets it beside
+// OPENAI_API_BASE: the address is a config's, so the environment's key follows
+// the rule for a base URL that the call hands over.
+const ConfigBaseEnv = "OPENDAISUGI_OPENAI_BASE_FROM_CONFIG"
+
 // Wire is where one call goes: Kind is "messages", "chat", or "gemini". Held
 // says which key from the environment the call goes without, and why.
 type Wire struct {
@@ -226,6 +231,9 @@ func ResolveWire(model, baseURL, apiKey string, getenv func(string) (string, boo
 	}
 	if strings.HasPrefix(model, "openai/") {
 		envBase := first(getenv, "OPENAI_API_BASE", "OPENAI_BASE_URL")
+		if first(getenv, ConfigBaseEnv) != "" {
+			baseURL = or(baseURL, envBase)
+		}
 		base := or(baseURL, envBase)
 		url := join(or(base, "https://api.openai.com/v1"), "/chat/completions")
 		key, held := apiKey, ""

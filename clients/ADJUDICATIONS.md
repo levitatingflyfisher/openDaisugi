@@ -3767,6 +3767,9 @@ gets no key. A held key stops a Messages call with `<NAME> is not sent to
 <host>: set key_env or api_key for that host`. A chat or Gemini call goes
 out with no key, since a local server may need none, and a 401 or 403 then
 carries that sentence. `ANTHROPIC_AUTH_TOKEN` follows the same rule.
+auto-tend puts a config's address in `OPENAI_API_BASE` for its own run and
+sets `OPENDAISUGI_OPENAI_BASE_FROM_CONFIG` beside it: that address is treated
+as one from the call.
 
 Status: in force.
 Retires when: does not retire.

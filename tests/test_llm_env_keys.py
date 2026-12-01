@@ -110,3 +110,9 @@ def test_auto_tend_does_not_pass_the_configs_address_off_as_the_environments():
     env = {**KEYS, **model_env(TendModel("openai/m", "https://box.example/v1", True, "llm host"))}
     w = resolve_wire("openai/m", env=env)
     assert w.url.startswith("https://box.example/") and "authorization" not in dict(w.headers)
+    said = "OPENAI_API_KEY is not sent to box.example: set key_env or api_key for that host"
+    with pytest.raises(ModelCallError, match=said):
+        read_reply(w, 401, "no")
+    # With no key to hold back, a refusal names none.
+    del env["OPENAI_API_KEY"]
+    assert resolve_wire("openai/m", env=env).held == ""

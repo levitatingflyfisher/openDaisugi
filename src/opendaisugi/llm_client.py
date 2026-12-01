@@ -43,6 +43,9 @@ DEFAULT_MAX_TOKENS = 8192
 DEFAULT_TIMEOUT_S = 600.0
 TIMEOUT_ENV = "OPENDAISUGI_LLM_TIMEOUT"
 ANTHROPIC_VERSION = "2023-06-01"
+# Set beside OPENAI_API_BASE by auto-tend: the address is a config's, so the
+# environment's key follows the rule for a base URL that the call hands over.
+CONFIG_BASE_ENV = "OPENDAISUGI_OPENAI_BASE_FROM_CONFIG"
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0"
 
 CUT_TEXT = "The output is incomplete due to a max_tokens length limit."
@@ -219,6 +222,8 @@ def resolve_wire(
         return Wire("messages", name, url, tuple(headers))
     if model.startswith("openai/"):
         env_base = _first(env, "OPENAI_API_BASE", "OPENAI_BASE_URL")
+        if env.get(CONFIG_BASE_ENV):
+            base_url = base_url or env_base
         base = base_url or env_base
         url = _join(base or "https://api.openai.com/v1", "/chat/completions")
         key, held = api_key, ""

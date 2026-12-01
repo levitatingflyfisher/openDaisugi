@@ -58,6 +58,24 @@ func TestEnvKeyHosts(t *testing.T) {
 	}
 }
 
+// TestConfigBaseInTheEnvironment: an address auto-tend pinned from the config
+// gets no key from the environment, and the wire says so.
+func TestConfigBaseInTheEnvironment(t *testing.T) {
+	vars := map[string]string{"OPENAI_API_KEY": "o", "OPENAI_API_BASE": "https://box.example/v1", ConfigBaseEnv: "1"}
+	for _, want := range []string{"OPENAI_API_KEY is not sent to box.example: set key_env or api_key for that host", ""} {
+		w, e := ResolveWire("openai/m", "", "", env(vars))
+		if e != nil || w.Held != want || w.URL != "https://box.example/v1/chat/completions" {
+			t.Errorf("%+v %v, want held %q", w, e, want)
+		}
+		for _, kv := range w.Headers {
+			if kv[0] == "authorization" {
+				t.Errorf("a key went out: %v", w.Headers)
+			}
+		}
+		delete(vars, "OPENAI_API_KEY")
+	}
+}
+
 func TestHeldKeyIsNamedOnARefusal(t *testing.T) {
 	w, _ := ResolveWire("openai/m", "https://gw.example/v1", "", env(map[string]string{"OPENAI_API_KEY": "o"}))
 	for status, want := range map[int]string{

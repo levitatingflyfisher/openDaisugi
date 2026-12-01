@@ -139,7 +139,7 @@ def test_a_local_run_pins_its_backend_and_its_host(tmp_path):
     assert env == {
         "OPENDAISUGI_LLM_BACKEND": "api",
         "OPENAI_API_BASE": "http://h:8080/v1",
-        "OPENAI_API_KEY": "",
+        "OPENDAISUGI_OPENAI_BASE_FROM_CONFIG": "1",
     }
     assert auto_tend.model_env(TendModel("anthropic/x", None, False, "paid")) == {}
 
