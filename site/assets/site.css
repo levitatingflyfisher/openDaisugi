@@ -56,8 +56,9 @@ p{margin:0 0 1.15rem}
 .meta dt{font-variant-caps:all-small-caps;letter-spacing:.07em}
 .meta dd{margin:0;color:var(--ink)}
 
-/* the map: six small tiles, each a link to its section */
-.map{width:min(100% - 32px,53rem);margin-inline:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:1.5rem;margin-bottom:.5rem}
+/* the map: six small tiles acting as tabs for the inline showcase below */
+.map{width:min(100% - 32px,53rem);margin-inline:auto;margin-bottom:.25rem}
+.map nav.map-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:1.5rem;row-gap:.25rem;font-size:inherit;letter-spacing:normal}
 .tile{display:block;text-decoration:none;color:var(--ink);border-top:1px solid var(--line);padding:.8rem .2rem .9rem;transition:color .2s}
 .tile svg{display:block;width:100%;max-width:7.6rem;height:2.8rem;margin:0 0 .45rem;fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:round;stroke-linejoin:round;color:var(--muted);transition:color .2s}
 .tile svg .a{stroke:var(--cedar)}
@@ -65,14 +66,40 @@ p{margin:0 0 1.15rem}
 .tile:hover,.tile:focus-visible{color:var(--cedar)}
 .tile:hover svg,.tile:focus-visible svg{color:var(--ink)}
 .tile:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-@media (min-width:48rem){.map{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:1.5rem}.tile .t{font-size:1.08rem}}
+@media (min-width:48rem){.map nav.map-tabs{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:1.5rem}.tile .t{font-size:1.08rem}}
 .tile{cursor:pointer;padding:.8rem .7rem .9rem;margin:0 -.7rem;border-radius:4px;transition:color .2s,background .2s,border-color .2s}
 .tile:hover,.tile:focus-visible{background:var(--paper-2);border-top-color:var(--cedar)}
+.tile[aria-selected="true"]{background:var(--paper-2);border-top:2px solid var(--cedar);padding-top:calc(.8rem - 1px);color:var(--cedar)}
+.tile[aria-selected="true"] .t .tx{font-weight:600}
+.tile[aria-selected="true"] .thumb{border-color:var(--cedar)}
 .tile:hover .t .tx,.tile:focus-visible .t .tx{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.2em}
 .tile .ar{display:inline-block;color:var(--cedar);margin-left:.15rem;transition:transform .15s}
 .tile:hover .ar,.tile:focus-visible .ar{transform:translateX(2px)}
 .tile .scent{display:flex;align-items:center;flex-wrap:wrap;gap:.38rem;margin-top:.34rem;font-family:var(--sans);font-size:.74rem;line-height:1.35;color:var(--muted)}
 .tile .scent-tag{display:inline-flex;align-items:center;padding:.04rem .38rem;border:1px solid var(--tool-bd);border-radius:3px;background:var(--tool-bg);color:var(--tool-ink);font-size:.66rem;font-weight:600;letter-spacing:.03em;text-transform:uppercase}
+.tile[data-tab="sawtooth"] .thumb .st-thumb-fill{fill:var(--cedar);fill-opacity:.13;stroke:none}
+.tile[data-tab="sawtooth"] .thumb text{font-size:19px;paint-order:stroke;stroke:var(--paper-2);stroke-width:4px;stroke-linejoin:round}
+.showcase-stage{margin-top:.85rem;padding-top:1.25rem;border-top:1px solid var(--line)}
+.showcase-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.5rem 1.25rem;margin-bottom:.75rem}
+.showcase-head h2{margin-bottom:0}
+.showcase-jump{font-family:var(--sans);font-size:.86rem;font-weight:600;color:var(--cedar);white-space:nowrap}
+.showcase-body figure{margin:0}
+.showcase-body figure.cycle{max-width:34rem;margin-inline:auto}
+.showcase-body .dgbox .gate{max-width:34rem}
+.showcase-body .dgbox .anim{max-width:30rem}
+.showcase-body .dg-narrow{max-width:26rem;margin-inline:auto}
+.showcase-body .stackfig .dg-wide{max-width:44rem;margin-inline:auto}
+.aside-table{margin:.2rem 0 .65rem;font-size:.82rem}
+.aside-table th{font-size:.68rem}
+@media (max-width:47.99rem){
+  .map nav.map-tabs{column-gap:1rem;row-gap:.15rem}
+  .tile{padding:.65rem .4rem .75rem;margin:0 -.4rem}
+  .tile[aria-selected="true"]{padding-top:calc(.65rem - 1px)}
+  .tile .t{font-size:.94rem;line-height:1.26}
+  .tile .scent{font-size:.7rem}
+  .showcase-stage{margin-top:.65rem;padding-top:1rem}
+  .showcase-head h2{font-size:clamp(1.5rem,6vw,1.9rem)}
+}
 .lineage{font-size:1.02rem;padding-left:1.2rem;margin:0 0 1.2rem}
 .lineage li{margin:.25rem 0}
 

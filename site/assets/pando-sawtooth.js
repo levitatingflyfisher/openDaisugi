@@ -398,7 +398,8 @@
 
     function resize() {
       var rect = canvasWrap.getBoundingClientRect();
-      var w = Math.max(280, Math.floor(rect.width || 640));
+      if (!rect || rect.width < 10) return;
+      var w = Math.max(280, Math.floor(rect.width));
       var h = w < 520 ? 350 : 410;
       var dpr = Math.min(window.devicePixelRatio || 1, 2);
       state.cssW = w;
@@ -942,6 +943,26 @@
       state.hasAutoPlayed = true;
       startLoop(true);
     }
+
+    // Tab visibility hooks when embedded in the top showcase
+    mount.addEventListener("pando-sawtooth:activate", function () {
+      state.inView = true;
+      resize();
+      if (!state.hasAutoPlayed && !reducedMotion) {
+        state.hasAutoPlayed = true;
+        startLoop(true);
+      } else if (state.playing && !state.rafId) {
+        state.lastTs = 0;
+        state.rafId = requestAnimationFrame(tick);
+      }
+    });
+    mount.addEventListener("pando-sawtooth:deactivate", function () {
+      if (state.rafId) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = 0;
+        state.lastTs = 0;
+      }
+    });
 
     applySwatchColors();
     updateUI();

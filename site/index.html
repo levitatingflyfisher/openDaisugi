@@ -123,33 +123,73 @@
   </dl>
 </div>
 
-<div class="map" role="navigation" aria-label="The page in six pictures">
-  <p class="map-hint">Six pictures of how it works. Click one to open it.</p>
-  <a class="tile" href="#check" data-zoom="fig-gate">
-    <svg class="thumb dg" viewBox="0 0 480 366" preserveAspectRatio="xMidYMid meet" role="img" aria-label="The check: an action is proposed, Z3 checks it, it runs or is refused."><use href="#dg-gate"/></svg>
-    <span class="t"><span class="tx">How the check works.</span> <span class="ar" aria-hidden="true">→</span></span>
-    <span class="scent"><span class="scent-tag">Zoom diagram</span> Z3 proof gate</span></a>
-  <a class="tile" href="#robots">
-    <svg class="thumb dg" viewBox="0 0 480 312" preserveAspectRatio="xMidYMid meet" role="img" aria-label="A robot stops short of a keep-out zone around a child. The refused plans are red and the accepted plan is green."><use href="#dg-delivery"/></svg>
-    <span class="t"><span class="tx">A robot&rsquo;s plan is checked the same way.</span> <span class="ar" aria-hidden="true">→</span></span>
-    <span class="scent"><span class="scent-tag">Watch sims</span> Delivery &amp; drone paths</span></a>
-  <a class="tile" href="#actions" data-zoom="fig-avd">
-    <svg class="thumb dg" viewBox="0 0 360 400" preserveAspectRatio="xMidYMin slice" role="img" aria-label="The model decides the plan and the envelope says what is allowed."><use href="#dg-avd"/></svg>
-    <span class="t"><span class="tx">It checks the actions an agent takes.</span> <span class="ar" aria-hidden="true">→</span></span>
-    <span class="scent"><span class="scent-tag">Zoom diagram</span> Symbolic vs. perceptual</span></a>
-  <a class="tile" href="#repeats" data-zoom="fig-anim">
-    <svg class="thumb dg" viewBox="0 30 360 320" preserveAspectRatio="xMidYMin slice" role="img" aria-label="Arrows for similar tasks point the same way and form a group."><use href="#dg-anim"/></svg>
-    <span class="t"><span class="tx">Repeated work moves down to code.</span> <span class="ar" aria-hidden="true">→</span></span>
-    <span class="scent"><span class="scent-tag">Zoom diagram</span> Traces to plain scripts</span></a>
-  <a class="tile" href="#flow" data-zoom="fig-flow">
-    <svg class="thumb dg" viewBox="0 0 480 372" preserveAspectRatio="xMidYMid meet" role="img" aria-label="New work is planned by a model, repeated work comes from a store, and one check covers both."><use href="#dg-flow"/></svg>
-    <span class="t"><span class="tx">New work is planned by a model, and a repeat is reused.</span> <span class="ar" aria-hidden="true">→</span></span>
-    <span class="scent"><span class="scent-tag">Zoom diagram</span> Two lanes, one check</span></a>
-  <a class="tile" href="#parts" data-zoom="fig-stack">
-    <svg class="thumb dg" viewBox="0 0 640 498" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Six layers of an agent system, with the parts openDaisugi provides in green."><use href="#dg-stack"/></svg>
-    <span class="t"><span class="tx">It works with the agent you already run.</span> <span class="ar" aria-hidden="true">→</span></span>
-    <span class="scent"><span class="scent-tag">Zoom diagram</span> Six swappable layers</span></a>
+<div class="map" role="region" aria-label="The page in six pictures">
+  <p class="map-hint">Six pictures of how it works. Select any tab to inspect it below.</p>
+  <nav class="map-tabs" role="tablist" aria-label="Six interactive views of openDaisugi">
+    <a class="tile" href="#check" data-zoom="fig-gate" data-tab="check" data-kicker="The check" data-title="An allowed action runs, and a refused one is told its rule." role="tab" aria-selected="false" aria-controls="showcase-panel">
+      <svg class="thumb dg" viewBox="0 0 480 366" preserveAspectRatio="xMidYMid meet" role="img" aria-label="The check: an action is proposed, Z3 checks it, it runs or is refused."><use href="#dg-gate"/></svg>
+      <span class="t"><span class="tx">How the check works.</span> <span class="ar" aria-hidden="true">→</span></span>
+      <span class="scent"><span class="scent-tag">Zoom diagram</span> Z3 proof gate</span></a>
+    <a class="tile" href="#robots" data-tab="robots" data-kicker="Robots" data-title="A robot&rsquo;s plan is checked the same way." role="tab" aria-selected="false" aria-controls="showcase-panel">
+      <svg class="thumb dg" viewBox="0 0 480 312" preserveAspectRatio="xMidYMid meet" role="img" aria-label="A robot stops short of a keep-out zone around a child. The refused plans are red and the accepted plan is green."><use href="#dg-delivery"/></svg>
+      <span class="t"><span class="tx">A robot&rsquo;s plan is checked the same way.</span> <span class="ar" aria-hidden="true">→</span></span>
+      <span class="scent"><span class="scent-tag">Watch sims</span> Delivery &amp; drone paths</span></a>
+    <a class="tile" href="#actions" data-zoom="fig-avd" data-tab="actions" data-kicker="Formal methods you can use" data-title="It checks the actions an agent takes." role="tab" aria-selected="false" aria-controls="showcase-panel">
+      <svg class="thumb dg" viewBox="0 0 360 400" preserveAspectRatio="xMidYMin slice" role="img" aria-label="The model decides the plan and the envelope says what is allowed."><use href="#dg-avd"/></svg>
+      <span class="t"><span class="tx">It checks the actions an agent takes.</span> <span class="ar" aria-hidden="true">→</span></span>
+      <span class="scent"><span class="scent-tag">Zoom diagram</span> Symbolic vs. perceptual</span></a>
+    <a class="tile" href="#repeats" data-zoom="fig-anim" data-tab="repeats" data-kicker="A JIT compiler for agent work" data-title="Repeated work moves down to code." role="tab" aria-selected="false" aria-controls="showcase-panel">
+      <svg class="thumb dg" viewBox="0 30 360 320" preserveAspectRatio="xMidYMin slice" role="img" aria-label="Arrows for similar tasks point the same way and form a group."><use href="#dg-anim"/></svg>
+      <span class="t"><span class="tx">Repeated work moves down to code.</span> <span class="ar" aria-hidden="true">→</span></span>
+      <span class="scent"><span class="scent-tag">Zoom diagram</span> Traces to plain scripts</span></a>
+    <a class="tile" href="#sawtooth" data-zoom="fig-sawtooth" data-tab="sawtooth" data-kicker="PandoR2 context sawtooth" data-title="Low active context with exact verbatim recall." role="tab" aria-selected="true" aria-controls="showcase-panel">
+      <svg class="thumb dg" viewBox="0 0 480 300" preserveAspectRatio="xMidYMid meet" role="img" aria-label="60-turn context window comparison: Normal grows linearly to 375k tokens, Auto-Compaction cliffs three times and loses recall, and Sprig with PandoR2 stays under 29k tokens with 100 percent exact recall."><path class="edge" d="M42 252 H456 M42 198 H456 M42 144 H456 M42 90 H456 M42 36 H456" opacity=".32"/><path class="edge no dash" d="M42 176 H456" opacity=".55"/><path class="edge dash" d="M42 245 L140 200 L245 150 L351 100 L456 50" stroke-width="2.2"/><path class="edge no" d="M42 245 L196 173 L196 229 L316 174 L316 229 L428 173 L428 227 L456 215" stroke-width="2.6"/><path class="st-thumb-fill" d="M42 252 L42 245 L105 239 L112 245 L175 237 L182 245 L245 237 L253 245 L316 238 L323 244 L386 237 L393 245 L456 237 L456 252 Z"/><path class="edge ok" d="M42 245 L105 239 L112 245 L175 237 L182 245 L245 237 L253 245 L316 238 L323 244 L386 237 L393 245 L456 237" stroke-width="3.2"/><text class="sub" x="452" y="42" text-anchor="end">Normal 375k</text><text class="sub not" x="206" y="158" text-anchor="start">Auto-Compact 8%</text><text class="sub okt" x="452" y="280" text-anchor="end">Sprig + PandoR2 · 100%</text><text class="sub" x="42" y="280" text-anchor="start">60 turns</text></svg>
+      <span class="t"><span class="tx">Low active context with exact verbatim recall.</span> <span class="ar" aria-hidden="true">→</span></span>
+      <span class="scent"><span class="scent-tag">Interactive chart</span> PandoR2 60-turn sawtooth</span></a>
+    <a class="tile" href="#parts" data-zoom="fig-stack" data-tab="parts" data-kicker="Where it fits" data-title="It works with the agent you already run." role="tab" aria-selected="false" aria-controls="showcase-panel">
+      <svg class="thumb dg" viewBox="0 0 640 498" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Six layers of an agent system, with the parts openDaisugi provides in green."><use href="#dg-stack"/></svg>
+      <span class="t"><span class="tx">It works with the agent you already run.</span> <span class="ar" aria-hidden="true">→</span></span>
+      <span class="scent"><span class="scent-tag">Zoom diagram</span> Six swappable layers</span></a>
+  </nav>
 </div>
+
+<section id="sawtooth" class="col showcase-stage" aria-labelledby="h-sawtooth">
+  <div id="showcase-panel" class="showcase-panel" role="tabpanel">
+    <div id="panel-sawtooth" class="showcase-pane">
+      <div class="showcase-head">
+        <div>
+          <p class="kicker sc">PandoR2 context sawtooth</p>
+          <h2 id="h-sawtooth">Low active context with exact verbatim recall.</h2>
+        </div>
+      </div>
+      <figure id="fig-sawtooth" class="wide sawtooth-fig">
+        <div id="pando-sawtooth-root" class="sawtooth-root"></div>
+        <noscript>
+          <div class="scroll"><table class="st-table">
+            <thead><tr><th>Strategy</th><th class="num">Active</th><th class="num">Recall</th><th class="num">Billed</th><th class="num">Cache</th></tr></thead>
+            <tbody>
+              <tr><td>Normal</td><td class="num">12k-375k</td><td class="num">100%</td><td class="num">932k</td><td class="num">96.7%</td></tr>
+              <tr><td>Auto-Compact</td><td class="num">12k-147k</td><td class="num">8%</td><td class="num">778k</td><td class="num">90.1%</td></tr>
+              <tr><td>Stateful+PandoR2</td><td class="num">12k-96k</td><td class="num">100%</td><td class="num">576k</td><td class="num">86.5%</td></tr>
+              <tr><td>Sprig+PandoR2</td><td class="num">13k-28k</td><td class="num">100%</td><td class="num">159k</td><td class="num">91.5%</td></tr>
+            </tbody>
+          </table></div>
+        </noscript>
+        <figcaption>60-turn engineering replay with 12 planted verbatim facts and 0.05x cached prefix pricing; drag the chart or slider to scrub (<a href="https://github.com/levitatingflyfisher/openDaisugi/blob/master/bench/pando_sawtooth_bench.py">benchmark source</a>).</figcaption>
+      </figure>
+    </div>
+    <div id="panel-preview" class="showcase-pane" hidden>
+      <div class="showcase-head">
+        <div>
+          <p class="kicker sc" id="preview-kicker"></p>
+          <h2 id="preview-title"></h2>
+        </div>
+        <a class="showcase-jump" id="preview-jump" href="#check"></a>
+      </div>
+      <div id="preview-body" class="showcase-body"></div>
+    </div>
+  </div>
+</section>
 
 <div class="col"><span class="rule" aria-hidden="true"><svg><use href="#brush"/></svg></span></div>
 
@@ -271,28 +311,6 @@
 
 <div class="col"><span class="rule" aria-hidden="true"><svg><use href="#brush"/></svg></span></div>
 
-<section id="sawtooth" class="col">
-  <p class="kicker sc">PandoR2 context sawtooth</p>
-  <h2>Low active context with exact verbatim recall.</h2>
-  <figure id="fig-sawtooth" class="wide sawtooth-fig">
-    <div id="pando-sawtooth-root" class="sawtooth-root"></div>
-    <noscript>
-      <div class="scroll"><table class="st-table">
-        <thead><tr><th>Strategy</th><th class="num">Active</th><th class="num">Recall</th><th class="num">Billed</th><th class="num">Cache</th></tr></thead>
-        <tbody>
-          <tr><td>Normal</td><td class="num">12k-375k</td><td class="num">100%</td><td class="num">932k</td><td class="num">96.7%</td></tr>
-          <tr><td>Auto-Compact</td><td class="num">12k-147k</td><td class="num">8%</td><td class="num">778k</td><td class="num">90.1%</td></tr>
-          <tr><td>Stateful+PandoR2</td><td class="num">12k-96k</td><td class="num">100%</td><td class="num">576k</td><td class="num">86.5%</td></tr>
-          <tr><td>Sprig+PandoR2</td><td class="num">13k-28k</td><td class="num">100%</td><td class="num">159k</td><td class="num">91.5%</td></tr>
-        </tbody>
-      </table></div>
-    </noscript>
-    <figcaption>60-turn replay (<code>bench/pando_sawtooth_bench.py</code>), 12 verbatim needles, Gemini 4 0.05x cached pricing; drag chart or slider to scrub.</figcaption>
-  </figure>
-</section>
-
-<div class="col"><span class="rule" aria-hidden="true"><svg><use href="#brush"/></svg></span></div>
-
 <div class="pairs">
 <section id="parts" class="col">
   <p class="kicker sc">Where it fits</p>
@@ -333,7 +351,15 @@
       <details class="aside-fold">
         <summary>Scale ladder (15 to 1,000 peers) &amp; compatible tools</summary>
         <div class="aside-body">
-          <p><strong>p99 partition heal:</strong> 15 peers 0.04 ms; 100 0.14 ms; 500 0.61 ms; 1,000 (200 people, 800 bots) 1.33 ms (22.6 KiB).</p>
+          <table class="st-table aside-table">
+            <thead><tr><th>Peers</th><th class="num">p99 partition heal</th><th class="num">View</th></tr></thead>
+            <tbody>
+              <tr><td>15</td><td class="num">0.04 ms</td><td class="num">&ndash;</td></tr>
+              <tr><td>100</td><td class="num">0.14 ms</td><td class="num">&ndash;</td></tr>
+              <tr><td>500</td><td class="num">0.61 ms</td><td class="num">&ndash;</td></tr>
+              <tr><td>1,000 (200 people, 800 bots)</td><td class="num">1.33 ms</td><td class="num">22.6 KiB</td></tr>
+            </tbody>
+          </table>
           <p><strong>Works with:</strong> <span class="od-tool">Coppice Console</span>, Canopy, <a href="https://zed.dev">Zed</a>, <a href="https://www.librechat.ai">LibreChat</a>, <a href="https://dust.tt">Dust</a>, <a href="https://cove.ai">Cove</a>, <a href="https://www.typingmind.com/teams">TypingMind Teams</a>, <a href="https://poe.com">Poe</a>.</p>
         </div>
       </details>
@@ -521,28 +547,132 @@ rm ~/.local/bin/coppice ~/.local/bin/sprig ~/.local/bin/daisugi</code></pre></di
       }
     });
 
-    // a tile opens its full picture. Without script, the tile is a plain link to the section.
-    if(window.HTMLDialogElement){
-      var dlg=document.createElement('dialog');dlg.className='zoom';
-      dlg.innerHTML='<form method="dialog"><button class="zclose" aria-label="Close">Close</button></form><div class="zbody"></div><p class="zgo"><a href="#">Read this part</a></p>';
-      document.body.appendChild(dlg);
-      var body=dlg.querySelector('.zbody'),go=dlg.querySelector('.zgo a');var zn=0;
-      go.addEventListener('click',function(){dlg.close()});
-      dlg.addEventListener('click',function(e){if(e.target===dlg)dlg.close()});
-      dlg.addEventListener('close',function(){body.innerHTML=''});
-      [].forEach.call(document.querySelectorAll('[data-zoom]'),function(t){
-        t.addEventListener('click',function(e){
-          var fig=document.getElementById(t.getAttribute('data-zoom'));if(!fig)return;
-          e.preventDefault();
-          var c=fig.cloneNode(true);c.removeAttribute('id');c.removeAttribute('hidden');zn++;
-          [].forEach.call(c.querySelectorAll('img'),function(im){im.setAttribute('src',im.getAttribute('src').split('?')[0]+'?open='+zn);im.removeAttribute('loading')});
-          [].forEach.call(c.querySelectorAll('.replay'),function(b){b.remove()});
-          body.innerHTML='';body.appendChild(c);
-          var h=t.getAttribute('href');go.parentNode.hidden=h.charAt(0)!=='#';go.setAttribute('href',h);
-          dlg.showModal();
-        });
-      });
+    // Top 6-tab interactive showcase: each tile switches the inline stage below.
+    // Without script, every tile stays a plain anchor link to its section.
+    var tabs=[].slice.call(document.querySelectorAll('.map .tile[data-tab]'));
+    var panelSawtooth=document.getElementById('panel-sawtooth');
+    var panelPreview=document.getElementById('panel-preview');
+    var previewKicker=document.getElementById('preview-kicker');
+    var previewTitle=document.getElementById('preview-title');
+    var previewJump=document.getElementById('preview-jump');
+    var previewBody=document.getElementById('preview-body');
+    var sawtoothRoot=document.getElementById('pando-sawtooth-root');
+    var previewCleanup=null;
+    var previewSeq=0;
+
+    function clearPreview(){
+      if(previewCleanup){previewCleanup();previewCleanup=null}
+      if(previewBody)previewBody.innerHTML='';
     }
+
+    function activateTab(tab){
+      if(!tab||!panelSawtooth||!panelPreview)return;
+      var id=tab.getAttribute('data-tab');
+      tabs.forEach(function(t){
+        var on=t===tab;
+        t.setAttribute('aria-selected',on?'true':'false');
+      });
+      if(id==='sawtooth'){
+        clearPreview();
+        panelPreview.hidden=true;
+        panelSawtooth.hidden=false;
+        if(sawtoothRoot)sawtoothRoot.dispatchEvent(new CustomEvent('pando-sawtooth:activate'));
+        return;
+      }
+      if(sawtoothRoot)sawtoothRoot.dispatchEvent(new CustomEvent('pando-sawtooth:deactivate'));
+      clearPreview();
+      panelSawtooth.hidden=true;
+      panelPreview.hidden=false;
+      if(previewKicker)previewKicker.textContent=tab.getAttribute('data-kicker')||'';
+      if(previewTitle)previewTitle.textContent=tab.getAttribute('data-title')||'';
+      var href=tab.getAttribute('href')||'#check';
+      if(previewJump){
+        previewJump.setAttribute('href',href);
+        previewJump.innerHTML=(id==='robots'?'See all three robot scenes':'Read this section')+' <span aria-hidden="true">&darr;</span>';
+      }
+      var figId=id==='robots'?'fig-delivery':tab.getAttribute('data-zoom');
+      var srcFig=figId&&document.getElementById(figId);
+      if(!srcFig||!previewBody)return;
+      var clone=srcFig.cloneNode(true);
+      clone.removeAttribute('id');
+      clone.removeAttribute('hidden');
+      clone.classList.remove('playing');
+      [].forEach.call(clone.querySelectorAll('[id]'),function(el){
+        // Keep marker defs intact by removing only top-level figure/svg/desc/caption ids
+        var tag=el.tagName.toLowerCase();
+        if(tag==='svg'||tag==='desc'||tag==='figcaption'||tag==='figure'){el.removeAttribute('id')}
+      });
+      [].forEach.call(clone.querySelectorAll('.replay'),function(b){b.remove()});
+      previewBody.appendChild(clone);
+
+      if(id==='repeats'){
+        var animSvg=clone.querySelector('svg.anim');
+        if(animSvg&&!still){
+          var replayAnim=function(){animSvg.classList.remove('go');void animSvg.getBoundingClientRect();animSvg.classList.add('go')};
+          var rb=document.createElement('button');rb.type='button';rb.className='replay';rb.textContent='Replay';
+          rb.addEventListener('click',replayAnim);
+          clone.appendChild(rb);
+          replayAnim();
+        }
+      }else if(id==='robots'){
+        var simImg=clone.querySelector('img.sim');
+        var simSrc=clone.getAttribute('data-sim');
+        var simMs=+clone.getAttribute('data-ms')||8490;
+        if(simImg&&simSrc){
+          var simTimer=null,simPaused=false;
+          var simBtn=document.createElement('button');simBtn.type='button';simBtn.className='replay cyc';
+          var setLabel=function(){simBtn.textContent=still?'Play the simulation':(simPaused?'Play':'Pause')};
+          var stopSim=function(){clearTimeout(simTimer);simTimer=null;clone.classList.remove('playing')};
+          var runSim=function(then){
+            previewSeq++;
+            var base=simSrc.split('?')[0];
+            var sep=simSrc.indexOf('?')>=0?'&':'?';
+            simImg.src=simSrc+sep+'tab='+previewSeq;
+            clone.classList.add('playing');
+            simTimer=setTimeout(function(){clone.classList.remove('playing');if(then&&!simPaused)then()},simMs+500);
+          };
+          var cycleSim=function(){clearTimeout(simTimer);simTimer=setTimeout(function(){runSim(cycleSim)},1800)};
+          simBtn.addEventListener('click',function(){
+            if(still){stopSim();runSim(null);return}
+            simPaused=!simPaused;setLabel();if(simPaused)stopSim();else runSim(cycleSim);
+          });
+          setLabel();
+          var cap=clone.querySelector('figcaption');
+          if(cap)cap.appendChild(simBtn);
+          if(!still)cycleSim();
+          previewCleanup=stopSim;
+        }
+      }
+    }
+
+    tabs.forEach(function(tab,idx){
+      tab.addEventListener('click',function(e){
+        e.preventDefault();
+        activateTab(tab);
+      });
+      tab.addEventListener('keydown',function(e){
+        if(e.key==='ArrowRight'||e.key==='ArrowDown'){
+          e.preventDefault();
+          var next=tabs[(idx+1)%tabs.length];next.focus();activateTab(next);
+        }else if(e.key==='ArrowLeft'||e.key==='ArrowUp'){
+          e.preventDefault();
+          var prev=tabs[(idx-1+tabs.length)%tabs.length];prev.focus();activateTab(prev);
+        }else if(e.key==='Home'){
+          e.preventDefault();tabs[0].focus();activateTab(tabs[0]);
+        }else if(e.key==='End'){
+          e.preventDefault();tabs[tabs.length-1].focus();activateTab(tabs[tabs.length-1]);
+        }else if(e.key===' '){
+          e.preventDefault();activateTab(tab);
+        }
+      });
+    });
+
+    window.addEventListener('hashchange',function(){
+      if(window.location.hash==='#sawtooth'){
+        var st=document.querySelector('.map .tile[data-tab="sawtooth"]');
+        if(st)activateTab(st);
+      }
+    });
   }catch(e){}
 })();
 </script>

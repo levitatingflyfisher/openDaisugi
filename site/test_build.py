@@ -194,16 +194,25 @@ def test_every_section_closes_its_figures():
 
 
 def test_each_tile_opens_a_picture_that_exists():
-    """Six tiles, each a link to a section and a pointer to that section's picture."""
+    """Six interactive tabs, each a link to a section and a pointer to that section's picture."""
     index = (SITE / "index.html").read_text(encoding="utf-8")
-    tiles = re.findall(r'<a class="tile" href="#([^"]+)"(?: data-zoom="([^"]+)")?>', index)
+    tiles = re.findall(
+        r'<a class="tile[^"]*" href="#([^"]+)"(?: data-zoom="([^"]+)")?[^>]*>',
+        index,
+    )
     assert len(tiles) == 6
+    assert [s for s, _ in tiles] == ["check", "robots", "actions", "repeats", "sawtooth", "parts"]
     for section, fig in tiles:
         assert f'<section id="{section}"' in index, section
         if fig:
             assert f'<figure id="{fig}"' in index, fig
-    # the robots tile goes to its section, where the pictures play
+    # the robots tile plays its delivery sim inline and links to all three scenes below
     assert dict(tiles)["robots"] == ""
+    assert dict(tiles)["sawtooth"] == "fig-sawtooth"
+    # Sawtooth appears exactly once, right inside the top showcase before #check
+    assert index.count('id="sawtooth"') == 1
+    assert index.count('id="pando-sawtooth-root"') == 1
+    assert index.index('<div class="map"') < index.index('<section id="sawtooth"') < index.index('<section id="check"')
     for ref in re.findall(r'<use href="#(dg-[^"]+)"', index):
         assert index.count(f'id="{ref}"') == 1, ref
 
@@ -458,12 +467,17 @@ def test_the_bar_is_chevrons_with_a_plant_over_each_step_growing_to_a_full_tree(
 
 def test_the_clickable_pictures_say_what_they_are():
     index = (SITE / "index.html").read_text(encoding="utf-8")
-    grid = index[index.index('<div class="map"') : index.index('<section id="check"')]
+    grid = index[index.index('<div class="map"') : index.index('<section id="sawtooth"')]
     assert grid.index(
-        '<p class="map-hint">Six pictures of how it works. Click one to open it.</p>'
-    ) < grid.index('class="tile"')
+        '<p class="map-hint">Six pictures of how it works. Select any tab to inspect it below.</p>'
+    ) < grid.index('class="tile')
     tags = re.findall(r'<span class="scent-tag">([^<]+)</span>', grid)
-    assert len(tags) == 6 and tags.count("Zoom diagram") == 5 and tags.count("Watch sims") == 1, tags
+    assert (
+        len(tags) == 6
+        and tags.count("Zoom diagram") == 4
+        and tags.count("Watch sims") == 1
+        and tags.count("Interactive chart") == 1
+    ), tags
 
 
 def test_the_dreaming_idea_is_in_how_repeats_work_and_the_analogies_stay_in_the_white_paper():
