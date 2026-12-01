@@ -200,9 +200,23 @@ func handed(c shell.SimpleCommand) (lines []string, dark string, isDark bool) {
 		}
 	}
 	darkAt := -1
-	shells, split := true, false
+	// shown: a word before this one runs the command after it.
+	shells, split, shown := true, false, false
 	for i := 0; i < len(argv); i++ {
 		if !known[i] {
+			if shown && darkAt < 0 {
+				darkAt = i
+			}
+			if !shells {
+				continue
+			}
+			got, at, ok := shell.ShellCAt(argv, i)
+			if !ok {
+				shells = false
+			} else if known[at] {
+				lines = append(lines, got...)
+				i = at
+			}
 			continue
 		}
 		allKnown := lastDark < i
@@ -215,16 +229,17 @@ func handed(c shell.SimpleCommand) (lines []string, dark string, isDark bool) {
 			if !shells {
 				continue
 			}
-			line, at, ok := shell.ShellCAt(argv, i)
+			got, at, ok := shell.ShellCAt(argv, i)
 			if !ok {
 				shells = false
 				continue
 			}
 			if known[at] {
-				lines = append(lines, line)
+				lines = append(lines, got...)
 			}
 			i = at
 		case base == "env":
+			shown = true
 			if split || !holdsSplitString(argv[i+1:]) {
 				continue
 			}
@@ -239,6 +254,7 @@ func handed(c shell.SimpleCommand) (lines []string, dark string, isDark bool) {
 				darkAt = i
 			}
 		case showsItsCommand[base]:
+			shown = true
 		case paneHeads[base] && slices.Contains(argv[i+1:], "pane"):
 			at := i + 1 + slices.Index(argv[i+1:], "pane")
 			if at+3 < len(argv) && argv[at+1] == "run" {

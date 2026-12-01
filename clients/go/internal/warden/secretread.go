@@ -206,15 +206,26 @@ func (r *runner) secretFileBody(rec *record) bool {
 	default:
 		return false
 	}
-	// Text the line gives a shell to run reads what it names.
+	// Text the line gives a shell to run reads what it names. It is read as
+	// a line, and split on blanks for a form the reader gives whole.
 	for _, fed := range r.feeds(rec.Command) {
+		if r.lineNamesSecret(fed) {
+			return true
+		}
 		for _, w := range pySplit(fed) {
 			if r.wordNamesSecretWithSymlinks(w) {
 				return true
 			}
 		}
 	}
-	line := r.readLine(rec.Command)
+	return r.lineNamesSecret(rec.Command)
+}
+
+// lineNamesSecret is secret_rule._line_names_secret: a word of the line, or
+// a file it reads, is a secret file.
+func (r *runner) lineNamesSecret(command string) bool {
+	defer r.enter()()
+	line := r.readLine(command)
 	if line.OK {
 		for _, c := range line.Commands {
 			for _, w := range c.Words {
@@ -224,9 +235,9 @@ func (r *runner) secretFileBody(rec *record) bool {
 			}
 		}
 	} else {
-		words, err := verify.ShlexSplit(rec.Command)
+		words, err := verify.ShlexSplit(command)
 		if err != nil {
-			words = pySplit(rec.Command)
+			words = pySplit(command)
 		}
 		for _, w := range words {
 			if r.wordNamesSecretWithSymlinks(w) {
@@ -234,7 +245,7 @@ func (r *runner) secretFileBody(rec *record) bool {
 			}
 		}
 	}
-	d, exc := r.decompose(rec.Command)
+	d, exc := r.decompose(command)
 	if exc != nil {
 		panic(exc)
 	}

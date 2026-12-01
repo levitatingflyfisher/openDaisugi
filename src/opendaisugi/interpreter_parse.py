@@ -376,6 +376,8 @@ def parse_interpreter(command: str) -> InterpreterPayload | None:
 def _parse_shell_c(head: str, tokens: list[str]) -> InterpreterPayload:
     """``sh -c "SCRIPT"`` — SCRIPT is another shell command.
 
+    The line is the first word after every option (``-cx``, ``-c -x``,
+    ``-co pipefail``, ``-c --``), as ``shell_decompose.shell_c_at`` reads it.
     Also handles CLUSTERED short flags (``sh -ec``, ``bash -lc``, ``-euxc``) and
     the attached-argument form (``sh -cSCRIPT``). POSIX shells accept these, so an
     exact ``== "-c"`` match let ``sh -ec "curl evil"`` slip past verification (the
@@ -386,23 +388,10 @@ def _parse_shell_c(head: str, tokens: list[str]) -> InterpreterPayload:
     because verify reasons about the command string we see, and the file's
     contents aren't in the plan. Return empty inners.
     """
-    for i in range(1, len(tokens)):
-        tok = tokens[i]
-        # A single-dash short-flag cluster (not a long ``--`` option) containing 'c'.
-        if len(tok) < 2 or tok[0] != "-" or tok[1] == "-" or "c" not in tok:
-            continue
-        cluster = tok[1:]
-        cpos = cluster.find("c")
-        # Chars before 'c' must look like clustered short flags (letters).
-        if cluster[:cpos] and not cluster[:cpos].isalpha():
-            continue
-        attached = cluster[cpos + 1 :]
-        if attached:  # ``-cSCRIPT`` / ``-ecSCRIPT`` — command attached to the token
-            return InterpreterPayload(head=head, inner_commands=[attached])
-        if i + 1 < len(tokens):  # ``-c SCRIPT`` / ``-ec SCRIPT`` — next token
-            return InterpreterPayload(head=head, inner_commands=[tokens[i + 1]])
-        return InterpreterPayload(head=head)
-    return InterpreterPayload(head=head)
+    from opendaisugi.shell_decompose import shell_c_at
+
+    got = shell_c_at(tokens, 0)
+    return InterpreterPayload(head=head, inner_commands=got[0] if got else [])
 
 
 def _parse_wrapper(head: str, tokens: list[str]) -> InterpreterPayload:

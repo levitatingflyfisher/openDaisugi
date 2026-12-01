@@ -106,6 +106,24 @@ def _word_names_secret(word: str, cwd: str | None = None) -> bool:
     return False
 
 
+def _line_names_secret(command: str, cwd: str | None) -> bool:
+    """True when a word of the line, or a file it reads, is a secret file."""
+    from opendaisugi.shell_decompose import decompose_command, read_line
+
+    line = read_line(command)
+    if line.ok:
+        texts = [w.text for cmd in line.commands for w in cmd.words]
+    else:
+        try:
+            texts = shlex.split(command)
+        except ValueError:
+            texts = command.split()
+    if any(_word_names_secret(w, cwd) for w in texts):
+        return True
+    d = decompose_command(command)
+    return d.ok and any(_path_names_secret_with_symlinks(p, cwd) for p in d.reads)
+
+
 def secret_file_hit(payload: dict[str, Any], record: dict[str, Any] | None) -> bool:
     """True when a call reads a secret file. Any error counts as a hit."""
     try:
@@ -118,33 +136,16 @@ def secret_file_hit(payload: dict[str, Any], record: dict[str, Any] | None) -> b
             return _path_names_secret_with_symlinks(str(record.get("path") or ""), cwd)
         if step != "shell":
             return False
-        from opendaisugi.shell_decompose import decompose_command, read_line, shell_feeds
+        from opendaisugi.shell_decompose import shell_feeds
 
         command = str(record.get("command") or "")
-        # Text the line gives a shell to run reads what it names.
+        # Text the line gives a shell to run reads what it names. It is read
+        # as a line, and split on blanks for a form the reader gives whole.
         for fed in shell_feeds(command):
-            for w in fed.split():
-                if _word_names_secret(w, cwd):
-                    return True
-        line = read_line(command)
-        if line.ok:
-            for cmd in line.commands:
-                for w in cmd.words:
-                    if _word_names_secret(w.text, cwd):
-                        return True
-        else:
-            try:
-                words = shlex.split(command)
-            except ValueError:
-                words = command.split()
-            for w in words:
-                if _word_names_secret(w, cwd):
-                    return True
-        d = decompose_command(command)
-        if d.ok:
-            for p in d.reads:
-                if _path_names_secret_with_symlinks(p, cwd):
-                    return True
-        return False
+            if _line_names_secret(fed, cwd):
+                return True
+            if any(_word_names_secret(w, cwd) for w in fed.split()):
+                return True
+        return _line_names_secret(command, cwd)
     except Exception:  # noqa: BLE001 - fail closed
         return True

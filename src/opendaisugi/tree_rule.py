@@ -275,6 +275,10 @@ def _names_harness(text: str) -> bool:
     return any(_harness_of(w) is not None for w in words(text))
 
 
+# Words that run the shell's own command after them, as ``time . f`` does.
+_RUNS_A_BUILTIN = frozenset({"builtin", "command", "time"})
+
+
 def _runs_dot(text: str, depth: int = 0) -> bool:
     """True when ``.`` starts a command in the line or in a line it hands
     on, or stands in a part the reader cannot follow."""
@@ -284,7 +288,7 @@ def _runs_dot(text: str, depth: int = 0) -> bool:
     if not line.ok:
         return True
     for cmd in line.commands:
-        if cmd.head == "." or (cmd.head in ("builtin", "command") and "." in cmd.argv):
+        if cmd.head == "." or (cmd.head in _RUNS_A_BUILTIN and "." in cmd.argv):
             return True
         lines, dark = handed(cmd)
         if dark is not None and runs_its_words(cmd.head or "eval") and "." in words(dark):
@@ -329,11 +333,11 @@ def _starts_a_runtime_name(cmd: Any) -> bool:
 
 def _may_start_harness(text: str, depth: int = 0) -> bool:
     """True when a harness may start on the line: its name is a word of a
-    command or stands in a line handed on, or the program a command starts
-    is known only at run time. False when the name is only inside a longer
+    command, or stands in a line handed on or a text fed to a shell, or the
+    program a command starts is known only at run time. False when the name is only inside a longer
     text that no command here runs: a commit message, the body of a Python
     heredoc."""
-    from opendaisugi.shell_decompose import read_line
+    from opendaisugi.shell_decompose import read_line, shell_feeds
 
     line = read_line(text)
     if not line.ok:
@@ -350,7 +354,7 @@ def _may_start_harness(text: str, depth: int = 0) -> bool:
                     return True
             elif _may_start_harness(sub, depth + 1):
                 return True
-    return False
+    return any(_names_harness(t) for t in shell_feeds(text))
 
 
 def moves_config_home(text: str, depth: int = 0) -> bool:

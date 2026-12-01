@@ -1,6 +1,10 @@
 package verify
 
-import "strings"
+import (
+	"strings"
+
+	"daisugi-verify/internal/shell"
+)
 
 // SHELL_INTERPRETERS mirrors opendaisugi.models.SHELL_INTERPRETERS.
 var ShellInterpreters = map[string]bool{
@@ -293,30 +297,11 @@ func isAlpha(s string) bool {
 	return true
 }
 
-// parseShellC ports interpreter_parse._parse_shell_c EXACTLY, including
-// clustered short flags (-ec, -euxc) and the attached-argument form (-cSCRIPT).
+// parseShellC is interpreter_parse._parse_shell_c: the line is the first
+// word after every option, clustered or apart, as shell.ShellCAt reads it.
 func parseShellC(head string, tokens []string) *InterpreterPayload {
-	for i := 1; i < len(tokens); i++ {
-		tok := tokens[i]
-		if len(tok) < 2 || tok[0] != '-' || tok[1] == '-' || !strings.Contains(tok, "c") {
-			continue
-		}
-		cluster := tok[1:]
-		cpos := strings.Index(cluster, "c")
-		before := cluster[:cpos]
-		if before != "" && !isAlpha(before) {
-			continue
-		}
-		attached := cluster[cpos+1:]
-		if attached != "" {
-			return &InterpreterPayload{Head: head, InnerCommands: []string{attached}}
-		}
-		if i+1 < len(tokens) {
-			return &InterpreterPayload{Head: head, InnerCommands: []string{tokens[i+1]}}
-		}
-		return &InterpreterPayload{Head: head}
-	}
-	return &InterpreterPayload{Head: head}
+	lines, _, _ := shell.ShellCAt(tokens, 0)
+	return &InterpreterPayload{Head: head, InnerCommands: lines}
 }
 
 // parseWrapper ports interpreter_parse._parse_wrapper.

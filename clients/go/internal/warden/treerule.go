@@ -211,6 +211,9 @@ func (r *runner) namesHarness(text string) bool {
 	})
 }
 
+// runsABuiltin is tree_rule._RUNS_A_BUILTIN.
+var runsABuiltin = set("builtin", "command", "time")
+
 // runsDot is tree_rule._runs_dot: a . starts a command in the line or in a
 // line it hands on, or stands in a part the reader cannot follow.
 func (r *runner) runsDot(text string, depth int) bool {
@@ -224,7 +227,7 @@ func (r *runner) runsDot(text string, depth int) bool {
 		if c.Head != nil {
 			head = *c.Head
 		}
-		if head == "." || ((head == "builtin" || head == "command") && slices.Contains(c.Argv(), ".")) {
+		if head == "." || (runsABuiltin[head] && slices.Contains(c.Argv(), ".")) {
 			return true
 		}
 		lines, dark, isDark := handed(c)
@@ -298,7 +301,7 @@ func (r *runner) mayStartHarness(text string, depth int) bool {
 			}
 		}
 	}
-	return false
+	return slices.ContainsFunc(r.feeds(text), r.namesHarness)
 }
 
 // movesConfigHome is tree_rule.moves_config_home.

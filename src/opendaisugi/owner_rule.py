@@ -271,7 +271,9 @@ def handed(cmd: Any) -> tuple[list[str], str | None]:
     words: ``allotment run -- bash -c LINE``, ``uv run bash -c LINE`` and
     ``strace bash -c LINE`` all run LINE, and no list of such programs is
     ever whole. A program that runs its words another way (an interpreter,
-    ssh, sudo, eval) gives its words from there on, for a word scan.
+    ssh, sudo, eval) gives its words from there on, for a word scan. So
+    does a word known only at run time where a program may stand: after
+    ``timeout``, ``env`` and the like. Before a ``-c`` it may be a shell.
     Only a bounded number of passes over the words is made, however many
     shells they name."""
     from opendaisugi.shell_decompose import SHELL_HEADS, shell_c_at
@@ -284,11 +286,19 @@ def handed(cmd: Any) -> tuple[list[str], str | None]:
     dark: int | None = None
     shells = True  # False once no -c is left in the words
     split = False
+    shown = False  # a word before this one runs the command after it
     i = 0
     while i < len(argv):
         base = argv[i].rsplit("/", 1)[-1]
         if not known[i]:
-            pass
+            if shown and dark is None:
+                dark = i
+            got = shell_c_at(argv, i) if shells else None
+            if got is None:
+                shells = False
+            elif known[got[1]]:
+                lines.extend(got[0])
+                i = got[1]
         elif base in SHELL_HEADS:
             if not all(known[i:]) and dark is None:
                 dark = i
@@ -297,9 +307,10 @@ def handed(cmd: Any) -> tuple[list[str], str | None]:
                 shells = False
             else:
                 if known[got[1]]:
-                    lines.append(got[0])
+                    lines.extend(got[0])
                 i = got[1]
         elif base == "env":
+            shown = True
             if not split and any(
                 a[:3] == "--s" or (a[:1] == "-" and a[1:2] != "-" and "S" in a)
                 for a in argv[i + 1 :]
@@ -311,7 +322,7 @@ def handed(cmd: Any) -> tuple[list[str], str | None]:
                 elif dark is None:
                     dark = i
         elif base in _SHOWS_ITS_COMMAND:
-            pass
+            shown = True
         elif base in _PANE_HEADS and "pane" in argv[i + 1 :]:
             at = argv.index("pane", i + 1)
             if argv[at + 1 : at + 2] == ["run"] and at + 3 < len(argv):

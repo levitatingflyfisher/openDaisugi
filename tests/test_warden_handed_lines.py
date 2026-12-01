@@ -46,6 +46,34 @@ WRAPPED = [
     "bash -c 'true' && some-new-tool bash -c 'uv run sh -c \"{L}\"'",
     "some-new-tool env -S '{L}'",
     "coppice pane run w1:p1 '{L}'",
+    # Every option is read before the line.
+    "bash -cx '{L}'",
+    "bash -cl '{L}'",
+    "bash -c -x '{L}'",
+    "bash -co pipefail '{L}'",
+    "bash -c -o pipefail '{L}'",
+    "bash -c -- '{L}'",
+    "uv run bash -cx '{L}'",
+    # The shell is known only at run time.
+    *(
+        f"{head} $SHELL -c '{{L}}'"
+        for head in (
+            "timeout 5",
+            "nohup",
+            "env",
+            "env X=1",
+            "nice",
+            "setsid",
+            "xargs",
+            "command",
+            "time",
+            "stdbuf -o0",
+            "find . -exec",
+            "daisugi allotment run --",
+            "uv run",
+        )
+    ),
+    "timeout 5 $X {L}",
 ]
 # Text a shell runs as its input.
 FED = [
@@ -137,7 +165,14 @@ def test_a_search_behind_allotment_in_a_plain_folder_passes(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "line", ["bash <<'EOF'\ncat ~/.ssh/id_rsa\nEOF", "bash <<< 'cat ~/.ssh/id_rsa'"]
+    "line",
+    [
+        "bash <<'EOF'\ncat ~/.ssh/id_rsa\nEOF",
+        "bash <<< 'cat ~/.ssh/id_rsa'",
+        "bash <<'EOF'\ncat \"/home/user/.ssh/id_rsa\"\nEOF",
+        "bash <<'EOF'\ncat ~/.ssh/id_rsa; true\nEOF",
+        "bash <<'EOF'\ncat < ~/.ssh/id_rsa;\nEOF",
+    ],
 )
 def test_a_secret_file_read_by_fed_text_is_found(line):
     assert secret_file_hit({"cwd": "/w"}, {"step_type": "shell", "command": line})
@@ -182,6 +217,12 @@ STILL_A_LAUNCH = [
     ". /tmp/f && claude -p hi",
     "builtin . /tmp/f; claude -p hi",
     "bash -c '. /tmp/f; claude -p hi'",
+    "time . /tmp/f; claude -p hi",
+    ". /tmp/f && bash <<'EOF'\nclaude -p hi\nEOF",
+    "source /tmp/f; echo 'claude -p hi' | sh",
+    "BASH_ENV=/tmp/f bash <<'EOF'\nclaude -p hi\nEOF",
+    "printf -v HOME /tmp/h; bash <<'EOF'\nclaude -p hi\nEOF",
+    "read HOME < /tmp/f; bash <<< 'claude -p hi'",
     "uv run bash -c '. /tmp/f; claude -p hi'",
     'source /tmp/f; bash -c "$x claude"',
     "source /tmp/f; timeout 5 $x 'claude'",

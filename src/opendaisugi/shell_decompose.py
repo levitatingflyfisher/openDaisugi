@@ -1309,10 +1309,12 @@ _READS_A_FILE = frozenset({"source", "."})
 _SHELL_VALUE_OPTIONS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
 
 
-def shell_c_at(argv: list[str], i: int) -> tuple[str, int] | None:
-    """The line a shell at argv[i] runs with ``-c``, and the index of the
-    word that holds it, or None. Reads the options as ``_parse_shell_c`` in
-    interpreter_parse does: clustered (``-lc``) and attached (``-cLINE``)."""
+def shell_c_at(argv: list[str], i: int) -> tuple[list[str], int] | None:
+    """The lines a shell at argv[i] may run with ``-c``, and the index of the
+    last word that holds one, or None. A shell reads every option before it
+    takes the line, so ``-cx LINE``, ``-c -x LINE``, ``-co pipefail LINE``
+    and ``-c -- LINE`` all run LINE. Letters after the ``c`` are options to
+    bash and a line to fish, so both readings are given."""
     for j in range(i + 1, len(argv)):
         tok = argv[j]
         if len(tok) < 2 or tok[0] != "-" or tok[1] == "-" or "c" not in tok:
@@ -1320,9 +1322,27 @@ def shell_c_at(argv: list[str], i: int) -> tuple[str, int] | None:
         at = tok.index("c")
         if tok[1:at] and not tok[1:at].isalpha():
             continue
-        if tok[at + 1 :]:
-            return tok[at + 1 :], j
-        return (argv[j + 1], j + 1) if j + 1 < len(argv) else None
+        rest = tok[at + 1 :]
+        if rest and not rest.isalpha():
+            return [rest], j
+        lines = [rest] if rest else []
+        # The words -o and -O take come before the line.
+        owed = tok.count("o") + tok.count("O")
+        for k in range(j + 1, len(argv)):
+            w = argv[k]
+            if owed:
+                owed -= 1
+            elif w == "--":
+                k += 1
+                return ([*lines, argv[k]], k) if k < len(argv) else (lines, j)
+            elif len(w) > 1 and w[0] in "-+":
+                if w in ("--rcfile", "--init-file"):
+                    owed = 1
+                elif w[1] != "-":
+                    owed = w.count("o") + w.count("O")
+            else:
+                return [*lines, w], k
+        return (lines, j) if lines else None
     return None
 
 
@@ -1332,10 +1352,10 @@ def _shell_reads_input(words: list[str | None], i: int) -> bool:
     (None) is a script file there, as ``bash $S/x.sh`` is."""
     got = shell_c_at([w if w is not None else "$" for w in words], i)
     if got is not None:
-        line, at = got
+        lines, at = got
         if words[at] is None:
             return True  # its line is built when it runs, from the input or not
-        named = {w.rsplit("/", 1)[-1] for w in line.split()}
+        named = {w.rsplit("/", 1)[-1] for line in lines for w in line.split()}
         return bool(named & (SHELL_HEADS | _RUNS_INPUT | _READS_A_FILE))
     skip = False
     for w in words[i + 1 :]:

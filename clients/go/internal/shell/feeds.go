@@ -24,9 +24,12 @@ var (
 
 func lastPart(s string) string { return s[strings.LastIndex(s, "/")+1:] }
 
-// ShellCAt is shell_decompose.shell_c_at: the line a shell at argv[i] runs
-// with -c and the index of the word that holds it.
-func ShellCAt(argv []string, i int) (line string, at int, ok bool) {
+// ShellCAt is shell_decompose.shell_c_at: the lines a shell at argv[i] may
+// run with -c, and the index of the last word that holds one. A shell reads
+// every option before it takes the line; letters after the c are options to
+// bash and a line to fish, so both readings are given.
+func ShellCAt(argv []string, i int) (lines []string, at int, ok bool) {
+	owes := func(s string) int { return strings.Count(s, "o") + strings.Count(s, "O") }
 	for j := i + 1; j < len(argv); j++ {
 		tok := argv[j]
 		if len(tok) < 2 || tok[0] != '-' || tok[1] == '-' {
@@ -39,15 +42,38 @@ func ShellCAt(argv []string, i int) (line string, at int, ok bool) {
 		if before := tok[1:c]; before != "" && !allLetters(before) {
 			continue
 		}
-		if tok[c+1:] != "" {
-			return tok[c+1:], j, true
+		rest := tok[c+1:]
+		if rest != "" && !allLetters(rest) {
+			return []string{rest}, j, true
 		}
-		if j+1 < len(argv) {
-			return argv[j+1], j + 1, true
+		if rest != "" {
+			lines = append(lines, rest)
 		}
-		return "", 0, false
+		// The words -o and -O take come before the line.
+		owed := owes(tok)
+		for k := j + 1; k < len(argv); k++ {
+			w := argv[k]
+			switch {
+			case owed > 0:
+				owed--
+			case w == "--":
+				if k+1 < len(argv) {
+					return append(lines, argv[k+1]), k + 1, true
+				}
+				return lines, j, true
+			case len([]rune(w)) > 1 && (w[0] == '-' || w[0] == '+'):
+				if w == "--rcfile" || w == "--init-file" {
+					owed = 1
+				} else if w[1] != '-' {
+					owed = owes(w)
+				}
+			default:
+				return append(lines, w), k, true
+			}
+		}
+		return lines, j, len(lines) > 0
 	}
-	return "", 0, false
+	return nil, 0, false
 }
 
 // allLetters is str.isalpha for a word with at least one character.
@@ -70,14 +96,16 @@ func shellReadsInput(words []*string, i int) bool {
 			argv[j] = *w
 		}
 	}
-	if line, at, ok := ShellCAt(argv, i); ok {
+	if lines, at, ok := ShellCAt(argv, i); ok {
 		if words[at] == nil {
 			return true // its line is built when it runs, from the input or not
 		}
-		for _, w := range pystr.Split(line) {
-			b := lastPart(w)
-			if ShellHeads[b] || runsInput[b] || readsAFile[b] {
-				return true
+		for _, line := range lines {
+			for _, w := range pystr.Split(line) {
+				b := lastPart(w)
+				if ShellHeads[b] || runsInput[b] || readsAFile[b] {
+					return true
+				}
 			}
 		}
 		return false
