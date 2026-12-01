@@ -222,6 +222,10 @@ jobs:
           name: bin-${{ matrix.lang }}
           path: ${{ runner.temp }}/bin
       - name: Compare ${{ matrix.suite }}
+        # clients/rust is frozen (AGENTS.md, ADJUDICATIONS.md RX-1): keep
+        # running every Rust compare for visibility without blocking CI, while
+        # every Go compare remains strictly blocking.
+        continue-on-error: ${{ matrix.lang == 'rust' }}
         env:
           B: ${{ runner.temp }}/bin
           S: ${{ runner.temp }}/runs
@@ -545,7 +549,17 @@ jobs:
         run: |
           cargo build --release --locked
           cargo test --release --locked
+      - name: Verify Go sprig self-consistency and zero key leaks
+        run: |
+          chmod +x "$RUNNER_TEMP"/daisugi-go/*
+          python3 clients/sprig_compare.py --go "$RUNNER_TEMP/sprig-go" \
+            --rust "$RUNNER_TEMP/sprig-go" \
+            --daisugi "go=$RUNNER_TEMP/daisugi-go/daisugi" --max-refused 0
       - name: Compare the Go and Rust sprig
+        # harness/sprig-rs is frozen at 7ee916b8 (AGENTS.md, ADJUDICATIONS.md
+        # SP-R-8 / SP-R-9): keep running the Go-vs-Rust compare for visibility
+        # while the Go sprig unit tests and self-check above remain blocking.
+        continue-on-error: true
         run: |
           chmod +x "$RUNNER_TEMP"/daisugi-go/* "$RUNNER_TEMP"/daisugi-rust/*
           python3 clients/sprig_compare.py --go "$RUNNER_TEMP/sprig-go" \
@@ -553,25 +567,35 @@ jobs:
             --daisugi "go=$RUNNER_TEMP/daisugi-go/daisugi" \
             --daisugi "rust=$RUNNER_TEMP/daisugi-rust/daisugi" --max-refused 0
       # The weave cases that start a real sprig (kind B, SX-R-7) skip in the
-      # compare matrix, which builds no sprig. They run here: each daisugi
-      # with each sprig, through the real warden, against the fake claude and
-      # (the mixed trees, MX-R-11) the fake Anthropic and OpenAI wires.
+      # compare matrix, which builds no sprig. Go daisugi + Go sprig is
+      # blocking; frozen Rust combinations run for visibility (RX-1, SP-R-8).
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: "true"
       - name: Install the oracle
         run: uv sync --locked --extra dev
-      - name: The real-sprig weave cases
+      - name: The real-sprig weave cases (Go)
         env:
           DAISUGI_WEAVE_SCRATCH: ${{ runner.temp }}/runs/weave
         run: |
           if command -v claude >/dev/null; then echo "claude is on PATH; refusing to run"; exit 1; fi
-          for d in go rust; do
-            for s in "$RUNNER_TEMP/sprig-go/sprig" harness/sprig-rs/target/release/sprig; do
-              uv run --no-sync python clients/weave_compare.py --binary "$RUNNER_TEMP/daisugi-$d/daisugi" \
-                --sprig "$s" --only "sprig agentic real" --max-refused 0
-            done
+          uv run --no-sync python clients/weave_compare.py --binary "$RUNNER_TEMP/daisugi-go/daisugi" \
+            --sprig "$RUNNER_TEMP/sprig-go/sprig" --only "sprig agentic real" --max-refused 0
+      - name: The real-sprig weave cases (frozen Rust ports)
+        continue-on-error: true
+        env:
+          DAISUGI_WEAVE_SCRATCH: ${{ runner.temp }}/runs/weave
+        run: |
+          if command -v claude >/dev/null; then echo "claude is on PATH; refusing to run"; exit 1; fi
+          for pair in \
+            "go:harness/sprig-rs/target/release/sprig" \
+            "rust:$RUNNER_TEMP/sprig-go/sprig" \
+            "rust:harness/sprig-rs/target/release/sprig"; do
+            d="${pair%%:*}"
+            s="${pair#*:}"
+            uv run --no-sync python clients/weave_compare.py --binary "$RUNNER_TEMP/daisugi-$d/daisugi" \
+              --sprig "$s" --only "sprig agentic real" --max-refused 0
           done
 
   # The release tarball and the coppice end-to-end suite. release.sh builds
