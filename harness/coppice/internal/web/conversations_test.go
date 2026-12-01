@@ -168,3 +168,37 @@ func TestConversationsOfflineServerReturns503(t *testing.T) {
 		t.Fatalf("offline server = %d %v, want 503 server_offline", resp.StatusCode, doc)
 	}
 }
+
+// A pane that reaches the API with a token must not open a new pane: a shell
+// conversation has no warden, so a child could start one with less than its
+// parent. Only the operator opens conversations (Jack, 7 Dec, medium 4).
+func TestConversationsRefuseAPane(t *testing.T) {
+	old := peerOf
+	peerOf = func(*http.Request) map[string]any { return map[string]any{"peer_pids": []int{4242}} }
+	t.Cleanup(func() { peerOf = old })
+	var cmds []any
+	_, d := newFakeServer(t, func(req map[string]any) []map[string]any {
+		cmds = append(cmds, req["cmd"])
+		if req["cmd"] == "pane.create" || req["cmd"] == "pane.send_text" || req["cmd"] == "agent.prompt" {
+			t.Errorf("a pane's request reached %v", req["cmd"])
+		}
+		return []map[string]any{{"id": req["id"], "ok": true, "result": map[string]any{"allow": false}}}
+	})
+	ts, _, tok := newTestServer(t, Options{Dial: d})
+	for _, path := range []string{"/api/conversations", "/api/conversations/w1:p1/message"} {
+		resp, body := post(t, ts.URL+path, tok, `{"agent":"shell","message":"hi"}`)
+		if resp.StatusCode != http.StatusForbidden || !bytes.Contains([]byte(body), []byte(PaneRefusal)) {
+			t.Errorf("%s: status %d: %s", path, resp.StatusCode, body)
+		}
+	}
+}
+
+func TestConversationsRefuseALockScreenDenyToken(t *testing.T) {
+	url, _, deny, _, _ := denyFixture(t)
+	for _, path := range []string{"/api/conversations", "/api/conversations/w1:p1/message"} {
+		resp, body := post(t, url+path, deny, `{"agent":"shell","message":"hi"}`)
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("%s: a deny token got %d: %s", path, resp.StatusCode, body)
+		}
+	}
+}
