@@ -18,7 +18,7 @@ Run against a live local workspace (live turns run with the warden enforcing):
 python3 isometric-canopy/canopy_daemon.py --root ~/workspace --port 8096
 ```
 
-The daemon prints a link that ends in `#token=…`. Open that link in a browser; the page keeps the token for later visits.
+The daemon prints a link that ends in `#token=…`. Open that link in a browser; the page keeps the token for later visits. That lasts until the daemon restarts, unless you set `CANOPY_TOKEN`.
 
 ## Security and remote access
 
@@ -26,7 +26,8 @@ The daemon prints a link that ends in `#token=…`. Open that link in a browser;
 - Only the daemon's own page may call it, under the name it listens on or a loopback name. Pass `--allow-origin https://your-host` to add another. A page on another port of the same machine counts as another site.
 - JSON requests must say `Content-Type: application/json`.
 - Live turns run with the warden enforcing. A request may ask for a stricter mode than the daemon's `--warden`, never a weaker one. A harness that canopy cannot put under the warden (`codex`, `pi`, `omp`, `opencode`) runs only with `--warden audit` or `off`.
-- A turn runs inside `--root`. A daemon started with `--dry-run` never runs a live turn.
+- A turn runs inside `--root`, and in `--root` itself when no folder is named. A lead whose workspace is elsewhere does not run.
+- In demo mode no request starts a program: `/api/chat`, `--chat-cmd` and the steward routes answer 409. A daemon started with `--dry-run` never leaves demo mode.
 - Off this machine, put the daemon behind TLS (Tailscale or a reverse proxy).
 - Live `/api/v1/chat` fails closed if `sprig` is missing, `GEMINI_API_KEY` is unset, or Warden denies execution (never silently falling back to a canned allow response).
 - Live `/api/v1/triage` `approve` and `deny` actions fail closed unless backed by a verified Warden ask record.

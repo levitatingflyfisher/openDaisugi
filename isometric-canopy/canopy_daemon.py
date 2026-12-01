@@ -86,6 +86,7 @@ from canopy_core import (  # noqa: E402
     build_stack_wiring,
     discover_all_sessions,
     discover_sessions_for_repo,
+    folder_in_root,
     handle_chat_turn,
     list_harnesses,
     normalize_warden_mode,
@@ -315,6 +316,32 @@ def _host_name(netloc: str) -> str:
         return (urllib.parse.urlsplit("//" + netloc.strip()).hostname or "").lower()
     except ValueError:
         return ""
+
+
+# The POST routes a daemon in demo mode answers. None of them starts a program:
+# the v1 chat answers from the demo engine. Every other POST is refused there,
+# so a new route stays shut in demo mode until it is named here.
+_DEMO_POSTS = frozenset(
+    {
+        "/api/v1/chat",
+        "/api/v1/multimodal",
+        "/api/v1/triage",
+        "/api/v1/swarm",
+        "/api/v1/dryrun",
+        "/api/v1/notes",
+        "/api/willow/room",
+        "/api/focus",
+        "/api/setup/preview",
+        "/api/voice/tts",
+        "/api/voice/transcribe",
+        "/api/voice/partial",
+        "/api/chat/clear",
+    }
+)
+
+
+def _demo_answers(route: str) -> bool:
+    return route in _DEMO_POSTS or (route.startswith("/api/chat/job/") and route.endswith("/cancel"))
 
 
 class CanopyThreadingHTTPServer(ThreadingHTTPServer):
@@ -1087,20 +1114,13 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             return ""
 
         def _folder_is_ours(self, body: dict[str, Any]) -> bool:
-            """A turn runs in the folder a request names, so that folder must
-            be inside the workspace root."""
-            raw = body.get("repo_path")
-            if not raw:
-                return True
-            try:
-                path = Path(str(raw)).expanduser().resolve(strict=False)
-            except (OSError, RuntimeError, ValueError):
-                path = None
-            if path is not None and path.is_relative_to(ctx.root_dir):
+            """Refuse a folder outside the workspace root at once, before a
+            job is queued. The turn itself checks its final folder again."""
+            if folder_in_root(ctx.root_dir, body.get("repo_path")) is not None:
                 return True
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
-                {"ok": False, "error": "repo_path is outside the workspace root.", "timestamp": utc_now_iso()},
+                {"ok": False, "error": "repo_path is not a folder in the workspace root.", "timestamp": utc_now_iso()},
             )
             return False
 
@@ -1802,6 +1822,13 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
 
             if not self._gate(route):
                 return
+            if ctx.v1.dry_run and not _demo_answers(route):
+                self._refuse(
+                    HTTPStatus.CONFLICT,
+                    "demo_mode",
+                    "This daemon is in demo mode, and that would start a program. Use live mode for it.",
+                )
+                return
 
             # --- Canonical openDaisugi v1 Contract Routes ---
             if route == "/api/v1/chat":
@@ -2013,6 +2040,7 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                     cached_world = ctx._world_cache
                     status, payload = ctx.chat_jobs.submit(
                         body,
+                        root_dir=ctx.root_dir,
                         history_store=ctx.chat_history,
                         world=cached_world,
                         steward_state_dir=ctx.steward_state_dir,
@@ -2028,6 +2056,7 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 world = ctx.get_world(refresh=False, allow_stale=True)
                 status, payload = handle_chat_turn(
                     body,
+                    root_dir=ctx.root_dir,
                     history_store=ctx.chat_history,
                     world=world,
                     steward_state_dir=ctx.steward_state_dir,

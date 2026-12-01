@@ -284,3 +284,76 @@ def test_a_request_may_only_be_stricter():
         (None, {}, "enforce"),
     ):
         assert request_warden_mode(body, configured) == want, (configured, body)
+
+
+@pytest.mark.parametrize("started", ["demo", "live"])
+def test_demo_mode_starts_no_program(serve, bin_dir, tmp_path, monkeypatch, started):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    log = tmp_path / "ran.log"
+    for name in ("sprig", "daisugi", "claude", "bridge"):
+        program(bin_dir, name, log, "hi")
+    ctx, port = serve(dry_run=started == "demo")
+    if started == "live":
+        assert ask(port, "POST", "/api/v1/dryrun", {"action": "toggle", "enabled": True})[0] == 200
+    turn = {"target_type": "repo", "message": "x", "harness": "sprig", "dry_run": False}
+    for chat_cmd in (None, str(bin_dir / "bridge")):
+        ctx.chat_cmd = chat_cmd
+        for path, body in (
+            ("/api/chat", turn),
+            ("/api/chat", {**turn, "async": True}),
+            ("/api/chat", {**turn, "harness": "steward"}),
+            ("/api/steward/send", {"project_id": "p", "message": "x"}),
+            ("/api/steward/run-once", None),
+            ("/api/a/route/nobody/listed", {}),
+        ):
+            status, _, raw = ask(port, "POST", path, body)
+            assert status == 409 and json.loads(raw)["error"]["code"] == "demo_mode", path
+    assert ask(port, "POST", "/api/v1/chat", {"prompt": "x", "dry_run": False, "wire": "gemini"})[0] == 200
+    assert ask(port, "POST", "/api/focus", {"repo_id": "r"})[0] == 200
+    assert calls(log) == []
+
+
+@pytest.mark.parametrize("bridge", [False, True])
+def test_a_turn_with_no_folder_runs_in_the_root(serve, bin_dir, tmp_path, monkeypatch, bridge):
+    import canopy_core.voice_chat as voice_chat
+
+    log = tmp_path / "ran.log"
+    program(bin_dir, "sprig", log, "hi")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    monkeypatch.chdir(outside)
+    _, port = serve(dry_run=False, chat_cmd=str(bin_dir / "sprig") if bridge else None)
+    root = tmp_path / "root"
+    turn = {"target_type": "repo", "message": "x", "harness": "sprig", "include_pando_view": False}
+
+    def folder(want_status=200, **extra):
+        log.unlink(missing_ok=True)
+        status, _, raw = ask(port, "POST", "/api/chat", {**turn, **extra})
+        assert status == want_status, raw
+        return [cwd for cwd, _ in calls(log)]
+
+    assert folder() == [str(root)]
+    assert folder(repo_path=str(root / "repo")) == [str(root / "repo")]
+    assert folder(400, repo_path=str(root / "no-such-folder")) == []
+
+    # A lead's own workspace is checked too. Named, it must be in the root;
+    # only guessed, it does not move the turn.
+    lead = {"id": "lead", "name": "Lead", "workspace": str(outside)}
+    monkeypatch.setattr(voice_chat, "resolve_stateless_lead", lambda *a, **k: lead)
+    assert folder(400, lead_id="lead") == []
+    assert folder() == [str(root)]
+    lead["workspace"] = str(root / "repo")
+    assert folder(lead_id="lead") == [str(root / "repo")]
+
+
+def test_a_v1_turn_never_follows_a_scanned_repo_out_of_the_root(tmp_path):
+    from canopy_core.v1_engine import CanopyV1Engine
+
+    root, outside = tmp_path / "root", tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    (root / "link").symlink_to(outside)
+    engine = CanopyV1Engine(root_dir=root, dry_run=False)
+    engine._live_repos_unlocked = lambda: [{"id": "far", "path": str(outside)}]
+    for repo in ("link", "far", "..", "unknown"):
+        assert engine._resolve_repo_cwd(repo) == root, repo

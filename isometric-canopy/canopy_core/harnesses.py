@@ -1359,7 +1359,7 @@ def run_stateless_turn(
 
             stdout_line_cb = _on_raw_line
 
-    cwd = repo_path if repo_path and Path(repo_path).is_dir() else None
+    cwd = repo_path or None
     res = run_cmd(
         argv,
         timeout=timeout,

@@ -56,6 +56,7 @@ from .harnesses import (
 from .hygiene import (
     HARD_STEWARD_CAP_BYTES,
     MAX_SEND_BYTES,
+    folder_in_root,
     parse_json_safe,
     run_cmd,
     scrub_markdown,
@@ -767,7 +768,7 @@ def _forward_via_chat_cmd(
     res = run_cmd(
         cmd,
         timeout=timeout,
-        cwd=repo_path if repo_path and Path(repo_path).is_dir() else None,
+        cwd=repo_path,
         env=run_env,
         cancel_event=cancel_event,
         on_proc=on_proc,
@@ -961,6 +962,7 @@ def _summarize_steward_reply_context(
 def handle_chat_turn(
     body: dict[str, Any],
     *,
+    root_dir: Path,
     history_store: ChatHistoryStore,
     world: dict[str, Any] | None = None,
     steward_state_dir: Path | None = None,
@@ -1065,7 +1067,8 @@ def handle_chat_turn(
         lead_rules = read_lead_rules(matched_lead)
         lead_view_bytes = int(matched_lead.get("view_bytes") or 24576)
         lead_ws = str(matched_lead.get("workspace") or "").strip()
-        if lead_ws and (lead_id_req or not repo_path):
+        # A lead that was only guessed does not move the turn out of the root.
+        if lead_ws and (lead_id_req or (not repo_path and folder_in_root(root_dir, lead_ws))):
             repo_path = lead_ws
         if not repo_name:
             repo_name = lead_name
@@ -1081,6 +1084,17 @@ def handle_chat_turn(
             vs = validate_store(lead_store)
             if vs is not None:
                 clean_store = vs
+
+    # The last word on the folder, whoever named it: the request, the world
+    # scan or a lead's own workspace.
+    folder = folder_in_root(root_dir, repo_path)
+    if folder is None:
+        return 400, {
+            "ok": False,
+            "error": f"The turn's folder is not in the workspace root: {repo_path}. Start the daemon with a --root that holds it.",
+            "timestamp": utc_now_iso(),
+        }
+    repo_path = str(folder)
 
     req_id = sanitize_request_id(body.get("request_id"), repo_id or target_type)
 
@@ -1612,6 +1626,7 @@ class ChatJobManager:
         self,
         body: dict[str, Any],
         *,
+        root_dir: Path,
         history_store: ChatHistoryStore,
         world: dict[str, Any] | None = None,
         steward_state_dir: Path | None = None,
@@ -1731,6 +1746,7 @@ class ChatJobManager:
             try:
                 http_status, payload = handle_chat_turn(
                     job_copy,
+                    root_dir=root_dir,
                     history_store=history_store,
                     world=world,
                     steward_state_dir=steward_state_dir,

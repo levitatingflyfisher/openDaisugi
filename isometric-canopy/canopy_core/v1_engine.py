@@ -32,7 +32,7 @@ import zlib
 from pathlib import Path
 from typing import Any, Callable
 
-from .hygiene import scrub_recursive, utc_now_iso
+from .hygiene import folder_in_root, scrub_recursive, utc_now_iso
 
 ALLOWED_MULTIMODAL_MIMES = frozenset(
     {
@@ -1065,15 +1065,17 @@ class CanopyV1Engine:
             return hit["raw"], str(hit["meta"]["mime_type"])
 
     def _resolve_repo_cwd(self, repo: str) -> Path:
-        root = self.root_dir.resolve(strict=False)
-        cand_direct = (root / repo).resolve(strict=False)
-        if cand_direct.is_relative_to(root) and cand_direct.is_dir():
-            return cand_direct
-        for r in self._live_repos_unlocked():
-            if str(r.get("id") or "").lower() == repo.lower():
-                p = Path(str(r.get("path") or "")).expanduser()
-                if p.is_dir():
-                    return p
+        """The named repo's folder when it is inside the root, else the root."""
+        named = [self.root_dir / repo]
+        named += [
+            Path(str(r.get("path") or ""))
+            for r in self._live_repos_unlocked()
+            if str(r.get("id") or "").lower() == repo.lower() and r.get("path")
+        ]
+        for path in named:
+            folder = folder_in_root(self.root_dir, path)
+            if folder is not None:
+                return folder
         return self.root_dir
 
     def _run_live_sprig_gemini(

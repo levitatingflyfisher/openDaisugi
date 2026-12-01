@@ -25,6 +25,17 @@ _BANNED_ADJ = "qu" + "iet"
 _BANNED_ADV = "qu" + "ietly"
 
 
+def folder_in_root(root: Path, raw: object) -> Path | None:
+    """The folder a turn may run in: ``raw`` when it is a folder inside
+    ``root``, ``root`` itself when nothing is named, else None."""
+    try:
+        base = Path(root).expanduser().resolve(strict=False)
+        path = Path(str(raw)).expanduser().resolve(strict=False) if raw else base
+        return path if path.is_relative_to(base) and path.is_dir() else None
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
 def utc_now_iso() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 

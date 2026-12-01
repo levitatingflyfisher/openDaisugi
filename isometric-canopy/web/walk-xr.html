@@ -4034,7 +4034,7 @@ async function boot() {
           talkInput.value = "";
           updateByteCounter();
         } else {
-          talkReceipt.innerHTML = `<div class="receipt-box warn">${escapeHtml(out.error || "Daemon returned error.")}<br><br>Copy CLI:<br>${escapeHtml(cliCmd)}</div>`;
+          talkReceipt.innerHTML = `<div class="receipt-box warn">${escapeHtml((out.error && out.error.message) || out.error || "Daemon returned error.")}<br><br>Copy CLI:<br>${escapeHtml(cliCmd)}</div>`;
         }
       } catch (_) {
         talkReceipt.innerHTML = `<div class="receipt-box warn">Daemon unreachable. Run CLI:<br>${escapeHtml(cliCmd)}</div>`;
