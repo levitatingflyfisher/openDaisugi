@@ -74,8 +74,9 @@ func (e *Env) missingArg(cmd, usageArgs, name string) error {
 func (e *Env) openStore(cmd string, p *parsed) (*pathways.Store, error) {
 	dir := p.str("--data-dir", e.dataHome())
 	if st, err := os.Stat(dir); err == nil && !st.IsDir() {
-		// Path.mkdir(parents=True, exist_ok=True) on a file.
-		e.errf("daisugi %s: FileExistsError: %s exists and is not a directory\n", cmd, dir)
+		// Python makes only the folders that are missing, so sqlite is the
+		// one to fail on a file.
+		e.errf("daisugi %s: sqlite3.OperationalError: unable to open database file: %s is not a directory\n", cmd, dir)
 		return nil, exit(1)
 	}
 	s, err := pathways.Open(filepath.Join(dir, "pathways.db"))
