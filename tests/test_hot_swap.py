@@ -432,13 +432,6 @@ def test_two_real_backends_swap_live_when_both_are_installed(tmp_path):
     reason, when only one is installed; the hermetic proof above is the one the
     honesty test calls. Nothing here loads a model: `active_model_name` is an
     identity lookup, so no download can happen."""
-    import importlib.util
-
-    import pytest
-
-    if importlib.util.find_spec("model2vec") is None:
-        pytest.skip("model2vec is not installed; potion cannot be compared to lexical")
-
     import opendaisugi
     from opendaisugi import _search
 

@@ -78,3 +78,12 @@ also a quiet violation of the tool's own honesty rule.
   fully offline) is the obvious next backend; left honestly marked `POSSIBLE`.
 - **Bundling a potion model in the wheel.** Rejected for now — keeps the wheel small; the
   local-dir override is the air-gapped path.
+
+## Update (December 2026, DS-4)
+
+Python reads potion with its own loader and tokenizer (`src/opendaisugi/_potion.py`), as
+the Go and Rust ports do, so `[potion]` needs no model2vec, tokenizers or huggingface_hub.
+Its vectors match model2vec's bit for bit. The default is fetched through `_model_fetch.py`
+at the pinned commit, each file sha256-checked, into the cache the ports share. Any other
+potion model, `potion-retrieval-32M` included, loads from a local directory named by
+`OPENDAISUGI_POTION_MODEL`.

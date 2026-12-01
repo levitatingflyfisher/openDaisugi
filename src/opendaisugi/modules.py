@@ -340,7 +340,8 @@ def detect_stages(
     else:
         herdr_state, herdr_note = POSSIBLE, "install Herdr first"
     minilm_installed = _have("sentence_transformers")
-    potion_installed = _have("model2vec")
+    # potion reads its model with numpy and our own tokenizer (DS-4): every install has it.
+    potion_installed = True
     int8_reason = _int8_unsupported_reason()
     int8_installed = int8_reason is None
     # lexical has no package to be missing, so it is never POSSIBLE (ADR-0019):
@@ -578,9 +579,7 @@ def detect_stages(
                 Module(
                     "potion static",
                     _emb_state("potion", potion_installed),
-                    "torch-free, numpy-only, ~30MB, offline"
-                    if potion_installed
-                    else "needs opendaisugi[potion]",
+                    "torch-free, numpy-only, ~30MB, offline",
                 ),
                 Module(
                     "int8 / fp16 onnx",
@@ -620,7 +619,7 @@ def detect_stages(
                 Module(
                     "potion (torch-free)",
                     _emb_state("potion", potion_installed),
-                    "numpy-only clustering" if potion_installed else "needs [potion]",
+                    "numpy-only clustering",
                 ),
                 Module(
                     "int8 (onnx, no torch)",

@@ -1227,23 +1227,6 @@ wheels = [
 ]
 
 [[package]]
-name = "model2vec"
-version = "0.9.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "jinja2" },
-    { name = "joblib" },
-    { name = "numpy" },
-    { name = "safetensors" },
-    { name = "tokenizers" },
-    { name = "tqdm" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/fd/e5/118c4a8af078ff97d9228718fbcd7d4f7e9cae93c3af59652d6f3407010a/model2vec-0.9.0.tar.gz", hash = "sha256:f50229cea128c9db5cfa7b2173478294be3c84e5d3d7fb8487ebd7af285383ab", size = 4590528, upload-time = "2026-08-12T14:24:38.524Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/af/ea/80246465cafa36a6c8c8ac767778423940e5b826fa57c10ebd957b570c1c/model2vec-0.9.0-py3-none-any.whl", hash = "sha256:8bcf3258d5668678739c13226a562d39eeaeb8fcac9b142bc4aceef8800d5b9d", size = 59865, upload-time = "2026-08-12T14:24:36.626Z" },
-]
-
-[[package]]
 name = "mpmath"
 version = "1.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1674,7 +1657,6 @@ dev = [
     { name = "httpx" },
     { name = "huggingface-hub" },
     { name = "mcp" },
-    { name = "model2vec" },
     { name = "numpy" },
     { name = "onnxruntime" },
     { name = "pytest" },
@@ -1713,8 +1695,6 @@ mcp = [
     { name = "mcp" },
 ]
 potion = [
-    { name = "huggingface-hub" },
-    { name = "model2vec" },
     { name = "numpy" },
 ]
 robotics = [
@@ -1764,10 +1744,8 @@ requires-dist = [
     { name = "httpx", marker = "extra == 'generate'", specifier = ">=0.27,<1" },
     { name = "httpx", marker = "extra == 'router'", specifier = ">=0.27" },
     { name = "huggingface-hub", marker = "extra == 'hub'", specifier = ">=0.21" },
-    { name = "huggingface-hub", marker = "extra == 'potion'", specifier = ">=0.21" },
     { name = "huggingface-hub", marker = "extra == 'voice'", specifier = ">=0.21" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.27,<2" },
-    { name = "model2vec", marker = "extra == 'potion'", specifier = ">=0.9" },
     { name = "mujoco", marker = "extra == 'robotics'", specifier = ">=3.0,<4.0" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'int8'", specifier = ">=1.26" },

@@ -33,10 +33,10 @@ class MatcherNotAvailable(OpenDaisugiError):
     No placeholder is left in the swap menu today: ADR-0019 shipped
     ``lexical`` and ADR-0021 shipped ``int8``. A future placeholder must still
     refuse here rather than silently fall back to MiniLM and stamp the wrong
-    provenance on distilled pathways. Also raised when ``model2vec`` is
-    installed but the potion model itself fails to load, offline and not
-    cached, and when ``onnxruntime`` is installed but int8 has no build for
-    this CPU or cannot fetch its pinned files. Neither is a fallback, since
+    provenance on distilled pathways. Also raised when the potion model
+    fails to load (offline and not cached, or not a local directory), and
+    when ``onnxruntime`` is installed but int8 has no build for this CPU or
+    cannot fetch its pinned files. Neither is a fallback, since
     the operator chose that backend. A missing package degrades to
     ``lexical`` instead; see ``opendaisugi._search.effective_matcher``.
     Deterministic: a retry cannot help any of these cases.

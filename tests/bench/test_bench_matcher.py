@@ -80,12 +80,13 @@ def test_a_missing_package_is_reported_as_a_pip_install(monkeypatch):
 
     real = importlib.util.find_spec
 
-    def _no_model2vec(name, *args, **kwargs):
-        return None if name == "model2vec" else real(name, *args, **kwargs)
+    def _no_onnxruntime(name, *args, **kwargs):
+        return None if name == "onnxruntime" else real(name, *args, **kwargs)
 
-    monkeypatch.setattr(importlib.util, "find_spec", _no_model2vec)
-    assert "pip install 'opendaisugi[potion]'" in absent_hint("potion")
-    assert "OPENDAISUGI_INT8_MODEL" in absent_hint("int8")
+    monkeypatch.setattr(importlib.util, "find_spec", _no_onnxruntime)
+    assert "pip install 'opendaisugi[int8]'" in absent_hint("int8")
+    # potion needs no package (DS-4), so its absence is always an uncached model.
+    assert "OPENDAISUGI_POTION_MODEL" in absent_hint("potion")
 
 
 def test_recall_counts_paraphrase_pairs_over_the_threshold():
@@ -116,7 +117,7 @@ def test_the_bench_never_downloads_a_model(monkeypatch):
         raise AssertionError("the bench tried to download a model")
 
     # snapshot_download is not on this list on purpose. In offline mode it is
-    # the cache lookup, and model2vec calls it to find a cached folder. The
+    # the cache lookup sentence-transformers uses to find a cached folder. The
     # guards below are the paths bytes move through, plus the socket itself.
     for target in (
         "huggingface_hub.file_download.http_get",

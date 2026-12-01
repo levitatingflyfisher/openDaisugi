@@ -143,11 +143,11 @@ class Config(BaseModel):
     verifier_client: str = "python"  # python | rust | go | typescript | lean
 
     # Pathway-reuse embedder. lexical, the default, is stdlib and numpy
-    # with no model and no download. potion is model2vec with no torch; it
+    # with no model and no download. potion is a static table, no torch; it
     # is an opt-in that `daisugi tiers setup` offers. all-MiniLM-L6-v2
     # needs torch. int8 is MiniLM quantized, run through onnxruntime with
-    # no torch. All four are built. A missing package for MiniLM, potion,
-    # or int8 falls back to lexical, warned once, rather than silently
+    # no torch. All four are built. A missing package for MiniLM or int8
+    # falls back to lexical, warned once, rather than silently
     # distilling zero pathways. A switch of backend changes the embedding
     # space; re-run `tend`. See ADR-0018, ADR-0019, ADR-0021.
     matcher_model: str = "lexical"  # | potion | all-MiniLM-L6-v2 | int8

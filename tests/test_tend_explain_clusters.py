@@ -409,35 +409,19 @@ def test_compare_matchers_gives_numbers_per_matcher(tmp_path, local):
 
 def test_a_matcher_not_in_the_cache_is_never_downloaded(tmp_path, monkeypatch):
     """local_embedder fetches nothing: potion only from a local directory or
-    the Hugging Face cache, int8 only from its cache after the hash check."""
-    import importlib.util
-
+    its model cache, int8 only from its cache, each after the hash check."""
     from opendaisugi import _model_fetch, _search
 
     def _no_fetch(*a, **k):
         raise AssertionError("a download was attempted")
 
     monkeypatch.setattr(_model_fetch, "fetch", _no_fetch)
-    monkeypatch.setattr(_search, "_potion_source", _no_fetch)
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     monkeypatch.delenv("OPENDAISUGI_INT8_MODEL", raising=False)
     monkeypatch.delenv("OPENDAISUGI_POTION_MODEL", raising=False)
-    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hf"))
-    import huggingface_hub
-
-    calls = []
-
-    def _snapshot(*a, local_files_only=False, **k):
-        calls.append(local_files_only)
-        raise FileNotFoundError("not cached")
-
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", _snapshot)
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
     emb, threshold, why = _search.local_embedder("potion")
-    if importlib.util.find_spec("model2vec") is None:
-        assert (emb, why) == (None, _search.NOT_INSTALLED)
-    else:
-        assert (emb, threshold, why) == (None, 0.59, _search.NOT_CACHED)
-        assert calls == [True]
+    assert (emb, threshold, why) == (None, 0.59, _search.NOT_CACHED)
     emb, threshold, why = _search.local_embedder("int8")
     assert emb is None and threshold == 0.45
     assert why in (_search.NOT_CACHED, _search.NOT_INSTALLED, _search.NO_CPU_BUILD)
@@ -445,8 +429,7 @@ def test_a_matcher_not_in_the_cache_is_never_downloaded(tmp_path, monkeypatch):
     emb, _, why = _search.local_embedder("potion-other")
     assert (emb, why) == (None, _search.NOT_BUILT)
     monkeypatch.setenv("OPENDAISUGI_POTION_MODEL", "someone/other-model")
-    if importlib.util.find_spec("model2vec") is not None:
-        assert _search.local_embedder("potion")[2] == _search.OTHER_POTION
+    assert _search.local_embedder("potion")[2] == _search.OTHER_POTION
     assert _search.local_embedder("all-MiniLM-L6-v2")[2] == _search.NOT_CHECKED
     assert _search.local_embedder("lexical")[2] is None
 

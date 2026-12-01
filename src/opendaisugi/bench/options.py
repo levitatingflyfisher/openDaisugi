@@ -249,9 +249,9 @@ MATCHER_BACKENDS: dict[str, MatcherSpec] = {
     ),
     "potion": MatcherSpec(
         name="potion",
-        package="model2vec",
-        extra="opendaisugi[potion]",
-        note="torch-free, numpy only, about 30MB",
+        package=None,
+        extra=None,
+        note="torch-free, numpy and our own tokenizer, about 30MB",
     ),
     "lexical": MatcherSpec(
         name="lexical",

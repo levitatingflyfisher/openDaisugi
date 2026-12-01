@@ -1,12 +1,13 @@
 """The configurable, torch-free pathway-reuse embedder. ADR-0018, 0019, 0021.
 
 `matcher_model` in config selects the embedder. `all-MiniLM-L6-v2` needs
-torch. `potion` is model2vec with no torch. `lexical` is stdlib and numpy
+torch. `potion` is a static table read with numpy and our own tokenizer,
+no torch. `lexical` is stdlib and numpy
 with no model and no download. `int8` is MiniLM quantized, run through
 onnxruntime with no torch. All four are built. The identity a backend
 reports must flow to pathway provenance, or cross-space vectors get
-compared and surface wrong matches. A missing `[search]`, `[potion]`, or
-`[int8]` package falls back to `lexical` per ADR-0019 rather than silently
+compared and surface wrong matches. A missing `[search]` or `[int8]`
+package falls back to `lexical` per ADR-0019 rather than silently
 distilling zero pathways.
 
 Hermeticity: identity/threshold resolution reads config from DEFAULT_DATA_DIR
@@ -461,7 +462,7 @@ def test_threshold_is_per_backend():
 
 
 class _FakeStatic:
-    """Stand-in for model2vec.StaticModel: returns UNnormalized vectors so the
+    """Stand-in for a loaded potion model: returns UNnormalized vectors so the
     test proves the adapter normalizes (the concat invariant depends on it)."""
 
     def __init__(self, dim=256):
@@ -474,14 +475,10 @@ class _FakeStatic:
 
 def test_potion_adapter_normalizes_and_returns_numpy(monkeypatch):
     _set_matcher("potion")
-    import model2vec
+    from opendaisugi import _potion, _search
 
-    monkeypatch.setattr(
-        model2vec.StaticModel, "from_pretrained", staticmethod(lambda mid: _FakeStatic())
-    )
-    from opendaisugi import _search
-
-    monkeypatch.setattr(_search, "_potion_source", lambda mid: mid)
+    monkeypatch.setattr(_potion, "load_dir", lambda folder: _FakeStatic())
+    monkeypatch.setattr(_search, "_potion_source", lambda mid, fetch=True: mid)
 
     _search._reset_embedder_cache()
     out = _search._get_model().encode(["a", "b"], convert_to_numpy=True)
@@ -490,23 +487,24 @@ def test_potion_adapter_normalizes_and_returns_numpy(monkeypatch):
     assert np.allclose(norms, 1.0, atol=1e-5)  # adapter L2-normalized
 
 
-def test_potion_missing_package_teaches_the_extra(monkeypatch):
-    _set_matcher("potion")
-    import builtins
+def test_potion_needs_no_package_so_it_never_falls_back(monkeypatch):
+    """potion reads its model with numpy and our own tokenizer (DS-4), so no
+    missing package can send it to lexical: not model2vec, not tokenizers."""
+    import importlib.util
 
-    real_import = builtins.__import__
+    _set_matcher("potion")
+    real_find_spec = importlib.util.find_spec
 
     def _blocked(name, *a, **k):
-        if name == "model2vec" or name.startswith("model2vec."):
-            raise ImportError("No module named 'model2vec'")
-        return real_import(name, *a, **k)
+        if name in ("model2vec", "tokenizers", "huggingface_hub"):
+            return None
+        return real_find_spec(name, *a, **k)
 
-    monkeypatch.setattr(builtins, "__import__", _blocked)
+    monkeypatch.setattr(importlib.util, "find_spec", _blocked)
     from opendaisugi import _search
 
     _search._reset_embedder_cache()
-    with pytest.raises(ImportError, match=r"opendaisugi\[potion\]"):
-        _search._get_model()
+    assert _search.effective_matcher() == "potion"
 
 
 # --- the package-absence fallback to lexical (ADR-0019) --------------------
@@ -545,15 +543,13 @@ def test_potion_load_failure_does_not_fall_back_to_lexical(monkeypatch):
     """The operator chose potion; a model that fails to LOAD (not a missing
     package) must refuse honestly, never silently downgrade to lexical."""
     _set_matcher("potion")
-    import model2vec
+    from opendaisugi import _potion, _search
 
-    def _raise(_mid):
+    def _raise(_folder):
         raise OSError("offline")
 
-    monkeypatch.setattr(model2vec.StaticModel, "from_pretrained", staticmethod(_raise))
-    from opendaisugi import _search
-
-    monkeypatch.setattr(_search, "_potion_source", lambda mid: mid)
+    monkeypatch.setattr(_potion, "load_dir", _raise)
+    monkeypatch.setattr(_search, "_potion_source", lambda mid, fetch=True: mid)
 
     _search._reset_embedder_cache()
     with pytest.raises(MatcherNotAvailable, match="OPENDAISUGI_POTION_MODEL") as exc_info:
@@ -875,7 +871,7 @@ def test_swap_allows_lexical(tmp_path):
 
 @pytest.mark.usefixtures("sentence_transformers_installed")
 def test_modules_map_marks_potion_available_when_installed(tmp_path):
-    # model2vec is installed in the dev env, so potion is a real swap target,
+    # potion needs only numpy, so it is always a real swap target,
     # not a placeholder. lexical is the default, so it is ACTIVE with no
     # config.
     from opendaisugi.modules import ACTIVE, AVAILABLE, detect_stages
@@ -1170,26 +1166,48 @@ def test_tiers_setup_matcher_sets_potion_in_one_step(tmp_path):
 
 
 def test_the_default_potion_model_is_fetched_at_its_pinned_commit(monkeypatch, tmp_path):
-    """model2vec's loader takes no revision, so the default is fetched at
-    the commit the Go and Rust ports pin, and loaded from that snapshot; an
-    id or directory the operator names is loaded as it is."""
-    import huggingface_hub
-
-    from opendaisugi import _search
+    """The default's three files are fetched at the commit the Go and Rust
+    ports pin, each checked by the sha256 they pin, into the model cache
+    they use; a directory the operator names is loaded as it is; any other
+    id is refused, and HF_HUB_OFFLINE fetches nothing."""
+    from opendaisugi import _model_fetch, _search
 
     calls = []
+    monkeypatch.setattr(
+        _model_fetch, "fetch", lambda url, sha, dest, size=None: calls.append((url, sha, dest))
+    )
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    folder = tmp_path / "cache" / "opendaisugi" / "models" / "potion-base-8M"
+    assert _search._potion_source("minishlab/potion-base-8M") == folder
+    rev = "bf8b056651a2c21b8d2565580b8569da283cab23"
+    assert [(u, s, d.name) for u, s, d in calls] == [
+        (f"https://huggingface.co/minishlab/potion-base-8M/resolve/{rev}/{n}", sha, n)
+        for n, sha, _ in _search._POTION_FILES
+    ]
+    assert {d.parent for _, _, d in calls} == {folder}
 
-    def fake_snapshot(repo_id, revision=None, tqdm_class=None, **kw):
-        calls.append((repo_id, revision))
-        # The bar a load would print is off, cached or not.
-        assert tqdm_class(total=1).disable
-        return str(tmp_path / "snap")
+    calls.clear()
+    local = tmp_path / "mine"
+    local.mkdir()
+    assert _search._potion_source(str(local)) == local
+    with pytest.raises(OSError, match="only the pinned"):
+        _search._potion_source("minishlab/potion-base-32M")
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    with pytest.raises(OSError, match="pinned sha256"):
+        _search._potion_source("minishlab/potion-base-8M")
+    with pytest.raises(OSError, match="pinned sha256"):
+        _search._potion_source("minishlab/potion-base-8M", fetch=False)
+    assert calls == []
 
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", fake_snapshot)
-    assert _search._potion_source("minishlab/potion-base-8M") == str(tmp_path / "snap")
-    assert calls == [("minishlab/potion-base-8M", "bf8b056651a2c21b8d2565580b8569da283cab23")]
-    assert _search._potion_source("/models/potion") == "/models/potion"
-    assert len(calls) == 1
+
+def test_the_potion_cache_takes_only_an_absolute_xdg_cache_home(monkeypatch, tmp_path):
+    from opendaisugi import _search
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CACHE_HOME", "relative/cache")
+    want = tmp_path / ".cache" / "opendaisugi" / "models" / "potion-base-8M"
+    assert _search._potion_cache_dir() == want
 
 
 def test_the_int8_cache_honours_xdg_cache_home(monkeypatch, tmp_path):

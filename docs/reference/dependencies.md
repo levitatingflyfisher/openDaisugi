@@ -45,8 +45,7 @@ exact versions.
 | `[generate]` httpx | BSD-3-Clause | Our own model client (`llm_client.py`): the Anthropic Messages wire and OpenAI-compatible chat. | optional |
 | `[router]` httpx, uvicorn | BSD-3-Clause | The Python token-saving router (the oracle; Go and Rust have their own). | optional |
 | `[search]` sentence-transformers | Apache-2.0 | The MiniLM matcher through torch. Not the default matcher (`lexical` is). torch pulls NVIDIA's proprietary CUDA wheels: see Licences. | optional; open (the int8 matcher runs the same model with no torch) |
-| `[potion]` model2vec | MIT | The potion matcher. The Go and Rust ports load potion with their own code. | optional; open (port the loader back) |
-| `[potion]` huggingface_hub | Apache-2.0 | `snapshot_download` of the potion model at a pinned revision. | optional (declared 2026-10-09) |
+| `[potion]` numpy | BSD-3-Clause | The potion matcher, read by our own loader and tokenizer (`_potion.py`), as the Go and Rust ports read it. The model comes through `_model_fetch.py`, sha256-pinned. numpy is also a core dependency. | optional |
 | `[int8]` onnxruntime | MIT | Runs MiniLM int8 with no torch (ADR-0021). Model files come through `_model_fetch.py`, sha256-pinned. | optional |
 | `[int8]` tokenizers | Apache-2.0 | Reads MiniLM's `tokenizer.json`. | optional; open (a small WordPiece of our own) |
 | `[voice]` faster-whisper | MIT | Speech to text on CTranslate2, no torch. Models load at pinned revisions (`voice/pins.py`). It depends on `av`: see Licences. | optional |
@@ -170,8 +169,8 @@ Nothing in the list is a licence we cannot use.
    `gen_tools.py --check` still passes. The sessions also cover what the ports
    refuse (resources/read, completion/complete, the tasks/* methods,
    resources/subscribe), so the Python server must answer those as the SDK does.
-2. Port the potion loader and a WordPiece tokenizer back to Python, then drop
-   model2vec, tokenizers and `huggingface_hub` from `[potion]` and `[int8]`.
+2. Port a WordPiece tokenizer for MiniLM back to Python, then drop tokenizers
+   from `[int8]`. The potion loader is our own (DS-4): `[potion]` holds numpy only.
 3. Drop `[search]` once nothing needs torch for the default path.
 4. Rust `thiserror`, coppice `qrterminal`: small own code would replace each.
 5. Version skew: tree-sitter 0.25 in Rust and TypeScript against 0.26 in Python and

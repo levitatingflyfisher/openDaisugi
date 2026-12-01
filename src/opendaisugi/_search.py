@@ -28,16 +28,28 @@ _MODEL_NAME = "all-MiniLM-L6-v2"
 # file of the repo; the int8 files' sha256 below were checked against it.
 _MINILM_REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 
-# The torch-free alternative (ADR-0018). model2vec inference needs only numpy +
-# tokenizers, so it runs where sentence-transformers' torch slice can't. Default
-# is potion-base-8M (measured ~30MB on disk, dim 256): at a threshold FPR-matched
-# to MiniLM's it gives ~2x the paraphrase recall of potion-retrieval-32M and is 4x
-# smaller. Override the concrete model — a HF id, or a local dir for air-gapped
-# use with HF_HUB_OFFLINE=1 — via OPENDAISUGI_POTION_MODEL.
+# The torch-free alternative (ADR-0018). A potion model is a static table read
+# with numpy and our own tokenizer (_potion.py, DS-4), so it runs where
+# sentence-transformers' torch slice can't. Default is potion-base-8M (measured
+# ~30MB on disk, dim 256): at a threshold FPR-matched to MiniLM's it gives ~2x the
+# paraphrase recall of potion-retrieval-32M and is 4x smaller. Point
+# OPENDAISUGI_POTION_MODEL at a local dir for any other potion model, or for
+# air-gapped use with HF_HUB_OFFLINE=1.
 _POTION_DEFAULT = "minishlab/potion-base-8M"
 # The commit the default is fetched at: the one the Go and Rust ports pin
 # (potion pinnedRevision), main on 2026-10-08.
 _POTION_REVISION = "bf8b056651a2c21b8d2565580b8569da283cab23"
+# The default's files at that commit, with the sha256 and size the Go and
+# Rust ports pin. Each is checked before it is read.
+_POTION_FILES = (
+    ("config.json", "2a6ac0e9aaa356a68a5688070db78fc3a464fefe85d2f06a1905ce3718687553", 202),
+    ("tokenizer.json", "e67e803f624fb4d67dea1c730d06e1067e1b14d830e2c2202569e3ef0f70bb50", 683_666),
+    (
+        "model.safetensors",
+        "f65d0f325faadc1e121c319e2faa41170d3fa07d8c89abd48ca5358d9a223de2",
+        30_236_760,
+    ),
+)
 
 # Per-backend reuse threshold. potion's is FPR-matched to MiniLM@0.55 on the real
 # journal corpus (both hit ~2.6% false-match on random task pairs); see ADR-0018.
@@ -381,7 +393,7 @@ def selected_matcher(config=None) -> str:
 
 
 def resolve_potion_model() -> str:
-    """The concrete potion model: an env override (HF id or local dir) or the default."""
+    """The concrete potion model: an env override (a local dir) or the default."""
     import os
 
     return os.environ.get("OPENDAISUGI_POTION_MODEL", _POTION_DEFAULT)
@@ -391,11 +403,11 @@ def resolve_potion_model() -> str:
 # provides it. Keyed on the config value, not the identity — potion's identity
 # is the resolved model id, which varies. Used only by effective_matcher's
 # fallback: absence of the PACKAGE degrades to lexical; a package that IS
-# installed but whose model fails to load is a different failure (no fallback
-# — see _PotionEmbedder).
+# installed but whose model fails to load is a different failure (no fallback,
+# as with potion's model; see _PotionEmbedder).
 _FALLBACK_PACKAGE: dict[str, tuple[str, str]] = {
     _MODEL_NAME: ("sentence_transformers", "opendaisugi[search]"),
-    "potion": ("model2vec", "opendaisugi[potion]"),
+    # potion has no row: it needs only numpy, which every install has.
     "int8": ("onnxruntime", "opendaisugi[int8]"),
 }
 
@@ -410,7 +422,7 @@ def effective_matcher(config=None) -> str:
     """The embedder that actually runs: ``selected_matcher`` after the
     package-absence fallback (ADR-0019).
 
-    Without this, a missing ``[search]``/``[potion]`` package silently degrades
+    Without this, a missing ``[search]``/``[int8]`` package silently degrades
     every reuse call to zero pathways — the gap ADR-0018 named but didn't close.
     Falling back to ``lexical`` (stdlib + numpy, always importable) means a
     fresh, extras-free install still distills and reuses pathways. This is a
@@ -518,48 +530,63 @@ class _STEmbedder:
         return _l2(self._m.encode(list(texts), convert_to_numpy=True))
 
 
-def _potion_source(model_id: str) -> str:
-    """What model2vec loads: the default fetched at its pinned commit
-    (model2vec's own loader takes no revision), else the id or local dir
-    the operator named, as it is."""
+def _potion_cache_dir() -> Path:
+    """Where the default potion files live: $XDG_CACHE_HOME when it is an
+    absolute path, else ~/.cache, as the Go and Rust ports keep them."""
+    import os
+
+    base = os.environ.get("XDG_CACHE_HOME") or ""
+    if not os.path.isabs(base):
+        base = str(Path.home() / ".cache")
+    return Path(base) / "opendaisugi" / "models" / "potion-base-8M"
+
+
+def _potion_source(model_id: str, *, fetch: bool = True) -> Path:
+    """The directory to load: the local dir the operator named, or the
+    pinned default in the model cache, each file checked by sha256.
+
+    The default is downloaded only when ``fetch`` is true and HF_HUB_OFFLINE
+    is not set; otherwise a missing or changed file raises ``OSError``. Any
+    other id raises too: only the pinned default is ever fetched."""
+    import os
+
+    from opendaisugi import _model_fetch
+    from opendaisugi.model_catalog import offline_env
+
+    if Path(model_id).is_dir():
+        return Path(model_id)
     if model_id != _POTION_DEFAULT:
-        return model_id
-    from huggingface_hub import snapshot_download
-    from tqdm.auto import tqdm
-
-    class _NoBar(tqdm):
-        # The "Fetching N files" bar would print on every load, even a
-        # cached one; model2vec's own loader printed none.
-        def __init__(self, *args, **kwargs):
-            kwargs["disable"] = True
-            super().__init__(*args, **kwargs)
-
-    return snapshot_download(model_id, revision=_POTION_REVISION, tqdm_class=_NoBar)
+        raise OSError(
+            f"it is not a local directory, and only the pinned {_POTION_DEFAULT} is fetched"
+        )
+    folder = _potion_cache_dir()
+    may_fetch = fetch and not offline_env(os.environ)
+    base = f"https://huggingface.co/{_POTION_DEFAULT}/resolve/{_POTION_REVISION}/"
+    for name, sha, size in _POTION_FILES:
+        dest = folder / name
+        if may_fetch:
+            _model_fetch.fetch(base + name, sha, dest, size=size)
+        elif not dest.is_file() or _model_fetch.sha256_file(dest) != sha:
+            raise OSError(f"{dest} is missing or does not match its pinned sha256")
+    return folder
 
 
 class _PotionEmbedder:
-    """A model2vec static embedder — numpy + tokenizers, no torch (ADR-0018).
+    """A potion static embedder: numpy and our own tokenizer, no torch (ADR-0018, DS-4).
 
-    A missing ``model2vec`` package is a fallback case (``effective_matcher``
-    degrades to lexical before this class is ever constructed). A model that
-    fails to *load* — offline, not cached, bad id — is NOT: the operator chose
-    potion, so this re-raises as ``MatcherNotAvailable`` with deterministic
-    guidance instead of silently falling back and stamping the wrong provenance.
+    A model that fails to *load* (offline, not cached, not a directory) is not
+    a fallback case: the operator chose potion, so this raises
+    ``MatcherNotAvailable`` with deterministic guidance instead of silently
+    falling back and stamping the wrong provenance.
     """
 
-    def __init__(self, model_id, source: str | None = None):
+    def __init__(self, model_id, source: Path | str | None = None):
         """``source``, when given, is a local directory to load as it is;
         else the model is resolved by ``_potion_source``, which may fetch."""
-        try:
-            from model2vec import StaticModel
-        except ImportError as exc:
-            raise ImportError(
-                "the 'potion' matcher needs model2vec (torch-free): "
-                "pip install 'opendaisugi[potion]'"
-            ) from exc
+        from opendaisugi import _potion
 
         try:
-            self._m = StaticModel.from_pretrained(source or _potion_source(model_id))
+            self._m = _potion.load_dir(Path(source) if source else _potion_source(model_id))
         except Exception as exc:
             from opendaisugi.exceptions import MatcherNotAvailable
 
@@ -631,8 +658,8 @@ def local_embedder(key: str) -> tuple[Any, float | None, str | None]:
     """The embedder for matcher ``key`` when it can run here with no
     download, its threshold, and None; or (None, threshold, why not).
 
-    Nothing is fetched: potion is loaded only from a local directory or the
-    Hugging Face cache, int8 only from its cache directory after its pinned
+    Nothing is fetched: potion is loaded only from a local directory or its
+    model cache, int8 only from its cache directory, each after its pinned
     sha256 check. The torch matcher is never checked, as its loader may
     download."""
     import importlib.util
@@ -650,22 +677,13 @@ def local_embedder(key: str) -> tuple[Any, float | None, str | None]:
     if key == "lexical":
         return _LexicalEmbedder(), threshold, None
     if key == "potion":
-        if importlib.util.find_spec("model2vec") is None:
-            return None, threshold, NOT_INSTALLED
         model_id = resolve_potion_model()
-        if Path(model_id).is_dir():
-            source = model_id
-        elif model_id == _POTION_DEFAULT:
-            try:
-                from huggingface_hub import snapshot_download
-
-                source = snapshot_download(
-                    model_id, revision=_POTION_REVISION, local_files_only=True
-                )
-            except Exception:  # noqa: BLE001 - any miss means not cached
-                return None, threshold, NOT_CACHED
-        else:
+        if not Path(model_id).is_dir() and model_id != _POTION_DEFAULT:
             return None, threshold, OTHER_POTION
+        try:
+            source = _potion_source(model_id, fetch=False)
+        except OSError:
+            return None, threshold, NOT_CACHED
         try:
             return _PotionEmbedder(model_id, source=source), threshold, None
         except Exception:  # noqa: BLE001
@@ -724,14 +742,13 @@ def _get_model(config=None):
     """Return the cached embedder for the configured (effective) backend.
 
     Uniform interface: ``.encode(texts, convert_to_numpy=True) -> np.ndarray``,
-    L2-normalized. The heavy import, sentence-transformers, model2vec, or
-    onnxruntime, is deferred into the adapter so modules that only need
-    ``_MODEL_NAME`` or ``active_model_name`` can import this file with no
+    L2-normalized. The heavy import, sentence-transformers, the potion
+    loader, or onnxruntime, is deferred into the adapter so modules that only
+    need ``_MODEL_NAME`` or ``active_model_name`` can import this file with no
     extra installed. Raises ``ImportError`` that teaches the extra when the
     backend's package is absent. Raises ``MatcherNotAvailable`` when the
-    backend is not built, when potion's package is present but its model
-    failed to load, or when int8 has no build for this CPU or cannot fetch
-    its files.
+    backend is not built, when potion's model failed to load, or when int8
+    has no build for this CPU or cannot fetch its files.
     """
     key = effective_matcher(config)
     ident = active_model_name(config)  # raises MatcherNotAvailable for unbuilt keys

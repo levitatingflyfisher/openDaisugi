@@ -69,18 +69,15 @@ search = [
     "numpy>=1.26",
     "sentence-transformers>=2.7",
 ]
-# v0.45: the torch-free pathway-reuse embedder. model2vec inference needs only
-# numpy + tokenizers (no torch, no transformers — those live in its [distill]/[train]
-# extras), so `matcher_model = potion` runs where [search]'s ~80MB torch slice can't:
-# a GPU torch can't target, a machine too small for torch, or (with a pre-fetched
-# local dir via OPENDAISUGI_POTION_MODEL + HF_HUB_OFFLINE) fully air-gapped. MIT,
-# like the potion models. Absent => selecting potion degrades to a warned 0-pathway
-# tend, exactly as a missing [search] does. See ADR-0018.
+# v0.45: the torch-free pathway-reuse embedder. A potion model is a static table
+# that _potion.py reads with numpy and our own tokenizer (DS-4), so `matcher_model =
+# potion` runs where [search]'s ~80MB torch slice can't: a GPU torch can't target, a
+# machine too small for torch, or (with a pre-fetched local dir via
+# OPENDAISUGI_POTION_MODEL + HF_HUB_OFFLINE) fully air-gapped. The default model is
+# fetched through _model_fetch.py, sha256-pinned. numpy is a core dependency, so this
+# extra only keeps old install lines working. See ADR-0018.
 potion = [
     "numpy>=1.26",
-    "model2vec>=0.9",
-    # _search.py fetches the model with snapshot_download at a pinned revision.
-    "huggingface_hub>=0.21",
 ]
 # v0.46: the second torch-free pathway-reuse embedder. MiniLM itself, quantized
 # to int8 and run through onnxruntime, with no torch and no transformers. Needs
