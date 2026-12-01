@@ -9,7 +9,7 @@ import (
 
 // Property 1: TruncateOutput never produces invalid UTF-8 and always bounds
 // output size across 2,000 deterministic randomized multi-byte strings.
-func TestPotetoPropertyTruncateOutputUTF8AndBounds(t *testing.T) {
+func TestPropertyTruncateOutputUTF8AndBounds(t *testing.T) {
 	rng := rand.New(rand.NewSource(9001))
 	alphabet := []rune{'a', 'B', '9', '\n', ' ', 0x00E9, 0x03B2, 0x2026, 0x4E2D, 0x1F600, 0x1F680}
 	suffix := "\n... [truncated]"
@@ -47,7 +47,7 @@ func TestPotetoPropertyTruncateOutputUTF8AndBounds(t *testing.T) {
 // Property 2: WardenMode tri-state algebraic lattice laws (commutativity,
 // associativity, idempotency, top/bottom, strict dominance, fuzz rejection)
 // across 1,500 deterministic seeded trials.
-func TestPotetoPropertyWardenModeLattice(t *testing.T) {
+func TestPropertyWardenModeLattice(t *testing.T) {
 	modes := []WardenMode{WardenOff, WardenAudit, WardenEnforce}
 	rng := rand.New(rand.NewSource(424242))
 
@@ -93,7 +93,7 @@ func TestPotetoPropertyWardenModeLattice(t *testing.T) {
 // Property 3: Custom harness argv validator rejects NUL bytes and empty argv
 // while preserving arbitrary shell metacharacters verbatim without expansion
 // across 1,000 iterations.
-func TestPotetoPropertyCustomHarnessNoShellExpansion(t *testing.T) {
+func TestPropertyCustomHarnessNoShellExpansion(t *testing.T) {
 	rng := rand.New(rand.NewSource(1337))
 	meta := []string{"$(id)", "`whoami`", "; rm -rf /", "| cat /etc/passwd", "&& echo x", "'single'", "\"double\""}
 

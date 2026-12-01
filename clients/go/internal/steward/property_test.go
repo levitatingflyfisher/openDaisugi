@@ -36,7 +36,7 @@ func randUTF8(rng *rand.Rand, minRunes, maxRunes int) string {
 
 // Property 1: UTF-8 truncation & byte-cap safety across clipBytes, clipLine,
 // and fitView (2,000 deterministic seeded iterations).
-func TestPotetoPropertyUTF8AndViewBudgetSafety(t *testing.T) {
+func TestPropertyUTF8AndViewBudgetSafety(t *testing.T) {
 	rng := rand.New(rand.NewSource(20261128))
 	for i := 0; i < 2000; i++ {
 		s := randUTF8(rng, 0, 120)
@@ -91,7 +91,7 @@ func TestPotetoPropertyUTF8AndViewBudgetSafety(t *testing.T) {
 
 // Property 2: Steward event body cap (7168 bytes under DefaultCaps) and
 // duplicate request_id idempotency (1,000 deterministic seeded iterations).
-func TestPotetoPropertyBodyCapAndRequestIDIdempotency(t *testing.T) {
+func TestPropertyBodyCapAndRequestIDIdempotency(t *testing.T) {
 	caps := DefaultCaps()
 	if got := MaxBody(caps); got != 7168 {
 		t.Fatalf("MaxBody(DefaultCaps()) = %d, want 7168", got)
@@ -155,7 +155,7 @@ func TestPotetoPropertyBodyCapAndRequestIDIdempotency(t *testing.T) {
 
 // Property 3: Note and sender name sanitization rejects path traversal,
 // leading dashes, NUL bytes, and oversized identifiers (2,000 iterations).
-func TestPotetoPropertyPathAndNameSanitization(t *testing.T) {
+func TestPropertyPathAndNameSanitization(t *testing.T) {
 	rng := rand.New(rand.NewSource(3535))
 	poison := []string{"/", "\\", "..", "\x00", "\n", " ", "\t", "$", ";", "|", "`"}
 	for i := 0; i < 2000; i++ {
@@ -184,7 +184,7 @@ func TestPotetoPropertyPathAndNameSanitization(t *testing.T) {
 }
 
 // Property 4: Frozen view prefix and refreeze triggers (1,000 iterations).
-func TestPotetoPropertyFreezeDecisionInvariants(t *testing.T) {
+func TestPropertyFreezeDecisionInvariants(t *testing.T) {
 	rng := rand.New(rand.NewSource(202020))
 	for i := 0; i < 1000; i++ {
 		baseCount := 1 + rng.Intn(30)

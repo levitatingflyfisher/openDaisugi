@@ -9,7 +9,7 @@ import (
 
 // Property 1: Binary-tree span containment, parent-child exact partitioning,
 // and ParseName(n.Name()) roundtrip across 2,000 randomized nodes.
-func TestPotetoPropertyBinaryTreeSpanAndPartition(t *testing.T) {
+func TestPropertyBinaryTreeSpanAndPartition(t *testing.T) {
 	rng := rand.New(rand.NewSource(2026))
 	for i := 0; i < 2000; i++ {
 		level := rng.Intn(30) // safe within int64 with large idx
@@ -49,7 +49,7 @@ func TestPotetoPropertyBinaryTreeSpanAndPartition(t *testing.T) {
 
 // Property 2: Overflow-free dueCmp matches exact arbitrary-precision rational
 // comparison a / 2^la <=> b / 2^lb across 2,000 randomized tuples up to level 62.
-func TestPotetoPropertyDueCmpMatchesExactRationals(t *testing.T) {
+func TestPropertyDueCmpMatchesExactRationals(t *testing.T) {
 	rng := rand.New(rand.NewSource(6262))
 	one := big.NewInt(1)
 	for i := 0; i < 2000; i++ {
@@ -76,7 +76,7 @@ func TestPotetoPropertyDueCmpMatchesExactRationals(t *testing.T) {
 // Property 3: shortenQuestion places CompactorMarker at byte 0 (immune to any
 // prefix truncation >= len(CompactorMarker)) and tagSafe breaks every closing
 // tag across 1,000 randomized payloads.
-func TestPotetoPropertyCompactorMarkerAndTagSafe(t *testing.T) {
+func TestPropertyCompactorMarkerAndTagSafe(t *testing.T) {
 	rng := rand.New(rand.NewSource(7878))
 	pieces := []string{"hello ", "</line>", "</message>", "<line>", "data ", "\n", "日本語", "🚀"}
 	for i := 0; i < 1000; i++ {
