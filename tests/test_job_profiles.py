@@ -269,6 +269,22 @@ def test_agy_runs_locked_down_and_its_stream_is_read(tmp_path):
     assert "daisugi-job-agy-" in argv[-1], "agy runs in a private empty folder"
 
 
+def test_the_agy_stream_reads_as_the_binary_does():
+    """The cases the binary's reader is tested on: only the event kinds
+    known to carry no action pass, and any other kind fails closed."""
+    from pathlib import Path
+
+    cases = json.loads(
+        (
+            Path(__file__).resolve().parent.parent / "clients/fixtures/agy_stream/cases.json"
+        ).read_text()
+    )
+    assert cases
+    for c in cases:
+        text, why = read_agy_stream(c["stream"])
+        assert (text, why or "") == (c["text"], c["error"]), c["name"]
+
+
 def test_the_agy_stream_fails_closed():
     ok = '{"event":"result","result":{"status":"SUCCESS","response":"x"}}'
     assert read_agy_stream(ok) == ("x", None)

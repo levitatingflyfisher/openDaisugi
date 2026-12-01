@@ -230,6 +230,11 @@ def read_agy_stream(out: str) -> tuple[str, str | None]:
         if not isinstance(ev, dict):
             return "", "agy stream-json gave invalid JSON"
         kind = ev.get("event")
+        if kind is None:
+            kind = ""
+        if not isinstance(kind, str):
+            # The binary reads the event as text; anything else does not parse.
+            return "", "agy stream-json gave invalid JSON"
         if kind == "error":
             err = ev.get("error")
             raw = "" if err is None else json.dumps(err, ensure_ascii=False, separators=(",", ":"))
@@ -238,9 +243,29 @@ def read_agy_stream(out: str) -> tuple[str, str | None]:
             return "", f"agy emitted disallowed event {json.dumps(kind)}"
         if kind == "step_update":
             raw_type = str(ev.get("step_type") or "")
+            # agy 1.1 nests a step's type and tool under step_update.
+            nested = ev.get("step_update")
+            if nested is not None and not (
+                isinstance(nested, dict)
+                and all(isinstance(nested.get(k, ""), str) for k in ("step_type", "tool_name"))
+            ):
+                return "", "agy stream-json gave invalid JSON"
+            if isinstance(nested, dict):
+                if nested.get("tool_name"):
+                    return "", f"agy emitted a step with tool {json.dumps(nested['tool_name'])}"
+                if nested.get("step_type"):
+                    raw_type = nested["step_type"]
             st = raw_type.lower()
             if "tool" in st or "command" in st or "action" in st:
                 return "", f"agy emitted disallowed step_type {json.dumps(raw_type)}"
+            continue
+        if kind in ("user", "assistant"):
+            # The prompt echoed back, and the reply's text: read as nothing.
+            continue
+        if kind != "result":
+            # Only the kinds above are known to carry no action. A new kind
+            # may be a new tool event, so it fails the call closed.
+            return "", f"agy emitted unknown event {json.dumps(kind)}"
         if kind == "result":
             res = ev.get("result")
             if not isinstance(res, dict):

@@ -369,10 +369,16 @@ func readPandoAgyStream(r io.Reader) (string, pando.CallUsage, error) {
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) > 0 {
 			var ev struct {
-				Event    string          `json:"event"`
-				StepType string          `json:"step_type"`
-				Error    json.RawMessage `json:"error"`
-				Result   *struct {
+				Event    string `json:"event"`
+				StepType string `json:"step_type"`
+				// agy 1.1 nests a step's type and tool under step_update:
+				// {"event":"step_update","step_update":{"step_type":"tool",...}}.
+				StepUpdate *struct {
+					StepType string `json:"step_type"`
+					ToolName string `json:"tool_name"`
+				} `json:"step_update"`
+				Error  json.RawMessage `json:"error"`
+				Result *struct {
 					Status         string `json:"status"`
 					Response       string `json:"response"`
 					Error          string `json:"error"`
@@ -393,10 +399,26 @@ func readPandoAgyStream(r io.Reader) (string, pando.CallUsage, error) {
 			case "tool_call", "tool_use", "tool_result", "action", "denied_action":
 				return "", pando.CallUsage{}, fmt.Errorf("agy emitted disallowed event %q", ev.Event)
 			case "step_update":
-				st := strings.ToLower(ev.StepType)
-				if strings.Contains(st, "tool") || strings.Contains(st, "command") || strings.Contains(st, "action") {
-					return "", pando.CallUsage{}, fmt.Errorf("agy emitted disallowed step_type %q", ev.StepType)
+				stepType := ev.StepType
+				if ev.StepUpdate != nil {
+					if ev.StepUpdate.ToolName != "" {
+						return "", pando.CallUsage{}, fmt.Errorf("agy emitted a step with tool %q", ev.StepUpdate.ToolName)
+					}
+					if ev.StepUpdate.StepType != "" {
+						stepType = ev.StepUpdate.StepType
+					}
 				}
+				st := strings.ToLower(stepType)
+				if strings.Contains(st, "tool") || strings.Contains(st, "command") || strings.Contains(st, "action") {
+					return "", pando.CallUsage{}, fmt.Errorf("agy emitted disallowed step_type %q", stepType)
+				}
+			case "user", "assistant":
+				// The prompt echoed back, and the reply's text: read as
+				// nothing, as before.
+			default:
+				// Only the kinds above are known to carry no action. A new
+				// kind may be a new tool event, so it fails the call closed.
+				return "", pando.CallUsage{}, fmt.Errorf("agy emitted unknown event %q", ev.Event)
 			case "result":
 				if ev.Result == nil {
 					return "", pando.CallUsage{}, errors.New("agy stream-json result event held no result")

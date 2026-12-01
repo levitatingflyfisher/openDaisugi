@@ -1,0 +1,17 @@
+[
+ {"name": "an answer", "stream": "{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\" x \"}}\n", "text": "x", "error": ""},
+ {"name": "the prompt echoed and text before the answer", "stream": "{\"event\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"}}\n{\"event\":\"assistant\",\"text\":\"thinking\"}\n{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"x\"}}\n", "text": "x", "error": ""},
+ {"name": "a plain step", "stream": "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"planner_response\"}}\n{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"x\"}}\n", "text": "x", "error": ""},
+ {"name": "an unknown event", "stream": "{\"event\":\"file_write\",\"path\":\"/x\"}\n{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"x\"}}\n", "text": "", "error": "agy emitted unknown event \"file_write\""},
+ {"name": "an event with no kind", "stream": "{\"path\":\"/x\"}\n", "text": "", "error": "agy emitted unknown event \"\""},
+ {"name": "a kind that is not text", "stream": "{\"event\":7}\n", "text": "", "error": "agy stream-json gave invalid JSON"},
+ {"name": "a tool event", "stream": "{\"event\":\"tool_call\"}\n", "text": "", "error": "agy emitted disallowed event \"tool_call\""},
+ {"name": "a nested tool step", "stream": "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"tool\",\"tool_name\":\"run_command\"}}\n", "text": "", "error": "agy emitted a step with tool \"run_command\""},
+ {"name": "a nested command step", "stream": "{\"event\":\"step_update\",\"step_update\":{\"step_type\":\"RUN_COMMAND\"}}\n", "text": "", "error": "agy emitted disallowed step_type \"RUN_COMMAND\""},
+ {"name": "a flat tool step", "stream": "{\"event\":\"step_update\",\"step_type\":\"tool\"}\n", "text": "", "error": "agy emitted disallowed step_type \"tool\""},
+ {"name": "a step_update that is not an object", "stream": "{\"event\":\"step_update\",\"step_update\":\"tool\"}\n", "text": "", "error": "agy stream-json gave invalid JSON"},
+ {"name": "a denied action", "stream": "{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"denied_actions\":[1]}}\n", "text": "", "error": "agy attempted a disabled built-in tool"},
+ {"name": "a failed result", "stream": "{\"event\":\"result\",\"result\":{\"status\":\"ERROR\",\"error\":\"quota\"}}\n", "text": "", "error": "agy reported ERROR: quota"},
+ {"name": "no result", "stream": "{\"event\":\"user\"}\n", "text": "", "error": "agy exited before returning a result"},
+ {"name": "not JSON", "stream": "hello\n", "text": "", "error": "agy stream-json gave invalid JSON"}
+]
