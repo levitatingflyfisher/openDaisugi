@@ -5,7 +5,7 @@
 | Agent harness | `sprig` or Claude Code (local) |
 | Model | any agent profile (`claude-code`, `anthropic`, `openai` including `https://api.x.ai/v1`, `agy`, or local Ollama) |
 | Long-term vote memory | isolated Pando R2 store (`civic-watchdog`, never `work` or `home`) |
-| Outbound safety gate | `daisugi warden --enforce` with `examples/civic-watchdog/warden-civic-envelope.yaml` |
+| Outbound safety check | `daisugi warden --enforce` with `examples/civic-watchdog/warden-civic-envelope.yaml` |
 | Human approval UI | terminal (`daisugi warden approve`) or `coppice` phone card |
 
 One command to configure the profile, private Pando store, and warden hook:

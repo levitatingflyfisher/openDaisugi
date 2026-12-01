@@ -150,7 +150,7 @@ func TestAutoTendReadsTheWardenRootAndSkipsTheDuplicate(t *testing.T) {
 // password database, never $HOME.
 func TestHookRecordWritesTheSessionContextOnce(t *testing.T) {
 	home := t.TempDir()
-	t.Cleanup(pando.SwapGateHome(func() string { return "/home/u" }))
+	t.Cleanup(pando.SwapWardenHome(func() string { return "/home/u" }))
 	rec := func(cwd string) {
 		var out, errb bytes.Buffer
 		code := Main(&Env{Args: []string{"hook", "record"}, Stdout: &out, Stderr: &errb,

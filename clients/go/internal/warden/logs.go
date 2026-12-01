@@ -9,10 +9,10 @@ import (
 	"unicode/utf8"
 
 	"daisugi-verify/internal/ctxparams"
-	"daisugi-verify/internal/gatehome"
 	"daisugi-verify/internal/pyjson"
 	"daisugi-verify/internal/pystr"
 	"daisugi-verify/internal/statefile"
+	"daisugi-verify/internal/wardenhome"
 )
 
 // plan is every write one call makes, computed before any of them runs.
@@ -306,7 +306,7 @@ func (pl *plan) capture(r *runner, rec *record) {
 // path; the home is the password database's.
 func (r *runner) recordContext(dir string, rec *pyjson.Object) {
 	sid, _ := rec.Value("session_id").(string)
-	ctx := ctxparams.SessionContext(rec.Value("cwd"), rec.Value("transcript_path"), gatehome.Home(),
+	ctx := ctxparams.SessionContext(rec.Value("cwd"), rec.Value("transcript_path"), wardenhome.Home(),
 		r.env[ctxparams.LeadEnv])
 	ctxparams.RecordOnce(dir, sid, ctx)
 }

@@ -33,7 +33,7 @@ type LongOpts struct {
 	// node may take its re-asks past it.
 	MaxCalls int
 	// CardWait is how long to wait in the queue for the card before each
-	// call. 0 only looks (the gate).
+	// call. 0 only looks (the admission).
 	CardWait time.Duration
 	Now      func() time.Time
 	// LockWait is how long to wait for another writer of a store. It
@@ -124,7 +124,7 @@ stores:
 				break stores
 			}
 			more, err := tendOneChat(ctx, c, o.S, run)
-			if run.gated {
+			if run.held {
 				res.Stopped = fmt.Sprintf("the card stayed busy for %s", o.CardWait)
 				c.Close()
 				break stores
@@ -325,7 +325,7 @@ func tendLongWorkers(ctx context.Context, o LongOpts, stores []SubStore) LongRes
 					if err == nil {
 						more, err = tendOneChat(runCtx, chat, o.S, local)
 					}
-					if err != nil || !more || local.gated {
+					if err != nil || !more || local.held {
 						closeChat()
 					}
 
@@ -340,7 +340,7 @@ func tendLongWorkers(ctx context.Context, o LongOpts, stores []SubStore) LongRes
 					stopAll := false
 					nextStore := false
 					switch {
-					case local.gated:
+					case local.held:
 						if stopped == "" {
 							stopped = fmt.Sprintf("the card stayed busy for %s", o.CardWait)
 						}

@@ -30,7 +30,7 @@ class _Found(PathwayStore):
 
 def _store(tmp_path, monkeypatch, *, typed: bool) -> _Found:
     monkeypatch.setenv("HOME", "/home/u")
-    # The gate and the view take the home from the password database.
+    # The transcript check and the view take the home from the password database.
     monkeypatch.setattr("opendaisugi.userhome._lookup", lambda: "/home/u")
     store = _Found(tmp_path / "pathways.db")
     full = CompiledPathway(

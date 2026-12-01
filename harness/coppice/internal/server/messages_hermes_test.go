@@ -60,7 +60,7 @@ func hermesPane(t *testing.T, s *Server, home string) string {
 
 func TestAHermesPaneGivesItsSessionAsMessages(t *testing.T) {
 	home, run := hermesDB(t)
-	run(`INSERT INTO messages (session_id, role, content, timestamp) VALUES ('sess1','user','open the garden gate',100)`)
+	run(`INSERT INTO messages (session_id, role, content, timestamp) VALUES ('sess1','user','open the garden door',100)`)
 	run(`INSERT INTO messages (session_id, role, content, tool_calls, timestamp) VALUES ('sess1','assistant','Looking.',
 		'[{"id":"c1","type":"function","function":{"name":"terminal","arguments":"{\"command\":\"ls -la\"}"}}]',101)`)
 	run(`INSERT INTO messages (session_id, role, content, tool_name, timestamp) VALUES ('sess1','tool','FAKE-total 0','terminal',102)`)
@@ -70,7 +70,7 @@ func TestAHermesPaneGivesItsSessionAsMessages(t *testing.T) {
 	id := hermesPane(t, s, home)
 	res := result(t, messagesOf(t, s, `"pane":"`+id+`"`))
 	checkMessages(t, res, []wantMsg{
-		{"1", "owner", "open the garden gate", ""},
+		{"1", "owner", "open the garden door", ""},
 		{"2", "agent", "Looking.", ""},
 		{"2.1", "agent", "ls -la", "terminal"},
 		{"5", "agent", "Done.", ""},

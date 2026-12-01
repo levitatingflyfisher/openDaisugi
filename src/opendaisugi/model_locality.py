@@ -33,7 +33,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 # The router's default port (daisugi router start --port 8787). An endpoint
-# on it is the gateway, never a local model.
+# on it is the router, never a local model.
 ROUTER_PORT = 8787
 
 _LOCAL_KINDS = ("ollama", "openai")

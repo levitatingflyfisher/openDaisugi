@@ -90,7 +90,7 @@ func (e *Env) bindContext(caller *paneCaller) map[string]string {
 	if err != nil {
 		cwd = ""
 	}
-	return ctxparams.CallerContext(pane, e.lookup, cwd, pando.GateHome(), time.Now())
+	return ctxparams.CallerContext(pane, e.lookup, cwd, pando.WardenHome(), time.Now())
 }
 
 type paneCaller struct {

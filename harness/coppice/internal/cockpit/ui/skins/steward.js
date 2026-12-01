@@ -10,7 +10,7 @@ import { BACKENDS, BACKEND_LABELS, escapeHtml } from '../core/bus.js';
 const QUICK_PROMPTS = [
   { id: 'summary', label: 'Status Summary', type: 'quick', action: 'status_summary', text: 'Status Summary' },
   { id: 'repo', label: 'Inspect Repo', type: 'quick', action: 'inspect_repo', text: 'Inspect Repo Status' },
-  { id: 'approvals', label: 'Pending Approvals', type: 'chat', text: 'List all pending approvals and owner gates in priority order.' },
+  { id: 'approvals', label: 'Pending Approvals', type: 'chat', text: 'List all pending approvals and owner decisions in priority order.' },
   { id: 'digest', label: 'Room Digest', type: 'quick', action: 'room_digest', text: 'Room Digest' },
 ];
 
@@ -113,7 +113,7 @@ export default {
         <span class="lamp lamp-go">${rooms} ROOM${rooms === 1 ? '' : 'S'}</span>
         <span class="lamp lamp-neutral">${activeUnits} RUN</span>
         <button type="button" class="lamp ${pending > 0 ? 'lamp-hold' : 'lamp-go'}" id="ph-jump-triage">
-          ${pending > 0 ? `${pending} NEED YOU` : '0 GATES'}
+          ${pending > 0 ? `${pending} NEED YOU` : '0 WAITING'}
         </button>
         <span class="lamp lamp-mono">RAM ${st.host.mem_used_pct || 0}%</span>
       `;

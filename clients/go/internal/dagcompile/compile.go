@@ -107,7 +107,7 @@ type CompileOptions struct {
 	// (defaults to callimprove.LexicalEmbedder{}).
 	Embedder callimprove.Embedder
 	// Sandbox executes synthesized scripts offline (defaults to DefaultSandbox
-	// with bwrap + AST gate + rlimits).
+	// with bwrap + AST check + rlimits).
 	Sandbox *callimprove.Sandbox
 	// Envelope is the parent Z3 authorization ceiling.
 	Envelope *verify.Envelope
@@ -599,7 +599,7 @@ func tryScriptPromotion(ctx context.Context, node *Node, ordered []ExecutionReco
 		return false, nil, nil, err.Error(), nil
 	}
 	if err := callimprove.CheckScriptPurity(bs.Script); err != nil {
-		return false, nil, nil, "script rejected by purity gate: " + err.Error(), nil
+		return false, nil, nil, "script rejected by purity check: " + err.Error(), nil
 	}
 	schema := bs.Schema
 	if len(schema) == 0 && len(bs.Params) > 0 {
@@ -627,7 +627,7 @@ func tryScriptPromotion(ctx context.Context, node *Node, ordered []ExecutionReco
 		art.ExtractorModel = o.ExtractorInfo.Model
 	}
 
-	// Verify inside offline sandbox (bwrap + Python AST gate + rlimits) on
+	// Verify inside offline sandbox (bwrap + Python AST check + rlimits) on
 	// BOTH stored records AND held-out mutated variants at a strict 100% bar.
 	sampleN := min(callimprove.SampleSize, len(ordered))
 	sample := ordered[:sampleN]

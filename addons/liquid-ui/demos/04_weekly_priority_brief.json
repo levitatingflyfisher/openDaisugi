@@ -211,7 +211,7 @@
       "content": "Stand-up for sprint 14, week 2. Tuesday at eight thirty holds the ninety minute rev B bench test. Wednesday afternoon covers vendor samples and the rev C pin-out. Firmware freezes Thursday afternoon so the soak test runs all of Friday. Two of five tasks are done."
     },
     {
-      "type": "approval_gate",
+      "type": "approval",
       "heading": "Queue Spoken Stand-Up",
       "action_id": "schedule_morning_digest",
       "reason": "Plays the 42-second audio summary in the team room tomorrow at 09:15 local time.",

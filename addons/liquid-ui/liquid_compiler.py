@@ -29,7 +29,7 @@ ALLOWED_PRIMITIVES = frozenset(
         "ledger_table",
         "dual_chart",
         "diff_view",
-        "approval_gate",
+        "approval",
         "split_compare",
         "timeline",
         "checklist",
@@ -473,14 +473,14 @@ def validate_surface(spec: dict[str, Any]) -> dict[str, Any]:
                         "Diff line text must be string.",
                     )
 
-        elif btype == "approval_gate":
+        elif btype == "approval":
             _require_str(blk, "heading", bpath, 2, 100)
             aid = _require_str(blk, "action_id", bpath, 2, 64)
             if aid not in actions_by_id:
                 _fail(
                     "undeclared_action",
                     f"{bpath}.action_id",
-                    f"approval_gate references undeclared action '{aid}'.",
+                    f"approval references undeclared action '{aid}'.",
                 )
             _require_str(blk, "reason", bpath, 4, 300)
             default_args = blk.get("default_args")
@@ -900,14 +900,14 @@ def render_surface_fragment(spec: dict[str, Any], *, headline_tag: str = "h1") -
                 f"{''.join(line_html)}</div></section>"
             )
 
-        elif btype == "approval_gate":
+        elif btype == "approval":
             act = actions_by_id[blk["action_id"]]
             env = envelopes_by_cap[act["warden_envelope"]]
             approve_lbl = _esc(blk.get("approve_label") or act["label"])
             deny_lbl = _esc(blk.get("deny_label") or "Deny")
             args_json = _esc(json.dumps(blk["default_args"], sort_keys=True))
             out.append(
-                f'<section class="lq-block lq-gate" id="{bid}" data-action-id="{_esc(act["action_id"])}" '
+                f'<section class="lq-block lq-approval" id="{bid}" data-action-id="{_esc(act["action_id"])}" '
                 f'data-envelope="{_esc(act["warden_envelope"])}" data-tool="{_esc(act["tool"])}">'
                 f'<div class="lq-sec-row">'
                 f'<h2 class="lq-sec-head">{_esc(blk["heading"])}</h2>'
@@ -920,9 +920,9 @@ def render_surface_fragment(spec: dict[str, Any], *, headline_tag: str = "h1") -
                 f"<dt>Arguments</dt><dd><code>{args_json}</code></dd>"
                 f"</dl>"
                 f'<div class="lq-btn-row">'
-                f'<button type="button" class="lq-btn lq-btn-primary" data-gate-decision="approve" '
+                f'<button type="button" class="lq-btn lq-btn-primary" data-approval-decision="approve" '
                 f'data-action-id="{_esc(act["action_id"])}" data-args="{args_json}">{approve_lbl}</button>'
-                f'<button type="button" class="lq-btn lq-btn-secondary" data-gate-decision="deny" '
+                f'<button type="button" class="lq-btn lq-btn-secondary" data-approval-decision="deny" '
                 f'data-action-id="{_esc(act["action_id"])}">{deny_lbl}</button>'
                 f"</div>"
                 f'<p class="lq-receipt" data-receipt-for="{bid}" aria-live="polite"></p>'

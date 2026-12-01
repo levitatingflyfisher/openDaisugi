@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Public-repo leak gate for openDaisugi: private names, paths and hosts.
+"""Public-repo leak check for openDaisugi: private names, paths and hosts.
 
 The terms are private, so they are not in this file or anywhere in the repo.
 They are read from a local file named by OPENDAISUGI_FIREWALL_TERMS, or from

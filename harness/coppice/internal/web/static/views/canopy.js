@@ -112,7 +112,7 @@ export const CANOPY_RESIDENTS_FALLBACK = [
     badge: 'WARDEN',
     accent: '#3b6ea5',
     command: 'sprig --persona warden-auditor',
-    domain: 'Fail-closed Warden envelopes, least-privilege capabilities, secret hygiene, and outbound approval gates',
+    domain: 'Fail-closed Warden envelopes, least-privilege capabilities, secret hygiene, and outbound approvals',
     quote: 'Default deny, verify every boundary, and require human eyes on irreversible actions.',
     file: 'portraits/packs/software-factory/warden-auditor.webp',
     file128: 'portraits/packs/software-factory/warden-auditor-128.webp',

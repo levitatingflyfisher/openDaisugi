@@ -79,7 +79,7 @@ type ModelCall func(model, prompt string, tools []string) (string, error)
 // supervisor's approval strategy. DataDir holds the journal; "" writes no
 // trace. Origin is a fenced caller's origin and Executors its fenced
 // executors: both carry through to every script step and to the trace.
-// IsLocal is the trace gate's question. SelfImprove is the config setting;
+// IsLocal is the trace check's question. SelfImprove is the config setting;
 // when false, a run never looks at promotion.
 type Options struct {
 	ModelCall    ModelCall

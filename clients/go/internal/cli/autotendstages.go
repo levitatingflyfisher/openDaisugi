@@ -166,7 +166,7 @@ var dryPass = func(e *Env, dataDir string, m tendModel) (int, error) {
 		return 0, err
 	}
 	d := &distill.Distiller{M: matcher, Opt: distill.Options{Model: m.Model, MinTraces: 3, LookbackDays: 30,
-		ValidationSplit: 0.6, StructureWeight: 0.5, Now: nowSeconds, Z3TimeoutMs: 500, LocalModel: e.modelIsLocal(m.Model, dataDir), Home: pando.GateHome(),
+		ValidationSplit: 0.6, StructureWeight: 0.5, Now: nowSeconds, Z3TimeoutMs: 500, LocalModel: e.modelIsLocal(m.Model, dataDir), Home: pando.WardenHome(),
 		Identity: identityOf(matcher, cfg.MatcherModel), Threshold: matcher.Threshold}}
 	if _, err := os.Stat(filepath.Join(dataDir, "pathways.db")); err == nil {
 		s, err := pathways.OpenReadOnly(filepath.Join(dataDir, "pathways.db"))

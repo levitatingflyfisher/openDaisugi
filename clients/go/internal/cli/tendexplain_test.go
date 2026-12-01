@@ -18,7 +18,7 @@ import (
 // run that prints each cluster's size, project folder names (for
 // information; tend does not group by them) and cosine ranges, then a
 // totals line; never a prompt, a task text, a command or a
-// path inside a project. It writes nothing and honours tend's trace gate.
+// path inside a project. It writes nothing and honours tend's trace check.
 
 const explainCanary = "zebra-quokka-7731"
 
@@ -161,7 +161,7 @@ func TestTendExplainJSON(t *testing.T) {
 	}
 }
 
-func TestTendExplainStopsAtTheTraceGate(t *testing.T) {
+func TestTendExplainStopsAtTheTraceCheck(t *testing.T) {
 	home, dd := explainFloor(t)
 	code, out, errs := runLocal(t, home, "tend", "--data-dir", dd, "--explain-clusters")
 	if code != 0 {

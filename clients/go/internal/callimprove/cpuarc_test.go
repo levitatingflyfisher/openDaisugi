@@ -152,7 +152,7 @@ func TestSandboxBwrapArgsAndFailClosed(t *testing.T) {
 	}
 }
 
-func TestSandboxPurityGateAndIsolation(t *testing.T) {
+func TestSandboxPurityCheckAndIsolation(t *testing.T) {
 	sb := testSandbox(t)
 	good := "import json, math\n\ndef solve(params):\n    return json.dumps({'id': params['id'], 'sq': int(math.pow(params['n'], 2))})\n"
 	ans, err := sb.RunScript(t.Context(), good, ScriptSHA256(good), map[string]any{"id": "abc", "n": 4})
@@ -180,7 +180,7 @@ func TestSandboxPurityGateAndIsolation(t *testing.T) {
 	}
 	for _, tc := range badScripts {
 		if err := CheckScriptPurity(tc.src); err == nil {
-			t.Errorf("%s: Go purity gate allowed bad script", tc.name)
+			t.Errorf("%s: Go purity check allowed bad script", tc.name)
 		}
 		if _, err := sb.RunScript(t.Context(), tc.src, "", nil); err == nil {
 			t.Errorf("%s: sandbox allowed bad script", tc.name)

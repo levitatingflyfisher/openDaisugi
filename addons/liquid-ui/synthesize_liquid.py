@@ -3,7 +3,7 @@
 
 Turns a plain-language operational problem into a validated liquid.v1 JSON
 surface. Every output (offline or live frontier model) passes through the
-fail-closed liquid_compiler.validate_surface gate before returning.
+fail-closed liquid_compiler.validate_surface check before returning.
 """
 
 from __future__ import annotations
@@ -28,10 +28,10 @@ DEMOS_DIR = HERE / "demos"
 SYSTEM_CONTRACT = (
     "Emit ONLY a single valid JSON object matching openDaisugi liquid.v1 schema. "
     "Use only these 12 block types: masthead, kpi_strip, ledger_table, dual_chart, "
-    "diff_view, approval_gate, split_compare, timeline, checklist, form_bar, "
+    "diff_view, approval, split_compare, timeline, checklist, form_bar, "
     "callout_note, artifact_preview. "
     "Hard rules: zero HTML tags, zero scripts, zero http/https URLs, zero em-dashes. "
-    "Declare warden_envelopes and actions explicitly, and bind every approval_gate "
+    "Declare warden_envelopes and actions explicitly, and bind every approval "
     "or form_bar to a declared action_id whose tool is allowed by its warden_envelope."
 )
 
@@ -169,7 +169,7 @@ def synthesize_dry_run(prompt: str) -> dict[str, Any]:
                     ],
                 },
                 {
-                    "type": "approval_gate",
+                    "type": "approval",
                     "heading": "Queue Bounded Draft Order",
                     "action_id": "save_selected_quote",
                     "reason": "Saves the selected quote locally inside the budget envelope without executing checkout.",
@@ -186,7 +186,7 @@ def synthesize_dry_run(prompt: str) -> dict[str, Any]:
             "schema_version": "liquid.v1",
             "surface_id": slug,
             "title": f"Audit Triage: {clean_prompt[:64]}",
-            "problem_statement": f"Verify checks and gate sign-off for '{clean_prompt}'.",
+            "problem_statement": f"Verify checks and sign-off for '{clean_prompt}'.",
             "provenance": {
                 "source": "dryrun-synthesizer",
                 "generated_by": "synthesize_liquid.py --dry-run",
@@ -244,7 +244,7 @@ def synthesize_dry_run(prompt: str) -> dict[str, Any]:
                             "tone": "good",
                         },
                         {
-                            "label": "Open Gates",
+                            "label": "Open Approvals",
                             "value": "1",
                             "delta": "Awaiting sign-off",
                             "tone": "warn",
@@ -271,7 +271,7 @@ def synthesize_dry_run(prompt: str) -> dict[str, Any]:
                     ],
                 },
                 {
-                    "type": "approval_gate",
+                    "type": "approval",
                     "heading": "Operator Audit Sign-Off",
                     "action_id": "record_audit_signoff",
                     "reason": "Records your decision in the local audit journal under the audit:signoff envelope.",

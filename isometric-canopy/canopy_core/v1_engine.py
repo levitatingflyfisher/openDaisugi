@@ -828,7 +828,7 @@ class CanopyV1Engine:
                         "competitor": "hidden",
                         "score": 7.6,
                         "dq": True,
-                        "dq_reasons": ["exceeded 140ms p95 latency gate"],
+                        "dq_reasons": ["exceeded the 140ms p95 latency limit"],
                         "round": 2,
                     },
                 ],
@@ -926,7 +926,7 @@ class CanopyV1Engine:
                     "Frozen holdout evaluation finished across 120 benchmark tasks.\n\n"
                     "- Candidate A: 8.9 / 10 (0 DQ, 94ms p95 latency)\n"
                     "- Candidate B: 8.4 / 10 (0 DQ, 112ms p95 latency)\n"
-                    "- Candidate C: DQ (exceeded 140ms latency gate)\n\n"
+                    "- Candidate C: DQ (exceeded the 140ms latency limit)\n\n"
                     "One nudge round remaining to clear the 9.0 threshold."
                 ),
                 spoken_brief="Blind evaluation round two finished. Candidate A leads at eight point nine out of ten with zero disqualifications.",
@@ -2615,7 +2615,7 @@ class CanopyV1Engine:
                 elif "swarm" in lower_p or "kaggle" in lower_p:
                     answer = (
                         f"Queued dry-run coordination plan for `{repo}` on `#swarm`.\n\n"
-                        f"- Two worker slices are ready under frozen holdout gates (`win_threshold >= 9.0`).\n"
+                        f"- Two worker slices are ready under frozen holdout checks (`win_threshold >= 9.0`).\n"
                         f"- Switch to the **Swarm** tab on the right to launch a dry-run round or inspect the blind leaderboard."
                     )
                     reply_title = f"Swarm plan ready for {repo}"

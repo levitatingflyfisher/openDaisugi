@@ -214,7 +214,7 @@ a local Python script instead of calling a smaller model:
    A script with named parameters gets form `parameterized-script` (2(a)) and an irreversible
    sparse lexical embedding lookup key over the masked template. A script that reads the user
    text directly with no parameters gets form `plain-script` (2(c)).
-3. **Static purity and sandbox.** Both a Go gate and a Python AST check reject any module
+3. **Static purity and sandbox.** Both a Go check and a Python AST check reject any module
    outside the pure-stdlib allowlist, any private or dunder attribute access, and any call to
    `open`, `eval`, `exec`, `compile`, or `__import__`. Verification runs inside bubblewrap
    (`--unshare-all --unshare-user --unshare-net --disable-userns --cap-drop ALL --ro-bind /usr

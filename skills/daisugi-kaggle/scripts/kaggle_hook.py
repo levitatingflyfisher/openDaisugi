@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native openDaisugi Kaggle competition Warden hook, DQ gate, and blind scorer.
+"""Native openDaisugi Kaggle competition Warden hook, DQ check, and blind scorer.
 
 Stdlib-only, zero external dependencies, zero external host-CLI lock-in.
 Emits leaderboard JSON matching docs/architecture/GRAND_UNIFICATION_V1.md §Contract.

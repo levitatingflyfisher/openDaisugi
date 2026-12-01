@@ -50,11 +50,11 @@
         { "label": "Suite Status", "value": "148 / 148", "delta": "0 failures", "tone": "good" },
         { "label": "Warden p50", "value": "3.2 ms", "delta": "10 ms budget", "tone": "good" },
         { "label": "Blocked Calls", "value": "0", "delta": "412 checked", "tone": "neutral" },
-        { "label": "Pending Gates", "value": "1", "delta": "Tag sign-off", "tone": "warn" }
+        { "label": "Pending Approvals", "value": "1", "delta": "Tag sign-off", "tone": "warn" }
       ]
     },
     {
-      "type": "approval_gate",
+      "type": "approval",
       "heading": "Sign off release tag v1.4.2",
       "action_id": "promote_release_v142",
       "reason": "Tagging promotes the verified binary to the local release channel. The Z3 clause requires zero test failures and zero unexpected denials.",

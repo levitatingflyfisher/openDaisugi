@@ -11,7 +11,7 @@ import { renderWillowPavilionStrip } from './rooms.js';
 const STAGES = [
   { id: 'backlog', label: 'BACKLOG', sub: 'Input Buffer' },
   { id: 'active', label: 'ACTIVE', sub: 'Assembler Mk.3' },
-  { id: 'qa', label: 'QA / GATES', sub: 'Verify & Sign-Off' },
+  { id: 'qa', label: 'QA / APPROVALS', sub: 'Verify & Sign-Off' },
   { id: 'shipped', label: 'SHIPPED', sub: 'Logistics Silo' },
 ];
 
@@ -78,7 +78,7 @@ export default {
             <canvas class="fac-canvas" id="fac-canvas"></canvas>
             <div class="fac-legend">
               <span><i class="fac-dot ok"></i>Flowing</span>
-              <span><i class="fac-dot warn"></i>Bottleneck / Gate</span>
+              <span><i class="fac-dot warn"></i>Bottleneck / Approval</span>
               <span><i class="fac-dot paused"></i>Paused Belt</span>
             </div>
           </div>
@@ -374,11 +374,11 @@ export default {
         drawBeltSegment(colPositions[0] + nodeHalfW, colPositions[1] - asmHalfW, cy, laneH, status, speedMul, isDark);
         drawBeltItems(colPositions[0] + nodeHalfW, colPositions[1] - asmHalfW, cy, (p.stages?.backlog || 1) + 1, accent, status, idx, pinnedSet, p.entities);
 
-        // Belt 2: Active Assembler -> QA Gate
+        // Belt 2: Active Assembler -> QA Approval
         drawBeltSegment(colPositions[1] + asmHalfW, colPositions[2] - nodeHalfW, cy, laneH, status, speedMul, isDark);
         drawBeltItems(colPositions[1] + asmHalfW, colPositions[2] - nodeHalfW, cy, (p.stages?.active || 2), accent, status, idx, pinnedSet, p.entities);
 
-        // Belt 3: QA Gate -> Shipped Silo
+        // Belt 3: QA Approval -> Shipped Silo
         drawBeltSegment(colPositions[2] + nodeHalfW, colPositions[3] - nodeHalfW, cy, laneH, status === 'paused' ? 'paused' : 'flowing', speedMul, isDark);
         drawBeltItems(colPositions[2] + nodeHalfW, colPositions[3] - nodeHalfW, cy, (p.stages?.shipped || 2), '#10b981', status === 'paused' ? 'paused' : 'flowing', idx, pinnedSet, p.entities);
 
@@ -442,7 +442,7 @@ export default {
         ctx.fillStyle = status === 'paused' ? '#f43f5e' : status === 'bottleneck' ? '#f59e0b' : '#22c55e';
         ctx.fill();
 
-        // Stage 3: QA / Owner Gate Inserter
+        // Stage 3: QA / Owner Approval Inserter
         ctx.fillStyle =
           status === 'bottleneck'
             ? isDark
@@ -460,7 +460,7 @@ export default {
         ctx.fillStyle = status === 'bottleneck' ? (isDark ? '#fde68a' : '#92400e') : isDark ? '#cbd5e1' : '#292524';
         ctx.font = `800 ${compact ? 9.5 : 10.5}px ui-monospace, monospace`;
         ctx.textAlign = 'center';
-        ctx.fillText(status === 'bottleneck' ? `GATE:${p.stages?.qa ?? 1}` : `QA:${p.stages?.qa ?? 1}`, colPositions[2], cy + 4);
+        ctx.fillText(status === 'bottleneck' ? `HOLD:${p.stages?.qa ?? 1}` : `QA:${p.stages?.qa ?? 1}`, colPositions[2], cy + 4);
 
         // Stage 4: Shipped Output Silo
         ctx.fillStyle = isDark ? '#122620' : '#dcfce7';
@@ -582,7 +582,7 @@ export default {
           <div class="fac-stage-kpis">
             <div><small>Backlog</small><strong>${p.stages?.backlog ?? 0}</strong></div>
             <div><small>Active</small><strong>${p.stages?.active ?? 0}</strong></div>
-            <div><small>QA/Gate</small><strong>${p.stages?.qa ?? 0}</strong></div>
+            <div><small>QA/Approval</small><strong>${p.stages?.qa ?? 0}</strong></div>
             <div><small>Shipped</small><strong>${p.stages?.shipped ?? 0}</strong></div>
           </div>
           <div class="fac-actions-row">

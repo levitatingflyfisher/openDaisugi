@@ -65,7 +65,7 @@ func TestThePublicViewIsTheOracles(t *testing.T) {
 	for _, c := range publicCases(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			// The case's home is passed, never read from the machine.
-			t.Cleanup(pando.SwapGateHome(func() string { return c.Home }))
+			t.Cleanup(pando.SwapWardenHome(func() string { return c.Home }))
 			got := PublicViewAt(validated(t, c.Input), c.Home)
 			if string(c.View) == "null" {
 				if got != nil {
@@ -106,7 +106,7 @@ func TestThePublicCopyIsTheViewWithItsEmbedding(t *testing.T) {
 			c = x
 		}
 	}
-	t.Cleanup(pando.SwapGateHome(func() string { return c.Home }))
+	t.Cleanup(pando.SwapWardenHome(func() string { return c.Home }))
 	pub, err := PublicCopy(validated(t, c.Input), embedLen, "lexical-hash-v1")
 	if err != nil {
 		t.Fatal(err)

@@ -80,7 +80,7 @@ export class DagCanvas {
     this.emptyState.innerHTML = `
       <div class="dag-empty-card">
         <strong>Empty Action-DAG</strong>
-        <p>Click any tier button above (Frontier LLM, CPU-ARC Script, Plain Script, Human Gate) to place your first node, then wire output ports to input ports.</p>
+        <p>Click any tier button above (Frontier LLM, CPU-ARC Script, Plain Script, Human approval) to place your first node, then wire output ports to input ports.</p>
       </div>
     `;
 
@@ -291,8 +291,8 @@ export class DagCanvas {
       const pct = hasShadow ? Math.round((sc.passed / sc.total) * 100) : null;
       const shadowLabel = hasShadow
         ? `Shadow ${sc.passed}/${sc.total} (${pct}%)`
-        : step.tier === 'human_gate'
-          ? 'Human approval gate'
+        : step.tier === 'human'
+          ? 'Human approval'
           : 'Baseline (uncompiled)';
 
       const z3Summary = this._z3BadgeText(step.envelope_scope);

@@ -94,7 +94,7 @@ func TestSessionNameReadsTheResumeAndContinueFlags(t *testing.T) {
 	}
 }
 
-func TestPickTakesTheNewestSessionOfTheTerminalNotTheGateway(t *testing.T) {
+func TestPickTakesTheNewestSessionOfTheTerminalNotTheChatApp(t *testing.T) {
 	dir := t.TempDir()
 	p := fixture(t, dir)
 	addSession(t, p, "old", "cli", "", 100)
@@ -122,7 +122,7 @@ func TestPickKnowsOnlyTheTerminalFamilyAndNoneWhenEmpty(t *testing.T) {
 	addSession(t, p, "only", "mattermost", "", 5)
 	addMsg(t, p, "only", "user", "hi", 6)
 	if got, _ := Pick(p, "", ""); got != "" {
-		t.Fatalf("a gateway session is not the terminal's: %q", got)
+		t.Fatalf("a chat app session is not the terminal's: %q", got)
 	}
 	addSession(t, p, "once", "oneshot", "", 7)
 	addMsg(t, p, "once", "user", "hi", 8)

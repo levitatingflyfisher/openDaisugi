@@ -1,9 +1,9 @@
-// Package gatehome is the home every transcript gate, the public view's ~
+// Package wardenhome is the home the warden, every transcript check, the public view's ~
 // rewrite and the capture context trust: the password database's, never
 // $HOME, which any process can set (security review O42 and distill-pointers
-// reviews). It is pando.GateHome, in a package small enough for the
+// reviews). It is pando.WardenHome, in a package small enough for the
 // warden to link.
-package gatehome
+package wardenhome
 
 import (
 	"os"
@@ -19,7 +19,7 @@ var home = lookup
 func Home() string { return home() }
 
 // Swap points Home at f until the returned func restores it. For tests
-// only: no environment variable can change the gate's home.
+// only: no environment variable can change the warden's home.
 func Swap(f func() string) (restore func()) {
 	was := home
 	home = f

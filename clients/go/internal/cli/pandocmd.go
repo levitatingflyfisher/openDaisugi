@@ -149,8 +149,8 @@ func (e *Env) pandoSummarizerIn(dataDir, profile string) (pando.Summarizer, erro
 			l := allotment.NewLeaser(e.allotmentClient(cfg, "pando"), allotment.Scavenger, fmt.Sprintf("pando-%d", os.Getpid()))
 			e.leasers = append(e.leasers, l)
 			client.Leaser = l
-			m.Gate = func(ctx context.Context) bool { return l.Gate(ctx, w.Model) }
-			m.Wait = func(ctx context.Context) bool { return l.WaitGate(ctx, w.Model) }
+			m.Admit = func(ctx context.Context) bool { return l.Admit(ctx, w.Model) }
+			m.Wait = func(ctx context.Context) bool { return l.WaitAdmit(ctx, w.Model) }
 			m.Release = func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()

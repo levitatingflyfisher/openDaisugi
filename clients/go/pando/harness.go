@@ -14,7 +14,7 @@ import (
 
 // HookStore handles one hook event for the store in dir, as `daisugi
 // pando hook` does: a worker logs nothing and lists its session; a
-// transcript is read only under the O42 gate; a Turn event that is forged
+// transcript is read only under the O42 check; a Turn event that is forged
 // or crosses branches is dropped; a chat with a branch (its marker, or a
 // working dir in a branch's folder) is logged into that branch and sees
 // it, every other chat the store. It returns the text for standard output
@@ -46,7 +46,7 @@ func HookStore(ctx context.Context, dir string, ev HookEvent, getenv func(string
 		// under the user's home (from the password database, never
 		// $HOME)/.claude/projects, is read; anything else logs
 		// nothing. The path read is the one with its links resolved.
-		p, ok := ClaudeTranscript(GateHome(), ev)
+		p, ok := ClaudeTranscript(WardenHome(), ev)
 		if !ok {
 			return ""
 		}

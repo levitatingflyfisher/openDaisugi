@@ -12,7 +12,7 @@ import (
 // A cut trace's task is a pointer to the prompt, never the prompt (security
 // round 3, tests/test_auto_tend_prompts.py). A transcript is read only
 // from under ~/.claude/projects, named for its own session, and under the
-// size cap (O42's gate, pando.ClaudeTranscript).
+// size cap (O42's check, pando.ClaudeTranscript).
 
 func copyTranscript(t *testing.T, path string) string {
 	t.Helper()

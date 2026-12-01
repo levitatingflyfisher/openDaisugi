@@ -10,7 +10,7 @@ import { escapeHtml } from '../core/bus.js';
 const MATRIX_STAGES = [
   { id: 'backlog', label: 'RESEARCH', key: 'backlog' },
   { id: 'active', label: 'BUILD', key: 'active' },
-  { id: 'qa', label: 'QA / GATE', key: 'qa' },
+  { id: 'qa', label: 'QA / APPROVAL', key: 'qa' },
   { id: 'shipped', label: 'DEPLOY', key: 'shipped' },
 ];
 
@@ -86,7 +86,7 @@ export default {
         const cells = pillars
           .map((p) => {
             const count = Number((p.stages || {})[stage.key] || 0);
-            const hasGate = stage.key === 'qa' && (p.bottleneck || pending.some((c) => c.pillar === p.id));
+            const hasApproval = stage.key === 'qa' && (p.bottleneck || pending.some((c) => c.pillar === p.id));
             const isPaused = p.paused;
             const isSelected = selectedCell && selectedCell.pillarId === p.id && selectedCell.stageKey === stage.key;
             let stateCls = 'idle';
@@ -94,9 +94,9 @@ export default {
             if (isPaused) {
               stateCls = 'paused';
               badge = 'Paused';
-            } else if (hasGate) {
-              stateCls = 'gate';
-              badge = '! GATE';
+            } else if (hasApproval) {
+              stateCls = 'approval';
+              badge = '! APPROVAL';
             } else if (stage.key === 'shipped' && count > 0) {
               stateCls = 'done';
               badge = `OK (${count})`;
@@ -104,7 +104,7 @@ export default {
               stateCls = 'playing';
               badge = `RUN (${count})`;
             }
-            const levelPct = isPaused ? 10 : hasGate ? 92 : Math.min(100, Math.max(16, count * 24));
+            const levelPct = isPaused ? 10 : hasApproval ? 92 : Math.min(100, Math.max(16, count * 24));
             return `
               <button type="button" class="ses-clip ${stateCls} ${isSelected ? 'selected' : ''} ${p.id === focusPillar?.id ? 'mob-active' : ''}" data-pid="${escapeHtml(p.id)}" data-stage="${stage.key}">
                 <span class="ses-clip-top">${escapeHtml(badge)}</span>
@@ -135,11 +135,11 @@ export default {
       // Live Track Meters Strip
       metersEl.innerHTML = pillars
         .map((p) => {
-          const gateCount = pending.filter((c) => c.pillar === p.id).length;
+          const approvalCount = pending.filter((c) => c.pillar === p.id).length;
           return `
-            <div class="ses-meter-chip ${gateCount > 0 ? 'gate' : ''}">
+            <div class="ses-meter-chip ${approvalCount > 0 ? 'approval' : ''}">
               <span>${escapeHtml(p.shortName.slice(0, 12))}</span>
-              <strong>${gateCount > 0 ? `${gateCount} GATE` : `${p.progressPct}%`}</strong>
+              <strong>${approvalCount > 0 ? `${approvalCount} WAITING` : `${p.progressPct}%`}</strong>
             </div>
           `;
         })
@@ -149,7 +149,7 @@ export default {
       const activePid = selectedCell?.pillarId || focusPillar?.id;
       const activeStage = selectedCell?.stageKey || 'active';
       const p = bus.getPillar(activePid) || pillars[0];
-      const gate = pending.find((c) => c.pillar === p?.id);
+      const approval = pending.find((c) => c.pillar === p?.id);
       const stageLabel = (MATRIX_STAGES.find((s) => s.key === activeStage) || MATRIX_STAGES[1]).label;
 
       drawerEl.innerHTML = p
@@ -162,15 +162,15 @@ export default {
           <pre class="cmd-log-box">branch : ${escapeHtml(p.branch || 'master')}
 commit : ${escapeHtml(p.sha || 'HEAD')}
 dirty  : ${p.dirtyFiles || 0} files
-status : ${p.paused ? 'PAUSED' : p.bottleneck ? 'HOLD / GATE' : 'RUNNING'}</pre>
+status : ${p.paused ? 'PAUSED' : p.bottleneck ? 'HOLD / APPROVAL' : 'RUNNING'}</pre>
           <div class="ses-drawer-actions">
             <button type="button" class="btn ${p.paused ? 'btn-ok' : 'btn-ghost'}" id="ses-toggle-lane">${p.paused ? 'Resume Track' : 'Pause Track'}</button>
             <button type="button" class="btn btn-primary" id="ses-ask-steward">Steward Brief</button>
           </div>
           ${
-            gate
-              ? `<div class="col-inline-gate" style="margin-top:10px">
-                  <strong>Gate: ${escapeHtml(gate.title)}</strong>
+            approval
+              ? `<div class="col-inline-approval" style="margin-top:10px">
+                  <strong>Approval: ${escapeHtml(approval.title)}</strong>
                   <div class="tr-card-actions" style="margin-top:8px">
                     <button type="button" class="btn btn-ok" id="ses-aprv">Approve</button>
                     <button type="button" class="btn btn-ghost" id="ses-defr">Defer</button>
@@ -191,9 +191,9 @@ status : ${p.paused ? 'PAUSED' : p.bottleneck ? 'HOLD / GATE' : 'RUNNING'}</pre>
           bus.sendStewardMessage(`Summarize ${p.name} (${stageLabel} stage) and next steps.`);
         });
       }
-      if (gate) {
-        drawerEl.querySelector('#ses-aprv')?.addEventListener('click', () => bus.answerCard(gate.id, 'approved'));
-        drawerEl.querySelector('#ses-defr')?.addEventListener('click', () => bus.answerCard(gate.id, 'deferred'));
+      if (approval) {
+        drawerEl.querySelector('#ses-aprv')?.addEventListener('click', () => bus.answerCard(approval.id, 'approved'));
+        drawerEl.querySelector('#ses-defr')?.addEventListener('click', () => bus.answerCard(approval.id, 'deferred'));
       }
     }
 

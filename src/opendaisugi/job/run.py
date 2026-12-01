@@ -89,7 +89,7 @@ class RunOptions:
     a terminal prompt, else deny). ``data_dir`` holds the journal; None
     writes no trace. ``origin`` is a fenced caller's origin and
     ``executors`` its fenced executors: both carry through to every script
-    step and to the trace. ``is_local(model)`` is the trace gate's
+    step and to the trace. ``is_local(model)`` is the trace check's
     question; None asks ``model_locality``. ``self_improve`` is the config
     setting; when false, a run never looks at promotion. ``profiles`` is
     the agent profiles (``--profile`` then ``--fallback-profiles``) a step

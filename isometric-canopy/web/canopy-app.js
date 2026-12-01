@@ -932,7 +932,7 @@
       kgBody.innerHTML = (kg.leaderboard || [])
         .map((row) => {
           const pct = Math.max(0, Math.min(100, (Number(row.score || 0) / 10) * 100));
-          const gate = row.dq
+          const verdict = row.dq
             ? `<span class="state-tag dq">DQ (${escapeHtml((row.dq_reasons || []).join(', '))})</span>`
             : `<span class="state-tag done">PASS</span>`;
           return `
@@ -944,7 +944,7 @@
                   <span>${Number(row.score || 0).toFixed(2)}</span>
                 </span>
               </td>
-              <td>${gate}</td>
+              <td>${verdict}</td>
               <td class="num">${row.round || kg.round || 1}</td>
             </tr>
           `;

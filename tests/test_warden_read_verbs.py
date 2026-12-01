@@ -200,7 +200,7 @@ def test_a_pando_write_ask_never_lifts_a_deny(home):
     assert out.exit_code == 2 and not out.decision.allow
 
 
-# --- no escalation: the command's own proof is the gate --------------------
+# --- no escalation: the command's own proof is the check --------------------
 
 
 def _tree_env(id_: str = "env_00000001", **perm) -> Envelope:

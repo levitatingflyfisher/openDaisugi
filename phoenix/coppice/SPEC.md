@@ -30,7 +30,7 @@ S35. Event/Journal Timeline provides filter chips (`All`, `Denied`, `Compiled $0
 
 ## Interactive Action-DAG Studio UI (Tab 2)
 S40. The Studio renders an interactive pan/zoom/drag SVG + HTML5 DAG canvas with `Fit View`, topological `Auto-Layout`, 3 preloaded sample DAGs, and `+ New Empty DAG`.
-S41. Node cards display label, step ID, 5-tier JIT badge (`Frontier LLM`, `Local LLM`, `CPU-ARC Script`, `Plain Script`, `Fused Script`, `Pathway`, or `Human Gate`), Z3 envelope scope, latency, token cost, and shadow-check health bar.
+S41. Node cards display label, step ID, 5-tier JIT badge (`Frontier LLM`, `Local LLM`, `CPU-ARC Script`, `Plain Script`, `Fused Script`, `Pathway`, or `Human approval`), Z3 envelope scope, latency, token cost, and shadow-check health bar.
 S42. Edge wiring and DAG imports enforce instant deterministic cycle detection rejecting self-loops, 2-node cycles, multi-node cycles, and disconnected cycles with the exact cycle path while leaving the graph unchanged.
 S43. Interactive compilation actions support: `Promote Down 1 Tier (CPU-ARC)`, `Fold Adjacent Scripts` (linear single-producer/single-consumer chains), `Simulate Miss -> Auto-Demote` (unfolding fused nodes and stepping upward on the JIT ladder), `Run DAG Walk` along topological generations, and live Baseline vs Compiled cost/token rollup.
 S44. `Export / Import` supports lossless `dag.v1` JSON and YAML round-trip preserving every node, `depends_on` edge, JIT tier, Z3 envelope scope, stats, fusion records, prompt/script body, and layout coordinates, rejecting cyclic graphs, duplicate step IDs, or dangling dependencies.

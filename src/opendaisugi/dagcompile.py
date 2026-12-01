@@ -3,7 +3,7 @@
 Unifies openDaisugi's pathway gardener, job improver, and ADR-0036 CPU-ARC
 call improver into a single self-compiling DAG engine with:
 
-- One 5-tier JIT compilation ladder (plus non-compilable ``human`` gates):
+- One 5-tier JIT compilation ladder (plus non-compilable ``human`` approval steps):
   Tier 0: ``frontier``     (frontier LLM reasoning)
   Tier 1: ``local_llm``    (smaller / local LLM verified via variant replay)
   Tier 2: ``cpu_arc``      (parameterized pure-stdlib Python script, $0)
@@ -958,7 +958,7 @@ def parse_dag_yaml(raw: str | bytes) -> DAG:
 
 
 # ---------------------------------------------------------------------------
-# Pure-stdlib AST purity gate, SHA-256 integrity, and execution
+# Pure-stdlib AST purity check, SHA-256 integrity, and execution
 # ---------------------------------------------------------------------------
 
 
@@ -1199,7 +1199,7 @@ def execute_pure_script(
     builtins_ns["__import__"] = _restricted_import
     env: dict[str, Any] = {"__builtins__": builtins_ns}
     code = compile(script.source, "<dagcompile-script>", "exec")
-    exec(code, env, env)  # noqa: S102 - AST-gated pure-stdlib sandbox
+    exec(code, env, env)  # noqa: S102 - AST-checked pure-stdlib sandbox
     solve_fn = env.get("solve")
     if not callable(solve_fn):
         raise ValueError("missing solve function")

@@ -277,7 +277,7 @@ def test_the_dry_pass_counts_groups_and_calls_no_model(tmp_path, monkeypatch):
 
     monkeypatch.setattr(distiller, "get_model_client", no_model)
     monkeypatch.setenv("HOME", str(tmp_path))
-    # The gate and the view take the home from the password database.
+    # The transcript check and the view take the home from the password database.
     monkeypatch.setattr("opendaisugi.userhome._lookup", lambda: str(tmp_path))
     save_config(Config(auto_tend=True, matcher_model="lexical"), tmp_path / "config.yaml")
     _record(tmp_path, "ollama/q", "http://localhost:11434", "ollama")

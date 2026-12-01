@@ -104,9 +104,9 @@ type CallError struct {
 
 func (e *CallError) Error() string { return e.Msg }
 
-// Proceed asks the gate, when there is one.
+// Proceed asks Admit, when it is set.
 func (m *ModelSummarizer) Proceed(ctx context.Context) bool {
-	return m.Gate == nil || m.Gate(ctx)
+	return m.Admit == nil || m.Admit(ctx)
 }
 
 // CardWait is how long a run that must use the card (a trial, the night's
@@ -114,7 +114,7 @@ func (m *ModelSummarizer) Proceed(ctx context.Context) bool {
 var CardWait = 10 * time.Minute
 
 // ProceedWait is Proceed for a run that must use the card: it waits in the
-// queue for a held card, up to wait. With no waiting gate it is Proceed.
+// queue for a held card, up to wait. With no Wait it is Proceed.
 func (m *ModelSummarizer) ProceedWait(ctx context.Context, wait time.Duration) bool {
 	if m.Wait == nil {
 		return m.Proceed(ctx)
@@ -168,9 +168,9 @@ type ModelSummarizer struct {
 	// is not a model call and not a failure. A long run sets it.
 	NotReadyWait time.Duration
 
-	// Gate, when set, says whether a model call may start now.
-	Gate func(ctx context.Context) bool
-	// Wait, when set, is Gate that waits in the queue for the card, no
+	// Admit, when set, says whether a model call may start now.
+	Admit func(ctx context.Context) bool
+	// Wait, when set, is Admit that waits in the queue for the card, no
 	// longer than ctx.
 	Wait func(ctx context.Context) bool
 	// Release, when set, ends every claim the summarizer made (Close).

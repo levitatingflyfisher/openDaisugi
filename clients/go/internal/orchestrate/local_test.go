@@ -27,7 +27,7 @@ func typedTwoHalfStore(t *testing.T, task string) *pathways.Store {
 	t.Helper()
 	t.Setenv("HOME", "/home/u")
 	// The view's ~ is the password database's home, swapped for the test.
-	t.Cleanup(pando.SwapGateHome(func() string { return "/home/u" }))
+	t.Cleanup(pando.SwapWardenHome(func() string { return "/home/u" }))
 	b, err := os.ReadFile(filepath.Join("..", "pathways", "testdata", "local_body.json"))
 	if err != nil {
 		t.Fatal(err)

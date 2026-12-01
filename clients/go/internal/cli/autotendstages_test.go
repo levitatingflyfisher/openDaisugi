@@ -138,9 +138,9 @@ func fakeStages(t *testing.T, candidates, kept int) *stages {
 func autoTendHome(t *testing.T, cfg string) (home, dd string) {
 	t.Helper()
 	home = t.TempDir()
-	// The transcript gate's home is the password database's; the test's
+	// The warden's home is the password database's; the test's
 	// home stands in for it.
-	t.Cleanup(pando.SwapGateHome(func() string { return home }))
+	t.Cleanup(pando.SwapWardenHome(func() string { return home }))
 	dd = filepath.Join(home, ".opendaisugi")
 	if err := os.MkdirAll(dd, 0o700); err != nil {
 		t.Fatal(err)

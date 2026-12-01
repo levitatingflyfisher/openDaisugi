@@ -203,17 +203,17 @@
     }
   }
 
-  function wireGatesAndForms(root) {
-    var gateBtns = root.querySelectorAll("button[data-gate-decision]");
-    for (var i = 0; i < gateBtns.length; i++) {
-      gateBtns[i].addEventListener("click", function (ev) {
+  function wireApprovalsAndForms(root) {
+    var approvalBtns = root.querySelectorAll("button[data-approval-decision]");
+    for (var i = 0; i < approvalBtns.length; i++) {
+      approvalBtns[i].addEventListener("click", function (ev) {
         var btn = ev.currentTarget;
-        var gate = btn.closest(".lq-gate");
-        if (!gate) return;
-        var bid = gate.getAttribute("id") || "";
-        var sid = findSurfaceId(gate);
+        var approval = btn.closest(".lq-approval");
+        if (!approval) return;
+        var bid = approval.getAttribute("id") || "";
+        var sid = findSurfaceId(approval);
         var aid = btn.getAttribute("data-action-id") || "";
-        var decision = btn.getAttribute("data-gate-decision") || "deny";
+        var decision = btn.getAttribute("data-approval-decision") || "deny";
         var rawArgs = btn.getAttribute("data-args") || "{}";
         var parsedArgs = {};
         try {
@@ -299,7 +299,7 @@
   function wireSurface(root) {
     wireTables(root);
     wireChecklists(root);
-    wireGatesAndForms(root);
+    wireApprovalsAndForms(root);
     wireArtifacts(root);
   }
 

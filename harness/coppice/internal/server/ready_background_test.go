@@ -48,9 +48,9 @@ func TestAPaneThatWaitsOnABackgroundAgentTakesAPrompt(t *testing.T) {
 // says queued.
 func TestABackgroundWaitWithNoInputBoxStillHoldsAPrompt(t *testing.T) {
 	s := readyServer(t)
-	gate := filepath.Join(t.TempDir(), "go")
+	release := filepath.Join(t.TempDir(), "go")
 	id := startFake(t, s, "claude", `stty -echo; printf '\033]0;✳ claude\007'; printf '`+backgroundWait+`\n'; `+
-		`until [ -e '`+gate+`' ]; do if read -t 0.1 early; then echo "EARLY $early"; fi; done; `+
+		`until [ -e '`+release+`' ]; do if read -t 0.1 early; then echo "EARLY $early"; fi; done; `+
 		`clear; printf '`+promptBox+`'; read x; echo "GOT $x"; sleep 10`)
 	time.Sleep(500 * time.Millisecond)
 	if v, ok := s.screenVerdict(id); !ok || v.State != "working" {
@@ -61,7 +61,7 @@ func TestABackgroundWaitWithNoInputBoxStillHoldsAPrompt(t *testing.T) {
 	if !got.OK || res["queued"] != float64(1) || res["sent"] != float64(0) {
 		t.Fatalf("reply = %+v, want queued", got)
 	}
-	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	text := waitScreen(t, s, id, "GOT held")

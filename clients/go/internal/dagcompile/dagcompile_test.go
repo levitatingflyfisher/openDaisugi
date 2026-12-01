@@ -280,7 +280,7 @@ func TestFullFiveTierProgressiveCompilationFusionAndExport(t *testing.T) {
 	}
 
 	// Stage 2: Full unified CompileDAG (Tier 1 -> Tier 2 CPU-ARC on near-repeat
-	// LLM nodes "extract" & "classify", human gate preserved, AND Tier 4 Z3-proven
+	// LLM nodes "extract" & "classify", human approval preserved, AND Tier 4 Z3-proven
 	// fusion of extract -> classify -> format into one $0 compound script!).
 	rep, err := CompileDAG(t.Context(), dag, histories, CompileOptions{
 		Oracle:      incidentOracle,
@@ -329,7 +329,7 @@ func TestFullFiveTierProgressiveCompilationFusionAndExport(t *testing.T) {
 		t.Fatalf("ExecuteDAG on fused graph failed: %v", err)
 	}
 	if runRes.Status != "waiting" || len(runRes.WaitingNodeIDs) != 1 || runRes.WaitingNodeIDs[0] != "approve" {
-		t.Fatalf("expected waiting at human gate 'approve', got %+v", runRes)
+		t.Fatalf("expected waiting at human approval 'approve', got %+v", runRes)
 	}
 	gotOut := runRes.NodeResults[0].Output.Text
 	wantOut := `{"banner":"[HIGH] ticket=9f8e7d6c","severity":"high","id":"9f8e7d6c"}`
@@ -563,7 +563,7 @@ func TestCompilerRejectsImpureScriptFailClosed(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if res.Promoted || !strings.Contains(res.Reason, "purity") {
-		t.Fatalf("impure script must be rejected by purity gate, got %+v", res)
+		t.Fatalf("impure script must be rejected by purity check, got %+v", res)
 	}
 	if dag.Node("extract").Tier != TierFrontier {
 		t.Fatalf("node tier must remain frontier after rejection, got %s", dag.Node("extract").Tier)

@@ -27,7 +27,7 @@ var today = time.Now().Format("2006-01-02")
 func liftedStore(t *testing.T, fencedOnly bool) (*pathways.Store, *pyjson.Object) {
 	t.Helper()
 	t.Setenv("HOME", "/home/u")
-	t.Cleanup(pando.SwapGateHome(func() string { return "/home/u" }))
+	t.Cleanup(pando.SwapWardenHome(func() string { return "/home/u" }))
 	b, err := os.ReadFile(filepath.Join("..", "pathways", "testdata", "local_body.json"))
 	if err != nil {
 		t.Fatal(err)

@@ -124,7 +124,7 @@ func TestTheDoorRecordsAnErrorEventInAMessagesStream(t *testing.T) {
 // The first event of a Messages stream reaches the caller before the
 // upstream has written the last.
 func TestTheRecordDoorStreamsMessagesEventByEvent(t *testing.T) {
-	gate := make(chan struct{})
+	release := make(chan struct{})
 	r := newRecordRig(t, nil, func(w http.ResponseWriter, q *http.Request) {
 		writeEvents(w,
 			`{"type":"message_start","message":{"usage":{"input_tokens":3,"output_tokens":1}}}`,
@@ -132,7 +132,7 @@ func TestTheRecordDoorStreamsMessagesEventByEvent(t *testing.T) {
 			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"one"}}`,
 		)
 		select {
-		case <-gate:
+		case <-release:
 		case <-time.After(5 * time.Second):
 			return
 		}
@@ -158,7 +158,7 @@ func TestTheRecordDoorStreamsMessagesEventByEvent(t *testing.T) {
 		}
 		seen.WriteString(line)
 	}
-	close(gate)
+	close(release)
 	io.ReadAll(br)
 	resp.Body.Close()
 	recs, _ := r.records(t)

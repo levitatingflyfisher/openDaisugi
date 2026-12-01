@@ -92,15 +92,15 @@ func TestTheRecordedModelHostIsLocal(t *testing.T) {
 
 // Coppice points a pane's OPENAI_BASE_URL at the router, which serves
 // OpenAI chat on loopback and forwards it upstream.
-func TestTheGatewaysChatURLIsRemote(t *testing.T) {
+func TestTheRoutersChatURLIsRemote(t *testing.T) {
 	dd := t.TempDir()
 	recordTier1(t, dd, "http://localhost:11434", "ollama", "ollama/gemma")
-	gateway := api("OPENAI_BASE_URL", "http://127.0.0.1:8787/v1")
-	if localIn(dd, "openai/gpt-x", gateway) {
-		t.Fatal("the gateway counts as local")
+	router := api("OPENAI_BASE_URL", "http://127.0.0.1:8787/v1")
+	if localIn(dd, "openai/gpt-x", router) {
+		t.Fatal("the router counts as local")
 	}
 	recordTier1(t, dd, "http://127.0.0.1:8787/v1", "openai", "openai/gpt-x")
-	if got := recordedEndpoints(dd); len(got) != 0 || localIn(dd, "openai/gpt-x", gateway) {
+	if got := recordedEndpoints(dd); len(got) != 0 || localIn(dd, "openai/gpt-x", router) {
 		t.Fatalf("the router's port, recorded, counts: %v", got)
 	}
 }

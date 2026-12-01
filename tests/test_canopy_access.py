@@ -1,4 +1,4 @@
-"""The canopy daemon's gate: who may ask, and what a request may change."""
+"""The canopy daemon's access check: who may ask, and what a request may change."""
 
 from __future__ import annotations
 

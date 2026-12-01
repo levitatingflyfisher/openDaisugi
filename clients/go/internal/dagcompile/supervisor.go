@@ -549,7 +549,7 @@ func higherRungTier(t CompileTier) CompileTier {
 
 // ExecuteDAG runs the DAG in topological order under Simplex supervision,
 // passing each node's output downstream along edges and pausing at human
-// approval gates.
+// approval steps.
 func (s *Supervisor) ExecuteDAG(ctx context.Context, dag *DAG, initialInputs map[string]NodeInput) (*DAGRunResult, error) {
 	if err := dag.Validate(); err != nil {
 		return nil, err

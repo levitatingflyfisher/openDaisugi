@@ -1,6 +1,6 @@
 /* ==========================================================================
    skins/vimdeck.js | Vim-Deck (Keyboard-First Modal Command Console)
-   3-pane split (Agents + Sparklines | Priority Gates | Direct Stream + Audit)
+   3-pane split (Agents + Sparklines | Priority Approvals | Direct Stream + Audit)
    with Vim modal bindings (j/k, h/l, a, d, i, /, :, v, Esc) & mobile tabs.
    ========================================================================== */
 
@@ -53,7 +53,7 @@ export default {
 
         <div class="vim-mobile-panes" id="vim-mob-panes">
           <button type="button" class="vim-mob-btn active" data-mp="0">1: Agents</button>
-          <button type="button" class="vim-mob-btn" data-mp="1">2: Gates</button>
+          <button type="button" class="vim-mob-btn" data-mp="1">2: Approvals</button>
           <button type="button" class="vim-mob-btn" data-mp="2">3: Stream</button>
         </div>
 
@@ -64,7 +64,7 @@ export default {
           </section>
 
           <section class="vim-pane" data-pane="1">
-            <div class="vim-pane-head"><span>Priority Gates</span><span id="vim-card-count">0</span></div>
+            <div class="vim-pane-head"><span>Priority Approvals</span><span id="vim-card-count">0</span></div>
             <div class="vim-pane-body" id="vim-cards-list"></div>
           </section>
 
@@ -118,7 +118,7 @@ export default {
       if (mode === 'FILTER') {
         cmdPrefix.textContent = '/';
         cmdInput.value = filterQuery;
-        cmdInput.placeholder = 'Type fuzzy filter across agents & gates (Enter or Esc)...';
+        cmdInput.placeholder = 'Type fuzzy filter across agents & approvals (Enter or Esc)...';
         cmdInput.focus();
       } else if (mode === 'INSERT') {
         const ag = filteredAgents()[agentIdx] || bus.state.agents[0];
@@ -138,7 +138,7 @@ export default {
       agentIdx = Math.max(0, Math.min(agents.length - 1, agentIdx));
       cardIdx = Math.max(0, Math.min(cards.length - 1, cardIdx));
 
-      const paneNames = ['AGENTS', 'PRIORITY GATES', 'DIRECT STREAM'];
+      const paneNames = ['AGENTS', 'PRIORITY APPROVALS', 'DIRECT STREAM'];
       paneLabel.textContent = `PANE ${activePane + 1}/3: ${paneNames[activePane]}`;
 
       filterBadge.hidden = !filterQuery;

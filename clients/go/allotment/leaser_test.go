@@ -160,8 +160,8 @@ func TestAClosedBandErrorComesBack(t *testing.T) {
 	}
 }
 
-// The gate never blocks the caller for long: Pando's capture loop calls it.
-func TestTheGateKeepsAQueuePlaceWithoutBlocking(t *testing.T) {
+// Admit never blocks the caller for long: Pando's capture loop calls it.
+func TestAdmitKeepsAQueuePlaceWithoutBlocking(t *testing.T) {
 	granted := make(chan struct{})
 	tr := &fakeTransport{answer: func(verb string, n int) (any, error) {
 		if verb == "allotment.claim" {
@@ -176,18 +176,18 @@ func TestTheGateKeepsAQueuePlaceWithoutBlocking(t *testing.T) {
 	}}
 	clock := newFakeClock()
 	l := NewLeaser(testClient(tr, clock, nil), Scavenger, "h")
-	l.gateWait = 5 * time.Millisecond
-	if l.Gate(context.Background(), "gemma") {
-		t.Fatal("the gate opened for a queued claim")
+	l.admitWait = 5 * time.Millisecond
+	if l.Admit(context.Background(), "gemma") {
+		t.Fatal("a queued claim was admitted")
 	}
-	if l.Gate(context.Background(), "gemma") {
-		t.Fatal("the gate opened for a queued claim, the second time")
+	if l.Admit(context.Background(), "gemma") {
+		t.Fatal("a queued claim was admitted, the second time")
 	}
 	close(granted)
 	clock.fire(t)
-	for end := time.Now().Add(2 * time.Second); !l.Gate(context.Background(), "gemma"); time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(2 * time.Second); !l.Admit(context.Background(), "gemma"); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(end) {
-			t.Fatal("the gate did not open once granted")
+			t.Fatal("the claim was not admitted once granted")
 		}
 	}
 	_, done, err := l.Hold(context.Background(), "h", "gemma")
@@ -200,19 +200,19 @@ func TestTheGateKeepsAQueuePlaceWithoutBlocking(t *testing.T) {
 	}
 }
 
-func TestTheGateOpensAtOnceOnAFreeCardAndWithNoArbiter(t *testing.T) {
+func TestAdmitSaysYesAtOnceOnAFreeCardAndWithNoArbiter(t *testing.T) {
 	tr := &fakeTransport{answer: grantClaim(Scavenger)}
 	l := leaserOn(tr, Scavenger)
-	if !l.Gate(context.Background(), "gemma") {
-		t.Fatal("the gate did not open on a free card")
+	if !l.Admit(context.Background(), "gemma") {
+		t.Fatal("the call was not admitted on a free card")
 	}
 	none := &fakeTransport{answer: func(string, int) (any, error) { return nil, ErrNoArbiter }}
-	if !leaserOn(none, Scavenger).Gate(context.Background(), "gemma") {
-		t.Fatal("the gate did not open with no arbiter")
+	if !leaserOn(none, Scavenger).Admit(context.Background(), "gemma") {
+		t.Fatal("the call was not admitted with no arbiter")
 	}
 	silent := &fakeTransport{answer: func(string, int) (any, error) { return nil, ErrUnreachable }}
-	if leaserOn(silent, Scavenger).Gate(context.Background(), "gemma") {
-		t.Fatal("the gate opened for a scavenger with a silent ledger")
+	if leaserOn(silent, Scavenger).Admit(context.Background(), "gemma") {
+		t.Fatal("a scavenger was admitted with a silent ledger")
 	}
 }
 
@@ -264,14 +264,14 @@ func queuedUntil(granted <-chan struct{}, band Band) func(string, int) (any, err
 
 // A run that must use the card (a trial, the night's tend) waits in the
 // queue for a held card and goes on once it is granted.
-func TestWaitGateWaitsForAHeldCardAndThenOpens(t *testing.T) {
+func TestWaitAdmitWaitsForAHeldCardAndThenAdmits(t *testing.T) {
 	granted := make(chan struct{})
 	tr := &fakeTransport{answer: queuedUntil(granted, Scavenger)}
 	clock := newFakeClock()
 	l := NewLeaser(testClient(tr, clock, nil), Scavenger, "h")
-	l.gateWait = 5 * time.Millisecond // the wait is not the gate's short look
+	l.admitWait = 5 * time.Millisecond // the wait is not Admit's short look
 	got := make(chan bool, 1)
-	go func() { got <- l.WaitGate(context.Background(), "gemma") }()
+	go func() { got <- l.WaitAdmit(context.Background(), "gemma") }()
 	clock.fire(t) // the first claim was queued; it asks again
 	select {
 	case <-got:
@@ -283,7 +283,7 @@ func TestWaitGateWaitsForAHeldCardAndThenOpens(t *testing.T) {
 	select {
 	case ok := <-got:
 		if !ok {
-			t.Fatal("the gate stayed shut once the card was granted")
+			t.Fatal("the call was not admitted once the card was granted")
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the wait did not end once the card was granted")
@@ -291,15 +291,15 @@ func TestWaitGateWaitsForAHeldCardAndThenOpens(t *testing.T) {
 	l.Close(context.Background())
 }
 
-// The wait has an upper bound (the caller's context). Past it the gate
+// The wait has an upper bound (the caller's context). Past it WaitAdmit
 // says no and the claim gives up its place.
-func TestWaitGateGivesUpAfterItsWaitAndLeavesTheQueue(t *testing.T) {
+func TestWaitAdmitGivesUpAfterItsWaitAndLeavesTheQueue(t *testing.T) {
 	tr := &fakeTransport{answer: queuedUntil(make(chan struct{}), Scavenger)}
 	l := leaserOn(tr, Scavenger)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	if l.WaitGate(ctx, "gemma") {
-		t.Fatal("the gate opened on a held card")
+	if l.WaitAdmit(ctx, "gemma") {
+		t.Fatal("a call was admitted on a held card")
 	}
 	for end := time.Now().Add(2 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		l.mu.Lock()
@@ -314,14 +314,14 @@ func TestWaitGateGivesUpAfterItsWaitAndLeavesTheQueue(t *testing.T) {
 	}
 }
 
-// When the run ends, its claims end with it: a lease the gate opened, and
+// When the run ends, its claims end with it: a lease Admit took, and
 // one that lingers after its last call, are released at once, not left
 // held on the ledger until their TTL runs out.
 func TestCloseReleasesEveryLeaseOfTheRun(t *testing.T) {
 	tr := &fakeTransport{answer: grantClaim(Scavenger)}
 	l := leaserOn(tr, Scavenger)
-	if !l.Gate(context.Background(), "gemma") {
-		t.Fatal("the gate did not open on a free card")
+	if !l.Admit(context.Background(), "gemma") {
+		t.Fatal("the call was not admitted on a free card")
 	}
 	_, done, err := l.Hold(context.Background(), "h", "other")
 	if err != nil {

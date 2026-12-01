@@ -144,7 +144,7 @@
           { "$ref": "#/$defs/ledger_table" },
           { "$ref": "#/$defs/dual_chart" },
           { "$ref": "#/$defs/diff_view" },
-          { "$ref": "#/$defs/approval_gate" },
+          { "$ref": "#/$defs/approval" },
           { "$ref": "#/$defs/split_compare" },
           { "$ref": "#/$defs/timeline" },
           { "$ref": "#/$defs/checklist" },
@@ -299,12 +299,12 @@
         }
       }
     },
-    "approval_gate": {
+    "approval": {
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "heading", "action_id", "reason", "default_args"],
       "properties": {
-        "type": { "const": "approval_gate" },
+        "type": { "const": "approval" },
         "id": { "type": "string" },
         "heading": { "type": "string", "minLength": 2, "maxLength": 100 },
         "action_id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{1,63}$" },

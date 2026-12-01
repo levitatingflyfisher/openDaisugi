@@ -85,7 +85,7 @@ p{margin:0 0 1.15rem}
 .showcase-jump{font-family:var(--sans);font-size:.86rem;font-weight:600;color:var(--cedar);white-space:nowrap}
 .showcase-body figure{margin:0}
 .showcase-body figure.cycle{max-width:34rem;margin-inline:auto}
-.showcase-body .dgbox .gate{max-width:34rem}
+.showcase-body .dgbox .solo{max-width:34rem}
 .showcase-body .dgbox .anim{max-width:30rem}
 .showcase-body .dg-narrow{max-width:26rem;margin-inline:auto}
 .showcase-body .stackfig .dg-wide{max-width:44rem;margin-inline:auto}
@@ -370,7 +370,7 @@ p,li,h3,.pbox dd{position:relative}
 .replay{display:block;margin:.5rem auto 0;font:inherit;font-size:.85rem;color:var(--muted);background:none;border:1px solid var(--line);border-radius:4px;padding:.15rem .7rem;cursor:pointer}
 .replay:hover,.replay:focus-visible{color:var(--ink)}
 .dg .node.no{stroke:var(--seal)}.dg .edge.no{stroke:var(--seal)}.dg .not{fill:var(--seal)}.dg .ahn{fill:var(--seal)}
-.dgbox .gate{max-width:30rem;margin-inline:auto;display:block}
+.dgbox .solo{max-width:30rem;margin-inline:auto;display:block}
 .tile .thumb{display:block;width:100%;max-width:none;height:auto;aspect-ratio:16/10;margin:0 0 .55rem;border:1px solid var(--line);border-radius:6px;background:var(--paper-2);stroke:none;fill:currentColor;color:var(--ink);object-fit:cover}
 .tile svg.thumb{padding:.35rem;box-sizing:border-box}
 section>figure:first-of-type{margin-top:1.2rem}
@@ -410,7 +410,7 @@ html.js .cycle .simlink{display:none}
 .hero .beat{font-size:clamp(1.45rem,4.4vw,2rem);line-height:1.22;letter-spacing:-.005em;color:var(--cedar);margin:.55rem 0 0;max-width:46rem}
 @media (min-width:72rem){
   .col>figure,.col>figure.wide{max-width:54rem}
-  .dgbox .gate{max-width:40rem}
+  .dgbox .solo{max-width:40rem}
   .dgbox .anim{max-width:36rem}
   .dg-narrow{max-width:34rem}
   .stackfig .dg-wide{max-width:50rem}

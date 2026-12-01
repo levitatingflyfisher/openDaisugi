@@ -239,7 +239,7 @@ func TestATranscriptIsReadOnlyFromItsOwnPlace(t *testing.T) {
 	}
 }
 
-// The gate's home is the password database's, never $HOME (security
+// The warden's home is the password database's, never $HOME (security
 // distill-pointers Medium): with HOME planted on a folder that holds the
 // session's transcript, the session is not cut at its prompts.
 func TestAPlantedHomeGivesNoPrompt(t *testing.T) {

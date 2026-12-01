@@ -22,7 +22,7 @@ The idea took shape in two long conversations in February and March 2026, one qu
 Two turns led somewhere the project did not go.
 
 - **An extension first, then a choice of two products.** The early plan built an add-on for one agent, measured how much work repeats, and then chose between a standalone agent and a robot safety product. The project built one verification core with hooks for several harnesses (Claude Code, Codex, pi, OpenCode). The warden is the hook. The core serves agents and, through an optional extra, robots.
-- **A library that is not an agent.** A later plan said openDaisugi must stay middleware and never direct agents. The core still runs alone ([ADR-0020](../adr/0020-layer-floor-loop.md)). The project also grew a floor, coppice, and a steward that directs agents through a gated spawn. Both sit on top of the core.
+- **A library that is not an agent.** A later plan said openDaisugi must stay middleware and never direct agents. The core still runs alone ([ADR-0020](../adr/0020-layer-floor-loop.md)). The project also grew a floor, coppice, and a steward that directs agents through a spawn the warden checks. Both sit on top of the core.
 
 Python was the first language. It is now the reference oracle. The Go and Rust ports are the product's shape ([roadmap](../roadmap.md)). The names also changed: gate became warden, gateway became router, foreman became steward, and conversation memory became Pando R2 ([ADR-0026](../adr/0026-names-warden-router-steward-pando.md)).
 

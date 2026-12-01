@@ -156,7 +156,7 @@ func synthesizeAndVerify(ctx context.Context, o Options, c *Candidate, calls []*
 		return nil
 	}
 	if err := CheckScriptPurity(br.Script); err != nil {
-		c.Why = "synthesized script rejected by purity gate: " + err.Error()
+		c.Why = "synthesized script rejected by purity check: " + err.Error()
 		return nil
 	}
 	schema := br.Schema

@@ -26,7 +26,7 @@ This directory has zero imports from parent packages and can move into a standal
 | `ledger_table` | Sortable, filterable ledger that reflows cleanly at 390px |
 | `dual_chart` | Side-by-side inline Tufte SVGs (`sparkline`, `bar`, `sawtooth`) |
 | `diff_view` | Escaped monospace policy/code diff with line numbers |
-| `approval_gate` | Interactive Approve/Deny gate explicitly bound to a declared `warden_envelope` |
+| `approval` | Interactive Approve/Deny step explicitly bound to a declared `warden_envelope` |
 | `split_compare` | 2 to 3 structured option columns with hanging rules |
 | `timeline` | Chronological milestone ledger with actor and status |
 | `checklist` | Interactive verification list with live completion counter |

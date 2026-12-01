@@ -102,7 +102,7 @@ type PulseSummary struct {
 	AvgProgress       int `json:"avg_progress"`
 	Ready             int `json:"ready"`
 	OwnerCalls        int `json:"owner_calls"`
-	OwnerGates        int `json:"owner_gates"`
+	OwnerApprovals    int `json:"owner_gates"`
 	ReposScanned      int `json:"repos_scanned"`
 	ReposTouchedToday int `json:"repos_touched_today"`
 	ReposDirty        int `json:"repos_dirty"`
@@ -123,24 +123,24 @@ type PulsePillar struct {
 
 // PulseEntity describes one workshop lead, venture, or consultant entity.
 type PulseEntity struct {
-	ID            int           `json:"id"`
-	Slug          string        `json:"slug"`
-	Name          string        `json:"name"`
-	Category      string        `json:"category"`
-	Pillar        string        `json:"pillar"`
-	ProgressPct   int           `json:"progress_pct"`
-	NorthStar     string        `json:"north_star"`
-	LatestShipped string        `json:"latest_shipped"`
-	OwnerCall     string        `json:"owner_call"`
-	Role          string        `json:"role"`
-	Status        string        `json:"status"`
-	StatusLabel   string        `json:"status_label"`
-	PriorityTier  string        `json:"priority_tier"`
-	DomainOrRepo  string        `json:"domain_or_repo"`
-	TodayWins     []string      `json:"today_wins,omitempty"`
-	P0            []string      `json:"p0,omitempty"`
-	OwnerGates    []string      `json:"owner_gates,omitempty"`
-	PreviewLinks  []PreviewLink `json:"preview_links,omitempty"`
+	ID             int           `json:"id"`
+	Slug           string        `json:"slug"`
+	Name           string        `json:"name"`
+	Category       string        `json:"category"`
+	Pillar         string        `json:"pillar"`
+	ProgressPct    int           `json:"progress_pct"`
+	NorthStar      string        `json:"north_star"`
+	LatestShipped  string        `json:"latest_shipped"`
+	OwnerCall      string        `json:"owner_call"`
+	Role           string        `json:"role"`
+	Status         string        `json:"status"`
+	StatusLabel    string        `json:"status_label"`
+	PriorityTier   string        `json:"priority_tier"`
+	DomainOrRepo   string        `json:"domain_or_repo"`
+	TodayWins      []string      `json:"today_wins,omitempty"`
+	P0             []string      `json:"p0,omitempty"`
+	OwnerApprovals []string      `json:"owner_gates,omitempty"`
+	PreviewLinks   []PreviewLink `json:"preview_links,omitempty"`
 }
 
 // PreviewLink is a clickable preview link for an entity.

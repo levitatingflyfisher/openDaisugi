@@ -1,6 +1,6 @@
 ---
 name: daisugi-kaggle
-description: Run frozen-holdout Kaggle-style agent competitions on Sprig + PandoR2 + Willow + Warden hooks with hard DQ gates, blind Candidate A/B/C judging, and defect-driven nudge rounds until >= 9.0/10 with zero DQs (zero external host-CLI lock-in).
+description: Run frozen-holdout Kaggle-style agent competitions on Sprig + PandoR2 + Willow + Warden hooks with hard DQ checks, blind Candidate A/B/C judging, and defect-driven nudge rounds until >= 9.0/10 with zero DQs (zero external host-CLI lock-in).
 ---
 
 # daisugi-kaggle
@@ -11,7 +11,7 @@ This skill stays unloaded until a coordinator calls `load_skill("daisugi-kaggle"
 
 ## Why Native Warden Hooks Beat Honor-System Competitions
 
-A single agent working on a hard ML, offline voice, UI, or systems problem usually settles for its first plausible patch. A Kaggle competition breaks that ceiling by running 3 to 5 isolated hypotheses against a **cryptographically frozen holdout**, blocking cheating mechanically via **Warden hooks**, filtering through hard **Disqualification (DQ) gates**, and judging anonymized **`Candidate A / B / C`** packets blind until one candidate clears `>= 9.0 / 10.0` with zero DQs.
+A single agent working on a hard ML, offline voice, UI, or systems problem usually settles for its first plausible patch. A Kaggle competition breaks that ceiling by running 3 to 5 isolated hypotheses against a **cryptographically frozen holdout**, blocking cheating mechanically via **Warden hooks**, filtering through hard **Disqualification (DQ) checks**, and judging anonymized **`Candidate A / B / C`** packets blind until one candidate clears `>= 9.0 / 10.0` with zero DQs.
 
 - **Tamper-Proof Holdout:** `hooks.json` runs `kaggle_hook.py verify-freeze` on every pre-tool call. Any write inside the frozen eval directory (or any hash mismatch against `eval_manifest.json`) triggers fail-closed exit `2` and automatic `DQ`. Pair `hooks.json` with read-only OS permissions (`chmod -R a-w`) and `daisugi fence`; `verify_manifest` acts as the cryptographic tamper-detection backstop.
 - **Single-Pane Visibility:** Round results emit the exact `kaggle` object from the frozen v1 Wire Contract (`docs/architecture/GRAND_UNIFICATION_V1.md` §7.3 `/api/v1/swarm`), updating Canopy's `Swarm` leaderboard live on desktop and phone.
@@ -22,7 +22,7 @@ A single agent working on a hard ML, offline voice, UI, or systems problem usual
 - `scripts/kaggle_hook.py`:
   - `freeze`: Hashes every file in `--eval-dir` into an immutable SHA-256 `eval_manifest.json`.
   - `verify-freeze`: Fail-closed pre-tool Warden hook (`exit 0` clean, `exit 2` tampered or write targeting `--eval-dir`).
-  - `dq-check`: Deterministic Disqualification gate (`exit 0` PASS, `exit 2` DQ with machine-readable reasons) supporting `ml-model`, `voice-stt-tts`, `app-ui-ux`, and `systems-code` presets.
+  - `dq-check`: Deterministic Disqualification check (`exit 0` PASS, `exit 2` DQ with machine-readable reasons) supporting `ml-model`, `voice-stt-tts`, `app-ui-ux`, and `systems-code` presets.
   - `blind-shuffle`: Shuffles competitors into `Candidate A / B / C` per round with a fresh seed and writes `.judge_key.json` strictly outside the judge packet directory.
   - `score-round`: Applies weighted blind judge scores, enforces hard `DQ -> 0.0` override (even if a judge tried to score a DQ candidate), computes `WINNER_FOUND | CONTINUE_NUDGE | ROUND_CAP_WINNER | ALL_DQ_STOP`, and emits `/api/v1/swarm`-compatible leaderboard JSON.
 - `hooks.json`: Ready-to-use `sprig --hooks-config` file locking every competitor against holdout tampering.
@@ -59,7 +59,7 @@ sprig --wire gemini \
 
 > **Host RAM & CPU Discipline:** Run at most **3 heavy build/benchmark competitors concurrently**. Always run latency benchmarks (`p95_ms`, `rtf`) sequentially on a calm CPU so neighbor contention never skews scores.
 
-### Step 3: Run Deterministic Hard DQ Gates (`exit 0` PASS, `exit 2` DQ)
+### Step 3: Run Deterministic Hard DQ Checks (`exit 0` PASS, `exit 2` DQ)
 
 Before any judge reads a single line of diff, run `dq-check` on every competitor worktree. Any single violation is an automatic `0.0 / DQ`:
 

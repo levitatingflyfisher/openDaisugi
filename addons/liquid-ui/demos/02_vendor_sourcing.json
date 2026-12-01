@@ -116,7 +116,7 @@
     },
     {
       "type": "checklist",
-      "heading": "Pre-Order Verification Gates",
+      "heading": "Pre-Order Verification Checks",
       "items": [
         { "id": "chk-volt", "label": "Confirm 25V rating on all 10uF ceramic capacitors", "owner": "Hardware", "checked": true },
         { "id": "chk-foot", "label": "Verify QFN-24 footprint matches rev B board", "owner": "Hardware", "checked": true },
@@ -153,7 +153,7 @@
       ]
     },
     {
-      "type": "approval_gate",
+      "type": "approval",
       "heading": "Queue Purchase Order Draft",
       "action_id": "queue_purchase_order",
       "reason": "Creates a local draft purchase order for checkout review. No card charge occurs until final vendor confirmation.",

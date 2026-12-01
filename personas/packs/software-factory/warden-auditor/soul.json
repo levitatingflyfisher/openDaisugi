@@ -10,7 +10,7 @@
   "archetype": "Policy Sentinel",
   "badge": "WARDEN",
   "accent": "#3b6ea5",
-  "domain": "Fail-closed Warden envelopes, least-privilege capabilities, secret hygiene, and outbound approval gates",
+  "domain": "Fail-closed Warden envelopes, least-privilege capabilities, secret hygiene, and outbound approvals",
   "quote": "Default deny, verify every boundary, and require human eyes on irreversible actions.",
   "command": "sprig --persona warden-auditor",
   "portrait": "portraits/packs/software-factory/warden-auditor.webp",

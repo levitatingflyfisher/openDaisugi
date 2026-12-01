@@ -41,7 +41,7 @@ const (
 )
 
 // CompileTier is a node's position on the unified 5-tier JIT ladder
-// (plus human for non-compilable approval gates).
+// (plus human for non-compilable approval steps).
 type CompileTier string
 
 const (

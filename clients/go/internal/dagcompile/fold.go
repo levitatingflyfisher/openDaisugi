@@ -103,12 +103,12 @@ func FuseDAG(dag *DAG, opts FuseOptions) (*FusionReport, error) {
 		if err := callimprove.CheckScriptPurity(fusedSource); err != nil {
 			rep.Rejected = append(rep.Rejected, FusionRejection{
 				NodeIDs: ids,
-				Reason:  "fused script rejected by purity gate: " + err.Error(),
+				Reason:  "fused script rejected by purity check: " + err.Error(),
 			})
 			continue
 		}
 		if opts.Sandbox != nil {
-			// Dry-validate the fused script inside the Python AST gate using
+			// Dry-validate the fused script inside the Python AST check using
 			// a syntax-only parse via RunScript? Avoid calling solve on empty
 			// params if stage 0 expects required params; instead verify AST
 			// compilation only when stage 0 has no required params, otherwise
@@ -120,7 +120,7 @@ func FuseDAG(dag *DAG, opts FuseOptions) (*FusionReport, error) {
 					if isStaticSandboxFailure(rerr.Error()) {
 						rep.Rejected = append(rep.Rejected, FusionRejection{
 							NodeIDs: ids,
-							Reason:  "fused script failed sandbox AST gate: " + rerr.Error(),
+							Reason:  "fused script failed sandbox AST check: " + rerr.Error(),
 						})
 						continue
 					}

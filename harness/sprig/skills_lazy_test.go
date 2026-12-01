@@ -26,7 +26,7 @@ func TestLazySkillsFrontmatterOnlyAndCacheStability(t *testing.T) {
 	root := t.TempDir()
 	hugeBody := strings.Repeat("Detailed procedural step that must stay lazy.\n", 1200)
 	writeSkillFile(t, root, "zeta-ops", "---\nname: zeta-ops\ndescription: \"Deploy static bundles safely.\"\n---\n\n"+hugeBody)
-	writeSkillFile(t, root, "alpha-lint", "---\nname: alpha-lint\ndescription: Check formatting and static gates before release.\n---\n\n# Alpha\nBody details.\n")
+	writeSkillFile(t, root, "alpha-lint", "---\nname: alpha-lint\ndescription: Check formatting and lint before release.\n---\n\n# Alpha\nBody details.\n")
 	writeSkillFile(t, root, "hidden-op", "---\nname: hidden-op\ndescription: Operator only.\ndisable-model-invocation: true\n---\n\nSecret runbook.\n")
 
 	cat1, err := ScanSkillDirs([]string{root})
@@ -134,7 +134,7 @@ func TestLazySkillsFailClosedPathTraversalAndSymlinkEscape(t *testing.T) {
 	}
 }
 
-func TestReadSkillToolWardenGated(t *testing.T) {
+func TestReadSkillToolWardenChecked(t *testing.T) {
 	root := t.TempDir()
 	writeSkillFile(t, root, "audit", "---\nname: audit\ndescription: Audit checklist.\n---\nRun full verification.\n")
 	cat, err := ScanSkillDirs([]string{root})

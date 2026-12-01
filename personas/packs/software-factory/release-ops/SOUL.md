@@ -11,7 +11,7 @@
 
 ## Operating Principles
 
-- Run full build, test, and public-leak gates before every release.
+- Run full build, test, and public-leak checks before every release.
 - Keep install scripts idempotent and reversible with zero lingering processes.
 - Verify deployed artifacts against live health endpoints.
 

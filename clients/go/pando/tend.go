@@ -39,8 +39,8 @@ type tendRun struct {
 	progress func(id NodeID, took time.Duration, spent int)
 	model    string   // the profile of a redo run, for its marker
 	locked   []string // branches a redo run skipped because they were locked
-	// gated is set when the summarizer's gate stopped the run.
-	gated bool
+	// held is set when the summarizer's admission stopped the run.
+	held bool
 	// wait, when above 0, makes tendOne wait in the queue for the card up
 	// to wait before each call (a summarizer with ProceedWait).
 	wait time.Duration
@@ -48,27 +48,27 @@ type tendRun struct {
 	keep func(j Job, line string)
 }
 
-// waitGate is a gate that can wait in the queue for the card.
-type waitGate interface {
+// waitAdmitter is an admitter that can wait in the queue for the card.
+type waitAdmitter interface {
 	ProceedWait(ctx context.Context, wait time.Duration) bool
 }
 
-// proceed asks s's gate before a call: it waits up to run.wait when s can
+// proceed asks s for admission before a call: it waits up to run.wait when s can
 // wait, and only looks otherwise.
 func (run *tendRun) proceed(ctx context.Context, s Summarizer) bool {
-	if w, ok := s.(waitGate); ok && run.wait > 0 {
+	if w, ok := s.(waitAdmitter); ok && run.wait > 0 {
 		return w.ProceedWait(ctx, run.wait)
 	}
-	if g, ok := s.(gate); ok {
+	if g, ok := s.(admitter); ok {
 		return g.Proceed(ctx)
 	}
 	return true
 }
 
-// gate is a summarizer that may say no before a model call: the GPU is
+// admitter is a summarizer that may say no before a model call: the GPU is
 // someone else's for now. The run stops as it does at max, with no error,
 // and the node waits.
-type gate interface {
+type admitter interface {
 	Proceed(ctx context.Context) bool
 }
 
@@ -107,9 +107,9 @@ func tendCalls(ctx context.Context, c *Chat, s Summarizer, max int, run *tendRun
 			err = cerr
 			break
 		}
-		// Asked once a job exists, so a gate is never held with nothing to do.
-		if g, ok := s.(gate); ok && !g.Proceed(ctx) {
-			run.gated = true
+		// Asked once a job exists, so an admission is never held with nothing to do.
+		if g, ok := s.(admitter); ok && !g.Proceed(ctx) {
+			run.held = true
 			break
 		}
 		t0 := time.Now()
@@ -186,7 +186,7 @@ func progressTo(w io.Writer) func(NodeID, time.Duration, int) {
 
 // tendOne builds the store's nodes that need no model and at most one that
 // does. It holds the store only to read the job and to write the line,
-// never while the gate is asked or the model runs: a model call can wait
+// never while admission is asked or the model runs: a model call can wait
 // minutes for the shared card, and a hook that saves the chat waits 3 s.
 // open takes the store for writing. After the call the
 // store is taken again and the line is written only if the same job is
@@ -212,7 +212,7 @@ func tendOneChat(ctx context.Context, c *Chat, s Summarizer, run *tendRun) (more
 		return true, cerr
 	}
 	if !run.proceed(ctx, s) {
-		run.gated = true
+		run.held = true
 		return true, nil
 	}
 	t0 := time.Now()
@@ -266,7 +266,7 @@ func tendOne(ctx context.Context, open func() (*Chat, error), s Summarizer, run 
 		return true, cerr
 	}
 	if !run.proceed(ctx, s) {
-		run.gated = true
+		run.held = true
 		return true, nil
 	}
 	t0 := time.Now()

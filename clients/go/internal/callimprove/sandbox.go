@@ -24,7 +24,7 @@ import (
 //
 // Defense in depth (fail closed at every layer):
 //  1. SHA-256 integrity verification before every load and run.
-//  2. Go static gate + Python AST validator: pure-stdlib allowlist only,
+//  2. Go static check + Python AST validator: pure-stdlib allowlist only,
 //     no network/filesystem/process/dynamic-code imports, no private or
 //     dunder attribute access, no forbidden builtins, requires def solve.
 //  3. Bubblewrap isolation (fence.BwrapPath --unshare-all --unshare-net
@@ -52,7 +52,7 @@ const (
 
 // AllowedStdlib lists the pure-stdlib Python modules a verified script
 // may import. Anything outside this allowlist is rejected at both the Go
-// pre-check and the Python AST gate.
+// pre-check and the Python AST check.
 var AllowedStdlib = map[string]bool{
 	"base64":      true,
 	"bisect":      true,
@@ -103,7 +103,7 @@ func VerifyScriptDigest(source, wantSHA256 string) error {
 }
 
 // CheckScriptPurity performs the fast Go-side fail-closed static check
-// before any script is persisted or passed to the Python AST gate.
+// before any script is persisted or passed to the Python AST check.
 func CheckScriptPurity(source string) error {
 	if strings.TrimSpace(source) == "" {
 		return errors.New("script source is empty")
@@ -380,7 +380,7 @@ func (s *Sandbox) RunScript(ctx context.Context, source, wantSHA256 string, para
 	} else {
 		// Isolated Python runner (no bwrap namespace, used only when an outer
 		// test sandbox already blocks nested user namespaces). Still enforces
-		// AST gate, stripped builtins, empty env, -I -S -E, and OS rlimits.
+		// AST check, stripped builtins, empty env, -I -S -E, and OS rlimits.
 		dir, derr := os.MkdirTemp("", "daisugi-script-*")
 		if derr != nil {
 			return allotment.Answer{}, derr

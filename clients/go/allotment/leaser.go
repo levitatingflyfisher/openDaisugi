@@ -32,9 +32,9 @@ func SameEndpoint(a, b string) bool {
 // A direct call waits this long for the card before it gives up.
 const leaserWait = 10 * time.Minute
 
-// gateWait is how long a new gate waits for a first answer. A grant on a
+// admitWait is how long a new admission waits for a first answer. A grant on a
 // free card comes well inside it; a queued claim does not.
-const gateWait = 2 * time.Second
+const admitWait = 2 * time.Second
 
 // leaseEntry is one session and the calls running on it.
 type leaseEntry struct {
@@ -43,7 +43,7 @@ type leaseEntry struct {
 	err     error
 	refs    int
 	waiting int
-	keep    bool // a gate holds the place; no waiter may give it up
+	keep    bool // an admission holds the place; no waiter may give it up
 	cancel  context.CancelFunc
 }
 
@@ -51,10 +51,10 @@ type leaseEntry struct {
 // session, and a lease lasts from the first call of a task to the end
 // of the last. It is a hook's whole view of the ledger.
 type Leaser struct {
-	c        *Client
-	band     Band
-	holder   string
-	gateWait time.Duration
+	c         *Client
+	band      Band
+	holder    string
+	admitWait time.Duration
 	// size is the MiB to claim for a model, 0 for the whole card. Nil
 	// means every claim is for the whole card.
 	size func(model string) int
@@ -68,7 +68,7 @@ type Leaser struct {
 
 // NewLeaser makes a leaser for calls of one band. holder labels them.
 func NewLeaser(c *Client, band Band, holder string) *Leaser {
-	return &Leaser{c: c, band: band, holder: holder, gateWait: gateWait, m: map[string]*leaseEntry{}}
+	return &Leaser{c: c, band: band, holder: holder, admitWait: admitWait, m: map[string]*leaseEntry{}}
 }
 
 // entry finds or starts the session of a key. The caller holds l.mu.
@@ -117,7 +117,7 @@ func isReady(e *leaseEntry) bool {
 // Hold waits for the lease of a holder and model, and answers the
 // context for one call on it and the function to call when that call is
 // over. It waits no longer than ctx. A waiter that gives up gives up the
-// place in the queue, unless a gate holds it.
+// place in the queue, unless an admission holds it.
 func (l *Leaser) Hold(ctx context.Context, holder, model string) (context.Context, func(), error) {
 	key := holder + "\x00" + model
 	for {
@@ -255,11 +255,11 @@ func (l *Leaser) Turn(ctx context.Context, holder, model string) (func(), error)
 	return done, err
 }
 
-// Gate says whether a model call may start now. It does not wait in the
+// Admit says whether a model call may start now. It does not wait in the
 // queue: Pando's capture loop calls it. A claim that must wait keeps its
-// place in the background and the gate says no until it is granted. A
+// place in the background and Admit says no until it is granted. A
 // lease that was asked to yield is given up.
-func (l *Leaser) Gate(ctx context.Context, model string) bool {
+func (l *Leaser) Admit(ctx context.Context, model string) bool {
 	if l.served(ctx, model) {
 		return true
 	}
@@ -274,7 +274,7 @@ func (l *Leaser) Gate(ctx context.Context, model string) bool {
 		case <-e.ready:
 		case <-ctx.Done():
 			return false
-		case <-time.After(l.gateWait):
+		case <-time.After(l.admitWait):
 		}
 	}
 	l.mu.Lock()
@@ -297,11 +297,11 @@ func (l *Leaser) Gate(ctx context.Context, model string) bool {
 	return false
 }
 
-// WaitGate is Gate that waits in the queue: a run that must use the card
+// WaitAdmit is Admit that waits in the queue: a run that must use the card
 // (a trial, the night's tend) waits for a held card, no longer than ctx.
 // When ctx ends first it says no and the claim gives up its place. A
 // lease asked to yield is given up and claimed again.
-func (l *Leaser) WaitGate(ctx context.Context, model string) bool {
+func (l *Leaser) WaitAdmit(ctx context.Context, model string) bool {
 	if l.served(ctx, model) {
 		return true
 	}
@@ -318,7 +318,7 @@ func (l *Leaser) WaitGate(ctx context.Context, model string) bool {
 			e.waiting--
 			if e.waiting == 0 && e.refs == 0 && !isReady(e) {
 				// Given up: the place in the queue goes too, even one a
-				// gate kept.
+				// admission kept.
 				if l.m[key] == e {
 					delete(l.m, key)
 				}

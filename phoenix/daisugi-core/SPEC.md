@@ -49,14 +49,14 @@ S42. Pathway bundles, contracts, and release manifests are signed and verified w
 
 ## Unified 5-Tier Self-Compiling DAG Engine (`dagcompile`, `dag.v1`)
 S50. Every compilable workflow (`job.yaml`, pathway graph, or door call group) compiles along one 5-tier JIT ladder (`ADR-0039`):
-    - Tier 0 `frontier` (frontier LLM, Z3 action envelope gate)
+    - Tier 0 `frontier` (frontier LLM, Z3 action envelope check)
     - Tier 1 `local_llm` (smaller/local LLM, 100% structured / 90% prose held-out replay)
     - Tier 2 `cpu_arc` ($0 regex/JSONPath fast path + optional tiny extractor, Draft-07 param schema, pure-stdlib Python `solve(params)`, 100% stored + mutated held-out variants in offline `bwrap` + `python3 -I -S -E` AST sandbox)
     - Tier 3 `plain_script` ($0 deterministic CPU script, purity + SHA-256 digest + offline sandbox at 100%)
     - Tier 4 `fused_script` ($0 single-process compound script over maximal single-producer/single-consumer chains, proven via `verify.CheckEnvelopeSubsumes(outer >= fused)` + `verify.Verify`, with embedded reversible `FusionRecord`)
-    - Non-compilable `human` gate (never compiled or fused).
+    - Non-compilable `human` approval step (never compiled or fused).
 S51. Identical inputs with conflicting recorded outputs fail closed (`non-deterministic`) and never promote to `cpu_arc` or `plain_script`.
-S52. Tier 4 fusion fails closed whenever the DAG lacks a parent Z3 envelope ceiling, Z3 returns `sat`/`unknown`/error, a chain contains a `human` gate or `on_fail` redo loop, or any node has fan-out > 1 or fan-in > 1.
+S52. Tier 4 fusion fails closed whenever the DAG lacks a parent Z3 envelope ceiling, Z3 returns `sat`/`unknown`/error, a chain contains a `human` approval step or `on_fail` redo loop, or any node has fan-out > 1 or fan-in > 1.
 S53. The Simplex runtime supervisor runs 1-in-N shadow checks (default `N = 20`) against the higher tier over a sliding window (`Window = 10`); exceeding the miss budget (`0` for structured, `1` for prose) unfolds any `fused_script` via `UnfoldNode` and demotes the node one tier upward (`plain_script -> cpu_arc -> local_llm -> frontier`).
 S54. Canonical `dag.v1` JSON schema requires top-level keys `schema_version` (`"dag.v1"`), `id`, `name`, `source`, `envelope_id`, `nodes` (each with `id`, `label`, `kind`, `tier`, `tier_rank`, `tier_badge`, `original_tier`, `envelope_id`, `fused`, `inputs`, `outputs`, `depends_on`, `stats`), `edges` (`id`, `from`, `to`, `label`, `artifact`, `type`), `fusion_records`, and `metrics`.
 S55. CLI surface for unified DAGs: `daisugi dag inspect <PATH> [--json] [--dot]`, `daisugi dag compile <PATH> [--no-fuse] [--dry-run] [--apply] [--min-runs N] [--json]`, and `daisugi dag export-json <PATH> [--out FILE] [--fuse]`.

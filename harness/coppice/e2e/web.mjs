@@ -116,7 +116,7 @@ await check('desktop loads and signs in via fragment token', async () => {
   await page.goto(`${base}/#t=${token}`, { waitUntil: 'load', timeout: 20000 });
   await page.locator('#app').waitFor({ state: 'visible', timeout: 10000 });
   await page.locator('#wb-layout').waitFor({ state: 'visible', timeout: 10000 });
-  await page.locator('#auth-gate').waitFor({ state: 'hidden', timeout: 10000 });
+  await page.locator('#auth-modal').waitFor({ state: 'hidden', timeout: 10000 });
   await page.waitForFunction(() => window.location.hash === '', null, { timeout: 5000 });
   await page.locator('#nav-approvals-badge', { hasText: '1' }).waitFor({ state: 'visible', timeout: 15000 });
   await page.locator('#host-pill', { hasText: '1 needs you' }).waitFor({ state: 'visible', timeout: 15000 });
@@ -462,7 +462,7 @@ const assertNoOverflow = async (label) => {
 await check('mobile signs in via fragment token with zero horizontal overflow', async () => {
   await p.goto(`${base}/#t=${token}`, { waitUntil: 'load', timeout: 20000 });
   await p.locator('#app').waitFor({ state: 'visible', timeout: 10000 });
-  await p.locator('#auth-gate').waitFor({ state: 'hidden', timeout: 10000 });
+  await p.locator('#auth-modal').waitFor({ state: 'hidden', timeout: 10000 });
   await p.locator('.mobile-nav').waitFor({ state: 'visible', timeout: 10000 });
   await p.locator('#wb-layout.list-collapsed').waitFor({ timeout: 10000 });
   await assertNoOverflow('mobile initial workbench');

@@ -35,7 +35,7 @@ export default {
             <div class="cmd-work-body" id="cmd-work-body"></div>
           </section>
 
-          <aside class="cmd-gate-pane" id="cmd-gate-pane"></aside>
+          <aside class="cmd-approval-pane" id="cmd-approval-pane"></aside>
         </div>
 
         <!-- Bottom Edge-Locked Command Console -->
@@ -65,7 +65,7 @@ export default {
     const workTitleEl = root.querySelector('#cmd-work-title');
     const workMetaEl = root.querySelector('#cmd-work-meta');
     const workBodyEl = root.querySelector('#cmd-work-body');
-    const gatePaneEl = root.querySelector('#cmd-gate-pane');
+    const approvalPaneEl = root.querySelector('#cmd-approval-pane');
     const minimapEl = root.querySelector('#cmd-minimap');
     const groupRowEl = root.querySelector('#cmd-group-row');
     const unitStripEl = root.querySelector('#cmd-unit-strip');
@@ -173,33 +173,33 @@ export default {
         onOpenConsole: () => host.activate('rooms'),
       });
 
-      // Right Blocking Gate Drawer inside center
-      const topGate = pending.find((c) => c.pillar === p?.id) || pending[0];
-      if (topGate) {
-        gatePaneEl.innerHTML = `
-          <div class="cmd-gate-head">BLOCKING GATE</div>
-          <h3 class="cmd-gate-title">${escapeHtml(topGate.title)}</h3>
-          <p class="cmd-gate-sum">${escapeHtml(topGate.summary)}</p>
-          <pre class="cmd-gate-diff">${escapeHtml(topGate.diff || '')}</pre>
-          <div class="cmd-gate-btns">
-            <button type="button" class="btn btn-ok" id="cmd-gate-approve">Approve [Y]</button>
-            <button type="button" class="btn btn-ghost" id="cmd-gate-defer">Defer [D]</button>
+      // Right drawer: the top approval waiting on you
+      const topApproval = pending.find((c) => c.pillar === p?.id) || pending[0];
+      if (topApproval) {
+        approvalPaneEl.innerHTML = `
+          <div class="cmd-approval-head">WAITING ON YOU</div>
+          <h3 class="cmd-approval-title">${escapeHtml(topApproval.title)}</h3>
+          <p class="cmd-approval-sum">${escapeHtml(topApproval.summary)}</p>
+          <pre class="cmd-approval-diff">${escapeHtml(topApproval.diff || '')}</pre>
+          <div class="cmd-approval-btns">
+            <button type="button" class="btn btn-ok" id="cmd-approval-approve">Approve [Y]</button>
+            <button type="button" class="btn btn-ghost" id="cmd-approval-defer">Defer [D]</button>
           </div>
-          <button type="button" class="btn btn-ghost cmd-steward-link" id="cmd-gate-ask">Ask Steward about this gate</button>
+          <button type="button" class="btn btn-ghost cmd-steward-link" id="cmd-approval-ask">Ask Steward about this approval</button>
         `;
-        gatePaneEl.querySelector('#cmd-gate-approve')?.addEventListener('click', () => bus.answerCard(topGate.id, 'approved'));
-        gatePaneEl.querySelector('#cmd-gate-defer')?.addEventListener('click', () => bus.answerCard(topGate.id, 'deferred'));
-        gatePaneEl.querySelector('#cmd-gate-ask')?.addEventListener('click', () => {
+        approvalPaneEl.querySelector('#cmd-approval-approve')?.addEventListener('click', () => bus.answerCard(topApproval.id, 'approved'));
+        approvalPaneEl.querySelector('#cmd-approval-defer')?.addEventListener('click', () => bus.answerCard(topApproval.id, 'deferred'));
+        approvalPaneEl.querySelector('#cmd-approval-ask')?.addEventListener('click', () => {
           host.activate('steward');
-          bus.sendStewardMessage(`Review gate: ${topGate.title}`);
+          bus.sendStewardMessage(`Review approval: ${topApproval.title}`);
         });
       } else {
-        gatePaneEl.innerHTML = `
-          <div class="cmd-gate-head ok">ALL GATES CLEAR</div>
-          <p class="cmd-gate-sum">No blocking owner approvals in this territory. Use [1-5] to inspect other pillars or tap Steward Chat for a live run.</p>
+        approvalPaneEl.innerHTML = `
+          <div class="cmd-approval-head ok">NOTHING WAITING</div>
+          <p class="cmd-approval-sum">No blocking owner approvals in this territory. Use [1-5] to inspect other pillars or tap Steward Chat for a live run.</p>
           <button type="button" class="btn btn-primary cmd-steward-link" id="cmd-open-steward">Open Steward Chat</button>
         `;
-        gatePaneEl.querySelector('#cmd-open-steward')?.addEventListener('click', () => host.activate('steward'));
+        approvalPaneEl.querySelector('#cmd-open-steward')?.addEventListener('click', () => host.activate('steward'));
       }
 
       // Bottom-Left Territory Minimap with live red alert pings

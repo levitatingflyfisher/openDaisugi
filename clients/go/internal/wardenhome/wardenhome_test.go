@@ -1,4 +1,4 @@
-package gatehome
+package wardenhome
 
 import (
 	"os/user"

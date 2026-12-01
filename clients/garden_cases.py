@@ -2563,7 +2563,7 @@ def build_autotend_cases() -> list[dict[str, Any]]:
         replies=distil,
     )
     # The dry pass runs before the pin (auto_tend.dry_pass outside pinned),
-    # so its trace gate reads the environment's backend and host, not the
+    # so its trace check reads the environment's backend and host, not the
     # recorded endpoint: above, the environment names the host as well.
     # With claude-code in the environment the dry pass finds the model not
     # local and counts nothing. Reported to the lead (garden-refresh); this
@@ -2575,7 +2575,7 @@ def build_autotend_cases() -> list[dict[str, Any]]:
         env=claude,
     )
     # (b) A model that is not local, run on the person's yes to paid: the
-    # trace gate leaves every trace out, with its line, and no request is sent.
+    # trace check leaves every trace out, with its line, and no request is sent.
     add(
         "auto-tend paid model not local",
         [],
@@ -2593,7 +2593,7 @@ def build_autotend_cases() -> list[dict[str, Any]]:
         ),
         env={**http, "OLLAMA_API_BASE": "http://127.0.0.1:{PORT}"},
     )
-    # (b) A Tier-1 record on the router's port is the gateway, not a local
+    # (b) A Tier-1 record on the router's port is the router, not a local
     # model; with no yes to paid the tend waits.
     add(
         "auto-tend tier1 on router port waits",

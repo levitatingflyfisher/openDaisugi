@@ -36,7 +36,7 @@ CANARY = "zebra-quokka-7731"
 @pytest.fixture(autouse=True)
 def _home(monkeypatch):
     monkeypatch.setenv("HOME", "/home/u")
-    # The gate and the view take the home from the password database.
+    # The transcript check and the view take the home from the password database.
     monkeypatch.setattr("opendaisugi.userhome._lookup", lambda: "/home/u")
 
 

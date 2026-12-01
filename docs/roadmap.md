@@ -34,7 +34,7 @@
 - Build Router Parts 1 to 3 (cheap-first verifier escalation, frontier-plan/cheap-execute, journal learning) + GEPA Pareto optimizer over graft rules/dialects + Stitch tree compression on held-out real envelopes.
 - Finish dependency trims DS-4/DS-6/DS-7/DS-8, Imp warden adapter + tool outcome classes (`refused`/`not-sent`/`unknown` -> deed ledger), and 20x5 local distillation fidelity ruler.
 
-## 5. Explicit Maintainer Gates (Human-Only Decisions & Actions)
+## 5. Explicit Maintainer Approvals (Human-Only Decisions & Actions)
 
 - Approve local binary install, phone CA rotation (O32), and cedar seal B.
 - Approve Pando L0-L2 Gemma4 drain profile switch and `daisugi` router activation.

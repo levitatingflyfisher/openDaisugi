@@ -109,7 +109,7 @@
       "title": "Security & Policy",
       "role": "Security & Policy",
       "archetype": "Policy Sentinel",
-      "domain": "Fail-closed Warden envelopes, least-privilege capabilities, secret hygiene, and outbound approval gates",
+      "domain": "Fail-closed Warden envelopes, least-privilege capabilities, secret hygiene, and outbound approvals",
       "command": "sprig --persona warden-auditor",
       "accent": "#3b6ea5",
       "badge": "WARDEN",

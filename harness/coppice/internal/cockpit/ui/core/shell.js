@@ -377,8 +377,8 @@ export class PluginHost {
       { cmd: 'summary', desc: 'Run 1-tap Status Summary' },
       { cmd: 'repo', desc: 'Inspect local git repository status' },
       { cmd: 'digest', desc: 'View Shared Rooms Digest' },
-      { cmd: 'approve', desc: 'Approve top pending Triage Gate' },
-      { cmd: 'defer', desc: 'Defer top pending Triage Gate' },
+      { cmd: 'approve', desc: 'Approve top pending approval' },
+      { cmd: 'defer', desc: 'Defer top pending approval' },
       { cmd: 'pair', desc: 'Open Mobile Pairing QR & Token Login' },
       { cmd: 'theme light', desc: 'Switch to editorial light theme' },
       { cmd: 'theme dark', desc: 'Switch to obsidian dark theme' },
@@ -466,13 +466,13 @@ export class PluginHost {
     if (verb === 'approve' || verb === 'a') {
       const c = this.bus.getPendingCards()[0];
       if (c) this.bus.answerCard(c.id, 'approved');
-      else this.bus.notifyToast('No pending gates to approve', 'info');
+      else this.bus.notifyToast('No pending approvals to approve', 'info');
       return;
     }
     if (verb === 'defer' || verb === 'd') {
       const c = this.bus.getPendingCards()[0];
       if (c) this.bus.answerCard(c.id, 'deferred');
-      else this.bus.notifyToast('No pending gates to defer', 'info');
+      else this.bus.notifyToast('No pending approvals to defer', 'info');
       return;
     }
     if (verb === 'backend' || verb === 'model') {

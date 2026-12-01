@@ -201,13 +201,13 @@ func TestTheDoorRecordsTheResponsesWire(t *testing.T) {
 // The first chunk of a stream reaches the caller before the model server
 // has written the last: the record does not hold the stream back.
 func TestTheRecordingDoorStillStreamsTokenByToken(t *testing.T) {
-	gate := make(chan struct{})
+	release := make(chan struct{})
 	r := newRecordRig(t, runsAll(), func(w http.ResponseWriter, q *http.Request) {
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		io.WriteString(w, `{"message":{"content":"one"},"done":false}`+"\n")
 		w.(http.Flusher).Flush()
 		select {
-		case <-gate:
+		case <-release:
 		case <-time.After(5 * time.Second):
 			return
 		}
@@ -222,7 +222,7 @@ func TestTheRecordingDoorStillStreamsTokenByToken(t *testing.T) {
 	if err != nil || !strings.Contains(line, `"one"`) {
 		t.Fatalf("the first chunk did not come before the last was written: %q %v", line, err)
 	}
-	close(gate)
+	close(release)
 	io.ReadAll(resp.Body)
 	resp.Body.Close()
 	recs, _ := r.records(t)

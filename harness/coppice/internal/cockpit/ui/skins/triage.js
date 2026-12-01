@@ -112,7 +112,7 @@ export default {
         activeCardIndex = Math.max(0, pending.length - 1);
       }
 
-      deckTitleEl.textContent = pending.length > 0 ? `${pending.length} Gate${pending.length === 1 ? '' : 's'} Waiting on You` : 'All Clear';
+      deckTitleEl.textContent = pending.length > 0 ? `${pending.length} Approval${pending.length === 1 ? '' : 's'} Waiting on You` : 'All Clear';
       counterEl.textContent = pending.length > 0 ? `${activeCardIndex + 1} / ${pending.length}` : '0 / 0';
       prevBtn.disabled = pending.length <= 1;
       nextBtn.disabled = pending.length <= 1;
@@ -121,7 +121,7 @@ export default {
         cardSlotEl.innerHTML = `
           <div class="tr-clear-card">
             <div class="tr-clear-lamp">GO</div>
-            <h3>Zero Blocking Owner Gates</h3>
+            <h3>Nothing Waiting on You</h3>
             <p>All active venture lanes are running cleanly. Open Steward Chat for a roll call or switch to Command HUD to inspect live commits.</p>
             <div class="tr-card-actions">
               <button type="button" class="btn btn-primary" id="tr-go-steward">Open Steward Chat</button>
@@ -138,7 +138,7 @@ export default {
         cardSlotEl.innerHTML = `
           <article class="tr-decision-card">
             <div class="tr-card-top">
-              <span class="tr-card-tag">${escapeHtml((pillar?.shortName || c.impact || 'OWNER GATE').toUpperCase())}</span>
+              <span class="tr-card-tag">${escapeHtml((pillar?.shortName || c.impact || 'OWNER APPROVAL').toUpperCase())}</span>
               <span class="tr-card-index">CARD ${activeCardIndex + 1} OF ${pending.length}</span>
             </div>
             <h3 class="tr-card-title">${escapeHtml(c.title)}</h3>
@@ -159,7 +159,7 @@ export default {
         cardSlotEl.querySelector('#tr-defer')?.addEventListener('click', () => bus.answerCard(c.id, 'deferred'));
         cardSlotEl.querySelector('#tr-ask')?.addEventListener('click', () => {
           host.activate('steward');
-          bus.sendStewardMessage(`Brief me on this gate before I approve it: ${c.title}`);
+          bus.sendStewardMessage(`Brief me on this approval before I approve it: ${c.title}`);
         });
       }
 

@@ -1,6 +1,6 @@
 {
   "name": "civic-watchdog",
-  "title": "Sovereign Civic Watchdog: private Pando vote memory, model-agnostic profile, and fail-closed Warden approval gate",
+  "title": "Sovereign Civic Watchdog: private Pando vote memory, model-agnostic profile, and fail-closed Warden approval",
   "doc": "docs/recipes/civic-watchdog.md",
   "slots": {
     "harness": "sprig or Claude Code (local)",

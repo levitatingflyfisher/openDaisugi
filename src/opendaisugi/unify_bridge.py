@@ -3431,8 +3431,8 @@ class CanopyBridge:
                 )
             else:
                 synthetic_pw = CompiledPathway(
-                    pathway_id="live_chat_gate",
-                    signature="live_chat_gate",
+                    pathway_id="live_chat_warden",
+                    signature="live_chat_warden",
                     intent=intent or _compact_one_line(prompt, 72),
                     compile_tier="plain_script",
                     answer_template="",
@@ -3440,7 +3440,7 @@ class CanopyBridge:
                     param_names=(),
                     verified_runs=1,
                     tokens_saved_per_run=0,
-                    warden_clause="z3.live_gate",
+                    warden_clause="z3.live_warden",
                     dag_v1={"schema_version": DAG_SCHEMA_VERSION, "nodes": [], "edges": []},
                 )
                 warden = verify_pathway_z3(synthetic_pw, params=params, envelope=active_envelope)
@@ -3458,7 +3458,7 @@ class CanopyBridge:
                 tier=plan.tier,
                 est_cost_usd=0.0,
             )
-            deny_msg = f"Blocked by Warden Z3 gate: {warden.clause}"
+            deny_msg = f"Blocked by Warden Z3 check: {warden.clause}"
             brief = make_spoken_brief(prompt, deny_msg, author="warden", kind="warden_deny")
             item = self.post_room_message(
                 room=room,

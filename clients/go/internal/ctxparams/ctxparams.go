@@ -62,7 +62,7 @@ func label(v string) (string, bool) {
 // SessionContext is session_context: workspace (the cwd, resolved), lead
 // (the pane label), venture (the first folder under ~/code in the
 // workspace), lead_memory_dir (the session's own ~/.claude/projects/<name>)
-// and home (gatehome, never $HOME). A value that cannot be had is left
+// and home (wardenhome, never $HOME). A value that cannot be had is left
 // out. cwd and transcript are the payload's values, any type.
 func SessionContext(cwd, transcript any, home, paneLabel string) map[string]string {
 	out := map[string]string{}
@@ -352,7 +352,7 @@ func ClaudeProjectDir(home, workspace string) string {
 // pathway with, never from its request. A fenced caller (pane): the
 // workspace its header names, when its plan file names the same, and the
 // pane label in the plan file's environ. An unfenced caller (nil): cwd,
-// resolved, and COPPICE_PANE_LABEL from lookup. Both: home (gatehome), the
+// resolved, and COPPICE_PANE_LABEL from lookup. Both: home (wardenhome), the
 // venture and memory folder of that workspace, and now's local date.
 func CallerContext(pane *Pane, lookup func(string) (string, bool), cwd, home string, now time.Time) map[string]string {
 	out := map[string]string{"date": now.Format("2006-01-02")}

@@ -1125,7 +1125,7 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             )
             return False
 
-        def _gate(self, route: str) -> bool:
+        def _admit(self, route: str) -> bool:
             """Every request passes here first: its Host must be this daemon's,
             its Origin (a browser's word for the page that asks) ours, and an
             /api or /ws request must carry the token."""
@@ -1627,7 +1627,7 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             )
 
         def do_OPTIONS(self) -> None:
-            if not self._gate(urllib.parse.urlparse(self.path).path):
+            if not self._admit(urllib.parse.urlparse(self.path).path):
                 return
             self.send_response(HTTPStatus.NO_CONTENT)
             self._send_cors_headers()
@@ -1639,7 +1639,7 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             route = parsed.path
             query = urllib.parse.parse_qs(parsed.query)
 
-            if not self._gate(route):
+            if not self._admit(route):
                 return
 
             # --- Canonical openDaisugi v1 Contract Routes ---
@@ -2003,7 +2003,7 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             parsed = urllib.parse.urlparse(self.path)
             route = parsed.path
 
-            if not self._gate(route):
+            if not self._admit(route):
                 return
             if ctx.v1.dry_run and not _demo_answers(route):
                 self._refuse(

@@ -333,11 +333,11 @@ function makeInitialState(initialToken) {
         checklist: [
           { text: 'Verify live Steward /api/steward SSE streaming', done: true },
           { text: 'Check live domain health check-in', done: true },
-          { text: 'Clear pending owner triage gates', done: false },
+          { text: 'Clear pending owner approvals', done: false },
         ],
         artifacts: [{ title: 'Live State JSON', subtitle: 'Current bus snapshot', href: './api/state' }],
         logs: ['[live] Heartbeat nominal across 5 lanes', '[live] Steward runner armed (agy / opencode / local)'],
-        chat: [{ id: 'c-a-1', sender: 'agent', author: 'Steward', backend: 'agy', time: nowTime(), text: 'Standing by. Tap any gate card or send an order.' }],
+        chat: [{ id: 'c-a-1', sender: 'agent', author: 'Steward', backend: 'agy', time: nowTime(), text: 'Standing by. Tap any approval card or send an order.' }],
       },
       {
         id: 'worker-b',
@@ -408,8 +408,8 @@ function makeInitialState(initialToken) {
           { text: 'Owner approval to enable systemd user service', done: false },
         ],
         artifacts: [],
-        logs: ['[gate] Ready for owner decision on Tailscale bind', '[test] Race suite 100% green'],
-        chat: [{ id: 'c-d-1', sender: 'agent', author: 'Warden', backend: 'opencode', time: nowTime(), text: 'Gate open: enable coppice-cockpit.service on 100.64.0.10:8091?' }],
+        logs: ['[approval] Ready for owner decision on Tailscale bind', '[test] Race suite 100% green'],
+        chat: [{ id: 'c-d-1', sender: 'agent', author: 'Warden', backend: 'opencode', time: nowTime(), text: 'Approval needed: enable coppice-cockpit.service on 100.64.0.10:8091?' }],
       },
       {
         id: 'worker-e',
@@ -432,7 +432,7 @@ function makeInitialState(initialToken) {
           { text: 'Sign off desktop 1440x900 Command HUD density', done: false },
         ],
         artifacts: [],
-        logs: ['[qa] 0 console errors across all 5 modular skins', '[gate] Awaiting morning owner review'],
+        logs: ['[qa] 0 console errors across all 5 modular skins', '[approval] Awaiting morning owner review'],
         chat: [{ id: 'c-e-1', sender: 'agent', author: 'Inspector', backend: 'local', time: nowTime(), text: 'Ready for your morning sign-off.' }],
       },
     ],
@@ -630,7 +630,7 @@ function mapPulseToState(state, pulse, liveSnap = null) {
   const realCards = [];
   for (const ent of entities) {
     if (!hasRealOwnerCall(ent)) continue;
-    const cid = `gate-${ent.slug}`;
+    const cid = `approval-${ent.slug}`;
     if (answered.has(cid)) {
       realCards.push(answered.get(cid));
       continue;
@@ -641,7 +641,7 @@ function mapPulseToState(state, pulse, liveSnap = null) {
       agentId: agId,
       pillar: ent.pillar || 'daisugi_ux',
       title: `${(ent.name || ent.slug).split('(')[0].trim()}: ${ent.owner_call}`,
-      summary: ent.latest_shipped || ent.north_star || 'Owner decision gate',
+      summary: ent.latest_shipped || ent.north_star || 'Owner decision',
       impact: ent.priority_tier || ent.status_label || 'Owner Call',
       reversibility: 'Owner decision',
       diff: `pillar: ${ent.pillar}\nstatus: ${ent.status_label || ent.status}\nrepo: ${ent.domain_or_repo || 'workshop'}\nlatest: ${(ent.latest_shipped || '').slice(0, 96)}`,
@@ -1243,7 +1243,7 @@ export class AgentBus {
       if (card.agentId && this.getAgent(card.agentId)) {
         this.state.selectedAgentIds = [card.agentId];
       }
-      this.notifyToast(`F1 Blocked Gate: ${card.title.slice(0, 56)}`, 'warn');
+      this.notifyToast(`F1 Waiting on you: ${card.title.slice(0, 56)}`, 'warn');
       this.emit('state');
       return card;
     }
@@ -1255,7 +1255,7 @@ export class AgentBus {
       this.emit('state');
       return blockedAgent;
     }
-    this.notifyToast('All gates clear: zero blocked units', 'ok');
+    this.notifyToast('Nothing waiting: zero blocked units', 'ok');
     return null;
   }
 
@@ -1399,10 +1399,10 @@ export class AgentBus {
       if (!stillBlocked) {
         ag.status = decision === 'denied' ? 'idle' : 'working';
       }
-      ag.logs.push(`[${nowTime()}] Gate ${decision.toUpperCase()}: ${card.title}`);
+      ag.logs.push(`[${nowTime()}] Approval ${decision.toUpperCase()}: ${card.title}`);
     }
 
-    this.notifyToast(`Gate ${decision}: ${card.title.slice(0, 48)}`, decision === 'approved' ? 'ok' : 'warn');
+    this.notifyToast(`Approval ${decision}:${card.title.slice(0, 48)}`, decision === 'approved' ? 'ok' : 'warn');
     if (this.state.transportMode === 'live' && (!this.state.authRequired || this.state.authenticated)) {
       const qa = decision === 'approved' ? 'approve_queue' : 'defer_queue';
       this.runQuickAction(qa, { target: card.title });

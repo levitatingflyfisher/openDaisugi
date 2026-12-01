@@ -231,12 +231,12 @@ func BuildStewardContext(snap Snapshot, recentHistory string, repo string) strin
 		s := snap.Pulse.Summary
 		b.WriteString(fmt.Sprintf("Workshop Pulse (%s): %d entities across %d pillars, %d%% avg progress, %d ready, %d owner calls, %d/%d repos touched today (%d dirty)\n",
 			snap.Pulse.GeneratedAt, s.Entities, s.Pillars, s.AvgProgress, s.Ready, s.OwnerCalls, s.ReposTouchedToday, s.ReposScanned, s.ReposDirty))
-		gates := 0
+		calls := 0
 		for _, ent := range snap.Pulse.Entities {
 			if strings.TrimSpace(ent.OwnerCall) != "" {
 				b.WriteString(fmt.Sprintf("  - Owner Call [%s]: %s\n", ent.Name, truncateRunes(ent.OwnerCall, 140)))
-				gates++
-				if gates >= 6 {
+				calls++
+				if calls >= 6 {
 					break
 				}
 			}
@@ -594,7 +594,7 @@ func (m MockStewardRunner) Run(ctx context.Context, req StewardRunRequest, onChu
 	chunks := []string{
 		fmt.Sprintf("Steward copy (%s%s): ", backend, repoNote),
 		fmt.Sprintf("received \"%s\". ", truncateRunes(strings.TrimSpace(req.Message), 120)),
-		"Workshop telemetry is live and all priority gates are tracked in the Triage Deck.",
+		"Workshop telemetry is live and all pending approvals are tracked in the Triage Deck.",
 	}
 	var full strings.Builder
 	for _, c := range chunks {

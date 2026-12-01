@@ -36,9 +36,9 @@
   --info-bg: #e0e7ff;
   --info-fg: #312e81;
 
-  --gate: #6d28d9;
-  --gate-bg: #ede9fe;
-  --gate-fg: #4c1d95;
+  --human: #6d28d9;
+  --human-bg: #ede9fe;
+  --human-fg: #4c1d95;
 
   --pathway: #0e7490;
   --pathway-bg: #cffafe;
@@ -82,9 +82,9 @@
     --info-bg: rgba(129, 140, 248, 0.16);
     --info-fg: #c7d2fe;
 
-    --gate: #c084fc;
-    --gate-bg: rgba(192, 132, 252, 0.15);
-    --gate-fg: #e9d5ff;
+    --human: #c084fc;
+    --human-bg: rgba(192, 132, 252, 0.15);
+    --human-fg: #e9d5ff;
 
     --pathway: #22d3ee;
     --pathway-bg: rgba(34, 211, 238, 0.14);
@@ -128,9 +128,9 @@
   --info-bg: rgba(129, 140, 248, 0.16);
   --info-fg: #c7d2fe;
 
-  --gate: #c084fc;
-  --gate-bg: rgba(192, 132, 252, 0.15);
-  --gate-fg: #e9d5ff;
+  --human: #c084fc;
+  --human-bg: rgba(192, 132, 252, 0.15);
+  --human-fg: #e9d5ff;
 
   --pathway: #22d3ee;
   --pathway-bg: rgba(34, 211, 238, 0.14);
@@ -1173,9 +1173,9 @@ body {
   color: var(--pathway-fg);
 }
 
-.tier-pill-human_gate {
-  background: var(--gate-bg);
-  color: var(--gate-fg);
+.tier-pill-human {
+  background: var(--human-bg);
+  color: var(--human-fg);
 }
 
 .z3-pill {

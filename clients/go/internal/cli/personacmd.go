@@ -112,7 +112,7 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "warden-auditor", Name: "Warden Auditor", Title: "Security & Policy", Archetype: "Policy Sentinel",
 			Badge: "WARDEN", Accent: "#3b6ea5",
-			Domain:     "Fail-closed Warden envelopes, least-privilege capabilities, secret hygiene, and outbound approval gates",
+			Domain:     "Fail-closed Warden envelopes, least-privilege capabilities, secret hygiene, and outbound approvals",
 			Quote:      "Default deny, verify every boundary, and require human eyes on irreversible actions.",
 			PandoStore: "work", SprigProfile: "default",
 			Principles: []string{
@@ -128,7 +128,7 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 			Quote:      "Green tests, clean checksums, verified rollback plan, then ship.",
 			PandoStore: "work", SprigProfile: "default",
 			Principles: []string{
-				"Run full build, test, and public-leak gates before every release.",
+				"Run full build, test, and public-leak checks before every release.",
 				"Keep install scripts idempotent and reversible with zero lingering processes.",
 				"Verify deployed artifacts against live health endpoints.",
 			},

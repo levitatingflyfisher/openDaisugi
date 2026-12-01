@@ -3343,7 +3343,7 @@ a {
   padding: 10px 14px;
   overflow-y: auto;
 }
-.cmd-work-pane, .cmd-gate-pane {
+.cmd-work-pane, .cmd-approval-pane {
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -3441,17 +3441,17 @@ a {
   white-space: pre-wrap;
   word-break: break-word;
 }
-.cmd-gate-pane { padding: 12px; gap: 8px; overflow-y: auto; }
-.cmd-gate-head {
+.cmd-approval-pane { padding: 12px; gap: 8px; overflow-y: auto; }
+.cmd-approval-head {
   font-family: var(--font-mono);
   font-size: 0.73rem;
   font-weight: 800;
   color: var(--warn);
 }
-.cmd-gate-head.ok { color: var(--ok); }
-.cmd-gate-title { margin: 0; font-size: 0.98rem; }
-.cmd-gate-sum { margin: 0; font-size: 0.82rem; color: var(--fg-muted); }
-.cmd-gate-diff {
+.cmd-approval-head.ok { color: var(--ok); }
+.cmd-approval-title { margin: 0; font-size: 0.98rem; }
+.cmd-approval-sum { margin: 0; font-size: 0.82rem; color: var(--fg-muted); }
+.cmd-approval-diff {
   margin: 0;
   padding: 8px 10px;
   border-radius: 8px;
@@ -3461,7 +3461,7 @@ a {
   font-size: 0.73rem;
   white-space: pre-wrap;
 }
-.cmd-gate-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.cmd-approval-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .cmd-steward-link { width: 100%; }
 
 .cmd-deck {
@@ -3640,7 +3640,7 @@ a {
 .col-prio-cell.p-4 { color: var(--fg-muted); }
 .col-inspect-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .col-inspect-task { margin: 0 0 10px; font-size: 0.88rem; color: var(--fg-muted); }
-.col-inline-gate {
+.col-inline-approval {
   margin-top: 10px;
   padding: 10px;
   border-radius: 10px;
@@ -3753,7 +3753,7 @@ a {
   min-width: 0;
 }
 .ses-clip.playing { border-color: var(--ok); background: var(--ok-soft); }
-.ses-clip.gate { border-color: var(--danger); background: var(--danger-soft); }
+.ses-clip.approval { border-color: var(--danger); background: var(--danger-soft); }
 .ses-clip.done { border-color: var(--info); background: var(--info-soft); }
 .ses-clip.selected { box-shadow: 0 0 0 2px var(--accent); }
 .ses-clip-top { font-family: var(--font-mono); font-size: 0.74rem; font-weight: 800; }
@@ -3779,7 +3779,7 @@ a {
   font-family: var(--font-mono);
   font-size: 0.72rem;
 }
-.ses-meter-chip.gate { border-color: var(--danger); color: var(--danger); }
+.ses-meter-chip.approval { border-color: var(--danger); color: var(--danger); }
 .ses-drawer {
   background: var(--bg-elev);
   border: 1px solid var(--border);

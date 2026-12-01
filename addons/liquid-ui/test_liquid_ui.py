@@ -118,7 +118,7 @@ def test_html_escaping_protects_benign_angle_brackets() -> None:
     assert "&lt; 10 &amp;&amp; score &gt; 90" in compiled
 
 
-def test_undeclared_action_on_approval_gate_rejected() -> None:
+def test_undeclared_action_on_approval_rejected() -> None:
     spec = _base_spec()
     spec["blocks"][2]["action_id"] = "ghost_action"
     with pytest.raises(lc.LiquidCompileError) as exc:
@@ -148,7 +148,7 @@ def test_tool_outside_envelope_rejected() -> None:
     assert exc.value.code == "warden_tool_out_of_envelope"
 
 
-def test_approval_gate_args_outside_schema_rejected() -> None:
+def test_approval_args_outside_schema_rejected() -> None:
     spec = _base_spec()
     spec["blocks"][2]["default_args"]["undeclared_flag"] = True
     with pytest.raises(lc.LiquidCompileError) as exc:

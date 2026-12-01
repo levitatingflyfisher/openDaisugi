@@ -140,7 +140,7 @@ func (e *Env) explainClusters(dataDir, model string, minTraces, lookback int64, 
 		return err
 	}
 	d := &distill.Distiller{M: st.m, Opt: distill.Options{Model: model, MinTraces: minTraces, LookbackDays: lookback,
-		ValidationSplit: 0.6, StructureWeight: 0.5, LocalModel: e.modelIsLocal(model, dataDir), Home: pando.GateHome()}}
+		ValidationSplit: 0.6, StructureWeight: 0.5, LocalModel: e.modelIsLocal(model, dataDir), Home: pando.WardenHome()}}
 	if st.m != nil {
 		d.Opt.Threshold = st.m.Threshold
 	}
@@ -519,7 +519,7 @@ func (e *Env) runTend(dataDir, model string, minTraces, lookback int64, dry bool
 	d := &distill.Distiller{J: j, M: st.m, LLM: st.client,
 		Opt: distill.Options{Model: model, MinTraces: minTraces, LookbackDays: lookback, ValidationSplit: 0.6,
 			StructureWeight: 0.5, Now: nowSeconds, Z3TimeoutMs: 500, Identity: st.identity,
-			LocalModel: e.modelIsLocal(model, dataDir), Home: pando.GateHome()}}
+			LocalModel: e.modelIsLocal(model, dataDir), Home: pando.WardenHome()}}
 	if st.m != nil {
 		d.Opt.Threshold = st.m.Threshold
 	}

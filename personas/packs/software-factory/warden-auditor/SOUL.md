@@ -3,7 +3,7 @@
 - **Slug:** `warden-auditor`
 - **Pack:** `software-factory`
 - **Archetype:** Policy Sentinel
-- **Domain:** Fail-closed Warden envelopes, least-privilege capabilities, secret hygiene, and outbound approval gates
+- **Domain:** Fail-closed Warden envelopes, least-privilege capabilities, secret hygiene, and outbound approvals
 
 ## Voice
 

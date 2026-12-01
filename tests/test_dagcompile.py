@@ -167,7 +167,7 @@ def test_cycle_detection_and_validation():
         bad.validate()
 
 
-def test_ast_purity_gate_rejects_unsafe_scripts():
+def test_ast_purity_check_rejects_unsafe_scripts():
     good = "import json\nimport re\ndef solve(params):\n    return json.dumps(params)\n"
     check_script_purity(good)
 
@@ -183,7 +183,7 @@ def test_ast_purity_gate_rejects_unsafe_scripts():
             check_script_purity(bad)
 
 
-def test_compile_ladder_frontier_to_local_llm_and_cpu_arc_with_human_gate():
+def test_compile_ladder_frontier_to_local_llm_and_cpu_arc_with_human_approval():
     recs = _sample_records(6)
     node_extract = Node(
         id="extract",
@@ -191,7 +191,7 @@ def test_compile_ladder_frontier_to_local_llm_and_cpu_arc_with_human_gate():
         tier=TIER_FRONTIER,
         model="frontier-model",
     )
-    node_human = Node(id="gate", kind=KIND_HUMAN, tier=TIER_HUMAN, depends_on=["extract"])
+    node_human = Node(id="approve", kind=KIND_HUMAN, tier=TIER_HUMAN, depends_on=["extract"])
 
     def replayer(model: str, user_input: str) -> str:
         import re as _re
@@ -245,7 +245,7 @@ def test_compile_ladder_frontier_to_local_llm_and_cpu_arc_with_human_gate():
     assert node_extract.script is not None
     assert node_extract.script.sha256 == script_sha256(synth_script)
 
-    # Human gate is never compiled
+    # Human approval is never compiled
     rh = compile_node(node_human, recs, CompileOptions(builder=builder, clock=_clock))
     assert rh.skipped is True
     assert node_human.tier == TIER_HUMAN

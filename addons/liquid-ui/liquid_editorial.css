@@ -582,8 +582,8 @@ textarea:focus-visible {
   word-break: break-word;
 }
 
-/* Primitive 6: Approval Gate (Z3 Warden bound) */
-.lq-gate {
+/* Primitive 6: Approval (Z3 Warden bound) */
+.lq-approval {
   border-top: 2px solid var(--accent);
 }
 

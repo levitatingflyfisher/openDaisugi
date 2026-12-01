@@ -74,14 +74,14 @@ The measured fact: steward turns cost about 1.5 bytes a token (a 45 KB shadow tu
 ## The view turn of 19 Nov 2026 (the lead's card, approved)
 
 The owner, 18 Nov, on the cut: the turn had missed the Pando R2 memory build "based on
-OptChat". The foreman's design (docs/plans/archive/design-foreman.md, M3 and
+OptChat". The steward's design (docs/plans/archive/design-foreman.md, M3 and
 M3c) says the view is the memory: every turn carries a fixed-size view of the whole chat,
 fine near now and coarse in the past, so the steward knows the shape of everything without
 having to think to search; zoom and date drill down; recall is an extra. The cut had made
 the view a 1.5 KiB tail and filled the turn from threads and recall hits: a chat with a
 search box.
 
-1. **The foreman's cache layout.** System prompt: the steward line, the rules, the
+1. **The steward's cache layout.** System prompt: the steward line, the rules, the
    contract and the frozen view at `view_bytes` (64 KiB). User turn: the view's newer
    lines, the ledger slice, the notes, recall and the event last (S20, S20c).
 2. **The freeze rule of M3c.** The view is frozen again only on a merge, after 16 KiB of

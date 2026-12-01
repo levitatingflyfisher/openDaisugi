@@ -45,7 +45,7 @@ function bootShell() {
   const serverBanner = document.getElementById('server-banner');
   const serverBannerText = document.getElementById('server-banner-text');
   const serverBannerRetry = document.getElementById('server-banner-retry');
-  const authGate = document.getElementById('auth-gate');
+  const authModal = document.getElementById('auth-modal');
   const authForm = document.getElementById('auth-form');
   const authInput = document.getElementById('auth-token-input');
   const authError = document.getElementById('auth-error');
@@ -204,7 +204,7 @@ function bootShell() {
       serverBanner.hidden = true;
     }
 
-    authGate.hidden = !st.authRequired;
+    authModal.hidden = !st.authRequired;
     if (st.authRequired && document.activeElement !== authInput) {
       setTimeout(() => authInput?.focus(), 0);
     }
@@ -495,7 +495,7 @@ function bootShell() {
         return;
       }
     }
-    if (!paletteModal.hidden || !pairModal.hidden || !authGate.hidden || (settingsModal && !settingsModal.hidden)) return;
+    if (!paletteModal.hidden || !pairModal.hidden || !authModal.hidden || (settingsModal && !settingsModal.hidden)) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (isTypingTarget(document.activeElement)) return;
 
