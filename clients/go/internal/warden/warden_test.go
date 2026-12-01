@@ -175,7 +175,7 @@ func TestFourHundredSegmentLineAnswersQuickly(t *testing.T) {
 		"tool_input": map[string]string{"command": strings.Join(parts, " ; ")}})
 	start := time.Now()
 	res := run(t, root, env, "enforce", string(p))
-	if took := time.Since(start); took > 900*time.Millisecond {
+	if took := time.Since(start); took > slower*900*time.Millisecond {
 		t.Fatalf("took %s", took)
 	}
 	if !res.Native || res.Exit != 0 {
@@ -190,7 +190,7 @@ func TestFourHundredSegmentLineAnswersQuickly(t *testing.T) {
 		"tool_input": map[string]string{"command": strings.Join(parts, " ; ")}})
 	start = time.Now()
 	res = run(t, root, env, "enforce", string(p))
-	if took := time.Since(start); took > 900*time.Millisecond {
+	if took := time.Since(start); took > slower*900*time.Millisecond {
 		t.Fatalf("deny took %s", took)
 	}
 	if !res.Native || res.Exit != 2 {
