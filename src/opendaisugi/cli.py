@@ -8702,6 +8702,7 @@ def room_status_cmd(
         PANDO_MISSING_NOTICE,
         RoomError,
         detect_pando_status,
+        hide_url_secrets,
         load_room,
         read_room_remote,
         room_dir,
@@ -8733,6 +8734,7 @@ def room_status_cmd(
     }
     if saved_remote is not None:
         safe_remote = {k: v for k, v in saved_remote.items() if k != "auth_token"}
+        safe_remote["target"] = hide_url_secrets(safe_remote["target"])
         if "auth_token" in saved_remote:
             safe_remote["auth_token_configured"] = True
         info["remote"] = safe_remote
@@ -8749,7 +8751,7 @@ def room_status_cmd(
     typer.echo(f"quarantined: {info['quarantined']}")
     typer.echo(f"rejected: {info['rejected']}")
     if saved_remote is not None:
-        typer.echo(f"remote: {saved_remote['transport']} {saved_remote['target']}")
+        typer.echo(f"remote: {safe_remote['transport']} {safe_remote['target']}")
 
 
 @willow_app.command("log")
@@ -8855,6 +8857,7 @@ def room_invite_cmd(
     auth_token: str | None = typer.Option(
         None, "--auth-token", "--token", help="Optional Bearer auth secret for --http invite."
     ),
+    show_token: bool = typer.Option(False, "--show-token", help="Include the room's saved token."),
     root: Path | None = typer.Option(
         None, "--root", help="Rooms directory. Default: <data_dir>/rooms."
     ),
@@ -8862,8 +8865,11 @@ def room_invite_cmd(
 ) -> None:
     """Build a copy-pasteable willow:// invite URI and 1-line join command."""
     from opendaisugi.room import (
+        INVITE_LOGIN_NOTE,
+        INVITE_TOKEN_NOTE,
         RoomError,
         build_invite_uri,
+        hide_url_secrets,
         read_room_remote,
         room_dir,
         validate_room_name,
@@ -8877,6 +8883,7 @@ def room_invite_cmd(
         )
         raise typer.Exit(code=2)
 
+    token_left_out = False
     try:
         rid = validate_room_name(name)
         if chosen == 0:
@@ -8892,6 +8899,8 @@ def room_invite_cmd(
             target = saved["target"]
             eff_branch = saved.get("branch")
             eff_token = auth_token if auth_token is not None else saved.get("auth_token")
+            if not show_token and auth_token is None and eff_token is not None:
+                token_left_out, eff_token = True, None
         elif git_remote is not None:
             transport, target, eff_branch, eff_token = "git", git_remote, branch, None
         elif ssh_target is not None:
@@ -8911,12 +8920,21 @@ def room_invite_cmd(
     info: dict[str, Any] = {
         "room_id": rid,
         "transport": transport,
-        "target": target,
+        "target": hide_url_secrets(target),
         "uri": uri,
         "command": command,
     }
     if transport == "git" and eff_branch:
         info["branch"] = eff_branch
+    left_out = []
+    if token_left_out:
+        left_out.append("token")
+        typer.echo(INVITE_TOKEN_NOTE, err=True)
+    if info["target"] != target:
+        left_out.append("login")
+        typer.echo(INVITE_LOGIN_NOTE, err=True)
+    if left_out:
+        info["left_out"] = left_out
     if json_output:
         typer.echo(json.dumps(info, ensure_ascii=False))
         return

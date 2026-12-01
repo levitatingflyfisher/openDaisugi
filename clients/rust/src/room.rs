@@ -60,6 +60,27 @@ pub const HUMAN_SUMMARY_FALLBACK: &str = "Human prompt";
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
 
+/// What `willow invite` says when it leaves the room's token out.
+pub const INVITE_TOKEN_NOTE: &str = "note: the room's token is left out of this invite, so joining with it may fail. Add --show-token to include it.";
+/// What `willow invite` says when it leaves a login out of the remote's address.
+pub const INVITE_LOGIN_NOTE: &str = "note: the login in the remote's address is left out of this invite. Whoever joins needs their own.";
+
+/// `text` with the secrets cut out of every URL in it. An http URL loses
+/// everything before its `@`, because a token is often the user name there. Any
+/// other URL loses only the password.
+pub fn hide_url_secrets(text: &str) -> String {
+    static HTTP: OnceLock<Regex> = OnceLock::new();
+    static PASSWORD: OnceLock<Regex> = OnceLock::new();
+    let http = HTTP
+        .get_or_init(|| Regex::new(r"(?i)(https?://)[^\r\n/?#]*@").expect("a fixed pattern"));
+    let password = PASSWORD.get_or_init(|| {
+        Regex::new(r"(://[^\r\n/?#:@]*):[^\r\n/?#]*@").expect("a fixed pattern")
+    });
+    password
+        .replace_all(&http.replace_all(text, "${1}"), "${1}@")
+        .into_owned()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoomError {
     pub message: String,
@@ -69,9 +90,11 @@ pub struct RoomError {
 }
 
 impl RoomError {
+    // git and http errors quote the remote's URL, so a message never keeps its
+    // secrets.
     pub fn err(msg: impl Into<String>) -> Self {
         Self {
-            message: msg.into(),
+            message: hide_url_secrets(&msg.into()),
             code: "room_error".to_string(),
             hint: None,
             tamper: false,
@@ -80,7 +103,7 @@ impl RoomError {
 
     pub fn with_code(msg: impl Into<String>, code: impl Into<String>) -> Self {
         Self {
-            message: msg.into(),
+            message: hide_url_secrets(&msg.into()),
             code: code.into(),
             hint: None,
             tamper: false,
@@ -93,7 +116,7 @@ impl RoomError {
         hint: impl Into<String>,
     ) -> Self {
         Self {
-            message: msg.into(),
+            message: hide_url_secrets(&msg.into()),
             code: code.into(),
             hint: Some(hint.into()),
             tamper: false,
@@ -2373,7 +2396,7 @@ impl RemoteConfig {
     pub fn to_safe_value(&self) -> Value {
         let mut obj = Map::new();
         obj.insert("transport".into(), Value::String(self.transport.clone()));
-        obj.insert("target".into(), Value::String(self.target.clone()));
+        obj.insert("target".into(), Value::String(hide_url_secrets(&self.target)));
         if let Some(ref b) = self.branch {
             obj.insert("branch".into(), Value::String(b.clone()));
         }
@@ -2553,7 +2576,9 @@ pub fn build_invite_uri(
 ) -> Result<String, RoomError> {
     let rid = validate_room_name(room_id)?;
     let cfg = validate_remote_config(transport, target, branch, auth_token)?;
-    let mut params: Vec<(&str, &str)> = vec![("target", &cfg.target)];
+    // A login inside the target belongs to the person, not to the room.
+    let target = hide_url_secrets(&cfg.target);
+    let mut params: Vec<(&str, &str)> = vec![("target", &target)];
     if cfg.transport == "git" {
         if let Some(ref b) = cfg.branch {
             params.push(("branch", b));
@@ -4315,7 +4340,7 @@ fn http_status_error(url: &str, status: u16, doc: &Value) -> RoomError {
         .and_then(|v| v.as_str())
         .map(str::to_string);
     RoomError {
-        message: format!("HTTP {status} from {url}: {msg}"),
+        message: hide_url_secrets(&format!("HTTP {status} from {url}: {msg}")),
         code,
         hint,
         tamper: false,
@@ -5850,4 +5875,64 @@ fn handle_post_events(
     });
     drop(room);
     send_json(stream, 200, &resp, keep_alive)
+}
+
+#[cfg(test)]
+mod url_secret_tests {
+    use super::{hide_url_secrets, RoomError};
+
+    // The same pairs as tests/test_room_invite_secrets.py.
+    #[test]
+    fn a_url_loses_its_secrets() {
+        for (text, public) in [
+            (
+                "https://u:CANARY@h.example/r.git",
+                "https://h.example/r.git",
+            ),
+            (
+                "HTTPS://CANARY@h.example:8/r?x=a@b",
+                "HTTPS://h.example:8/r?x=a@b",
+            ),
+            (
+                "http://u:CAN@ARY@h/r",
+                "http://h/r",
+            ),
+            (
+                "https://u:CAN ARY@h/r",
+                "https://h/r",
+            ),
+            (
+                "ssh://git:CANARY@h/r.git",
+                "ssh://git@h/r.git",
+            ),
+            (
+                "ssh://git@h:22/r.git",
+                "ssh://git@h:22/r.git",
+            ),
+            (
+                "git@h.example:org/r.git",
+                "git@h.example:org/r.git",
+            ),
+            (
+                "alice@box:/srv/rooms",
+                "alice@box:/srv/rooms",
+            ),
+            (
+                "/srv/a@b/r.git",
+                "/srv/a@b/r.git",
+            ),
+            (
+                "https://h.example/@team/r",
+                "https://h.example/@team/r",
+            ),
+            (
+                "fatal: 'https://u:CANARY@h/r' and ftp://u:CANARY@k/x failed",
+                "fatal: 'https://h/r' and ftp://u@k/x failed",
+            ),
+        ] {
+            assert_eq!(hide_url_secrets(text), public);
+            assert_eq!(RoomError::err(text).message(), public);
+            assert_eq!(RoomError::with_code(text, "x").message(), public);
+        }
+    }
 }

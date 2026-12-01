@@ -80,6 +80,29 @@ _MD_RULE_ONLY_RE = re.compile(r"^[-*_`~=#]{3,}$")
 _HUMAN_SUMMARY_FALLBACK = "Human prompt"
 
 
+_HTTP_USERINFO = re.compile(r"(?i)(https?://)[^\r\n/?#]*@")
+_URL_PASSWORD = re.compile(r"(://[^\r\n/?#:@]*):[^\r\n/?#]*@")
+
+INVITE_TOKEN_NOTE = (
+    "note: the room's token is left out of this invite, so joining with it may fail. "
+    "Add --show-token to include it."
+)
+INVITE_LOGIN_NOTE = (
+    "note: the login in the remote's address is left out of this invite. "
+    "Whoever joins needs their own."
+)
+
+
+def hide_url_secrets(text: str) -> str:
+    """``text`` with the secrets cut out of every URL in it.
+
+    An http URL loses everything before its ``@``, because a token is often the
+    user name there. Any other URL loses only the password.
+    It cuts too much rather than too little when a URL is malformed.
+    """
+    return _URL_PASSWORD.sub(r"\1@", _HTTP_USERINFO.sub(r"\1", text))
+
+
 class RoomError(ValueError):
     """Base error for Willow room operations."""
 
@@ -90,7 +113,8 @@ class RoomError(ValueError):
         code: str = "room_error",
         hint: str | None = None,
     ) -> None:
-        super().__init__(message)
+        # git and http errors quote the remote's URL.
+        super().__init__(hide_url_secrets(message))
         self.code = code
         self.hint = hint
 
@@ -1471,10 +1495,14 @@ def build_invite_uri(
     branch: str | None = None,
     auth_token: str | None = None,
 ) -> str:
-    """Build a copy-pasteable ``willow://<transport>/<room_id>?...`` invite URI."""
+    """Build a copy-pasteable ``willow://<transport>/<room_id>?...`` invite URI.
+
+    A login inside ``target`` belongs to the person, not to the room, so it is
+    never part of an invite.
+    """
     rid = validate_room_name(room_id)
     cfg = validate_remote_config(transport, target, branch=branch, auth_token=auth_token)
-    params: list[tuple[str, str]] = [("target", cfg["target"])]
+    params: list[tuple[str, str]] = [("target", hide_url_secrets(cfg["target"]))]
     if cfg["transport"] == "git" and cfg.get("branch"):
         params.append(("branch", cfg["branch"]))
     if cfg.get("auth_token"):

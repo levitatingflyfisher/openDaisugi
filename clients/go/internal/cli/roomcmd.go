@@ -138,6 +138,7 @@ Options:
   --http URL              Self-hosted HTTP relay URL.
   --branch NAME           Git branch name for --git invite (default: main).
   --auth-token, --token   Optional Bearer auth secret for --http invite.
+  --show-token            Include the room's saved token.
   --root PATH             Rooms directory. Default: <data_dir>/rooms.
   --json                  Machine-readable JSON output.
   -h, --help              Show this message and exit.
@@ -696,7 +697,7 @@ func (e *Env) roomStatus(args []string) error {
 	if savedRemote != nil {
 		safeRemote := map[string]any{
 			"transport": savedRemote.Transport,
-			"target":    savedRemote.Target,
+			"target":    room.HideURLSecrets(savedRemote.Target),
 		}
 		if savedRemote.Branch != "" {
 			safeRemote["branch"] = savedRemote.Branch
@@ -724,7 +725,7 @@ func (e *Env) roomStatus(args []string) error {
 	e.out("quarantined: %d\n", len(rm.Quarantine))
 	e.out("rejected: %d\n", len(rm.Rejected)+len(rm.RejectedSummaries))
 	if savedRemote != nil {
-		e.out("remote: %s %s\n", savedRemote.Transport, savedRemote.Target)
+		e.out("remote: %s %s\n", savedRemote.Transport, room.HideURLSecrets(savedRemote.Target))
 	}
 	return nil
 }
@@ -841,6 +842,7 @@ func (e *Env) roomInvite(args []string) error {
 		{names: []string{"--http"}, value: true},
 		{names: []string{"--branch"}, value: true},
 		{names: []string{"--auth-token", "--token"}, value: true},
+		{names: []string{"--show-token"}},
 		{names: []string{"--root"}, value: true},
 		{names: []string{"--json"}},
 		{names: []string{"-h"}},
@@ -874,6 +876,7 @@ func (e *Env) roomInvite(args []string) error {
 	}
 
 	var transport, target, effBranch, effToken string
+	tokenLeftOut := false
 	authToken := p.str("--auth-token", "")
 	hasAuthToken := p.has("--auth-token")
 
@@ -900,6 +903,9 @@ func (e *Env) roomInvite(args []string) error {
 		} else {
 			effToken = saved.AuthToken
 		}
+		if !p.flag("--show-token") && !hasAuthToken && effToken != "" {
+			tokenLeftOut, effToken = true, ""
+		}
 	} else {
 		switch {
 		case p.has("--git"):
@@ -925,15 +931,28 @@ func (e *Env) roomInvite(args []string) error {
 		return exit(2)
 	}
 	command := fmt.Sprintf("daisugi willow join %q", uri)
+	publicTarget := room.HideURLSecrets(target)
 	info := map[string]any{
 		"room_id":   rid,
 		"transport": transport,
-		"target":    target,
+		"target":    publicTarget,
 		"uri":       uri,
 		"command":   command,
 	}
 	if transport == "git" && effBranch != "" {
 		info["branch"] = effBranch
+	}
+	var leftOut []string
+	if tokenLeftOut {
+		leftOut = append(leftOut, "token")
+		e.errf("%s\n", room.InviteTokenNote)
+	}
+	if publicTarget != target {
+		leftOut = append(leftOut, "login")
+		e.errf("%s\n", room.InviteLoginNote)
+	}
+	if leftOut != nil {
+		info["left_out"] = leftOut
 	}
 	if jsonOut {
 		raw, _ := room.CanonicalJSON(info)

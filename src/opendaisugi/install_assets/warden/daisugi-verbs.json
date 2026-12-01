@@ -580,7 +580,10 @@
      "mark": "write"
     },
     "invite": {
-     "mark": "read"
+     "mark": "read",
+     "writes_with": [
+      "--show-token"
+     ]
     },
     "join": {
      "mark": "write"
@@ -803,7 +806,10 @@
      "mark": "write"
     },
     "invite": {
-     "mark": "read"
+     "mark": "read",
+     "writes_with": [
+      "--show-token"
+     ]
     },
     "join": {
      "mark": "write"

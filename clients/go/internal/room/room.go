@@ -140,12 +140,26 @@ func (e *RoomTamperError) Unwrap() error {
 	return &RoomError{Msg: e.Msg, Code: e.Code, Hint: e.Hint}
 }
 
+// An http URL loses everything before its @, because a token is often the user
+// name there. Any other URL loses only the password.
+var (
+	httpUserinfo = regexp.MustCompile(`(?i)(https?://)[^\r\n/?#]*@`)
+	urlPassword  = regexp.MustCompile(`(://[^\r\n/?#:@]*):[^\r\n/?#]*@`)
+)
+
+// HideURLSecrets returns text with the secrets cut out of every URL in it.
+func HideURLSecrets(text string) string {
+	return urlPassword.ReplaceAllString(httpUserinfo.ReplaceAllString(text, "${1}"), "${1}@")
+}
+
+// git and http errors quote the remote's URL, so a message never keeps its
+// secrets.
 func roomErr(format string, args ...any) error {
-	return &RoomError{Msg: fmt.Sprintf(format, args...), Code: "room_error"}
+	return &RoomError{Msg: HideURLSecrets(fmt.Sprintf(format, args...)), Code: "room_error"}
 }
 
 func roomErrCoded(code, hint, format string, args ...any) error {
-	return &RoomError{Msg: fmt.Sprintf(format, args...), Code: code, Hint: hint}
+	return &RoomError{Msg: HideURLSecrets(fmt.Sprintf(format, args...)), Code: code, Hint: hint}
 }
 
 func tamperErr(format string, args ...any) error {
@@ -2224,7 +2238,15 @@ func percentEncodeRFC3986(s string) string {
 	return sb.String()
 }
 
+// What `willow invite` says when it leaves a secret out.
+const (
+	InviteTokenNote = "note: the room's token is left out of this invite, so joining with it may fail. Add --show-token to include it."
+	InviteLoginNote = "note: the login in the remote's address is left out of this invite. Whoever joins needs their own."
+)
+
 // BuildInviteURI builds a copy-pasteable willow://<transport>/<room_id>?... URI.
+// A login inside target belongs to the person, not to the room, so it is never
+// part of an invite.
 func BuildInviteURI(roomID, transport, target, branch, authToken string) (string, error) {
 	rid, err := ValidateRoomName(roomID)
 	if err != nil {
@@ -2235,7 +2257,7 @@ func BuildInviteURI(roomID, transport, target, branch, authToken string) (string
 		return "", err
 	}
 	var parts []string
-	parts = append(parts, "target="+percentEncodeRFC3986(cfg.Target))
+	parts = append(parts, "target="+percentEncodeRFC3986(HideURLSecrets(cfg.Target)))
 	if cfg.Transport == "git" && cfg.Branch != "" {
 		parts = append(parts, "branch="+percentEncodeRFC3986(cfg.Branch))
 	}

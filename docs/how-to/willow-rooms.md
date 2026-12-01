@@ -19,6 +19,11 @@ daisugi willow invite sprint-1
 
 `daisugi willow invite` prints a single `daisugi willow join "<uri>"` line you can paste into Slack.
 
+What a command prints can end up in an agent's transcript, so a secret stays out of it:
+
+- The room's saved token is left out of an invite, and the command says so. Add `--show-token` when the other person needs it to join.
+- A login inside the remote's address, such as `https://user:password@host/repo.git`, is yours. No command prints it, and whoever joins needs their own.
+
 **Coworker B** pastes that one line to initialize, save the default remote, and pull the room:
 
 ```bash

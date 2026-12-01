@@ -694,7 +694,7 @@ impl Env {
         self.out(&format!("quarantined: {}\n", r.quarantine.len()));
         self.out(&format!("rejected: {rejected}\n"));
         if let Some(ref rem) = saved_remote {
-            self.out(&format!("remote: {} {}\n", rem.transport, rem.target));
+            self.out(&format!("remote: {} {}\n", rem.transport, room::hide_url_secrets(&rem.target)));
         }
         Ok(())
     }
@@ -836,6 +836,7 @@ impl Env {
                 "TEXT",
                 "Optional Bearer auth secret for --http invite.",
             ),
+            Opt::flag(&["--show-token"], "Include the room's saved token."),
             ROOT_OPT,
             JSON_OPT,
         ];
@@ -886,6 +887,7 @@ impl Env {
             }
         };
 
+        let mut token_left_out = false;
         let (transport, target, eff_branch, eff_token): (
             String,
             String,
@@ -912,7 +914,12 @@ impl Env {
                     return exit(2);
                 }
             };
-            let tok = auth_token.or(saved.auth_token);
+            let tok = if auth_token.is_some() || p.flag("--show-token") {
+                auth_token.or(saved.auth_token)
+            } else {
+                token_left_out = saved.auth_token.is_some();
+                None
+            };
             (saved.transport, saved.target, saved.branch, tok)
         } else if let Some(remote) = git_remote {
             ("git".to_string(), remote, Some(branch), None)
@@ -947,13 +954,27 @@ impl Env {
         let mut info = Map::new();
         info.insert("room_id".into(), Value::String(rid));
         info.insert("transport".into(), Value::String(transport.clone()));
-        info.insert("target".into(), Value::String(target));
+        let public_target = room::hide_url_secrets(&target);
+        let login_left_out = public_target != target;
+        info.insert("target".into(), Value::String(public_target));
         info.insert("uri".into(), Value::String(uri.clone()));
         info.insert("command".into(), Value::String(command.clone()));
         if transport == "git" {
             if let Some(ref b) = eff_branch {
                 info.insert("branch".into(), Value::String(b.clone()));
             }
+        }
+        let mut left_out = Vec::new();
+        if token_left_out {
+            left_out.push(Value::String("token".into()));
+            self.errf(&format!("{}\n", room::INVITE_TOKEN_NOTE));
+        }
+        if login_left_out {
+            left_out.push(Value::String("login".into()));
+            self.errf(&format!("{}\n", room::INVITE_LOGIN_NOTE));
+        }
+        if !left_out.is_empty() {
+            info.insert("left_out".into(), Value::Array(left_out));
         }
         if json_output {
             self.out(&format!("{}\n", canonical_json(&Value::Object(info))));

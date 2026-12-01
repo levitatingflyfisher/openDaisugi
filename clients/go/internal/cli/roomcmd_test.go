@@ -467,3 +467,78 @@ func TestRoomCLIMCPStdioE2E(t *testing.T) {
 		t.Fatalf("willow_show mismatch: got %q", gotShow)
 	}
 }
+
+func TestWillowKeepsASavedSecretOutOfItsOutput(t *testing.T) {
+	for _, c := range []struct{ transport, target, branch, token, note, name string }{
+		{"http", "http://127.0.0.1:8097", "", "CANARY", room.InviteTokenNote, "token"},
+		{"git", "https://u:CANARY@h.example/r.git", "main", "", room.InviteLoginNote, "login"},
+	} {
+		home := t.TempDir()
+		root := filepath.Join(home, "rooms")
+		if code, _, errOut := run(t, home, "", "willow", "init", "r", "--root", root); code != 0 {
+			t.Fatalf("init: exit=%d err=%q", code, errOut)
+		}
+		if _, err := room.SaveRoomRemote(filepath.Join(root, "r"), c.transport, c.target, c.branch, c.token); err != nil {
+			t.Fatal(err)
+		}
+		for _, format := range [][]string{nil, {"--json"}} {
+			args := func(verb string, more ...string) []string {
+				return append(append([]string{"willow", verb, "r", "--root", root}, more...), format...)
+			}
+			code, out, errOut := run(t, home, "", args("invite")...)
+			if code != 0 || strings.Contains(out+errOut, "CANARY") || strings.TrimSpace(errOut) != c.note {
+				t.Errorf("%s invite %v: exit=%d out=%q err=%q", c.transport, format, code, out, errOut)
+			}
+			if format != nil && !strings.Contains(out, `"left_out":["`+c.name+`"]`) {
+				t.Errorf("%s invite json does not say what is left out: %s", c.transport, out)
+			}
+			// The flag shows the room's token, and never a login.
+			code, out, errOut = run(t, home, "", args("invite", "--show-token")...)
+			if c.token != "" {
+				if code != 0 || !strings.Contains(out, "token=CANARY") || strings.Contains(out, "left_out") || errOut != "" {
+					t.Errorf("invite --show-token %v: exit=%d out=%q err=%q", format, code, out, errOut)
+				}
+			} else if code != 0 || strings.Contains(out+errOut, "CANARY") || !strings.Contains(errOut, c.note) {
+				t.Errorf("invite --show-token %v shows a login: exit=%d out=%q err=%q", format, code, out, errOut)
+			}
+			code, out, errOut = run(t, home, "", args("status")...)
+			if code != 0 || strings.Contains(out+errOut, "CANARY") {
+				t.Errorf("%s status %v: exit=%d out=%q err=%q", c.transport, format, code, out, errOut)
+			}
+		}
+	}
+}
+
+// Each sync fails without a network: a closed port, or a refused address.
+func TestAWillowSyncErrorNeverQuotesTheLogin(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, "rooms")
+	if code, _, errOut := run(t, home, "", "willow", "init", "r", "--root", root); code != 0 {
+		t.Fatalf("init: exit=%d err=%q", code, errOut)
+	}
+	for _, c := range [][2]string{
+		{"http", "http://u:CANARY@127.0.0.1:1"},
+		{"git", "http://u:CANARY@127.0.0.1:1/r.git"},
+		{"git", "ext::https://u:CANARY@h/r.git"},
+		{"git", "-https://u:CANARY@h/r.git"},
+		{"http", "ftp://u:CANARY@h/r"},
+	} {
+		for _, format := range [][]string{nil, {"--json"}} {
+			args := append([]string{"willow", "sync", "r", "--root", root, "--" + c[0] + "=" + c[1]}, format...)
+			code, out, errOut := run(t, home, "", args...)
+			if code == 0 || out+errOut == "" || strings.Contains(out+errOut, "CANARY") {
+				t.Errorf("sync %s %v: exit=%d out=%q err=%q", c[1], format, code, out, errOut)
+			}
+		}
+		call, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{
+			"name": "willow_sync", "arguments": map[string]any{"room": "r", "remote_kind": c[0], "target": c[1]},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, out, errOut := run(t, home, string(call)+"\n", "willow", "mcp", "--root", root)
+		if !strings.Contains(out, `"isError":true`) || strings.Contains(out+errOut, "CANARY") {
+			t.Errorf("mcp sync %s: out=%q err=%q", c[1], out, errOut)
+		}
+	}
+}
