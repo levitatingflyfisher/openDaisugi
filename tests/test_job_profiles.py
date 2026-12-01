@@ -275,6 +275,7 @@ def test_agy_runs_locked_down_and_its_stream_is_read(tmp_path, monkeypatch):
         f'printf "%s\\n" "$@" > {seen}\n'
         f"pwd >> {seen}\n"
         "cat > /dev/null\n"
+        'echo \'{"event":"init","init":{"permission_mode":"request-review"}}\'\n'
         'echo \'{"event":"result","result":{"status":"SUCCESS","response":" {\\"total\\": 7} "}}\'\n',
     )
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
@@ -302,18 +303,20 @@ def test_the_agy_stream_reads_as_the_binary_does():
 
 
 def test_the_agy_stream_fails_closed():
+    init = '{"event":"init","init":{"permission_mode":"request-review"}}\n'
     ok = '{"event":"result","result":{"status":"SUCCESS","response":"x"}}'
-    assert read_agy_stream(ok) == ("x", None)
+    assert read_agy_stream(init + ok) == ("x", None)
+    assert read_agy_stream(ok)[1] == "agy emitted a result with no init before it"
     assert (
         read_agy_stream('{"event":"tool_call"}\n' + ok)[1]
         == 'agy emitted disallowed event "tool_call"'
     )
     denied = '{"event":"result","result":{"status":"SUCCESS","denied_actions":[1]}}'
-    assert read_agy_stream(denied)[1] == "agy attempted a disabled built-in tool"
+    assert read_agy_stream(init + denied)[1] == "agy attempted a disabled built-in tool"
     assert read_agy_stream("not json")[1] == "agy stream-json gave invalid JSON"
     assert read_agy_stream("")[1] == "agy exited before returning a result"
     bad = '{"event":"result","result":{"status":"ERROR"}}'
-    assert read_agy_stream(bad)[1] == "agy reported ERROR: "
+    assert read_agy_stream(init + bad)[1] == "agy reported ERROR: "
 
 
 def test_the_agy_argv_is_the_binary_argv():

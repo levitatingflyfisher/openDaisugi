@@ -19,7 +19,7 @@ import (
 // AgyHeld keeps agy switched off in every caller of AgyArgs: pando tend,
 // job steps and sprig, and the oracle's port. agy offers its model tools
 // that act outward (send_message, schedule, run_workflow, the browser
-// tools), and no deny rule is documented to cover them. AgyEventCheck sees
+// tools), and no deny rule is documented to cover them. AgyStream sees
 // such a step only after it may have run. It is a constant, with no setting
 // or variable to turn it off: it goes when a recorded turn shows those
 // tools denied.
@@ -59,12 +59,34 @@ var agyToolTypes = map[string]bool{
 	"server_tool_use": true,
 }
 
-// AgyEventCheck reads one non-blank stream line. It returns the line's
+// AgyStream applies the policy to one agy process's lines, in order. agy
+// opens its stream with one init line, which names the permission mode, and
+// a process may answer several turns after it. A result with no good init
+// before it came from a turn whose mode nobody saw, so it is refused. Keep
+// one AgyStream per process, not per turn.
+type AgyStream struct{ opened bool }
+
+// Check reads the next non-blank line: agyEventCheck's verdict, and the
+// refusal of a result that no good init came before.
+func (s *AgyStream) Check(line []byte) (kind, refusal string, ok bool) {
+	kind, refusal, ok = agyEventCheck(line)
+	switch {
+	case !ok || refusal != "":
+		s.opened = false
+	case kind == "init":
+		s.opened = true
+	case kind == "result" && !s.opened:
+		refusal = "a result with no init before it"
+	}
+	return kind, refusal, ok
+}
+
+// agyEventCheck reads one non-blank stream line. It returns the line's
 // kind and, when the line must fail the turn, a refusal that follows
 // "agy emitted ". ok is false when the line is not a JSON object of the
 // expected shape; the reader reports that as invalid JSON. The kinds
 // "result" and "error" pass with no refusal: the reader reads them.
-func AgyEventCheck(line []byte) (kind, refusal string, ok bool) {
+func agyEventCheck(line []byte) (kind, refusal string, ok bool) {
 	var ev struct {
 		Event      string `json:"event"`
 		StepType   string `json:"step_type"`

@@ -216,6 +216,7 @@ func TestPandoTendSupportsAgyAndClaudeCodeCLIProfilesAndDefaultProfile(t *testin
 		"    if not raw.strip(): continue\n" +
 		"    msg = json.loads(raw)\n" +
 		"    assert msg.get('event') == 'user'\n" +
+		"    print(json.dumps({'event': 'init', 'init': {'permission_mode': 'request-review'}}))\n" +
 		"    res = {'status': 'SUCCESS', 'response': 'agy summary line', 'usage': {'input_tokens': 11, 'output_tokens': 4}}\n" +
 		"    sys.stdout.write(json.dumps({'event': 'result', 'result': res}) + '\\n')\n" +
 		"    sys.stdout.flush()\n"

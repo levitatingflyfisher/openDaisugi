@@ -230,6 +230,10 @@ def agy_call(model: str, prompt: str, timeout: float, env: Mapping[str, str]) ->
 
 def read_agy_stream(out: str) -> tuple[str, str | None]:
     """The answer in agy's stream-json output, or why there is none."""
+    # agy opens its stream with one init line, which names the permission
+    # mode. A result with no good init before it came from a turn whose mode
+    # nobody saw, so it is refused (the binary's pando.AgyStream).
+    opened = False
     for raw in out.split("\n"):
         if len(raw.encode("utf-8")) > AGY_MAX_LINE:
             return "", f"agy output line exceeded {AGY_MAX_LINE} bytes"
@@ -247,6 +251,9 @@ def read_agy_stream(out: str) -> tuple[str, str | None]:
             return "", "agy stream-json gave invalid JSON"
         if refusal:
             return "", f"agy emitted {refusal}"
+        opened = opened or kind == "init"
+        if kind == "result" and not opened:
+            return "", "agy emitted a result with no init before it"
         if kind == "error":
             err = ev.get("error")
             raw = "" if err is None else json.dumps(err, ensure_ascii=False, separators=(",", ":"))

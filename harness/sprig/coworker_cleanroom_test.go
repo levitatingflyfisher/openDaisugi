@@ -145,7 +145,6 @@ for line in sys.stdin:
     line = line.strip()
     if not line:
         continue
-    sys.stdout.write(json.dumps({"event": "init", "conversation_id": "conv-1", "init": {"permission_mode": "request-review"}}) + "\n")
     sys.stdout.write(json.dumps({
         "event": "result",
         "result": {

@@ -88,6 +88,10 @@ func TestAgyIsHeld(t *testing.T) {
 	}
 }
 
+// fakeAgyInit opens a fake's stream as agy does: one init per process.
+const fakeAgyInit = `print(json.dumps({"event": "init", "conversation_id": "conv-1", "init": {"permission_mode": "request-review"}}), flush=True)
+`
+
 // writeFakeAgy writes a fake agy script into dir/agy that speaks agy's
 // --input-format stream-json / --output-format stream-json NDJSON wire.
 // It records each started process's pid, argv, cwd, env, and every stdin line.
@@ -95,7 +99,7 @@ func writeFakeAgy(t *testing.T, dir string, scriptBody string) string {
 	t.Helper()
 	allowAgy(t)
 	bin := filepath.Join(dir, "agy")
-	src := "#!/usr/bin/env python3\nimport json, os, sys, time\n" + scriptBody
+	src := "#!/usr/bin/env python3\nimport json, os, sys, time\n" + fakeAgyInit + scriptBody
 	if err := os.WriteFile(bin, []byte(src), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +133,6 @@ for raw in sys.stdin:
     with open(os.path.join(d, f"in.{turn}.txt"), "w") as inf:
         inf.write(content)
     if turn == 0:
-        sys.stdout.write(json.dumps({"event": "init", "conversation_id": "conv-1", "init": {"permission_mode": "request-review"}}) + "\n")
         sys.stdout.write(json.dumps({"event": "step_update", "step_update": {"step_index": 1, "state": "DONE", "step_type": "agent_response"}}) + "\n")
         body = json.dumps({"tool": "read", "input": {"path": `+strconv.Quote(target)+`}})
         call = "I will read it.\n`+"```"+`sprig-tool\n" + body + "\n`+"```"+`"

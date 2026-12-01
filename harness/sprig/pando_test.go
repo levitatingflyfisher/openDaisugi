@@ -278,7 +278,7 @@ import json, os, sys
 d = ` + "`" + dir + "`" + `
 `
 	_ = script
-	py := "#!/usr/bin/env python3\nimport json, os, sys\n" +
+	py := "#!/usr/bin/env python3\nimport json, os, sys\n" + fakeAgyInit +
 		"d = " + `"` + dir + `"` + "\n" +
 		"with open(os.path.join(d, 'env.txt'), 'w') as ef:\n" +
 		"    for k, v in os.environ.items(): ef.write(f'{k}={v}\\n')\n" +

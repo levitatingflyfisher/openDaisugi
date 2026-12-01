@@ -234,6 +234,8 @@ type agySession struct {
 	stderr    *tailBuf
 	done      chan struct{}
 	closeOnce sync.Once
+	// policy holds the process's init across its turns.
+	policy pando.AgyStream
 }
 
 func stripAgySessionEnv(env []string) []string {
@@ -343,7 +345,7 @@ func (s *agySession) closeKill() {
 }
 
 type agyStreamEvent struct {
-	// A step's type and tool are read by pando.AgyEventCheck.
+	// A step's type and tool are read by pando.AgyStream.
 	Event  string          `json:"event"`
 	Result *agyTurnResult  `json:"result"`
 	Error  json.RawMessage `json:"error"`
@@ -432,7 +434,7 @@ func (s *agySession) runTurn(prompt string, timeout time.Duration) (*agyTurnResu
 		raw, rerr := readAgyLine(s.stdout, maxAgyLineBytes)
 		trimmed := bytes.TrimSpace(raw)
 		if len(trimmed) > 0 {
-			res, err := agyLineVerdict(trimmed, s.stderr.String)
+			res, err := agyLineVerdict(&s.policy, trimmed, s.stderr.String)
 			if err != nil || res != nil {
 				return res, err
 			}
@@ -448,11 +450,11 @@ func (s *agySession) runTurn(prompt string, timeout time.Duration) (*agyTurnResu
 
 // agyLineVerdict reads one stream-json line: the turn's result when the
 // line ends the turn, an error that fails the turn, or neither (read on).
-// pando.AgyEventCheck is the policy every agy reader shares: only kinds
+// pando.AgyStream is the policy every agy reader shares: only kinds
 // known to carry no action pass, and a tool block in any of them fails.
 // stderr is agy's error output so far, for a result that names no error.
-func agyLineVerdict(line []byte, stderr func() string) (*agyTurnResult, error) {
-	if _, refusal, ok := pando.AgyEventCheck(line); !ok {
+func agyLineVerdict(policy *pando.AgyStream, line []byte, stderr func() string) (*agyTurnResult, error) {
+	if _, refusal, ok := policy.Check(line); !ok {
 		return nil, fmt.Errorf("agy stream-json gave invalid JSON: %s", truncateRunes(string(line), 200))
 	} else if refusal != "" {
 		return nil, errors.New("agy emitted " + refusal)
@@ -461,7 +463,7 @@ func agyLineVerdict(line []byte, stderr func() string) (*agyTurnResult, error) {
 	if err := json.Unmarshal(line, &ev); err != nil {
 		return nil, fmt.Errorf("agy stream-json gave invalid JSON: %s", truncateRunes(string(line), 200))
 	}
-	// pando.AgyEventCheck passed the line: a quiet kind reads as nothing;
+	// pando.AgyStream passed the line: a quiet kind reads as nothing;
 	// error and result are read here.
 	switch ev.Event {
 	case "error":

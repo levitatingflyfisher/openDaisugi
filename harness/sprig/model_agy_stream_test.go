@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"daisugi-verify/pando"
 )
 
 // sprig's agy reader gives each stream in the shared table the same
@@ -29,13 +31,14 @@ func TestAgyLineVerdictAllowsOnlyKnownEvents(t *testing.T) {
 	stderr := func() string { return "" }
 	for _, c := range cases {
 		text, failed := "", true // a stream with no result fails
+		var policy pando.AgyStream
 		sc := bufio.NewScanner(strings.NewReader(c.Stream))
 		for sc.Scan() {
 			line := bytes.TrimSpace(sc.Bytes())
 			if len(line) == 0 {
 				continue
 			}
-			res, err := agyLineVerdict(line, stderr)
+			res, err := agyLineVerdict(&policy, line, stderr)
 			if err != nil {
 				break
 			}
@@ -51,7 +54,7 @@ func TestAgyLineVerdictAllowsOnlyKnownEvents(t *testing.T) {
 }
 
 func TestAgyLineVerdictNamesAnUnknownEvent(t *testing.T) {
-	_, err := agyLineVerdict([]byte(`{"event":"file_write","path":"/x"}`), func() string { return "" })
+	_, err := agyLineVerdict(&pando.AgyStream{}, []byte(`{"event":"file_write","path":"/x"}`), func() string { return "" })
 	if err == nil || err.Error() != `agy emitted unknown event "file_write"` {
 		t.Fatalf("%v", err)
 	}

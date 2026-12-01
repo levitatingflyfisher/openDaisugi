@@ -64,16 +64,17 @@ func TestAgyLockedSettingsDenyEachActionInAForm(t *testing.T) {
 // Each line of each shared case gets the verdict its stream expects: a
 // stream whose expected error starts "agy emitted " is refused by the
 // policy on some line, and no other stream is.
-func TestAgyEventCheckOnTheSharedCases(t *testing.T) {
+func TestAgyStreamOnTheSharedCases(t *testing.T) {
 	var cases []struct{ Name, Stream, Error string }
 	agyFixture(t, "cases.json", &cases)
 	for _, c := range cases {
 		refused := ""
+		var stream AgyStream
 		for _, line := range strings.Split(c.Stream, "\n") {
 			if strings.TrimSpace(line) == "" {
 				continue
 			}
-			_, refusal, ok := AgyEventCheck([]byte(line))
+			_, refusal, ok := stream.Check([]byte(line))
 			if !ok {
 				break
 			}
@@ -84,6 +85,23 @@ func TestAgyEventCheckOnTheSharedCases(t *testing.T) {
 		}
 		if strings.HasPrefix(c.Error, "agy emitted ") != (refused != "") || (refused != "" && refused != c.Error) {
 			t.Errorf("%s: policy said %q, case wants %q", c.Name, refused, c.Error)
+		}
+	}
+}
+
+// One init opens a process for every turn after it, and a refused line
+// closes it again.
+func TestAgyStreamRemembersItsInit(t *testing.T) {
+	const opens = `{"event":"init","init":{"permission_mode":"request-review"}}`
+	const auto = `{"event":"init","init":{"permission_mode":"auto"}}`
+	const result = `{"event":"result","result":{"status":"SUCCESS","response":"x"}}`
+	var s AgyStream
+	for i, step := range []struct {
+		line    string
+		refused bool
+	}{{result, true}, {opens, false}, {result, false}, {result, false}, {auto, true}, {result, true}, {opens, false}, {result, false}} {
+		if _, refusal, ok := s.Check([]byte(step.line)); !ok || (refusal != "") != step.refused {
+			t.Errorf("line %d: refusal %q, ok %v", i, refusal, ok)
 		}
 	}
 }

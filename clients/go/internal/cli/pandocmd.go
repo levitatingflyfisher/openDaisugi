@@ -268,7 +268,7 @@ var agyHeld = pando.AgyHeld
 // agyCall asks Antigravity CLI (`agy`) for one summary answer over its
 // stream-json wire in a private empty directory with every action of its
 // own tools denied (pando.AgyArgs). The stream is read under
-// pando.AgyEventCheck; any tool event or denied action fails closed.
+// pando.AgyStream; any tool event or denied action fails closed.
 func (e *Env) agyCall(ctx context.Context, model, system, prompt string, timeout time.Duration) (string, pando.CallUsage, error) {
 	if agyHeld {
 		return "", pando.CallUsage{}, errors.New(pando.AgyHeldReason)
@@ -360,11 +360,12 @@ func (e *Env) agyCall(ctx context.Context, model, system, prompt string, timeout
 
 func readPandoAgyStream(r io.Reader) (string, pando.CallUsage, error) {
 	br := bufio.NewReaderSize(r, 64<<10)
+	var stream pando.AgyStream
 	for {
 		line, rerr := readBoundedLine(br, pandoAgyMaxLineBytes)
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) > 0 {
-			kind, refusal, ok := pando.AgyEventCheck(trimmed)
+			kind, refusal, ok := stream.Check(trimmed)
 			if !ok {
 				return "", pando.CallUsage{}, errors.New("agy stream-json gave invalid JSON")
 			}
@@ -388,7 +389,7 @@ func readPandoAgyStream(r io.Reader) (string, pando.CallUsage, error) {
 			if err := json.Unmarshal(trimmed, &ev); err != nil {
 				return "", pando.CallUsage{}, errors.New("agy stream-json gave invalid JSON")
 			}
-			// pando.AgyEventCheck passed the line: a quiet kind is read as
+			// pando.AgyStream passed the line: a quiet kind is read as
 			// nothing; error and result are read here.
 			switch kind {
 			case "error":
