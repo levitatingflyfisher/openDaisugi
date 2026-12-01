@@ -221,14 +221,17 @@ done
 
 BASE_URL="\${CANOPY_SCHEME}://\${CANOPY_HOST}:\${CANOPY_PORT}"
 STATE_URL="\${BASE_URL}/api/v1/state"
+STATE_DIR="\${XDG_STATE_HOME:-\${HOME}/.local/state}/opendaisugi"
+TOKEN_FILE="\${STATE_DIR}/canopy-desktop.token"
+# The token of the sandbox daemon that this launcher started earlier.
+if [[ -z "\${CANOPY_TOKEN}" && -f "\${TOKEN_FILE}" ]] && [[ "\${CANOPY_HOST}" == "127.0.0.1" || "\${CANOPY_HOST}" == "localhost" ]]; then
+  CANOPY_TOKEN="\$(<"\${TOKEN_FILE}")"
+fi
 
 probe_daemon() {
   if command -v curl >/dev/null 2>&1; then
-    local auth_args=()
-    if [[ -n "\${CANOPY_TOKEN}" ]]; then
-      auth_args=(-H "Authorization: Bearer \${CANOPY_TOKEN}")
-    fi
-    curl -fsS --max-time 2 "\${auth_args[@]}" "\${STATE_URL}" >/dev/null 2>&1
+    # On stdin: any user of the machine can read a command's arguments.
+    printf 'Authorization: Bearer %s\\n' "\${CANOPY_TOKEN}" | curl -fsS --max-time 2 -H @- "\${STATE_URL}" >/dev/null 2>&1
     return \$?
   fi
   return 1
@@ -254,8 +257,20 @@ if [[ "\${SANDBOX}" -eq 1 && ( "\${CANOPY_HOST}" == "127.0.0.1" || "\${CANOPY_HO
     if [[ "\${DRY_RUN}" -eq 1 ]]; then
       echo "[dry-run] Would start: python3 \${CANOPY_DAEMON_DIR}/canopy_daemon.py --dry-run --port \${CANOPY_PORT}"
     else
-      nohup python3 "\${CANOPY_DAEMON_DIR}/canopy_daemon.py" --dry-run --port "\${CANOPY_PORT}" >/tmp/canopy-daemon.log 2>&1 &
-      sleep 1
+      (umask 077; mkdir -p "\${STATE_DIR}")
+      if [[ -z "\${CANOPY_TOKEN}" ]]; then
+        CANOPY_TOKEN="\$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+        (umask 077; printf '%s\\n' "\${CANOPY_TOKEN}" >"\${TOKEN_FILE}")
+      fi
+      (
+        umask 077
+        rm -f "\${STATE_DIR}/canopy-daemon.log"
+        CANOPY_TOKEN="\${CANOPY_TOKEN}" nohup python3 "\${CANOPY_DAEMON_DIR}/canopy_daemon.py" --dry-run --port "\${CANOPY_PORT}" >"\${STATE_DIR}/canopy-daemon.log" 2>&1 &
+      )
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        probe_daemon && break
+        sleep 0.5
+      done
     fi
   fi
 fi
@@ -265,10 +280,25 @@ if [[ -x "\${NATIVE_BIN}" ]]; then
     echo "[dry-run] Would exec: \${NATIVE_BIN}"
     exit 0
   fi
+  # The app reads these over its saved connection.
+  export CANOPY_SCHEME CANOPY_HOST CANOPY_PORT CANOPY_TOKEN
   exec "\${NATIVE_BIN}"
 fi
 
 APP_URL="\${BASE_URL}/"
+if [[ "\${DRY_RUN}" -eq 0 && -n "\${CANOPY_TOKEN}" ]] && probe_daemon; then
+  # A private page that goes to the daemon's start link, which keeps the token
+  # out of the browser's arguments. A token the daemon refuses is not passed
+  # on: it would replace a good one that the page already has.
+  (umask 077; mkdir -p "\${STATE_DIR}"; rm -f "\${STATE_DIR}/canopy-open.html")
+  CANOPY_TOKEN="\${CANOPY_TOKEN}" BASE_URL="\${BASE_URL}" python3 - "\${STATE_DIR}/canopy-open.html" <<'PAGE'
+import html, os, sys, urllib.parse
+url = os.environ["BASE_URL"] + "/#token=" + urllib.parse.quote(os.environ["CANOPY_TOKEN"], safe="")
+with os.fdopen(os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as page:
+    page.write(f'<!doctype html><title>Canopy</title><meta http-equiv="refresh" content="0;url={html.escape(url)}">')
+PAGE
+  APP_URL="file://\${STATE_DIR}/canopy-open.html"
+fi
 for browser in chromium chromium-browser google-chrome brave brave-browser; do
   if command -v "\${browser}" >/dev/null 2>&1; then
     if [[ "\${DRY_RUN}" -eq 1 ]]; then

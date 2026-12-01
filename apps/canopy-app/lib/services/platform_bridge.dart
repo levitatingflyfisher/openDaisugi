@@ -251,15 +251,17 @@ class NativeCanopyPlatformBridge implements CanopyPlatformBridge {
       return const ConnectionConfig();
     }
     if (!kIsWeb && Platform.isLinux) {
+      var config = const ConnectionConfig();
       try {
         final file = _linuxConfigFile();
         if (await file.exists()) {
           final raw = jsonDecode(await file.readAsString());
           if (raw is Map) {
-            return ConnectionConfig.fromMap(Map<String, dynamic>.from(raw));
+            config = ConnectionConfig.fromMap(Map<String, dynamic>.from(raw));
           }
         }
       } catch (_) {}
+      return config.withEnvironment(Platform.environment);
     }
     return const ConnectionConfig();
   }

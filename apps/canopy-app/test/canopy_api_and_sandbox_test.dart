@@ -7,6 +7,20 @@ import 'package:canopy_app/services/sandbox_engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('the desktop launcher hands its connection over the saved one', () {
+    const saved = ConnectionConfig(host: 'box', port: 9, token: 'saved');
+    expect(saved.withEnvironment({'CANOPY_HOST': 'other'}).token, 'saved');
+    expect(saved.withEnvironment({'CANOPY_HOST': 'other'}).host, 'box');
+    final handed = saved.withEnvironment({
+      'CANOPY_TOKEN': 'new',
+      'CANOPY_HOST': '127.0.0.1',
+      'CANOPY_PORT': '8097',
+      'CANOPY_SCHEME': 'http',
+    });
+    expect(handed.token, 'new');
+    expect(handed.baseUrl, 'http://127.0.0.1:8097');
+  });
+
   group('SandboxCanopyEngine (offline demo)', () {
     test('seeds P0/P1/P2 stream, repos, Pando, and supports triage + multimodal chat', () async {
       final engine = SandboxCanopyEngine();

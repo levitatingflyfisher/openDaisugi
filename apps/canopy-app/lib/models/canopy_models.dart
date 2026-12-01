@@ -746,6 +746,19 @@ class ConnectionConfig {
 
   String get floorCanvasUrl => '$baseUrl/';
 
+  /// The connection the desktop launcher hands over, over the saved one. With
+  /// no token in the environment the saved connection stays as it is.
+  ConnectionConfig withEnvironment(Map<String, String> env) {
+    final handed = (env['CANOPY_TOKEN'] ?? '').trim();
+    if (handed.isEmpty) return this;
+    return copyWith(
+      host: env['CANOPY_HOST'],
+      port: int.tryParse(env['CANOPY_PORT'] ?? ''),
+      useHttps: env['CANOPY_SCHEME'] == null ? null : env['CANOPY_SCHEME'] == 'https',
+      token: handed,
+    );
+  }
+
   ConnectionConfig copyWith({
     String? host,
     int? port,
