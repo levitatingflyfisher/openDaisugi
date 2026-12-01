@@ -1,16 +1,27 @@
 #!/usr/bin/env bash
 # Fail while an old part name is left in a tracked file or path.
 # Old words: gate, gated, gates, gateway, gateways, foreman, foremen (whole word, any case).
-# Allowlist: scripts/names-allow.txt. Usage: scripts/names-check.sh [--count]
+# Allowlist: scripts/names-allow.txt.
+# Usage: scripts/names-check.sh [--count] [--no-paths] [--no-phrases]
+# --no-paths and --no-phrases leave out that part of the allowlist, so a test can see what each line hides.
 set -euo pipefail
+count=0; use_paths=1; use_phrases=1
+for a in "$@"; do
+  case "$a" in
+    --count) count=1 ;;
+    --no-paths) use_paths=0 ;;
+    --no-phrases) use_phrases=0 ;;
+    *) echo "names-check: unknown option $a" >&2; exit 2 ;;
+  esac
+done
 cd "$(git rev-parse --show-toplevel)"
 allow=scripts/names-allow.txt
 excl=(); prefixes=(); phrases=()
 while IFS= read -r line; do
   line="${line%%#*}"
   case "$line" in
-    "path "*) p="${line#path }"; p="${p%"${p##*[![:space:]]}"}"; excl+=(":!$p*"); prefixes+=("$p") ;;
-    "phrase "*) p="${line#phrase }"; p="${p%"${p##*[![:space:]]}"}"; phrases+=("$p") ;;
+    "path "*) [ "$use_paths" = 1 ] || continue; p="${line#path }"; p="${p%"${p##*[![:space:]]}"}"; excl+=(":!$p*"); prefixes+=("$p") ;;
+    "phrase "*) [ "$use_phrases" = 1 ] || continue; p="${line#phrase }"; p="${p%"${p##*[![:space:]]}"}"; phrases+=("$p") ;;
   esac
 done < <(grep -v '^[[:space:]]*$' "$allow" || true)
 words='gate|gated|gates|gateway|gateways|foreman|foremen'
@@ -33,5 +44,5 @@ if [ ${#phrases[@]} -gt 0 ]; then
 fi
 sort -u "$out" -o "$out"
 n=$(wc -l <"$out")
-if [ "${1:-}" = "--count" ]; then echo "$n"; else cat "$out"; fi
+if [ "$count" = 1 ]; then echo "$n"; else cat "$out"; fi
 [ "$n" -eq 0 ]
