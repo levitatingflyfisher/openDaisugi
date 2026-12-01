@@ -259,7 +259,7 @@ if [[ "\${SANDBOX}" -eq 1 && ( "\${CANOPY_HOST}" == "127.0.0.1" || "\${CANOPY_HO
     else
       (umask 077; mkdir -p "\${STATE_DIR}")
       if [[ -z "\${CANOPY_TOKEN}" ]]; then
-        CANOPY_TOKEN="\$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+        CANOPY_TOKEN="\$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(24))')"
         (umask 077; printf '%s\\n' "\${CANOPY_TOKEN}" >"\${TOKEN_FILE}")
       fi
       (
@@ -291,7 +291,7 @@ if [[ "\${DRY_RUN}" -eq 0 && -n "\${CANOPY_TOKEN}" ]] && probe_daemon; then
   # out of the browser's arguments. A token the daemon refuses is not passed
   # on: it would replace a good one that the page already has.
   (umask 077; mkdir -p "\${STATE_DIR}"; rm -f "\${STATE_DIR}/canopy-open.html")
-  CANOPY_TOKEN="\${CANOPY_TOKEN}" BASE_URL="\${BASE_URL}" python3 - "\${STATE_DIR}/canopy-open.html" <<'PAGE'
+  CANOPY_TOKEN="\${CANOPY_TOKEN}" BASE_URL="\${BASE_URL}" python3 -I - "\${STATE_DIR}/canopy-open.html" <<'PAGE'
 import html, os, sys, urllib.parse
 url = os.environ["BASE_URL"] + "/#token=" + urllib.parse.quote(os.environ["CANOPY_TOKEN"], safe="")
 with os.fdopen(os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as page:

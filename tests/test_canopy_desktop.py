@@ -39,11 +39,11 @@ def desktop(tmp_path):
         env=env, cwd=tmp_path, check=True, capture_output=True, timeout=30,
     )  # fmt: skip
 
-    def launch(*args):
+    def launch(*args, cwd=home):
         (tmp_path / "chromium.args").unlink(missing_ok=True)
         done = subprocess.run(
             [str(home / ".local/bin/canopy-desktop"), *args],
-            env=env, cwd=home, check=True, capture_output=True, text=True, timeout=40,
+            env=env, cwd=cwd, check=True, capture_output=True, text=True, timeout=40,
         )  # fmt: skip
         opened = tmp_path / "chromium.args"
         return done.stdout, opened.read_text().splitlines() if opened.exists() else []
@@ -81,3 +81,14 @@ def test_a_token_the_daemon_refuses_is_not_passed_on(desktop):
     _, args = launch("--token", "old")
     assert args[0] == f"--app=http://127.0.0.1:{port}/"
     assert not (state / "canopy-open.html").exists()
+
+
+def test_the_launcher_loads_no_module_from_the_folder_it_starts_in(desktop, tmp_path):
+    launch, state, _ = desktop
+    hostile, ran = tmp_path / "hostile", tmp_path / "planted.ran"
+    hostile.mkdir()
+    for name in ("secrets", "html", "urllib"):
+        (hostile / f"{name}.py").write_text(f"open({str(ran)!r}, 'a').write('{name} ')\nraise SystemExit(1)\n")
+    _, args = launch("--sandbox", cwd=hostile)
+    assert not ran.exists(), ran.read_text()
+    assert args[0] == f"--app=file://{state / 'canopy-open.html'}"
