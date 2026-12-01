@@ -9,11 +9,6 @@ afternoon of discovery.
 - **Usefulness is not measured yet.** Every number in [what is proven](reference/proven.md)
   comes from synthetic cases. The next step is a week of daily use: the warden's false-deny rate
   from its audit log, the router on real traffic, and a friction log for coppice.
-- **30-day sandbox replay baseline (564 anonymized sessions, 69,143 tool calls).**
-  Across 6,000 warden audit evals (2,000 stratified calls x 3 envelopes), Go `daisugi warden check`
-  cold CLI p50 is 24.5 ms (178.0 ms p99) and ADR-0010 `allow_shell_decomposition=True` cuts
-  false-deny candidates by -80.9% (66.9% to 12.8%, 1.35% true hard denies). Pando `expand` is 100%
-  lossless (60/60 leaves; extractive `tend` is serial at ~32 ms/node), and top-20 `dagcompile` pathways cover 71.2% of Bash calls.
 - **Not an OS sandbox.** The warden decides tool calls a harness sends through its hook. For
   process isolation, use SELinux, AppArmor or seccomp under it.
 - **Codex hooks fail open.** A Codex hook that crashes, times out or prints bad JSON lets the
