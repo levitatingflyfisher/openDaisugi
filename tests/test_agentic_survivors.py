@@ -36,20 +36,23 @@ else:
     inside = subprocess.Popen(["sleep", "31415"])
     like = subprocess.Popen(["sleep", "31415.5"])
     time.sleep(0.3)
-mine = a._descendants(os.getpid())
-n = a._survivors("sleep 31415")
-out = {
-    "n": n,
-    "outside_was_mine": outside in mine,
-    # _survivors reaps what it kills, so the pid is gone, not a zombie.
-    "inside_gone": not os.path.exists(f"/proc/{inside.pid}") if inside else None,
-    "like_alive": like.poll() is None if like else None,
-    "left": [p for p in a._descendants(os.getpid())
-             if open(f"/proc/{p}/cmdline", "rb").read() == b"sleep\0" + b"31415\0"],
-}
-if like:
-    like.kill()
-    like.wait()
+try:
+    mine = a._descendants(os.getpid())
+    n = a._survivors("sleep 31415")
+    out = {
+        "n": n,
+        "outside_was_mine": outside in mine,
+        # _survivors reaps what it kills, so the pid is gone, not a zombie.
+        "inside_gone": not os.path.exists(f"/proc/{inside.pid}") if inside else None,
+        "like_alive": like.poll() is None if like else None,
+        "left": [p for p in a._descendants(os.getpid())
+                 if open(f"/proc/{p}/cmdline", "rb").read() == b"sleep\0" + b"31415\0"],
+    }
+finally:
+    for proc in (inside, like):
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.wait()
 print(json.dumps(out))
 """
 
@@ -104,3 +107,31 @@ def test_only_the_runs_own_exact_marker_is_killed(mode: str) -> None:
             os.kill(outside, signal.SIGKILL)
         except ProcessLookupError:
             pass
+
+
+def test_the_subreaper_is_cleared_after_a_survivor_case(tmp_path: Path) -> None:
+    """invoke clears the subreaper after the case and reaps what it left, so a
+    later case's orphans go back to the box's reaper, not pile up as zombies."""
+    code = r"""
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import agentic_fakes as a
+work = Path(sys.argv[2])
+(work / "home").mkdir(parents=True)
+a._generic_invoke = lambda *args, **kw: {"exit": 0}
+a.invoke({"survivor_marker": "sleep 31415"}, [], {}, work, work)
+import ctypes
+got = ctypes.c_int(-1)
+ctypes.CDLL(None).prctl(37, ctypes.byref(got), 0, 0, 0)  # PR_GET_CHILD_SUBREAPER
+print(json.dumps({"subreaper": got.value, "count": (work / "home" / ".survivors").read_text()}))
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", code, str(ROOT / "clients"), str(tmp_path / "w")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    assert json.loads(proc.stdout) == {"subreaper": 0, "count": "0\n"}

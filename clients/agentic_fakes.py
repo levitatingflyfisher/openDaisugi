@@ -276,30 +276,53 @@ def invoke(case: dict[str, Any], argv: list[str], env: dict[str, str], cwd: Path
         if _REAL_SPRIG is None:
             raise SystemExit(f"{case['name']}: a real-sprig case needs --sprig BIN")
         env = {**env, "DAISUGI_SPRIG": _REAL_SPRIG}
-    if case.get("survivor_marker"):
-        _become_subreaper()
-    done = _generic_invoke(case, argv, env, cwd, work)
-    if case.get("survivor_marker"):
+    if not case.get("survivor_marker"):
+        return _generic_invoke(case, argv, env, cwd, work)
+    _become_subreaper()
+    try:
+        done = _generic_invoke(case, argv, env, cwd, work)
         # The kill (MX-R-13): count the processes this run started that
         # still run the marker, kill them by pid so a red run leaks nothing,
         # and write the count where the case's home snapshot shows it.
         n = _survivors(case["survivor_marker"])
         (work / "home" / ".survivors").write_text(f"{n}\n", encoding="utf-8")
+    finally:
+        # Later cases' orphans go back to the box's own reaper.
+        _set_subreaper(False)
+        _reap_orphans()
     return done
 
 
-def _become_subreaper() -> None:
-    """Make this process the child subreaper for everything a case starts:
-    a grandchild that escapes its parent is reparented here, not to init,
-    so the survivor count can stay inside this process's own tree."""
+def _set_subreaper(on: bool) -> None:
+    """Make this process the child subreaper for everything a case starts, or
+    stop being it: while on, a grandchild that escapes its parent is
+    reparented here, not to init, so the survivor count can stay inside this
+    process's own tree."""
     import ctypes
 
     pr_set_child_subreaper = 36
     libc = ctypes.CDLL(None, use_errno=True)
-    if libc.prctl(pr_set_child_subreaper, 1, 0, 0, 0) != 0:
+    if libc.prctl(pr_set_child_subreaper, 1 if on else 0, 0, 0, 0) != 0:
         raise SystemExit(
             "a survivor case needs PR_SET_CHILD_SUBREAPER (Linux) to keep its kill inside its own tree"
         )
+
+
+def _become_subreaper() -> None:
+    _set_subreaper(True)
+
+
+def _reap_orphans() -> None:
+    """Reap every child of this process that has exited: the orphans a
+    survivor case left here. Cases run one at a time, so no other child's
+    status is waited for meanwhile."""
+    while True:
+        try:
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            return
+        if pid == 0:
+            return
 
 
 def _descendants(root: int) -> list[int]:
