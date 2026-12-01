@@ -15,14 +15,14 @@ hypothesis to check. Reality beats tests, tests beat code, code beats comments.
 |---|---|
 | **daisugi**, the oracle (Python 3.12+): warden, verifier, journal, garden, router, orchestrator, MCP server, CLI | `src/opendaisugi/`, tests in `tests/` |
 | **daisugi** in Go (cgo): `daisugi`, `daisugi-warden`, `conform`, the probes | `clients/go/` (`cmd/`, `internal/`) |
-| **daisugi** in Rust: frozen, the same binaries | `clients/rust/` |
-| **pando** (Pando R2, the conversation memory) | Go `clients/go/pando/`; Python, read only, `src/opendaisugi/pando/` |
+| **daisugi** in Rust: frozen (`RX-1` fail-closed hook guard), same binaries | `clients/rust/` |
+| **pando** (Pando R2, plain-text JSONL memory) | Go single writer `clients/go/pando/`; Python read-only `src/opendaisugi/pando/` |
 | **allotment**, the GPU lease ledger (ADR-0031), Go only | `clients/go/allotment/`, `internal/cli/allotmentcmd.go`, coppice's `internal/server/allotment.go` |
 | **the steward**, one fresh call per event, Go only | `clients/go/internal/steward/` (seed: `seed/`), guide `docs/how-to/pure-steward.md` |
 | Cross-check clients | `clients/ts/`, `clients/lean/` |
 | Golden cases, writers, compares, rulings | `clients/fixtures/<component>/`, `clients/*_cases.py`, `clients/*_compare.py`, `clients/ADJUDICATIONS.md` |
 | **Coppice Console** (`coppice`), the supervision floor (Go, cgo) | `harness/coppice/` (`README.md`, `PROTOCOL.md`, `PINS.md`) |
-| **Sprig Harness** (`sprig`), active native stateless CLI/API loop | `harness/sprig/` |
+| **Sprig Harness** (`sprig`), active stateless CLI/API loop + `--rpc` NDJSON | `harness/sprig/` |
 | Install and release | `scripts/install.sh`, `scripts/release.sh`, `packaging/aur/` |
 | Docs | `docs/` (hub `docs/README.md`), decisions `docs/adr/` |
 
