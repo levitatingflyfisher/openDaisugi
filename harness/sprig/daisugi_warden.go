@@ -61,6 +61,9 @@ type DaisugiWarden struct {
 	// Mode optionally passes --mode=enforce or --mode=audit to the warden
 	// command when set and not already present in Command.
 	Mode string
+	// Narrow names a second envelope file every call must also pass
+	// (warden check --narrow): a persona's warden-envelope.json.
+	Narrow string
 }
 
 // wardenVocabulary maps sprig's lowercase tool names to the names openDaisugi's
@@ -122,6 +125,9 @@ func (g DaisugiWarden) Check(call ToolCall) Verdict {
 		if !hasMode {
 			args = append(args, "--mode="+g.Mode)
 		}
+	}
+	if g.Narrow != "" {
+		args = append(args, "--narrow", g.Narrow)
 	}
 	cmd := exec.CommandContext(ctx, g.Command[0], args...)
 	cmd.Stdin = bytes.NewReader(payload)

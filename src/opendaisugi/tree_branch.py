@@ -423,6 +423,7 @@ def run_branches(
     start: Callable[..., Any] | None = None,
     timeout_ms: int = tree.DEFAULT_TIMEOUT_MS,
     git: Callable[..., Any] = subprocess.run,
+    narrow: str | None = None,
 ) -> BranchRun:
     start = start or tree_run.run_node
     parallel = max(1, min(attempts, parallel if parallel else DEFAULT_PARALLEL))
@@ -540,6 +541,7 @@ def run_branches(
                 environ=environ,
                 fence=fence,
                 reserved=True,
+                **({"narrow": narrow} if narrow else {}),
             )
         except Exception as e:  # a branch that raises is a failed branch
             nr = tree_run.NodeRun("failed", sessions[i], reasons=[f"{type(e).__name__}: {e}"])

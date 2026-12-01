@@ -99,3 +99,16 @@ func TestWardenSeesSpawnAsAnMCPTool(t *testing.T) {
 		t.Fatalf("%s", b)
 	}
 }
+
+// A narrowed sprig hands its narrowing to every child: tree run --narrow.
+func TestSpawnHandsTheNarrowingToTheChild(t *testing.T) {
+	cmd, log := fakeTree(t, `{"status":"ran","session":"n-1","answer":"ok","tokens_used":1,"turns_used":1,"reasons":[],"ask_id":null}`, 0)
+	s := &SpawnTool{Command: strings.Fields(cmd), Session: "parent-1", Narrow: "/p/clerk/warden-envelope.json"}
+	if _, err := s.Run(map[string]any{"task": "do x", "envelope": map[string]any{"id": "e"}}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(log)
+	if !strings.Contains(string(b), " --narrow /p/clerk/warden-envelope.json ") {
+		t.Fatalf("the tree command was not given --narrow:\n%s", b)
+	}
+}

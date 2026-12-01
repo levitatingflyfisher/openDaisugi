@@ -299,6 +299,7 @@ Sessions & Memory:
 
 Warden, MCP & Limits:
   --warden-cmd CMD       Override warden command (default: daisugi warden check)
+  --warden-narrow PATH   A second envelope every call must also pass (set by a parent)
   --mcp-config JSON      MCP server config file or inline JSON (stdio or Streamable HTTP)
   --mcp-lean             Strip verbose MCP tool descriptions (env: SPRIG_MCP_LEAN)
   --skills-dir DIR       Skill directory to scan for SKILL.md frontmatter (repeatable)
@@ -456,6 +457,7 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	routeFlag := fs.String("route", "", "backend router: auto, agy, claude, opencode, local")
 	profileFlag := fs.String("profile", "", "agent profile from config.yaml")
 	personaFlag := fs.String("persona", "", "stateless SoulSpec persona slug")
+	wardenNarrow := fs.String("warden-narrow", "", "a second envelope file every call must also pass")
 	baseURL := fs.String("base-url", "", "API base URL")
 	treeCmd := fs.String("tree-cmd", "", "spawn tool command")
 	spawnKeysFd := fs.Int("spawn-keys-fd", -1, "profile keys fd for spawn")
@@ -554,6 +556,30 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 			fmt.Fprintln(stderr, "sprig: --persona:", err)
 			return 2
 		}
+	}
+	// narrow is the envelope file every call must pass as well as the
+	// warden's own: the persona's, or the one a parent hands its child.
+	narrow := ""
+	if persona != nil {
+		narrow = persona.EnvelopePath
+	}
+	if *wardenNarrow != "" {
+		if narrow != "" {
+			fmt.Fprintln(stderr, "sprig: --warden-narrow: the persona already has a warden envelope; give one, not both")
+			return 2
+		}
+		p, err := narrowFile(*wardenNarrow)
+		if err != nil {
+			fmt.Fprintln(stderr, "sprig: --warden-narrow:", err)
+			return 2
+		}
+		narrow = p
+	}
+	if narrow != "" && wf.mode == "off" {
+		// A narrowing envelope is only kept by the warden: with it off, the
+		// promise in a persona's SOUL.md would be false.
+		fmt.Fprintf(stderr, "sprig: %s is a warden envelope this run must keep; it cannot run with --warden=%s\n", narrow, wf.raw)
+		return 2
 	}
 	effectiveProfile := *profileFlag
 	if effectiveProfile == "" && persona != nil && persona.SprigProfile != "" && persona.SprigProfile != "default" {
@@ -1070,6 +1096,7 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		if wf.explicit && (wf.mode == "audit" || wf.mode == "enforce") {
 			dg.Mode = wf.mode
 		}
+		dg.Narrow = narrow
 		warden = dg
 	} else {
 		fmt.Fprintln(stderr, WardenOffNoticeFor("sprig", wf.raw))
@@ -1133,6 +1160,9 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	if activeRoom != "" {
 		statusLine += " · room " + activeRoom
 	}
+	if narrow != "" {
+		statusLine += " · narrowed by " + filepath.Base(filepath.Dir(narrow))
+	}
 	emitStatus(statusLine)
 
 	toolMap := ToolsWithStepCap(wall, time.Duration(max(*stepTimeout, 0))*time.Second)
@@ -1143,7 +1173,7 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 			parent = *resume
 		}
 		spawn = &SpawnTool{Command: strings.Fields(*treeCmd), Session: parent, Keys: spawnKeys,
-			DefaultTools: HostTools(wall)}
+			DefaultTools: HostTools(wall), Narrow: narrow}
 		if mem != nil {
 			spawn.Env = mem.spawnEnv()
 		}

@@ -336,6 +336,7 @@ func (e *Env) treeRun(args []string) error {
 		{names: []string{"--check"}, value: true, multiple: true, metavar: "TEXT", help: "NAME=COMMAND: a hard check run in each branch's worktree."},
 		{names: []string{"--judge"}, value: true, metavar: "TEXT", help: "PROFILE/MODEL that judges the branches (another family)."},
 		{names: []string{"--max-run-s"}, value: true, metavar: "INTEGER", help: "Kill the whole sprig run past this many seconds (default: no cap). The envelope's max_execution_time_s caps each step."},
+		{names: []string{"--narrow"}, value: true, metavar: "PATH", help: "A second envelope every call of the child must also pass (the parent's persona envelope)."},
 	}
 	p, err := parseArgs(args, opts, 1)
 	if err != nil {
@@ -488,7 +489,7 @@ func (e *Env) treeRun(args []string) error {
 		if counts["--parallel"] != nil {
 			par = int(counts["--parallel"].Int64())
 		}
-		bo := supervise.BranchOpts{Parent: p.str("--parent", ""), Envelope: envelope, Profiles: profiles,
+		bo := supervise.BranchOpts{Parent: p.str("--parent", ""), Narrow: p.str("--narrow", ""), Envelope: envelope, Profiles: profiles,
 			ProfileName: &profile, Model: p.str("--model", ""), Tokens: counts["--tokens"], Turns: counts["--turns"],
 			ParentTokensUsed: counts["--parent-tokens-used"], ParentTurnsUsed: counts["--parent-turns-used"],
 			Task: req.Value("task").(string), Tools: tools, ToolsRepr: pmodel.Repr(req.Value("tools")),
@@ -519,7 +520,8 @@ func (e *Env) treeRun(args []string) error {
 		Model: p.str("--model", ""), Tokens: counts["--tokens"], Turns: counts["--turns"],
 		ParentTokensUsed: counts["--parent-tokens-used"], ParentTurnsUsed: counts["--parent-turns-used"],
 		Task: req.Value("task").(string), Tools: tools, ToolsRepr: pmodel.Repr(req.Value("tools")),
-		MaxTurns: maxTurns, Cwd: cwd, TimeoutS: maxRunS, StepCapS: timeoutS, DefaultModel: "haiku", TimeoutMs: timeout, Pando: true})
+		MaxTurns: maxTurns, Cwd: cwd, TimeoutS: maxRunS, StepCapS: timeoutS, DefaultModel: "haiku", TimeoutMs: timeout, Pando: true,
+		Narrow: p.str("--narrow", "")})
 	if err != nil {
 		return e.treeFail(err)
 	}

@@ -5006,6 +5006,12 @@ def tree_run_cmd(
     judge: str | None = typer.Option(
         None, "--judge", help="PROFILE/MODEL that judges the branches (another family)."
     ),
+    narrow: str | None = typer.Option(
+        None,
+        "--narrow",
+        metavar="PATH",
+        help="A second envelope every call of the child must also pass (the parent's persona envelope).",
+    ),
 ) -> None:
     """Start a child of the tree on sprig, wait for it, and end it: the one starter.
 
@@ -5123,6 +5129,7 @@ def tree_run_cmd(
                 judge=judge,
                 fence=fence,
                 timeout_ms=timeout_ms,
+                narrow=narrow,
             )
         )
         typer.echo(json.dumps(run.doc()))
@@ -5150,6 +5157,7 @@ def tree_run_cmd(
             environ=dict(os.environ),
             timeout_ms=timeout_ms,
             fence=fence,
+            narrow=narrow,
         )
     )
     typer.echo(json.dumps(node.doc()))

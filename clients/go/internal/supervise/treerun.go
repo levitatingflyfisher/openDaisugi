@@ -182,7 +182,7 @@ func childEnv(environ []string, ps agentprof.Profiles, sprig bool) []string {
 // every starter, so a child starts the same whoever starts it.
 func sprigStart(self, model, wardenRoot, dataDir, sessDir, session string, wall []string, profile *agentprof.Profile,
 	profiled bool, ps agentprof.Profiles, environ []string, maxTurns, maxTokens *big.Int, resume string,
-	wardenMode WardenMode) ([]string, map[int][]byte, []string) {
+	wardenMode WardenMode, narrow string) ([]string, map[int][]byte, []string) {
 	if wardenMode == "" {
 		wardenMode = WardenEnforce
 	}
@@ -191,6 +191,11 @@ func sprigStart(self, model, wardenRoot, dataDir, sessDir, session string, wall 
 		warden := []string{self, "warden", "check", "--mode", string(wardenMode), "--root", wardenRoot, "--session", session,
 			"--captures-root", wardenroot.Join(wardenRoot, "captures")}
 		argv = append(argv, "--warden", "--warden-cmd", strings.Join(warden, " "))
+		if narrow != "" {
+			// Its own argv element: the warden command is split at white
+			// space, a path is not.
+			argv = append(argv, "--warden-narrow", narrow)
+		}
 	}
 	argv = append(argv, "--tools", strings.Join(wall, ","), "--model", model)
 	fds := map[int][]byte{}
@@ -661,6 +666,10 @@ type NodeOpts struct {
 	Pando bool
 	// WardenMode selects off, audit, or enforce; empty defaults to enforce.
 	WardenMode WardenMode
+	// Narrow is a second envelope file every call of the child must also
+	// pass (a persona's warden-envelope.json, handed down from the parent):
+	// sprig --warden-narrow, warden check --narrow.
+	Narrow string
 }
 
 func profiledName(name *string) bool { return name != nil && *name != agentprof.Default }
@@ -682,6 +691,10 @@ func (s *Starter) RunNode(dataDir, wardenRoot string, o NodeOpts) (*NodeRun, err
 	mode := o.WardenMode
 	if mode == "" {
 		mode = WardenEnforce
+	}
+	if mode == WardenOff && o.Narrow != "" {
+		return &NodeRun{Status: "failed", Session: o.Session, Reasons: []string{
+			"the parent runs under a persona envelope, which only the warden keeps; the child cannot run with the warden off"}}, nil
 	}
 	var wall []string
 	if o.Envelope != nil {
@@ -755,7 +768,7 @@ func (s *Starter) RunNode(dataDir, wardenRoot string, o NodeOpts) (*NodeRun, err
 		_ = os.MkdirAll(sessDir, 0o700)
 	}
 	argv, fds, env := sprigStart(s.Self, model, wardenRoot, dataDir, sessDir, session, wall, profile,
-		profiledName(o.ProfileName), o.Profiles, s.Environ, runTurns, o.Tokens, o.Resume, mode)
+		profiledName(o.ProfileName), o.Profiles, s.Environ, runTurns, o.Tokens, o.Resume, mode, o.Narrow)
 	if env == nil {
 		env = s.Environ
 	}

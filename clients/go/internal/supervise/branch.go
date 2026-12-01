@@ -231,6 +231,7 @@ func runChecks(checks []Check, worktree string, env []string, timeoutS int, ran 
 // BranchOpts are run_branches's keywords.
 type BranchOpts struct {
 	Parent                            string
+	Narrow                            string // NodeOpts.Narrow, for every branch
 	Envelope                          *pyjson.Object
 	Profiles                          agentprof.Profiles
 	ProfileName                       *string
@@ -468,7 +469,7 @@ func (s *Starter) RunBranches(dataDir, wardenRoot string, o BranchOpts) (*Branch
 					Profiles: o.Profiles, ProfileName: o.ProfileName, Model: o.Model, Tokens: o.Tokens, Turns: o.Turns,
 					ParentTokensUsed: o.ParentTokensUsed, ParentTurnsUsed: o.ParentTurnsUsed, Task: o.Task,
 					Tools: o.Tools, ToolsRepr: o.ToolsRepr, MaxTurns: o.MaxTurns, Cwd: made[i], TimeoutS: o.TimeoutS, StepCapS: o.StepCapS,
-					DefaultModel: "haiku", TimeoutMs: o.TimeoutMs, Reserved: true, Pando: o.Pando})
+					DefaultModel: "haiku", TimeoutMs: o.TimeoutMs, Reserved: true, Pando: o.Pando, Narrow: o.Narrow})
 				if e != nil {
 					nr = &NodeRun{Status: "failed", Session: &sid, Reasons: []string{e.Error()}}
 				}

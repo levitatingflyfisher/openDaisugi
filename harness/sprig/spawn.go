@@ -41,6 +41,9 @@ type SpawnTool struct {
 	// Env is NAME=VALUE pairs the tree command gets over sprig's own
 	// environment: the memory's store and the parent's scope.
 	Env []string
+	// Narrow is the envelope file sprig's own calls are narrowed by; every
+	// child is narrowed by it too (tree run --narrow).
+	Narrow string
 
 	mu     sync.Mutex
 	branch int
@@ -272,6 +275,9 @@ func (s *SpawnTool) run(in map[string]any) (string, error) {
 
 	args := append([]string{}, s.Command[1:]...)
 	args = append(args, "--parent", s.Session, "--profile", profile)
+	if s.Narrow != "" {
+		args = append(args, "--narrow", s.Narrow)
+	}
 	if model != "" {
 		args = append(args, "--model", model)
 	}

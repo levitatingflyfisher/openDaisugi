@@ -192,6 +192,7 @@ def run_node(
     timeout_ms: int = tree.DEFAULT_TIMEOUT_MS,
     fence: list[str] | None = None,
     reserved: bool = False,
+    narrow: str | None = None,
 ) -> NodeRun:
     """Start one child under ``parent`` and wait for it (see the module
     text). Raises tree.TreeError when the tree refuses the command itself
@@ -270,6 +271,7 @@ def run_node(
         capture=capture,
         max_turns=run_turns,
         max_tokens=tokens,
+        narrow=narrow,
     )
     if fence is not None:
         # sprig under the fence: its session dir read and write, its key
