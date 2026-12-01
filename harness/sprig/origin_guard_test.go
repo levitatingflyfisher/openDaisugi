@@ -29,6 +29,11 @@ func TestOriginGuardBlocksAllRestrictedFamiliesByDefault(t *testing.T) {
 		"sparkdesk-v3.5",
 		"stepfun-step-2",
 		"sensechat-5",
+		"ByteDance-Seed/UI-TARS-1.5-7B",
+		"ui-tars-7b-dpo",
+		"AutoGLM-Phone-9B",
+		"THUDM/cogagent-9b",
+		"seed-vl-1.5",
 	}
 	for _, m := range blocked {
 		err := CheckModelOrigin(m, false)
@@ -56,6 +61,9 @@ func TestOriginGuardAllowsNonChineseModels(t *testing.T) {
 		"gemini-3.5-flash",
 		"gpt-5.1",
 		"local",
+		"lerobot/smolvla_base",
+		"openvla/openvla-7b-oft",
+		"physical-intelligence/pi0.5",
 	}
 	for _, m := range allowed {
 		if err := CheckModelOrigin(m, false); err != nil {
