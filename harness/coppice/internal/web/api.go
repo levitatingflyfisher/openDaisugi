@@ -24,11 +24,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/voice/status", s.guard(s.handleVoiceStatus))
 	s.mux.HandleFunc("POST /api/voice/retry", s.guard(s.handleVoiceRetry))
 	s.mux.HandleFunc("GET /api/backends/discover", s.guard(s.handleBackendsDiscover))
+	s.mux.HandleFunc("GET /api/system/ram", s.guard(s.handleSystemRAM))
 	s.mux.HandleFunc("GET /api/personas", s.guard(s.handlePersonasList))
 	s.mux.HandleFunc("POST /api/personas", s.guard(s.handlePersonasCreate))
 	s.allotmentRoutes()
 	s.willowRoutes()
 	s.mediaRoutes()
+	s.surfaceRoutes()
 }
 
 // handleTokenCheck answers only for a good token. The guard already checked

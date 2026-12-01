@@ -85,6 +85,10 @@ type Options struct {
 	PersonasDir string
 	// MediaDir overrides <data_home>/media for content-addressed media uploads.
 	MediaDir string
+	// RAMHUDPath overrides ~/.local/state/ram-checkin/hud.json for GET /api/system/ram tests.
+	RAMHUDPath string
+	// ProcDir overrides /proc for GET /api/system/ram fallback tests.
+	ProcDir string
 	// PairingURL is the public base URL rendered in /api/state and /api/qr.svg.
 	// Any secret token in query or fragment is stripped before exposure.
 	PairingURL string

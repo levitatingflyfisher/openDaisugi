@@ -65,6 +65,8 @@ export function createBus(env = {}) {
     rooms: [],
     workspaces: [],
     hostHealth: {},
+    systemRam: null,
+    surfaces: [],
     pairing: {
       url: '',
       qr_endpoint: '/api/qr.svg',
@@ -93,6 +95,7 @@ export function createBus(env = {}) {
   let ws = null;
   let wsTimer = null;
   let pollTimer = null;
+  let ramTimer = null;
   let reqSeq = 1;
   let attachedPane = '';
 
@@ -158,6 +161,7 @@ export function createBus(env = {}) {
     }
     state.authRequired = false;
     await fetchState();
+    fetchSystemRAM();
     connectWS();
     notify('auth');
     return { ok: true };
@@ -615,6 +619,76 @@ export function createBus(env = {}) {
     return { ok: false, error: data?.error || `Backend discovery failed (${res.status}).` };
   }
 
+  async function fetchSystemRAM() {
+    if (state.authRequired) return { ok: false };
+    try {
+      const { res, data } = await apiJSON('/api/system/ram');
+      if (res.ok && data && typeof data === 'object') {
+        state.systemRam = data;
+        notify('ram');
+        return { ok: true, data };
+      }
+      return { ok: false };
+    } catch (_) {
+      return { ok: false };
+    }
+  }
+
+  async function fetchSurfaces(roomName = '') {
+    if (state.authRequired) return { ok: false, surfaces: [] };
+    try {
+      const q = roomName ? `?room=${encodeURIComponent(roomName)}` : '';
+      const { res, data } = await apiJSON(`/api/surfaces${q}`);
+      if (res.ok && data && Array.isArray(data.surfaces)) {
+        state.surfaces = data.surfaces;
+        notify('surfaces');
+        return { ok: true, surfaces: data.surfaces };
+      }
+      return { ok: false, surfaces: [] };
+    } catch (_) {
+      return { ok: false, surfaces: [] };
+    }
+  }
+
+  async function postRoomUIEvent(roomName, uiEvent, text = '', author = 'operator') {
+    if (!uiEvent || typeof uiEvent !== 'object') {
+      return { ok: false, error: 'Missing ui_event payload.' };
+    }
+    if (roomName) {
+      const { res, data } = await apiJSON(`/api/willow/rooms/${encodeURIComponent(roomName)}/post`, {
+        method: 'POST',
+        body: JSON.stringify({
+          author,
+          kind: 'human',
+          text: String(text || '').trim(),
+          ui_event: uiEvent,
+        }),
+      });
+      if (!res.ok || !data?.ok) {
+        const err = data?.error || `Could not post UI event (${res.status}).`;
+        toast(err, 'error');
+        return { ok: false, error: err };
+      }
+      await Promise.all([fetchRoomView(roomName), fetchRooms()]);
+      return { ok: true, data };
+    }
+    const sid = encodeURIComponent(String(uiEvent.surface_id || 'surface'));
+    const { res, data } = await apiJSON(`/api/surfaces/${sid}/event`, {
+      method: 'POST',
+      body: JSON.stringify({
+        author,
+        text: String(text || '').trim(),
+        ui_event: uiEvent,
+      }),
+    });
+    if (!res.ok || !data?.ok) {
+      const err = data?.error || `Could not submit UI event (${res.status}).`;
+      toast(err, 'error');
+      return { ok: false, error: err };
+    }
+    return { ok: true, data };
+  }
+
   async function init() {
     if (loc) {
       const fragTok = extractFragmentToken(loc.hash);
@@ -627,6 +701,7 @@ export function createBus(env = {}) {
     }
     const ok = await fetchState();
     if (ok) {
+      fetchSystemRAM();
       connectWS();
     }
     if (typeof document !== 'undefined' && !pollTimer) {
@@ -635,6 +710,13 @@ export function createBus(env = {}) {
           fetchState();
         }
       }, 5000);
+    }
+    if (typeof document !== 'undefined' && !ramTimer) {
+      ramTimer = setInterval(() => {
+        if (!document.hidden && !state.authRequired) {
+          fetchSystemRAM();
+        }
+      }, 15000);
     }
   }
 
@@ -665,5 +747,8 @@ export function createBus(env = {}) {
     expandRoomBlob,
     syncRoom,
     discoverBackends,
+    fetchSystemRAM,
+    fetchSurfaces,
+    postRoomUIEvent,
   };
 }

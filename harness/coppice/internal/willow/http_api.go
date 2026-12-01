@@ -451,13 +451,15 @@ func (a *API) HandleRoomView(w http.ResponseWriter, r *http.Request) {
 }
 
 type postRoomRequest struct {
-	Author      string   `json:"author"`
-	Text        string   `json:"text"`
-	Kind        string   `json:"kind"`
-	Summary     *string  `json:"summary"`
-	ReplyTo     string   `json:"reply_to"`
-	Model       string   `json:"model"`
-	Attachments []string `json:"attachments"`
+	Author      string         `json:"author"`
+	Text        string         `json:"text"`
+	Kind        string         `json:"kind"`
+	Summary     *string        `json:"summary"`
+	ReplyTo     string         `json:"reply_to"`
+	Model       string         `json:"model"`
+	Attachments []string       `json:"attachments"`
+	UISurface   map[string]any `json:"ui_surface"`
+	UIEvent     map[string]any `json:"ui_event"`
 }
 
 // HandleRoomPost serves POST /api/willow/rooms/{name}/post.
@@ -478,8 +480,8 @@ func (a *API) HandleRoomPost(w http.ResponseWriter, r *http.Request) {
 	if author == "" && kind == "human" {
 		author = "human"
 	}
-	if strings.TrimSpace(req.Text) == "" && len(req.Attachments) == 0 && (req.Summary == nil || strings.TrimSpace(*req.Summary) == "") {
-		writeAPIError(w, http.StatusBadRequest, "empty_message", "message text or attachment is required", "")
+	if strings.TrimSpace(req.Text) == "" && len(req.Attachments) == 0 && req.UISurface == nil && req.UIEvent == nil && (req.Summary == nil || strings.TrimSpace(*req.Summary) == "") {
+		writeAPIError(w, http.StatusBadRequest, "empty_message", "message text, attachment, ui_surface, or ui_event is required", "")
 		return
 	}
 
@@ -496,6 +498,8 @@ func (a *API) HandleRoomPost(w http.ResponseWriter, r *http.Request) {
 		ReplyTo:          strings.TrimSpace(req.ReplyTo),
 		Model:            strings.TrimSpace(req.Model),
 		Attachments:      req.Attachments,
+		UISurface:        req.UISurface,
+		UIEvent:          req.UIEvent,
 		AutoHumanSummary: kind == "human",
 	}
 	if req.Summary != nil && strings.TrimSpace(*req.Summary) != "" {
