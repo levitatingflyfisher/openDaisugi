@@ -106,7 +106,9 @@ def _warnings(stderr: list[str]) -> list[str]:
     return out
 
 
-_AGENTIC_TMP = re.compile(r"[^\s'\"\\]+/tmp/daisugi-agentic-[A-Za-z0-9_]+")
+# A match starts only where a path can start, so a long run with no
+# separator is scanned once, not once per character.
+_AGENTIC_TMP = re.compile(r"(?<![^\s'\"\\])[^\s'\"\\]+/tmp/daisugi-agentic-[A-Za-z0-9_]+")
 _AGENT_LIST = re.compile(r"(Invalid --agent '[^']+'; choose from )\[[^\]]+\]\.")
 
 
