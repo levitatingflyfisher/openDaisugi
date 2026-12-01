@@ -1,11 +1,9 @@
 [Unit]
-Description=openDaisugi Stateless Gemini 4 Neon Daily Brief
-After=network-online.target
-Wants=network-online.target
+Description=openDaisugi daily brief (offline; nothing leaves the machine)
 
 [Service]
 Type=oneshot
-ExecStart=%h/.local/bin/daisugi-daily-brief --podcast
+ExecStart=%h/.local/bin/daisugi-daily-brief --backend offline --podcast
 Nice=10
 MemoryMax=512M
 TimeoutStartSec=300

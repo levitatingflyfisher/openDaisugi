@@ -7,14 +7,14 @@ A zero-daemon, Hermes-style morning brief runner for `openDaisugi`. It runs once
 1. **Gather Pando summaries:** runs `daisugi pando --store work view` (bounded tail, no background listener).
 2. **Gather active git pulse:** inspects recent commits across active repositories while excluding private/security/finance folders.
 3. **Load sourcing rules:** reads `daily-brief-sources.md` so primary-source, paywall, and privacy rules stay enforced.
-4. **Single-shot synthesis:** calls Gemini 4 Neon (`gemini-4-neon`) via `GEMINI_API_KEY` REST API or `agy -p`, or uses the deterministic offline synthesizer when `--backend offline` is passed or no API key is present.
+4. **Single-shot synthesis:** the default is the deterministic offline synthesizer, and nothing leaves the machine. A key in the environment does not change that. `--backend gemini-api` (REST, key sent in the `x-goog-api-key` header) or `--backend agy` sends the prompt to Google. A cloud prompt holds no Pando lines and only repos that have a remote, so a private notes repo never leaves the machine.
 5. **Atomic output & podcast handoff:** writes `~/.local/share/opendaisugi/briefs/daily/<YYYY-MM-DD>.md` (or the `out_dir` configured in `~/.opendaisugi/overlay/daily-brief-watchlist.json`) atomically and optionally runs `brief_to_podcast.py` (falling back to `--script-only` if local TTS is absent).
 
 ## Usage
 
 ```bash
 # Deterministic local verification (zero network)
-daisugi-daily-brief --backend offline --date 2026-12-07
+daisugi-daily-brief --date 2026-12-01
 
 # Live Gemini 4 Neon shot + local podcast synthesis
 GEMINI_API_KEY=... daisugi-daily-brief --backend gemini-api --podcast

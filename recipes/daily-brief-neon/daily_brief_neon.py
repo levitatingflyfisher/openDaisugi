@@ -7,9 +7,10 @@ Gathers deterministic workshop context in a single short-lived process:
   2. Active git commit pulse across public/work repos under --repos-root
   3. Sourcing rules from daily-brief-sources.md
 
-Synthesizes one structured markdown brief via Gemini 4 Neon (REST API or `agy -p`)
-with a deterministic offline synthesizer fallback for tests and air-gapped runs,
-writes <out-dir>/<YYYY-MM-DD>.md atomically, and optionally pipes the brief into
+Synthesizes one structured markdown brief. The default is the deterministic
+offline synthesizer: nothing leaves the machine. Gemini 4 Neon (REST API or
+`agy -p`) runs only when asked for with --backend, and then the prompt holds no
+Pando lines and no repo without a remote. It writes <out-dir>/<YYYY-MM-DD>.md atomically, and optionally pipes the brief into
 brief_to_podcast.py when local TTS is available.
 
 Optional personal watchlist/path overrides are loaded at runtime from
@@ -117,8 +118,13 @@ def gather_git_pulse(
     max_commits_per_repo: int = 5,
     extra_excluded: set[str] | None = None,
     extra_suffixes: tuple[str, ...] = (),
+    require_remote: bool = False,
 ) -> list[dict[str, Any]]:
-    """Scan active git repositories under repos_root for recent commits."""
+    """Scan active git repositories under repos_root for recent commits.
+
+    With require_remote, a repo with no remote is left out: a private notes
+    repo has none, and its commits must not leave the machine.
+    """
     if not repos_root.exists() or not repos_root.is_dir():
         return []
     excluded_names = set(EXCLUDED_REPO_NAMES) | set(extra_excluded or ())
@@ -134,6 +140,16 @@ def gather_git_pulse(
         if not entry.is_dir() or not (entry / ".git").exists():
             continue
         try:
+            if require_remote:
+                remote_proc = subprocess.run(
+                    ["git", "-C", str(entry), "remote"],
+                    capture_output=True,
+                    text=True,
+                    timeout=4,
+                    check=False,
+                )
+                if remote_proc.returncode != 0 or not remote_proc.stdout.strip():
+                    continue
             branch_proc = subprocess.run(
                 ["git", "-C", str(entry), "rev-parse", "--abbrev-ref", "HEAD"],
                 capture_output=True,
@@ -242,7 +258,8 @@ def build_prompt(
 
 def call_gemini_rest(prompt: str, model: str, api_key: str, timeout_s: int = 45) -> str:
     """Invoke Gemini REST generateContent in one stateless HTTPS request."""
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    # The key goes in a header: a URL ends up in proxy and error logs.
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload = json.dumps(
         {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -252,7 +269,7 @@ def call_gemini_rest(prompt: str, model: str, api_key: str, timeout_s: int = 45)
     req = urllib.request.Request(
         url,
         data=payload,
-        headers={"Content-Type": "application/json; charset=utf-8"},
+        headers={"Content-Type": "application/json; charset=utf-8", "x-goog-api-key": api_key},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout_s) as resp:
@@ -443,9 +460,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument(
         "--backend",
-        choices=("auto", "gemini-api", "agy", "offline"),
-        default="auto",
-        help="Synthesis backend (default: auto -> Gemini API if GEMINI_API_KEY set, else offline deterministic)",
+        choices=("offline", "gemini-api", "agy"),
+        default="offline",
+        help=(
+            "Synthesis backend (default: offline, nothing leaves the machine). "
+            "gemini-api and agy send the prompt to Google: only repos with a remote, no Pando lines."
+        ),
     )
     p.add_argument(
         "--podcast", action="store_true", help="Pipe generated brief to brief_to_podcast.py"
@@ -481,12 +501,15 @@ def main(argv: list[str] | None = None) -> int:
     extra_excluded = {str(x) for x in (ov.get("excluded_repos") or []) if str(x).strip()}
     extra_suffixes = tuple(str(x) for x in (ov.get("excluded_suffixes") or []) if str(x).strip())
 
-    pando_lines = gather_pando_summaries(store=args.store)
+    # A cloud backend gets no Pando lines and no repo without a remote.
+    cloud = args.backend in ("gemini-api", "agy")
+    pando_lines = [] if cloud else gather_pando_summaries(store=args.store)
     git_pulse = gather_git_pulse(
         repos_root=args.repos_root,
         since_hours=args.since_hours,
         extra_excluded=extra_excluded,
         extra_suffixes=extra_suffixes,
+        require_remote=cloud,
     )
     sources = read_sources_rules(args.sources_file)
     prompt = build_prompt(args.date, pando_lines, git_pulse, sources)
@@ -504,19 +527,6 @@ def main(argv: list[str] | None = None) -> int:
     elif args.backend == "agy":
         raw_brief = call_agy_oneshot(prompt, args.model)
         used_backend = f"agy:{args.model}"
-    elif args.backend == "auto" and api_key:
-        try:
-            raw_brief = call_gemini_rest(prompt, args.model, api_key)
-            used_backend = f"gemini-api:{args.model}"
-        except Exception as exc:
-            print(
-                f"note: Gemini API unavailable ({exc}); using deterministic offline brief",
-                file=sys.stderr,
-            )
-            raw_brief = synthesize_offline(
-                args.date, pando_lines, git_pulse, sources, "offline-fallback"
-            )
-            used_backend = "offline-fallback"
     else:
         raw_brief = synthesize_offline(
             args.date, pando_lines, git_pulse, sources, "offline-deterministic"
