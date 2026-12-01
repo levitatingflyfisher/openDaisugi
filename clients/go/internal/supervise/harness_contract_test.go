@@ -31,8 +31,10 @@ func runHelpWithIsolatedXDG(t *testing.T, bin string, args ...string) (string, e
 	env = append(env,
 		"XDG_CONFIG_HOME="+filepath.Join(tmp, "config"),
 		"XDG_CACHE_HOME="+filepath.Join(tmp, "cache"),
-		// Asking a mise shim for its help must not install a new version.
+		// Asking a mise shim for its help must not install a new version. A
+		// tool with auto_update installs one even with auto_install off.
 		"MISE_AUTO_INSTALL=false",
+		"MISE_OFFLINE=1",
 	)
 
 	cmd := exec.CommandContext(ctx, bin, args...)
