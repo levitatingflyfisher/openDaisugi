@@ -168,7 +168,8 @@ func TestJobSearchToolOnTheClaudeCodeBackend(t *testing.T) {
 	}
 	argv, _ := os.ReadFile(filepath.Join(home, "bin/claude.argv"))
 	stdin, _ := os.ReadFile(filepath.Join(home, "bin/claude.stdin"))
-	if string(argv) != "-p --model=haiku --allowedTools WebSearch --no-session-persistence\n" || !strings.HasPrefix(string(stdin), "[user]\nAdd the numbers.\n") {
+	// The oracle's order: the cold-prefix flags, then the call's own.
+	if string(argv) != "-p --model=haiku --no-session-persistence --allowedTools WebSearch\n" || !strings.HasPrefix(string(stdin), "[user]\nAdd the numbers.\n") {
 		t.Fatalf("argv %q stdin %q", argv, stdin)
 	}
 }
