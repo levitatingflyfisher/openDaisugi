@@ -136,6 +136,12 @@ func synthesizeAndVerify(ctx context.Context, o Options, c *Candidate, calls []*
 		c.Skip = "no builder model is configured for script synthesis"
 		return nil
 	}
+	// A script is held against the group's own model's answers to its
+	// variants. Without that model, no builder call is worth making.
+	if _, err := OracleFor(o.Oracle, o.Ladder, o.Replayer, c.Model); err != nil {
+		c.Skip = "the variants cannot be labelled: " + err.Error()
+		return nil
+	}
 	reply, err := o.Builder.Complete(ctx, synthSystemPrompt, buildSynthesisUserPrompt(c.Kind, sample))
 	if err != nil {
 		if ctx.Err() != nil {

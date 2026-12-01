@@ -28,8 +28,8 @@ is not the owner's chat, and it is not a short worker. The owner ruled (2026-11-
    `<store>/branches/<label>/`, with the same layout as a store (`main/`, `tree/`,
    `view.json`, `lock`) and a `branch.json` that marks it and holds its state (`open` or
    `closed`). A lead's own long-running agents are branches of its branch:
-   `<store>/branches/trellis/branches/ui/`. A path names a branch from the store:
-   `trellis/ui`. A path has at most 8 levels; each label is a child label
+   `<store>/branches/payments/branches/ui/`. A path names a branch from the store:
+   `payments/ui`. A path has at most 8 levels; each label is a child label
    (`[A-Za-z0-9][A-Za-z0-9._-]{0,63}`).
 2. **The marker names the branch.** `DAISUGI_PANDO_BRANCH=<path>` in a process's environment
    is its branch. With no marker, the process is at the root of the store, as before.
@@ -48,7 +48,7 @@ is not the owner's chat, and it is not a short worker. The owner ruled (2026-11-
    server and no view. It never falls back to the store above.
 5. **Anyone above sees down.** From the root (the owner's chats, the steward), `recall`
    searches the store and every branch, and each hit names its branch
-   (`trellis:12+4`). `zoom` and `date` take `branch`. The view ends with one line for each
+   (`payments:12+4`). `zoom` and `date` take `branch`. The view ends with one line for each
    live branch right below it: the label and the summary of its newest root node. A closed
    branch keeps its messages and stays searchable; the view no longer names it.
 6. **Short workers.** A worker with a branch carries both markers. It gets `recall`, `zoom`
@@ -76,7 +76,7 @@ For a fenced pane with a branch, coppice adds `--allow <branch dir>`, read only.
 kernel (scratch HOME, 2026-11-06): the fenced process reads its branch and the branches below
 it; it cannot read the store's `view.json` or `main/`, cannot list `pando/work`,
 `branches/` or `children/`, cannot read a sibling branch or a worker child of the store, and
-`branches/trellis/../other` is shut too. The same holds when the data home is a symbolic link.
+`branches/payments/../other` is shut too. The same holds when the data home is a symbolic link.
 The lead's own pando commands were run inside the same fence: `pando serve` answers recall,
 zoom and view from the branch and refuses `branch: ".."`; `pando context` gives the branch view;
 `pando hook` SessionStart prints it and Stop returns at once (about 10 ms) and writes nothing.
@@ -148,8 +148,8 @@ an agent wrote runs as the owner. A `filter.<x>.smudge` in such a repo's config 
 in the owner's project dir would share that dir, and the owner's chats in that project, with the
 owner. So in a git repo `spawn` with `long_running` starts the lead in a shared clone of its
 own, `<repo>-worktrees/lead-<branch>`, on a branch of that name, made once and used again. The name keeps a-z and 0-9 and
-writes any other character as a dash and two hex digits, so `trellis/ui`, `trellis.ui` and
-`trellis-ui` get three clones. A new clone starts from the lead's branch when the owner's repo
+writes any other character as a dash and two hex digits, so `payments/ui`, `payments.ui` and
+`payments-ui` get three clones. A new clone starts from the lead's branch when the owner's repo
 has one (fetched from an earlier lead), else from the repo's current branch. A clone that
 cannot be made, or a dir in the way that is not a clone of the repo, refuses the spawn: the lead
 never runs in the owner's dir in its place. A lead's own nested lead (`pane.create` with

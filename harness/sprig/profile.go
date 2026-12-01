@@ -6,18 +6,19 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"daisugi-verify/pando"
 )
 
 // ProfileConfig is one entry from config.yaml's agent_profiles table, loaded
 // when `sprig --profile NAME` is passed directly by an operator.
 type ProfileConfig struct {
-	Wire       string
-	BaseURL    string
-	Model      string
-	KeyEnv     string
-	PandoStore string
+	Wire         string
+	BaseURL      string
+	Model        string
+	KeyEnv       string
+	PandoStore   string
+	Tools        string
+	SystemPrompt string
+	FreeHand     bool
 }
 
 // loadProfileConfig reads agent_profiles.<name> from config.yaml under the
@@ -30,7 +31,14 @@ func loadProfileConfig(name string, getenv func(string) string) (*ProfileConfig,
 	if name == "default" {
 		return &ProfileConfig{Wire: "claude-code"}, nil
 	}
-	dataHome := pando.DataHome(getenv, getenv("HOME"))
+	if strings.EqualFold(name, FreeHandProfileName) {
+		return &ProfileConfig{
+			Tools:        "bash",
+			SystemPrompt: FreeHandSystemPrompt,
+			FreeHand:     true,
+		}, nil
+	}
+	dataHome := sprigDataHome(getenv, getenv("HOME"))
 	path := filepath.Join(dataHome, "config.yaml")
 	raw, err := os.ReadFile(path)
 	if err != nil {

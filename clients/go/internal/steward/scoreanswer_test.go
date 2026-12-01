@@ -10,7 +10,7 @@ func all(s TurnScore) [3]int { return [3]int{s.All.TP, s.All.Predicted, s.All.Ex
 // An id the question already gave is not a prediction: saying it back is
 // not a claim.
 func TestScoreAnswerSkipsTheQuestionsOwnIDs(t *testing.T) {
-	got := ScoreAnswer("Which lead did board-0172 name?", "Tombo, named in board-0172.", []string{"Tombo"}, nil, nil)
+	got := ScoreAnswer("Which lead did board-0172 name?", "Scout, named in board-0172.", []string{"Scout"}, nil, nil)
 	if all(got) != [3]int{1, 1, 1} {
 		t.Fatalf("score %v", all(got))
 	}
@@ -29,8 +29,8 @@ func TestScoreAnswerDoesNotCountQuotes(t *testing.T) {
 func TestScoreAnswerCreditsOnlyWhatTheAnswerAsserts(t *testing.T) {
 	q := "What company name did the owner rule?"
 	a := "The owner ruled \"Intergenerational Symbolic Systems\" in board-0183.\n\n" +
-		"The summary also mentions a \"Lamplighter Family LLC\", which I read as a label."
-	got := ScoreAnswer(q, a, []string{"Lamplighter Family LLC"}, nil, nil)
+		"The summary also mentions a \"Beacon Family LLC\", which I read as a label."
+	got := ScoreAnswer(q, a, []string{"Beacon Family LLC"}, nil, nil)
 	if all(got) != [3]int{0, 1, 1} {
 		t.Fatalf("passing mention credited: %v", all(got))
 	}
@@ -85,10 +85,10 @@ func TestRescoreUsesTheSavedAnswers(t *testing.T) {
 	rep := ShapeReport{Results: []ShapeResult{
 		{Q: "Which commit?", Kind: "shipped", Expect: []string{"952096c"}, Status: StatusDone,
 			Answer: "It is 952096c. Local master 22f2634 is clean."},
-		{Q: "Which lead?", Kind: "who", Expect: []string{"Omi"}, Status: StatusDone, Answer: "Omi."},
+		{Q: "Which lead?", Kind: "who", Expect: []string{"Buyer"}, Status: StatusDone, Answer: "Buyer."},
 	}}
 	qs := []ShapeQuestion{{Q: "Which commit?", Expect: []string{"952096c"}, Also: []string{"22f2634"}},
-		{Q: "Which lead?", Expect: []string{"Omi"}}}
+		{Q: "Which lead?", Expect: []string{"Buyer"}}}
 	out, err := Rescore(rep, qs, nil, nil)
 	if err != nil {
 		t.Fatal(err)

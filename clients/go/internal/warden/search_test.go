@@ -67,7 +67,10 @@ func TestASearchThatReachesTheSecretsIsRefused(t *testing.T) {
 		if !res.Native {
 			continue // handed to Python, which the corpus compares
 		}
-		if res.Exit != 2 || !strings.Contains(res.Stderr, searchRefusal) {
+		// A glob that may reach the warden's state dir (~/.*, a bare *
+		// from home) is refused by the state rule first (Jack's review,
+		// 1 Dec 2026): that refusal is as good.
+		if res.Exit != 2 || !(strings.Contains(res.Stderr, searchRefusal) || strings.Contains(res.Stderr, stateGlobRefusal)) {
 			t.Errorf("%q from %s: want the search refusal, got %+v", c[0], c[1], res)
 		}
 	}
@@ -148,7 +151,7 @@ func TestRoundTwoRootsAreRefusedByTheSearchRule(t *testing.T) {
 		if !res.Native {
 			continue
 		}
-		if res.Exit != 2 || !strings.Contains(res.Stderr, searchRefusal) {
+		if res.Exit != 2 || !(strings.Contains(res.Stderr, searchRefusal) || strings.Contains(res.Stderr, stateGlobRefusal)) {
 			t.Errorf("%q: want the search refusal, got %+v", c[0], res)
 		}
 	}
@@ -181,3 +184,7 @@ func TestSequenceBracesExpandLikeBash(t *testing.T) {
 		t.Error("a zero-padded sequence was expanded")
 	}
 }
+
+// stateGlobRefusal is the start of the warden-state refusal, which a glob
+// that may reach the state dir gets before the search rule runs.
+const stateGlobRefusal = "the warden's own state is under"

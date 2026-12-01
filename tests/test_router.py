@@ -69,10 +69,10 @@ def test_route_turn_reads_the_latest_user_message_from_content_blocks() -> None:
 
 
 def test_route_turn_does_not_downgrade_when_the_request_is_already_cheap() -> None:
-    # An easy turn already aimed at the cheap model is left alone — nothing to save.
-    d = route_turn(_req("claude-haiku-4-5", "say hi"))
+    # An easy turn already aimed at the cheap model is left alone: nothing to save.
+    d = route_turn(_req("claude-haiku-5-5", "say hi"))
     assert d.tier == "tier1-cheap"
-    assert d.model == "claude-haiku-4-5"
+    assert d.model == "claude-haiku-5-5"
     assert d.downgraded is False
 
 

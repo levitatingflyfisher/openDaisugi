@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -23,14 +25,36 @@ import (
 // allows unprivileged user namespaces, or falls back to the isolated
 // python3 -I -S -E + AST + rlimit runner when tests run inside an outer
 // container sandbox that blocks nested CLONE_NEWUSER.
+//
+// The fallback is decided by the host alone (can bwrap make a user
+// namespace at all?), never by whether our own sandbox ran: a broken
+// argument list must fail the tests, not quietly unsandbox them.
 func testSandbox(t *testing.T) *Sandbox {
 	t.Helper()
 	sb := DefaultSandbox()
-	if _, err := sb.RunScript(t.Context(), "def solve(p):\n    return 'ok'\n", "", nil); err == nil {
+	if HostCanSandbox() {
 		return sb
 	}
 	sb.RequireBwrap = false
 	return sb
+}
+
+// The production sandbox, exactly as the door builds it, must run a
+// script wherever the host allows a user namespace. Before this test,
+// bwrap refused the argument list on every call ("--disable-userns
+// requires --unshare-user"), so no script proposal could ever pass.
+func TestTheProductionSandboxRunsAScript(t *testing.T) {
+	if !HostCanSandbox() {
+		t.Skip("this host cannot make a user namespace; the door would fail closed here")
+	}
+	src := "import json, re, datetime, hashlib, decimal, statistics\n\ndef solve(params):\n    return json.dumps({'n': params['n'] * 2})\n"
+	ans, err := DefaultSandbox().RunScript(t.Context(), src, ScriptSHA256(src), map[string]any{"n": 21})
+	if err != nil {
+		t.Fatalf("production sandbox refused a pure script: %v", err)
+	}
+	if ans.Output != `{"n": 42}` {
+		t.Fatalf("unexpected output: %q", ans.Output)
+	}
 }
 
 type funcModelClient func(ctx context.Context, system, user string) (string, error)
@@ -111,7 +135,7 @@ func TestSandboxBwrapArgsAndFailClosed(t *testing.T) {
 		t.Fatal("DefaultSandbox must require bwrap fail-closed")
 	}
 	args := strings.Join(sb.BwrapArgs(), " ")
-	for _, want := range []string{"--unshare-all", "--unshare-net", "--disable-userns", "--cap-drop ALL", "--ro-bind /usr /usr", "--tmpfs /tmp", "-I -S -E"} {
+	for _, want := range []string{"--unshare-all", "--unshare-user", "--unshare-net", "--disable-userns", "--cap-drop ALL", "--ro-bind /usr /usr", "--tmpfs /tmp", "-I -S -E"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("bwrap args missing %q: %s", want, args)
 		}
@@ -324,6 +348,17 @@ func writeSyntheticCalls(t *testing.T, dir string, now time.Time) (string, strin
 	return tmpl, GroupID("jobs", tmpl, "big-m")
 }
 
+// ticketOracle answers the ticket step as big-m would: the id and the
+// parts the user text names.
+func ticketOracle(string) (Replayer, error) {
+	re := regexp.MustCompile(`Ticket ([0-9a-f]{8}) has (\d+) parts`)
+	return &truthReplayer{solve: func(user string) string {
+		m := re.FindStringSubmatch(user)
+		n, _ := strconv.Atoi(m[2])
+		return fmt.Sprintf(`{"id":%q,"parts":%d}`, m[1], n)
+	}}, nil
+}
+
 func TestSynthesizeVerifyApplyAndDoorExecutionEndToEnd(t *testing.T) {
 	sb := testSandbox(t)
 	home := t.TempDir()
@@ -348,6 +383,7 @@ func TestSynthesizeVerifyApplyAndDoorExecutionEndToEnd(t *testing.T) {
 		Since:       now.Add(-7 * 24 * time.Hour),
 		Replay:      true,
 		Mode:        "script",
+		Oracle:      ticketOracle,
 		Builder:     builder,
 		BuilderInfo: &Rung{Profile: "big", Model: "big-m"},
 		Sandbox:     sb,
@@ -483,6 +519,7 @@ func TestPlainScript2CAndFailingVariantRejection(t *testing.T) {
 		Since:   now.Add(-7 * 24 * time.Hour),
 		Replay:  true,
 		Mode:    "script",
+		Oracle:  ticketOracle,
 		Builder: plainBuilder,
 		Sandbox: sb,
 	})
@@ -506,6 +543,7 @@ func TestPlainScript2CAndFailingVariantRejection(t *testing.T) {
 		Since:   now.Add(-7 * 24 * time.Hour),
 		Replay:  true,
 		Mode:    "script",
+		Oracle:  ticketOracle,
 		Builder: overfitBuilder,
 		Sandbox: sb,
 	})

@@ -92,6 +92,10 @@ type CompileOptions struct {
 	Ladder []callimprove.Rung
 	// Replayer replays stored & variant prompts against a smaller Ladder rung.
 	Replayer func(callimprove.Rung) (callimprove.Replayer, error)
+	// Oracle is the replayer of a node's own model, which labels the
+	// held-out variants (callimprove.LabelVariant). nil looks for the
+	// model on the Ladder.
+	Oracle func(model string) (callimprove.Replayer, error)
 	// Builder is the provider-agnostic HTTP-wire model client used to
 	// synthesize pure-stdlib Python CPU-ARC or plain scripts (Tier 2 / Tier 3).
 	Builder     callimprove.ModelClient
@@ -156,17 +160,17 @@ func (o CompileOptions) normalized() CompileOptions {
 
 // NodeCompileResult describes the outcome of compiling one node.
 type NodeCompileResult struct {
-	NodeID          string               `json:"node_id"`
-	FromTier        CompileTier          `json:"from_tier"`
-	ToTier          CompileTier          `json:"to_tier"`
-	Promoted        bool                 `json:"promoted"`
-	Skipped         bool                 `json:"skipped,omitempty"`
-	NearRepeat      bool                 `json:"near_repeat,omitempty"`
-	OutputKind      string               `json:"output_kind,omitempty"`
-	SampleScore     *callimprove.SetScore `json:"sample_score,omitempty"`
-	VariantScore    *callimprove.SetScore `json:"variant_score,omitempty"`
-	EstimatedSaveUSD float64             `json:"estimated_save_usd,omitempty"`
-	Reason          string               `json:"reason"`
+	NodeID           string                `json:"node_id"`
+	FromTier         CompileTier           `json:"from_tier"`
+	ToTier           CompileTier           `json:"to_tier"`
+	Promoted         bool                  `json:"promoted"`
+	Skipped          bool                  `json:"skipped,omitempty"`
+	NearRepeat       bool                  `json:"near_repeat,omitempty"`
+	OutputKind       string                `json:"output_kind,omitempty"`
+	SampleScore      *callimprove.SetScore `json:"sample_score,omitempty"`
+	VariantScore     *callimprove.SetScore `json:"variant_score,omitempty"`
+	EstimatedSaveUSD float64               `json:"estimated_save_usd,omitempty"`
+	Reason           string                `json:"reason"`
 }
 
 // CompileReport summarizes a whole-DAG compilation + optional fusion pass.
@@ -523,23 +527,27 @@ func tryLocalLLMPromotion(ctx context.Context, node *Node, ordered []ExecutionRe
 			return false, sampleScore, variantScore, "", err
 		}
 	}
-	held := heldOutSlice(ordered, sampleN)
-	for _, r := range held {
-		vb, want, ok := callimprove.BuildVariant(r.requestBody(rung.Model), r.answer(), keep)
-		if !ok {
-			continue
-		}
-		if err := runReplay(vb, want, variantScore); err != nil {
-			return false, sampleScore, variantScore, "", err
-		}
-	}
 	bar := callimprove.ProseBar
 	if kind == callimprove.Structured {
 		bar = callimprove.StructuredBar
 	}
-	switch {
-	case sampleScore.Rate() < bar:
+	if sampleScore.Rate() < bar {
 		return false, sampleScore, variantScore, fmt.Sprintf("local_llm stored %d/%d under %.0f%% bar", sampleScore.Passed, sampleScore.Calls, bar*100), nil
+	}
+	// Each variant is held against the node's own model's answer to it.
+	vbs, wants, why, err := labelNodeVariants(ctx, o, ownModel(node, ordered), route, heldOutSlice(ordered, sampleN), keep, callimprove.VariantSize)
+	if err != nil {
+		return false, sampleScore, variantScore, "", err
+	}
+	if why != "" {
+		return false, sampleScore, variantScore, why, nil
+	}
+	for i, vb := range vbs {
+		if err := runReplay(withModel(vb, rung.Model), wants[i], variantScore); err != nil {
+			return false, sampleScore, variantScore, "", err
+		}
+	}
+	switch {
 	case variantScore.Calls < o.MinVariants:
 		return false, sampleScore, variantScore, fmt.Sprintf("only %d variants built (need %d)", variantScore.Calls, o.MinVariants), nil
 	case variantScore.Rate() < bar:
@@ -574,6 +582,11 @@ func tryScriptPromotion(ctx context.Context, node *Node, ordered []ExecutionReco
 	builderSample := ordered[:builderN]
 	userPrompt := buildNodeSynthPrompt(node, kind, builderSample)
 
+	// A script is held against the node's own model's answers to its
+	// variants. Without that model, no builder call is worth making.
+	if _, err := callimprove.OracleFor(o.Oracle, o.Ladder, o.Replayer, ownModel(node, ordered)); err != nil {
+		return false, nil, nil, "the variants cannot be labelled: " + err.Error(), nil
+	}
 	reply, err := o.Builder.Complete(ctx, callimprove.ScriptSynthSystemPrompt(), userPrompt)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -658,25 +671,30 @@ func tryScriptPromotion(ctx context.Context, node *Node, ordered []ExecutionReco
 	// Prefer records not shown to the builder for held-out variant checks;
 	// if fewer than MinVariants could be built from them, also mutate from
 	// the remaining records (all variants are unseen mutated tokens).
+	if sampleScore.Rate() < callimprove.ScriptBar {
+		return false, sampleScore, variantScore, fmt.Sprintf("script on stored calls: %d/%d passed (need 100%%)", sampleScore.Passed, sampleScore.Calls), nil
+	}
 	variantSources := append([]ExecutionRecord(nil), ordered[builderN:]...)
 	variantSources = append(variantSources, ordered[:builderN]...)
-	maxVariants := max(callimprove.VariantSize, o.MinVariants)
-	for _, r := range variantSources {
-		if variantScore.Calls >= maxVariants {
-			break
-		}
-		vb, want, ok := callimprove.BuildVariant(r.requestBody(node.Model), r.answer(), keep)
-		if !ok {
-			continue
-		}
-		if err := runOne(vb, want, variantScore); err != nil {
+	route := "/v1/chat/completions"
+	if ordered[0].Route != "" {
+		route = ordered[0].Route
+	}
+	// Each variant is held against the node's own model's answer to it.
+	vbs, wants, why, err := labelNodeVariants(ctx, o, ownModel(node, ordered), route, variantSources, keep, max(callimprove.VariantSize, o.MinVariants))
+	if err != nil {
+		return false, sampleScore, variantScore, "", err
+	}
+	if why != "" {
+		return false, sampleScore, variantScore, why, nil
+	}
+	for i, vb := range vbs {
+		if err := runOne(vb, wants[i], variantScore); err != nil {
 			return false, sampleScore, variantScore, "", err
 		}
 	}
 
 	switch {
-	case sampleScore.Rate() < callimprove.ScriptBar:
-		return false, sampleScore, variantScore, fmt.Sprintf("script on stored calls: %d/%d passed (need 100%%)", sampleScore.Passed, sampleScore.Calls), nil
 	case variantScore.Calls < o.MinVariants:
 		return false, sampleScore, variantScore, fmt.Sprintf("only %d variants built (need %d)", variantScore.Calls, o.MinVariants), nil
 	case variantScore.Rate() < callimprove.ScriptBar:
@@ -725,6 +743,57 @@ func tryScriptPromotion(ctx context.Context, node *Node, ordered []ExecutionReco
 	node.SyncDerived()
 	return true, sampleScore, variantScore, fmt.Sprintf("promoted to %s (%s): stored %d/%d, variants %d/%d",
 		targetTier, art.Form, sampleScore.Passed, sampleScore.Calls, variantScore.Passed, variantScore.Calls), nil
+}
+
+// ownModel is the model a node's records were answered by: the one whose
+// answers label its variants.
+func ownModel(node *Node, ordered []ExecutionRecord) string {
+	if node.Model != "" {
+		return node.Model
+	}
+	if len(ordered) > 0 && ordered[0].Model != "" {
+		return ordered[0].Model
+	}
+	return "default"
+}
+
+// withModel is a request body with its model field set.
+func withModel(body []byte, model string) []byte {
+	var m map[string]any
+	if json.Unmarshal(body, &m) != nil {
+		return body
+	}
+	m["model"] = model
+	out, err := json.Marshal(m)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
+// labelNodeVariants builds variants of the source records, at most limit,
+// and labels each by the node's own model. why is the reason, in words,
+// when that model cannot be reached.
+func labelNodeVariants(ctx context.Context, o CompileOptions, model, route string, sources []ExecutionRecord, keep map[string]bool, limit int) (bodies [][]byte, wants []allotment.Answer, why string, err error) {
+	oracle, oerr := callimprove.OracleFor(o.Oracle, o.Ladder, o.Replayer, model)
+	if oerr != nil {
+		return nil, nil, "the variants cannot be labelled: " + oerr.Error(), nil
+	}
+	for _, r := range sources {
+		if len(bodies) >= limit {
+			break
+		}
+		vb, want, ok, lerr := callimprove.LabelVariant(ctx, oracle, route, r.requestBody(model), keep)
+		switch {
+		case !ok, errors.Is(lerr, callimprove.ErrNoLabel):
+			continue
+		case lerr != nil:
+			return nil, nil, "", lerr
+		}
+		bodies = append(bodies, vb)
+		wants = append(wants, want)
+	}
+	return bodies, wants, "", nil
 }
 
 func heldOutSlice(ordered []ExecutionRecord, sampleN int) []ExecutionRecord {

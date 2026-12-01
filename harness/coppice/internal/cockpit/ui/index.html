@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <meta name="coppice-mode" content="static">
-  <title>coppice cockpit | Live Phone Steward &amp; Modular Command HUD</title>
+  <title>Canopy | Live Phone Steward, Shared Rooms &amp; Modular Command HUD</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -22,7 +22,7 @@
           </svg>
         </span>
         <div class="brand-text">
-          <span class="brand-title">coppice</span>
+          <span class="brand-title">Canopy</span>
           <button type="button" class="mode-pill mode-snapshot" id="shell-transport-pill" title="Inspect Live Bus telemetry and mobile pairing">
             <span class="mode-dot"></span>
             <span id="shell-transport-label">Snapshot</span>
@@ -69,7 +69,7 @@
       <div class="palette-dialog" role="dialog" aria-modal="true" aria-label="Command Palette">
         <div class="palette-input-row">
           <span class="palette-colon">:</span>
-          <input id="cmd-palette-input" type="text" autocomplete="off" spellcheck="false" placeholder="skin command | skin colony | skin session | check sites | approve | pair">
+          <input id="cmd-palette-input" type="text" autocomplete="off" spellcheck="false" placeholder="skin rooms | skin command | skin colony | skin session | check sites | approve | pair">
           <button type="button" class="palette-close" id="cmd-palette-close" aria-label="Close">Esc</button>
         </div>
         <div id="cmd-palette-list" class="palette-list"></div>
@@ -80,10 +80,17 @@
     <div id="transport-backdrop" class="palette-backdrop" hidden>
       <div class="palette-dialog transport-dialog" role="dialog" aria-modal="true" aria-label="Live Agent Bus and Mobile Pairing">
         <div class="transport-head">
-          <h3>coppice Phone Steward &amp; Live Bus</h3>
+          <h3>Canopy Phone Steward &amp; Live Bus</h3>
           <button type="button" class="palette-close" id="transport-close">Esc</button>
         </div>
         <div id="transport-body" class="transport-body"></div>
+      </div>
+    </div>
+
+    <!-- Live Shared Room Pavilion Drawer -->
+    <div id="willow-drawer-backdrop" class="wl-drawer-backdrop" hidden>
+      <div class="wl-drawer-dialog" role="dialog" aria-modal="true" aria-label="Willow Shared Room Pavilion">
+        <div id="willow-drawer-body" class="wl-drawer-body"></div>
       </div>
     </div>
 

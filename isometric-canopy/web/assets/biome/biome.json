@@ -1,0 +1,177 @@
+{
+  "version": "1.0",
+  "sprites": {
+    "rock_mossy_outcrop": {
+      "width": 320,
+      "height": 320,
+      "contentWidthPx": 275,
+      "contentHeightPx": 238,
+      "anchorRatioX": 0.498,
+      "anchorRatioY": 0.842,
+      "haloPct": 0.0,
+      "layer": "prop",
+      "scaleRange": [
+        0.85,
+        1.32
+      ],
+      "relativePath": "assets/biome/rock_mossy_outcrop.webp",
+      "pngFallback": "assets/biome/rock_mossy_outcrop.png",
+      "sizeKb": 18.6,
+      "pngSizeKb": 104.1,
+      "sourceFile": "rock_mossy_outcrop_1796152968547.jpg"
+    },
+    "rock_garden_stones": {
+      "width": 256,
+      "height": 256,
+      "contentWidthPx": 220,
+      "contentHeightPx": 168,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.851,
+      "haloPct": 0.0,
+      "layer": "prop",
+      "scaleRange": [
+        0.78,
+        1.18
+      ],
+      "relativePath": "assets/biome/rock_garden_stones.webp",
+      "pngFallback": "assets/biome/rock_garden_stones.png",
+      "sizeKb": 15.5,
+      "pngSizeKb": 72.3,
+      "sourceFile": "rock_garden_stones_v2_1796152982408.jpg"
+    },
+    "path_flagstone_a": {
+      "width": 288,
+      "height": 288,
+      "contentWidthPx": 248,
+      "contentHeightPx": 199,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.609,
+      "haloPct": 0.0,
+      "layer": "ground",
+      "scaleRange": [
+        0.84,
+        1.12
+      ],
+      "relativePath": "assets/biome/path_flagstone_a.webp",
+      "pngFallback": "assets/biome/path_flagstone_a.png",
+      "sizeKb": 16.4,
+      "pngSizeKb": 81.1,
+      "sourceFile": "path_flagstone_a_pbr_v3_1796153149782.jpg"
+    },
+    "path_flagstone_b": {
+      "width": 288,
+      "height": 288,
+      "contentWidthPx": 216,
+      "contentHeightPx": 248,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.541,
+      "haloPct": 0.0,
+      "layer": "ground",
+      "scaleRange": [
+        0.82,
+        1.1
+      ],
+      "relativePath": "assets/biome/path_flagstone_b.webp",
+      "pngFallback": "assets/biome/path_flagstone_b.png",
+      "sizeKb": 13.5,
+      "pngSizeKb": 74.2,
+      "sourceFile": "path_flagstone_b_1796152977116.jpg"
+    },
+    "meadow_grass_tuft": {
+      "width": 224,
+      "height": 224,
+      "contentWidthPx": 193,
+      "contentHeightPx": 184,
+      "anchorRatioX": 0.498,
+      "anchorRatioY": 0.754,
+      "haloPct": 0.093,
+      "layer": "ground",
+      "scaleRange": [
+        0.65,
+        1.15
+      ],
+      "relativePath": "assets/biome/meadow_grass_tuft.webp",
+      "pngFallback": "assets/biome/meadow_grass_tuft.png",
+      "sizeKb": 28.7,
+      "pngSizeKb": 62.0,
+      "sourceFile": "meadow_grass_tuft_iso_1796152993045.jpg"
+    },
+    "moss_cushion_patch": {
+      "width": 256,
+      "height": 256,
+      "contentWidthPx": 220,
+      "contentHeightPx": 146,
+      "anchorRatioX": 0.5,
+      "anchorRatioY": 0.796,
+      "haloPct": 0.0,
+      "layer": "ground",
+      "scaleRange": [
+        0.72,
+        1.16
+      ],
+      "relativePath": "assets/biome/moss_cushion_patch.webp",
+      "pngFallback": "assets/biome/moss_cushion_patch.png",
+      "sizeKb": 9.8,
+      "pngSizeKb": 48.5,
+      "sourceFile": "moss_cushion_patch_1796152989434.jpg"
+    },
+    "wildflowers_lavender": {
+      "width": 224,
+      "height": 224,
+      "contentWidthPx": 193,
+      "contentHeightPx": 183,
+      "anchorRatioX": 0.498,
+      "anchorRatioY": 0.755,
+      "haloPct": 0.0,
+      "layer": "ground",
+      "scaleRange": [
+        0.74,
+        1.12
+      ],
+      "relativePath": "assets/biome/wildflowers_lavender.webp",
+      "pngFallback": "assets/biome/wildflowers_lavender.png",
+      "sizeKb": 21.9,
+      "pngSizeKb": 67.5,
+      "sourceFile": "wildflowers_lavender_1796152989430.jpg"
+    },
+    "wildflowers_warm": {
+      "width": 224,
+      "height": 224,
+      "contentWidthPx": 193,
+      "contentHeightPx": 159,
+      "anchorRatioX": 0.498,
+      "anchorRatioY": 0.774,
+      "haloPct": 0.0,
+      "layer": "ground",
+      "scaleRange": [
+        0.74,
+        1.12
+      ],
+      "relativePath": "assets/biome/wildflowers_warm.webp",
+      "pngFallback": "assets/biome/wildflowers_warm.png",
+      "sizeKb": 24.6,
+      "pngSizeKb": 64.4,
+      "sourceFile": "wildflowers_warm_1796153058617.jpg"
+    },
+    "roman_low_wall_lantern": {
+      "width": 320,
+      "height": 320,
+      "contentWidthPx": 251,
+      "contentHeightPx": 275,
+      "anchorRatioX": 0.498,
+      "anchorRatioY": 0.828,
+      "haloPct": 0.0,
+      "layer": "prop",
+      "scaleRange": [
+        0.9,
+        1.08
+      ],
+      "relativePath": "assets/biome/roman_low_wall_lantern.webp",
+      "pngFallback": "assets/biome/roman_low_wall_lantern.png",
+      "sizeKb": 13.9,
+      "pngSizeKb": 84.5,
+      "sourceFile": "roman_low_wall_lantern_1796153001015.jpg"
+    }
+  },
+  "totalWebpKb": 162.9
+}

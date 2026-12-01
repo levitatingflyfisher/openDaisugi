@@ -139,13 +139,13 @@ type NodeStats struct {
 // TierTransition logs one compilation, fusion, or Simplex deoptimization
 // event so every promotion can be audited and reversed cleanly.
 type TierTransition struct {
-	At        string          `json:"at"`
-	Direction string          `json:"direction"` // "promote", "fuse", "demote", "unfold"
-	FromTier  CompileTier     `json:"from_tier"`
-	ToTier    CompileTier     `json:"to_tier"`
-	FromModel string          `json:"from_model,omitempty"`
-	ToModel   string          `json:"to_model,omitempty"`
-	Reason    string          `json:"reason,omitempty"`
+	At         string          `json:"at"`
+	Direction  string          `json:"direction"` // "promote", "fuse", "demote", "unfold"
+	FromTier   CompileTier     `json:"from_tier"`
+	ToTier     CompileTier     `json:"to_tier"`
+	FromModel  string          `json:"from_model,omitempty"`
+	ToModel    string          `json:"to_model,omitempty"`
+	Reason     string          `json:"reason,omitempty"`
 	PrevScript *CompiledScript `json:"-"`
 }
 
@@ -162,33 +162,33 @@ type FusionRecord struct {
 
 // Node is one executable step in the unified DAG model.
 type Node struct {
-	ID              string           `json:"id"`
-	Label           string           `json:"label,omitempty"`
-	Kind            NodeKind         `json:"kind"`
-	Tier            CompileTier      `json:"tier"`
-	TierRank        int              `json:"tier_rank"`
-	TierBadge       string           `json:"tier_badge"`
-	OriginalTier    CompileTier      `json:"original_tier,omitempty"`
-	Model           string           `json:"model,omitempty"`
-	OriginalModel   string           `json:"original_model,omitempty"`
-	Prompt          string           `json:"prompt,omitempty"`
-	OutputKind      string           `json:"output_kind,omitempty"` // "structured" or "prose"
-	OutputSchema    map[string]any   `json:"output_schema,omitempty"`
-	Inputs          []Port           `json:"inputs,omitempty"`
-	Outputs         []Port           `json:"outputs,omitempty"`
-	DependsOn       []string         `json:"depends_on"`
-	EnvelopeID      string           `json:"envelope_id,omitempty"`
-	Envelope        *verify.Envelope `json:"-"`
-	Script          *CompiledScript  `json:"script,omitempty"`
-	PathwayID       string           `json:"pathway_id,omitempty"`
-	Tools           []string         `json:"tools,omitempty"`
-	RedoTarget      string           `json:"redo_target,omitempty"`
-	Question        string           `json:"question,omitempty"`
-	Fused           bool             `json:"fused"`
-	Fusion          *FusionRecord    `json:"fusion,omitempty"`
-	TierHistory     []TierTransition `json:"tier_history,omitempty"`
-	Stats           NodeStats        `json:"stats"`
-	Metadata        map[string]any   `json:"metadata,omitempty"`
+	ID            string           `json:"id"`
+	Label         string           `json:"label,omitempty"`
+	Kind          NodeKind         `json:"kind"`
+	Tier          CompileTier      `json:"tier"`
+	TierRank      int              `json:"tier_rank"`
+	TierBadge     string           `json:"tier_badge"`
+	OriginalTier  CompileTier      `json:"original_tier,omitempty"`
+	Model         string           `json:"model,omitempty"`
+	OriginalModel string           `json:"original_model,omitempty"`
+	Prompt        string           `json:"prompt,omitempty"`
+	OutputKind    string           `json:"output_kind,omitempty"` // "structured" or "prose"
+	OutputSchema  map[string]any   `json:"output_schema,omitempty"`
+	Inputs        []Port           `json:"inputs,omitempty"`
+	Outputs       []Port           `json:"outputs,omitempty"`
+	DependsOn     []string         `json:"depends_on"`
+	EnvelopeID    string           `json:"envelope_id,omitempty"`
+	Envelope      *verify.Envelope `json:"-"`
+	Script        *CompiledScript  `json:"script,omitempty"`
+	PathwayID     string           `json:"pathway_id,omitempty"`
+	Tools         []string         `json:"tools,omitempty"`
+	RedoTarget    string           `json:"redo_target,omitempty"`
+	Question      string           `json:"question,omitempty"`
+	Fused         bool             `json:"fused"`
+	Fusion        *FusionRecord    `json:"fusion,omitempty"`
+	TierHistory   []TierTransition `json:"tier_history,omitempty"`
+	Stats         NodeStats        `json:"stats"`
+	Metadata      map[string]any   `json:"metadata,omitempty"`
 }
 
 // SyncDerived refreshes derived studio fields (TierRank, TierBadge, OriginalTier).

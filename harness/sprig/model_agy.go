@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -16,14 +17,20 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"daisugi-verify/pando"
 )
 
 const agyBuiltInGuard = "Built-in harness tools (such as read_file, write_file, edit_file and run_command) are disabled in this session; never call them."
 
-// agyLockedSettings is passed to `agy --settings=...` so hooks are disabled
-// and built-in tool permissions are denied for the child session only (never
-// saved to disk).
-const agyLockedSettings = `{"disableAllHooks":true,"permissions":{"deny":["*"]}}`
+// agyLockedSettings is passed to `agy --settings=...`: every action of agy's
+// own tools is denied for the child session only (never saved to disk). The
+// rules use the documented action(target) form, because agy 1.1 ignores a
+// rule it cannot parse without a word: under a bare "*" it read a file and
+// gave its text back (1 Dec 2026). It names no other key, since agy exits on
+// a setting it does not know ("disableAllHooks" did that).
+// https://antigravity.google/docs/permissions.md
+const agyLockedSettings = `{"permissions":{"deny":["read_file(*)","write_file(*)","read_url(*)","execute_url(*)","command(*)","mcp(*)"]}}`
 
 // maxAgyLineBytes bounds any single NDJSON stdout line from agy so an
 // unbounded line cannot exhaust memory.
@@ -34,7 +41,7 @@ const maxAgyLineBytes = 16 << 20
 // for the whole sprig run so later tool turns send only the new tool results
 // instead of resending the full Pando view and session history on every step.
 //
-// `agy` runs in `--mode plan` in a deterministic private 0700 neutral
+// `agy` runs in a deterministic private 0700 neutral
 // directory (stableNeutralDir) with locked-down session `--settings` so KV
 // prompt caches stay warm across sessions. Any built-in tool stream event or
 // non-empty `denied_actions` fails closed immediately; every real tool call
@@ -93,7 +100,6 @@ func agyArgs(binary, model string) []string {
 	}
 	args := []string{
 		binary,
-		"--mode", "plan",
 		"--disable-slash-commands",
 		"--settings=" + agyLockedSettings,
 		"--input-format", "stream-json",
@@ -141,12 +147,18 @@ func (m *AgyModel) Next(history []Message) (Message, error) {
 			m.sess = nil
 			m.sentMsgs = nil
 		}
+		prompt = m.openingPrompt(history)
+		// The opening request starts agy's conversation. It is listed for
+		// Pando's agy source before agy can log it, so the conversation
+		// (and every follow-up in it) never enters the owner's memory.
+		if err := markAgyRequest(prompt); err != nil {
+			return Message{}, err
+		}
 		sess, err := startAgySession(m.Binary, m.Model)
 		if err != nil {
 			return Message{}, err
 		}
 		m.sess = sess
-		prompt = m.openingPrompt(history)
 	}
 
 	res, err := m.sess.runTurn(prompt, m.turnTimeout())
@@ -328,10 +340,15 @@ func (s *agySession) closeKill() {
 }
 
 type agyStreamEvent struct {
-	Event    string          `json:"event"`
-	StepType string          `json:"step_type"`
-	Result   *agyTurnResult  `json:"result"`
-	Error    json.RawMessage `json:"error"`
+	Event string `json:"event"`
+	// StepUpdate is where agy puts a step's type and tool (agy 1.1:
+	// {"event":"step_update","step_update":{"step_type":"tool",...}}).
+	StepUpdate *struct {
+		StepType string `json:"step_type"`
+		ToolName string `json:"tool_name"`
+	} `json:"step_update"`
+	Result *agyTurnResult  `json:"result"`
+	Error  json.RawMessage `json:"error"`
 }
 
 type agyTurnResult struct {
@@ -435,8 +452,8 @@ func (s *agySession) runTurn(prompt string, timeout time.Duration) (*agyTurnResu
 			case "tool_call", "tool_use", "tool_result", "action", "denied_action":
 				return nil, fmt.Errorf("agy emitted disallowed built-in tool event %q", ev.Event)
 			case "step_update":
-				if isDisallowedAgyStepType(ev.StepType) {
-					return nil, fmt.Errorf("agy emitted disallowed built-in tool step %q", ev.StepType)
+				if su := ev.StepUpdate; su != nil && (su.ToolName != "" || isDisallowedAgyStepType(su.StepType)) {
+					return nil, fmt.Errorf("agy emitted disallowed built-in tool step %q (%s)", su.StepType, su.ToolName)
 				}
 			case "result":
 				if ev.Result == nil {
@@ -482,4 +499,26 @@ func (s *agySession) wrapIOErr(prefix string, err error) error {
 		return errors.New(prefix)
 	}
 	return fmt.Errorf("%s: %w", prefix, err)
+}
+
+// markAgyRequest lists one request in the agy brain's skip file
+// (pando.AgyMarkFile): its key only, never its words.
+func markAgyRequest(request string) error {
+	home, _ := os.UserHomeDir()
+	brain := pando.AgyBrainDir(home, os.Getenv)
+	if brain == "" {
+		return errors.New("agy: no home directory for the agy brain's skip file")
+	}
+	if err := os.MkdirAll(brain, 0o700); err != nil {
+		return fmt.Errorf("agy: cannot make the agy brain directory: %w", err)
+	}
+	f, err := os.OpenFile(filepath.Join(brain, pando.AgyMarkFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("agy: cannot list the request for Pando: %w", err)
+	}
+	if _, err := f.WriteString(pando.AgyRequestKey(request) + "\n"); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("agy: cannot list the request for Pando: %w", err)
+	}
+	return f.Close()
 }

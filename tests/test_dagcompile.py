@@ -1,4 +1,4 @@
-"""Comprehensive pytest suite for unified self-compiling DAG engine (ADR-0037)."""
+"""Comprehensive pytest suite for unified self-compiling DAG engine (ADR-0039)."""
 
 from __future__ import annotations
 
@@ -238,7 +238,7 @@ def test_compile_ladder_frontier_to_local_llm_and_cpu_arc_with_human_gate():
     r2 = compile_node(
         node_extract,
         recs,
-        CompileOptions(target_tier=TIER_CPU_ARC, builder=builder, clock=_clock),
+        CompileOptions(target_tier=TIER_CPU_ARC, builder=builder, oracle=replayer, clock=_clock),
     )
     assert r2.promoted is True
     assert node_extract.tier == TIER_CPU_ARC
@@ -473,10 +473,19 @@ def test_compile_dag_end_to_end_with_fusion():
             }
         )
 
+    def oracle(_model: str, user_input: str) -> str:
+        # Each step as its own model answers it: s1 reads num=N, s2 the JSON.
+        if user_input.startswith("num="):
+            return json.dumps({"n": int(user_input[4:])})
+        n = json.loads(user_input)["n"]
+        return json.dumps({"tag": f"ITEM-{n}", "n": n})
+
     rep = compile_dag(
         dag,
         {"s1": h1, "s2": h2},
-        CompileOptions(builder=builder, envelope=parent_env, fuse=True, clock=_clock),
+        CompileOptions(
+            builder=builder, oracle=oracle, envelope=parent_env, fuse=True, clock=_clock
+        ),
     )
     assert rep.promoted_count == 2
     assert rep.fused_count == 1
@@ -485,3 +494,287 @@ def test_compile_dag_end_to_end_with_fusion():
     out, _, pt = execute_pure_script(dag.nodes[0].script, user_text="num=42")
     assert not pt
     assert json.loads(out) == {"tag": "ITEM-42", "n": 42}
+
+
+# A held-out variant's expected answer is what the node's own model
+# answers to it, as CPU-ARC labels its variants. Swapping tokens in the
+# stored answer is a guess: wrong for a step that computes, and it passes
+# a script that copies a number by chance.
+
+
+def _pack_truth(user_input: str) -> str:
+    import re as _re
+
+    n, size = (int(x) for x in _re.findall(r"\d+", user_input)[:2])
+    return json.dumps({"boxes": (n + size - 1) // size})
+
+
+def _pack_records(n: int = 12) -> list[ExecutionRecord]:
+    out = []
+    for i in range(n):
+        user = f"Pack {13 + i * 5} parts into boxes of 6."
+        out.append(
+            ExecutionRecord(
+                run_id=f"p{i}",
+                timestamp=_T0 + datetime.timedelta(minutes=i),
+                user_input=user,
+                output=_pack_truth(user),
+                model="frontier-model",
+                tokens_in=300,
+                tokens_out=20,
+            )
+        )
+    return out
+
+
+_PACK_SCRIPT = json.dumps(
+    {
+        "form": FORM_PARAM_SCRIPT,
+        "params": [
+            {"name": "parts", "type": "integer", "pattern": r"Pack (\d+) parts", "required": True},
+            {"name": "size", "type": "integer", "pattern": r"boxes of (\d+)", "required": True},
+        ],
+        "script": (
+            "import json\n"
+            "def solve(p):\n"
+            "    return json.dumps({'boxes': (p['parts'] + p['size'] - 1) // p['size']})\n"
+        ),
+    }
+)
+
+
+def test_a_computing_node_is_promoted_on_its_own_models_answers():
+    asked: list[str] = []
+
+    def oracle(model: str, user_input: str) -> str:
+        asked.append(model)
+        return _pack_truth(user_input)
+
+    node = Node(id="pack", kind=KIND_LLM, tier=TIER_FRONTIER, model="frontier-model")
+    res = compile_node(
+        node,
+        _pack_records(),
+        CompileOptions(
+            target_tier=TIER_CPU_ARC,
+            builder=lambda _s, _u: _PACK_SCRIPT,
+            oracle=oracle,
+            clock=_clock,
+        ),
+    )
+    assert res.promoted is True, res.reason
+    assert res.variant_score is not None and res.variant_score.passed >= 3
+    assert asked and set(asked) == {"frontier-model"}
+
+
+def test_a_script_that_copies_by_chance_is_not_promoted():
+    import re as _re
+
+    def larger(user_input: str) -> str:
+        a, b = (int(x) for x in _re.findall(r"\d+", user_input))
+        return str(max(a, b))
+
+    recs = []
+    for i in range(12):
+        user = f"Which is larger: {40 + i} or {44 + i}?"
+        recs.append(
+            ExecutionRecord(
+                run_id=f"l{i}",
+                timestamp=_T0 + datetime.timedelta(minutes=i),
+                user_input=user,
+                output=larger(user),
+                model="frontier-model",
+            )
+        )
+    copy_b = json.dumps(
+        {
+            "form": FORM_PARAM_SCRIPT,
+            "params": [
+                {"name": "b", "type": "integer", "pattern": r"or (\d+)\?", "required": True}
+            ],
+            "script": "def solve(p):\n    return str(p['b'])\n",
+        }
+    )
+    node = Node(id="larger", kind=KIND_LLM, tier=TIER_FRONTIER, model="frontier-model")
+    res = compile_node(
+        node,
+        recs,
+        CompileOptions(
+            target_tier=TIER_CPU_ARC,
+            builder=lambda _s, _u: copy_b,
+            oracle=lambda _m, u: larger(u),
+            clock=_clock,
+        ),
+    )
+    assert res.promoted is False
+    assert res.sample_score is not None and res.sample_score.passed == res.sample_score.calls
+
+
+def test_a_smaller_model_that_computes_is_promoted_on_the_nodes_own_answers():
+    asked: list[str] = []
+
+    def replayer(model: str, user_input: str) -> str:
+        asked.append(model)
+        return _pack_truth(user_input)
+
+    node = Node(id="pack", kind=KIND_LLM, tier=TIER_FRONTIER, model="frontier-model")
+    res = compile_node(
+        node,
+        _pack_records(),
+        CompileOptions(
+            target_tier=TIER_LOCAL_LLM, local_model="local-small", replayer=replayer, clock=_clock
+        ),
+    )
+    assert res.promoted is True, res.reason
+    # The labels come from the node's own model, the replays from the smaller one.
+    assert "frontier-model" in asked and "local-small" in asked
+
+
+def test_no_variant_is_labelled_without_the_nodes_own_model():
+    node = Node(id="pack", kind=KIND_LLM, tier=TIER_FRONTIER, model="frontier-model")
+    res = compile_node(
+        node,
+        _pack_records(),
+        CompileOptions(target_tier=TIER_CPU_ARC, builder=lambda _s, _u: _PACK_SCRIPT, clock=_clock),
+    )
+    assert res.promoted is False
+    assert "cannot be labelled" in res.reason
+
+
+def test_z3_fusion_rejects_port_paths_on_readonly_parent_envelope():
+    """Regression for KINK-02 (C41): a read-only parent (file_write=[]) must reject
+    fusing any chain whose output port declares a write path such as /etc/passwd,
+    and a zero-read parent (file_read=[]) must reject input port read paths."""
+    src_a = "def solve(params):\n    return {'x': 1}\n"
+    src_b = "def solve(params):\n    return {'y': 2}\n"
+
+    readonly_parent = _strict_envelope(
+        "env-readonly", file_read=["/work/**"], file_write=[], shell=False
+    )
+    dag_write = DAG(id="dag-kink02-write", name="kink02-write", envelope=readonly_parent)
+    dag_write.add_node(_make_script_node("stage_a", src_a, outputs=[Port(name="mid", type="json")]))
+    dag_write.add_node(
+        _make_script_node(
+            "stage_b",
+            src_b,
+            depends_on=["stage_a"],
+            inputs=[Port(name="mid", type="json")],
+            outputs=[Port(name="evil", type="file", path="/etc/passwd")],
+        )
+    )
+    rep_write = fuse_dag(dag_write, FuseOptions(envelope=readonly_parent))
+    assert len(rep_write.fused) == 0
+    assert len(rep_write.rejected) == 1
+    assert "file_write" in rep_write.rejected[0].reason
+
+    noread_parent = _strict_envelope(
+        "env-noread", file_read=[], file_write=["/work/**"], shell=False
+    )
+    dag_read = DAG(id="dag-kink02-read", name="kink02-read", envelope=noread_parent)
+    dag_read.add_node(
+        _make_script_node(
+            "stage_a",
+            src_a,
+            inputs=[Port(name="secret", type="file", path="/etc/shadow")],
+            outputs=[Port(name="mid", type="json")],
+        )
+    )
+    dag_read.add_node(
+        _make_script_node(
+            "stage_b",
+            src_b,
+            depends_on=["stage_a"],
+            inputs=[Port(name="mid", type="json")],
+        )
+    )
+    rep_read = fuse_dag(dag_read, FuseOptions(envelope=noread_parent))
+    assert len(rep_read.fused) == 0
+    assert len(rep_read.rejected) == 1
+    assert "file_read" in rep_read.rejected[0].reason
+
+
+def test_coerce_param_preserves_structured_json_lists_and_dicts():
+    """Regression: _coerce_param must preserve JSON arrays/objects instead of calling str(raw)."""
+    from opendaisugi.dagcompile import _coerce_param
+
+    assert _coerce_param("array", [1, 2, 3]) == [1, 2, 3]
+    assert _coerce_param("list", "[1, 2, 3]") == [1, 2, 3]
+    assert _coerce_param("object", {"k": 1}) == {"k": 1}
+    assert _coerce_param("dict", '{"k": 1}') == {"k": 1}
+    assert _coerce_param("string", [1, 2]) == [1, 2]
+    assert _coerce_param("", {"nested": [1]}) == {"nested": [1]}
+
+    src = (
+        "import json\n"
+        "def solve(params):\n"
+        "    total = sum(params['items']) * params['cfg']['mult']\n"
+        "    return json.dumps({'total': total})\n"
+    )
+    compiled = CompiledScript(
+        form=FORM_PARAM_SCRIPT,
+        sha256=script_sha256(src),
+        source=src,
+        params=[
+            ParamSpec(name="items", type="array", jsonpath="$.items", required=True),
+            ParamSpec(name="cfg", type="object", jsonpath="$.cfg", required=True),
+        ],
+    )
+    out, _, pt = execute_pure_script(
+        compiled, user_text=json.dumps({"items": [2, 3, 5], "cfg": {"mult": 4}})
+    )
+    assert not pt
+    assert json.loads(out) == {"total": 40}
+
+
+def test_build_variant_keeps_the_shape_of_json():
+    from opendaisugi.dagcompile import build_variant
+
+    # The digits are data; the keys and literals are shape.
+    v, ok = build_variant('{"qty": 2, "unit_price": 5}', {"unit_price"}, salt=1)
+    assert ok and json.loads(v) == {"qty": 20, "unit_price": 5}
+    v, ok = build_variant('{"name": "alpha", "on": true}', set(), salt=1)
+    assert ok and json.loads(v) == {"name": "alpha_v1", "on": True}
+    assert build_variant('{"name": true}', set(), salt=1) == ('{"name": true}', False)
+    # A numeric key is shape too.
+    v, ok = build_variant('{"7": "x", "n": 4}', set(), salt=1)
+    assert ok and json.loads(v) == {"7": "x", "n": 22}
+
+
+def test_min_variants_zero_skips_variants_and_needs_no_oracle():
+    # CompileOptions(min_variants=0) skips synthetic variant mutation and promotes cleanly.
+    recs = [
+        ExecutionRecord(
+            run_id=f"r{i}",
+            timestamp=_T0 + datetime.timedelta(minutes=i),
+            user_input=json.dumps({"items": list(range(1, i + 2))}),
+            output=json.dumps({"count": i + 1, "sum": sum(range(1, i + 2))}),
+            model="frontier-model",
+        )
+        for i in range(1, 6)
+    ]
+    node = Node(id="agg", kind=KIND_LLM, tier=TIER_FRONTIER, model="frontier-model")
+    agg_script = (
+        "import json\n"
+        "def solve(params):\n"
+        "    xs = params['items']\n"
+        "    return json.dumps({'count': len(xs), 'sum': sum(xs)})\n"
+    )
+    res = compile_node(
+        node,
+        recs,
+        CompileOptions(
+            target_tier=TIER_CPU_ARC,
+            min_variants=0,
+            builder=lambda _s, _u: json.dumps(
+                {
+                    "form": FORM_PARAM_SCRIPT,
+                    "params": [
+                        {"name": "items", "type": "array", "jsonpath": "$.items", "required": True}
+                    ],
+                    "script": agg_script,
+                }
+            ),
+            clock=_clock,
+        ),
+    )
+    assert res.promoted is True, res.reason
+    assert res.variant_score is not None and res.variant_score.calls == 0

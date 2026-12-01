@@ -70,12 +70,14 @@ tutorial. If you write one, put it in `docs/tutorials/`.
 - Agent-guidance for working *in* this repo: **[AGENTS.md](../AGENTS.md)**.
 - **[Install daisugi](how-to/install.md)**: the install commands, the binaries to get, the Python package.
 - **[Coworker setup](how-to/coworker-setup.md)**: core-only or full install, provider-agnostic `agent_profiles` and `default_profile`, running `sprig` with a private Pando store, and verifying the warden and fence.
+- **[Shared Willow CRDT rooms](how-to/willow-rooms.md)**: `daisugi room init|post|sync|view|status|log|serve`, zero-conflict sync over GitHub, SSH, shared directories, or a self-hosted HTTP relay, bounded 32 KiB views, and the canonical JSON hashing spec.
 - **[Build and test from a clone](how-to/build.md)**: the build lines, the memory rules, the lockfiles.
 
 ## Reference
 *Information-oriented: tell me exactly, precisely, completely.*
 
 - **[Step vocabulary](step-vocabulary.md)**: every step type + its metadata keys.
+- **[Envelope templates](reference/envelope-templates.md)**: six copy-paste JSON envelope ceilings and witness-preview recipes for human review and bot tightening.
 - **[Pathway / skill bundle format](pathway-skill-format.md)**: the on-disk contract.
 - **[Feature status](feature-status.md)**: what's shipped, per version.
 - **[The binaries](reference/binaries.md)**: which commands the Python, Go and Rust `daisugi` carry.
@@ -137,7 +139,7 @@ tutorial. If you write one, put it in `docs/tutorials/`.
 
 Two long-form documents complement this tree:
 - **[White paper](whitepaper.md)**: the conceptual/strategic case (why this
-  matters, the RTA lineage, the position that daisugi is not a harness).
+  matters, the RTA lineage, the three-layer architecture and Willow Multiplayer).
 - **[Yellow paper / formal spec](spec/yellow-paper.md)**: the rigorous
   specification of the verification semantics.
 

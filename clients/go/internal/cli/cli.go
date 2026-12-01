@@ -224,6 +224,8 @@ Garden:
   dag inspect      Inspect a job or dag.v1 graph (tiers, envelope, savings).
   dag compile      Compile DAG nodes down the 5-tier ladder and fuse scripts under Z3.
   dag export-json  Export canonical dag.v1 JSON for Interactive DAG Studio.
+  willow           Willow BFT hash-graph CRDT rooms (init, post, sync, serve, view, show, status, log, invite, join, mcp).
+  persona          Manage stateless SoulSpec personas and starter packs (init, list, new, import, export).
 
 Router:
   router          Run the token-saving router: a local proxy a harness points at.
@@ -472,6 +474,10 @@ func (e *Env) run(args []string) error {
 		return e.backupCmd(args[1:])
 	case "restore":
 		return e.restoreCmd(args[1:])
+	case "willow", "room":
+		return e.roomCmd(args[1:])
+	case "persona":
+		return e.personaCmd(args[1:])
 	}
 	for _, name := range notInBinary {
 		if name == args[0] {

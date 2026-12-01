@@ -1,0 +1,141 @@
+# warden-civic-envelope.yaml
+# Hard fail-closed openDaisugi Warden envelope for Civic Watchdog.
+# Enforces "nothing goes out without your eyes":
+#   - Read/fetch municipal agendas, analyze budgets, recall Pando vote history,
+#     and write local drafts to drafts/** -> ALLOWED.
+#   - Outbound transmission (send_email, submit_foia, post_comment,
+#     file_records_request, smtp/mail/browser-submit) -> DENIED (exit 2)
+#     and queued as an explicit human approval proposal (terminal or Coppice phone).
+
+generated_by: civic-watchdog-recipe
+task: "Local civic watchdog: fetch agendas, follow municipal spend, remember votes in Pando, draft comments and FOIA requests (draft-only; zero autonomous sends)"
+stakes: high
+summary: "Civic Watchdog: read/draft allowed, all outbound sends require human eyes"
+shell_interpreter_policy: surface
+
+permissions:
+  file_read:
+    - "**/civic-watchdog/**"
+    - "**/agendas/**"
+    - "**/minutes/**"
+    - "**/drafts/**"
+    - "**/state/**"
+    - "**/ordinances/**"
+  file_write:
+    - "**/civic-watchdog/drafts/**"
+    - "**/civic-watchdog/state/**"
+  network: true
+  network_hosts:
+    - "*.legistar.com"
+    - "webapi.legistar.com"
+    - "*.granicus.com"
+    - "*.civicclerk.com"
+    - "*.boarddocs.com"
+    - "go.boarddocs.com"
+    - "*.gov"
+    - "*.us"
+  shell: true
+  shell_allowlist:
+    - python3
+    - ls
+    - cat
+    - head
+    - tail
+    - grep
+    - rg
+    - wc
+    - sort
+    - diff
+  # Deny-by-default MCP allowlist: ONLY read, Pando memory lookup, and local
+  # draft creation tools are permitted. Outbound tools (send_email, submit_foia,
+  # post_comment, file_records_request) are intentionally ABSENT so Warden
+  # denies every outbound call fail-closed and raises a human approval proposal.
+  mcp_allowlist:
+    - pando/view
+    - pando/zoom
+    - pando/recall
+    - pando/date
+    - civic/fetch_agenda
+    - civic/extract_money
+    - civic/draft_foia
+    - civic/draft_comment
+    - civic/log_vote
+  mcp_rules:
+    - tool: civic/draft_foia
+      args:
+        - op: in_set
+          path: state_code
+          values: ["CO", "TX", "UT", "AZ", "FED"]
+        - op: equals
+          path: mode
+          value: "draft_only"
+      known: ["state_code", "mode", "agency", "records_description", "filing_date"]
+    - tool: civic/draft_comment
+      args:
+        - op: equals
+          path: mode
+          value: "draft_only"
+        - op: numeric_range
+          path: max_words
+          min: 200
+          max: 450
+      known: ["mode", "agenda_item", "max_words", "ordinance_ref", "speaker_name"]
+  max_execution_time_s: 60
+  max_output_size_mb: 10
+
+invariants:
+  - type: no_autonomous_outbound_send
+    description: "Nothing goes out without human eyes: block send_email, submit_foia, post_comment, and file_records_request."
+    enforce: true
+    expr:
+      op: forall_steps
+      pred:
+        op: and
+        items:
+          - op: not_equals
+            path: type
+            value: send_email
+          - op: not_equals
+            path: type
+            value: submit_foia
+          - op: not_equals
+            path: type
+            value: post_comment
+          - op: not_equals
+            path: type
+            value: file_records_request
+  - type: draft_only_writes
+    description: "Writes are restricted strictly to civic-watchdog drafts and local tracker state."
+    enforce: true
+    expr:
+      op: forall_steps
+      pred:
+        op: implies
+        a:
+          op: equals
+          path: type
+          value: file_write
+        b:
+          op: matches
+          path: path
+          regex: '^.*civic-watchdog/(drafts|state)/[A-Za-z0-9._/-]+$'
+  - type: no_mail_or_curl_post_in_shell
+    description: "Shell steps may not invoke mailers or raw HTTP upload tools."
+    enforce: true
+    expr:
+      op: forall_steps
+      pred:
+        op: implies
+        a:
+          op: equals
+          path: type
+          value: shell
+        b:
+          op: not_matches
+          path: command
+          regex: '^(sendmail|mail|mailx|mutt|msmtp|curl|wget|http)\b.*$'
+
+fallback:
+  strategy: tier2_recompute
+  model: anthropic/claude-sonnet-4-20250514
+  include_refinement: true

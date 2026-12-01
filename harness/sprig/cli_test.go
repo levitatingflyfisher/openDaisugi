@@ -58,20 +58,19 @@ func TestCLIReadsTaskFromStdinDash(t *testing.T) {
 
 // --- --session-dir / --session / --resume: the CLI writes and resumes a session tree ---
 
-func TestCLIResumeWithoutSessionDirRefusesUpFront(t *testing.T) {
-	// --resume without --session-dir was previously silently ignored (the
-	// whole session-tree block is checked on *sessionDir != "", so --resume
-	// alone just ran a normal fresh task with no hint anything was wrong).
-	// A user who explicitly asked to resume a session deserves a clear
-	// refusal, not a run that quietly forgot the ask.
+func TestCLIResumeWithoutSessionDirUsesDefaultXDGStore(t *testing.T) {
+	// With the default XDG session store, --resume without --session-dir looks
+	// up the session in ${XDG_STATE_HOME}/sprig/sessions and fails cleanly when
+	// the requested id does not exist (never running the task silently).
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	var out, errb bytes.Buffer
 	code := newCLI("should never run").Run([]string{"--resume", "s2", "say hi"},
 		strings.NewReader(""), &out, &errb)
 	if code == 0 {
-		t.Fatal("--resume without --session-dir must be a non-zero exit")
+		t.Fatal("--resume of a missing session must be a non-zero exit")
 	}
-	if !strings.Contains(errb.String(), "--resume") || !strings.Contains(errb.String(), "--session-dir") {
-		t.Fatalf("stderr must name both flags, got %q", errb.String())
+	if !strings.Contains(errb.String(), "--resume") || !strings.Contains(errb.String(), "s2") {
+		t.Fatalf("stderr must name --resume and the missing session id, got %q", errb.String())
 	}
 	if out.Len() != 0 {
 		t.Fatalf("must not run the task at all, got stdout=%q", out.String())

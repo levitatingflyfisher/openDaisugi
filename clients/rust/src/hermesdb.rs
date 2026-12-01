@@ -477,13 +477,13 @@ mod tests {
             "INSERT INTO messages (session_id, role, content, timestamp) VALUES ('own','user','the owner asks at the root',1001)",
             "INSERT INTO messages (session_id, role, content, timestamp) VALUES ('lead','assistant','reader plan done',1002)",
         ]);
-        pando::branch::set_branch_folder(&root.join("pando"), "trellis", "/work/trellis").unwrap();
+        pando::branch::set_branch_folder(&root.join("pando"), "payments", "/work/payments").unwrap();
         let mut c = store(&root);
         let mut s = HermesSource::new(root.clone(), "");
         assert_eq!(s.poll(&mut c, None), Ok(3));
         assert_eq!(c.count(), 3);
         c.close();
-        assert!(!root.join("pando").join("branches").join("trellis").join("main").exists(), "a Hermes row went into the branch");
+        assert!(!root.join("pando").join("branches").join("payments").join("main").exists(), "a Hermes row went into the branch");
     }
 
     // Go 1e29e226: a Hermes reply that ends with its own

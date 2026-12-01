@@ -341,9 +341,16 @@ def test_a_shell_write_into_the_state_is_denied(allow_all, root, line, mode):
     ],
 )
 def test_a_write_to_a_directory_above_the_state_is_denied(allow_all, root, line):
+    from opendaisugi.floor_config import DAISUGI_CONFIG_REFUSAL
+
     d = _bash(line.format(root=root, data=root.parent), root, allow_all)
     assert d.allow is False, line
-    assert d.reason.startswith("the warden's own state is under "), (line, d.reason)
+    # The data dir holds daisugi's config.yaml too, and that invariant runs
+    # first: a delete or move of the data dir is a write above it (Jack's
+    # item 4, 1 Dec 2026).
+    assert d.reason.startswith("the warden's own state is under ") or (
+        d.reason == DAISUGI_CONFIG_REFUSAL and "{data}" in line
+    ), (line, d.reason)
 
 
 def test_a_relative_write_from_inside_the_warden_root_is_denied(allow_all, root):

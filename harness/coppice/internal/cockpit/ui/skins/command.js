@@ -7,6 +7,7 @@
    ========================================================================== */
 
 import { escapeHtml } from '../core/bus.js';
+import { renderWillowPavilionStrip } from './rooms.js';
 
 export default {
   id: 'command',
@@ -79,19 +80,28 @@ export default {
       const p = selectedPillar();
       const pending = bus.getPendingCards();
       const running = st.agents.filter((a) => a.status === 'working').length;
+      const rooms = st.willowRooms || [];
+      const branchedRooms = rooms.filter((rm) => Array.isArray(rm.heads) && rm.heads.length > 1).length;
       const sh = st.siteHealth;
 
       topLeftEl.innerHTML = `
         <strong>COMMAND HUD</strong>
         <span class="lamp lamp-go">${running} ACTIVE</span>
         <span class="lamp ${pending.length > 0 ? 'lamp-hold' : 'lamp-neutral'}">${pending.length} BLOCKED</span>
+        ${
+          rooms.length > 0
+            ? `<span class="lamp ${branchedRooms > 0 ? 'lamp-hold' : 'lamp-neutral'}">${
+                branchedRooms > 0 ? `${branchedRooms} BRANCHED` : `${rooms.length} ROOM${rooms.length === 1 ? '' : 'S'}`
+              }</span>`
+            : ''
+        }
       `;
 
       resourcesEl.innerHTML = `
         <span>RAM <strong>${st.host.mem_used_pct || 0}%</strong></span>
         <span>LOAD <strong>${Number(st.host.load_1 || 0).toFixed(2)}</strong></span>
         <span>DISK <strong>${st.host.disk_free_gb || 0}G</strong></span>
-        <span class="lamp ${!sh || sh.degraded === 0 ? 'lamp-go' : 'lamp-hold'}">SITES ${sh && sh.total ? `${sh.green}/${sh.total}` : '7/7'}</span>
+        <span class="lamp ${!sh || sh.degraded === 0 ? 'lamp-go' : 'lamp-hold'}">${sh && sh.total ? `SITES ${sh.green}/${sh.total}` : `${(st.adapters || []).length} ADAPTERS`}</span>
       `;
 
       // Center Real Work Viewport: commits, work orders, live logs for focused Territory
@@ -113,6 +123,8 @@ export default {
           <span class="cmd-arrow">-&gt;</span>
           <div class="cmd-stage-chip ok">Shipped <strong>${p?.stages?.shipped || 0}</strong></div>
         </div>
+
+        <div id="cmd-willow-pavilions"></div>
 
         <div class="cmd-section-label">LIVE GIT ACTIVITY &amp; WORK ORDERS</div>
         <div class="cmd-commit-list">
@@ -155,6 +167,11 @@ export default {
             : ''
         }
       `;
+
+      renderWillowPavilionStrip(workBodyEl.querySelector('#cmd-willow-pavilions'), bus, {
+        skin: 'command',
+        onOpenConsole: () => host.activate('rooms'),
+      });
 
       // Right Blocking Gate Drawer inside center
       const topGate = pending.find((c) => c.pillar === p?.id) || pending[0];
@@ -247,7 +264,7 @@ export default {
         const pending = bus.getPendingCards();
         if (act === 'approve' && pending[0]) bus.answerCard(pending[0].id, 'approved');
         else if (act === 'defer' && pending[0]) bus.answerCard(pending[0].id, 'deferred');
-        else if (act === 'refresh') bus.runQuickAction('refresh_pulse');
+        else if (act === 'refresh') bus.runQuickAction('status_summary');
         else if (act === 'toggle-pause' && p) {
           if (p.paused) bus.resumeLane(p.id);
           else bus.pauseLane(p.id);
@@ -281,7 +298,7 @@ export default {
     }
     if (e.key === 'r') {
       e.preventDefault();
-      bus.runQuickAction('refresh_pulse');
+      bus.runQuickAction('status_summary');
       return true;
     }
     if (e.key === 'p') {

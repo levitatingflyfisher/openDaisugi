@@ -1526,7 +1526,9 @@ func PlanReverseAll(rt Runtime, home string, gone map[string]bool, only map[stri
 		}
 		if has(LayerMCP) {
 			mcpPath := j(".gemini/config/mcp_config.json")
-			add(func() (*Edit, error) { return planPopMCPNamed("opendaisugi", mcpPath, "mcpServers", priorOf(ch, mcpPath)) })
+			add(func() (*Edit, error) {
+				return planPopMCPNamed("opendaisugi", mcpPath, "mcpServers", priorOf(ch, mcpPath))
+			})
 		}
 		if has(LayerInstructions) {
 			add(func() (*Edit, error) { return PlanUnpatchInstructions(j(".gemini/config/AGENTS.md")) })

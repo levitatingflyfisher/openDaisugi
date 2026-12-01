@@ -1,0 +1,154 @@
+{
+  "schemaVersion": "7.0.0",
+  "defaultSkin": "mediterranean-martian",
+  "skins": [
+    {
+      "id": "mediterranean-martian",
+      "name": "Mediterranean-Martian Villa",
+      "shortLabel": "Villa",
+      "tagline": "Sunlit Tuscan hillside meadows, travertine colonnades, turquoise aqueduct canals, and Martian glass-and-brass domes.",
+      "status": "installed",
+      "manifest": "skins/mediterranean-martian/skin.json",
+      "previewSwatch": ["#88aa68", "#e8dcc4", "#3ba4af", "#b58134"],
+      "terrainCount": 9,
+      "spriteCount": 14
+    },
+    {
+      "id": "kyoto-garden",
+      "name": "Kyoto Zen Garden",
+      "shortLabel": "Kyoto Garden",
+      "tagline": "Velvet Kyoto temple moss, raked karesansui gravel courts, turquoise koi streams, hinoki pagodas, and crimson maples.",
+      "status": "installed",
+      "manifest": "skins/kyoto-garden/skin.json",
+      "previewSwatch": ["#567e4a", "#dcd6c8", "#358d84", "#b8442a"],
+      "terrainCount": 9,
+      "spriteCount": 6
+    }
+  ],
+  "starterPacks": [
+    {
+      "id": "elven-nouveau",
+      "name": "Elven Art Nouveau Sylvan Court",
+      "shortLabel": "Elven Nouveau",
+      "tagline": "Flowing pale-ivory carved timber arches, stained amber glass canopies, silver birch groves, and luminous forest brooks.",
+      "status": "template",
+      "dropInPath": "skins/elven-nouveau/skin.json",
+      "previewSwatch": ["#608f6c", "#efe8da", "#5ca8a8", "#c8a258"],
+      "terrainPlan": [
+        "meadow_a: Sunlit clover & silver-fern glade",
+        "meadow_b: Fallen golden birch leaves on mossy loam",
+        "plaza: Interlocking pale-limestone whiplash-curve mosaic",
+        "water: Crystal silver-teal woodland brook with water lilies",
+        "parcel_survey: Carved moonstone garden terrace with four lantern plinths",
+        "grove_trees: Silver birch & flowering golden-bough canopy cluster"
+      ],
+      "landmarkArchetypes": [
+        "Starlight Observatory Spire with botanical stained-glass crown",
+        "Living Heart-Tree Conservatory wrapped in sculpted alabaster ribs",
+        "Sunlit Leaf-Vaulted Tea Gallery & Moonpool Court",
+        "Archway Scriptorium & Hanging Fern Waterfall Library",
+        "Art Nouveau Glassblowing & Silverwork Studio",
+        "Misty Sylvan Bathhouse & Willow Lantern Sanctuary"
+      ]
+    },
+    {
+      "id": "dwarven-deco",
+      "name": "Dwarven Art Deco Basalt Citadel",
+      "shortLabel": "Dwarven Deco",
+      "tagline": "Stepped obsidian-and-granite geometry, brushed bronze chevron inlays, molten amber forge channels, and terraced stone gardens.",
+      "status": "template",
+      "dropInPath": "skins/dwarven-deco/skin.json",
+      "previewSwatch": ["#505860", "#c4a878", "#d47c32", "#c8943a"],
+      "terrainPlan": [
+        "meadow_a: Dark alpine basalt highland moss & lichen slabs",
+        "meadow_b: Terraced highland heather & carved granite pavers",
+        "plaza: Brushed-bronze and honed granite Art Deco sunburst flagstones",
+        "water: Deep sapphire-slate subterranean canal lit by warm amber sconces",
+        "parcel_survey: Stepped granite foundation terrace with brass survey beacons",
+        "grove_trees: Wind-sculpted alpine pine & bronze-lantern cairn cluster"
+      ],
+      "landmarkArchetypes": [
+        "Ziggurat Astrolabe Tower with stepped bronze sky-beacon",
+        "Grand Vault Conservatory with leaded crystal skylight & ancient pine",
+        "Guild Hall Courtyard with fluted granite colonnade & hearth",
+        "Monumental Rune Archive & Cataract Hall",
+        "Master Foundry & Hammered-Brass Crucible Workshop",
+        "Thermal Granite Steam Baths & Bronze Lantern Rotunda"
+      ]
+    },
+    {
+      "id": "atlantean",
+      "name": "Atlantean Sun-Coral Archipelago",
+      "shortLabel": "Atlantean",
+      "tagline": "Sun-bleached sea-marble terraces, concentric turquoise tidal canals, mother-of-pearl domes, and coastal olive-palm gardens.",
+      "status": "template",
+      "dropInPath": "skins/atlantean/skin.json",
+      "previewSwatch": ["#5aa68c", "#f0e8dc", "#269eb2", "#d88a48"],
+      "terrainPlan": [
+        "meadow_a: Coastal sea-grass meadow with white shell-sand paths",
+        "meadow_b: Sun-warmed thyme & limestone tidal terrace",
+        "plaza: Concentric pearlescent sea-marble and teal tile courtyard",
+        "water: Luminous Aegean turquoise lagoon with sunlit caustic ripples",
+        "parcel_survey: Ringed sea-marble quay parcel with coral boundary pillars",
+        "grove_trees: Coastal fan-palm, sea-olive & blooming oleander cluster"
+      ],
+      "landmarkArchetypes": [
+        "Orichalcum Lighthouse Observatory & Crystal Lens Spire",
+        "Tidal Hydroponic Conservatory & Ringed Sea-Garden",
+        "Sunlit Sea-Marble Villa & Reflecting Pool Court",
+        "Spiral Shell Scroll Archive & Cascade Colonnade",
+        "Maritime Chartmaker & Brass Sextant Atelier",
+        "Tidal Lagoon Sanctuary & Mother-of-Pearl Pavilion"
+      ]
+    },
+    {
+      "id": "minecraft",
+      "name": "Voxel Craft Timber & Lantern Homestead",
+      "shortLabel": "Voxel Craft",
+      "tagline": "Crisp sunlit 2.5D architectural voxel craftsmanship, mossy cobblestone plazas, clear terraced waterways, and cozy oak-and-lantern halls.",
+      "status": "template",
+      "dropInPath": "skins/minecraft/skin.json",
+      "previewSwatch": ["#6ca248", "#c8b896", "#3a8ec4", "#d68c32"],
+      "terrainPlan": [
+        "meadow_a: Crisp sunlit painterly grass block mosaic with wildflowers",
+        "meadow_b: Mossy grass & worn gravel garden trail tiles",
+        "plaza: Chiseled mossy stone brick courtyard flagstones",
+        "water: Translucent cerulean terraced brook tiles with crisp highlights",
+        "parcel_survey: Oak-timber fenced survey plot with four hanging lanterns",
+        "grove_trees: Sculpted oak, birch & spruce voxel-craft tree cluster"
+      ],
+      "landmarkArchetypes": [
+        "Timber & Stone Brick Watchtower with Glowing Beacon Lantern",
+        "Glass-Roofed Botanical Greenhouse & Living Oak Courtyard",
+        "Cozy Spruce-and-Stone Homestead with Courtyard Garden",
+        "Deepslate & Oak Grand Library with Waterwheel Cascade",
+        "Blacksmith Redstone Foundry & Copper Smelter Hall",
+        "Mossy Stone Bathhouse & Campfire Lantern Pavilion"
+      ]
+    }
+  ],
+  "authoringGuide": {
+    "title": "Add a Custom Canopy Skin Pack",
+    "summary": "Drop a new folder at web/skins/<skin-id>/ containing skin.json, terrain tiles, and building sprites, then register it in web/skins/registry.json. Zero code edits required.",
+    "directoryLayout": [
+      "web/skins/<skin-id>/skin.json",
+      "web/skins/<skin-id>/terrain/{meadow_a,meadow_b,plaza,water,meadow_terrace,parcel_survey,grove_trees,grove_small,grove_cypress}.png",
+      "web/skins/<skin-id>/terrain/terrain.json",
+      "web/skins/<skin-id>/sprites/{s01..s06}.png",
+      "web/skins/<skin-id>/sprites/sprites.json"
+    ],
+    "projectionContract": {
+      "groundTiles": "256x128 RGBA 2:1 isometric diamond (anchor 128, 64), +0.65px supersampled edge overlap for zero seams",
+      "terraceTile": "256x148 RGBA (128px diamond + 20px beveled cliff skirt)",
+      "parcelTile": "256x160 RGBA chroma-keyed buildable terrace (anchor 128, 92)",
+      "groveProps": "256x220 / 256x192 RGBA chroma-keyed botanical clusters",
+      "buildingSprites": "<= 512x512 RGBA isolated on solid #00FF00 chroma green, outer-border flood-fill keyed with 3px shell despill, centered 2:1 diamond plinth (bottomTipX near width/2)"
+    },
+    "registrationSteps": [
+      "1. Render 6 seamless terrain plates and 6+ isometric landmark buildings on flat #00FF00 chroma green.",
+      "2. Slice terrain tiles into web/skins/<skin-id>/terrain/ and extract zero-halo RGBA sprites into web/skins/<skin-id>/sprites/.",
+      "3. Create web/skins/<skin-id>/skin.json mapping b01..b14 to your sprite IDs plus Day/Golden/Night lighting palettes.",
+      "4. Append your pack entry to web/skins/registry.json and switch live from the top Canopy HUD Skin Pill."
+    ]
+  }
+}

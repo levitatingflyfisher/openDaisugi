@@ -68,7 +68,7 @@ async def test_forwards_bearer_and_swaps_model_on_an_easy_turn() -> None:
     resp = await _call(app, _stream_body("claude-opus-4-8", "say hi"))
     assert resp.status_code == 200
     assert seen["auth"] == "Bearer sk-oauth-XYZ"  # OAuth forwarded intact
-    assert seen["model"] == "claude-haiku-4-5"  # easy turn downgraded on the wire
+    assert seen["model"] == "claude-haiku-5-5"  # easy turn downgraded on the wire
 
 
 async def test_keeps_the_model_on_a_hard_turn() -> None:
@@ -119,7 +119,7 @@ async def test_fail_open_retries_the_original_model_on_a_4xx(tmp_path) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         model = json.loads(request.content)["model"]
         calls.append(model)
-        if model == "claude-haiku-4-5":  # cheap model rejects the swapped body
+        if model == "claude-haiku-5-5":  # cheap model rejects the swapped body
             return httpx.Response(400, json={"error": {"message": "max_tokens too high"}})
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=_SSE)
 
@@ -128,7 +128,7 @@ async def test_fail_open_retries_the_original_model_on_a_4xx(tmp_path) -> None:
     )
     resp = await _call(app, _stream_body("claude-opus-4-8", "say hi"))
     assert resp.status_code == 200  # the client never sees the 400
-    assert calls == ["claude-haiku-4-5", "claude-opus-4-8"]  # retried on the original model
+    assert calls == ["claude-haiku-5-5", "claude-opus-4-8"]  # retried on the original model
     # The turn actually ran on the original model, so it must NOT be booked as a saving.
     rec = journal.load()[0]
     assert rec.downgraded is False
@@ -147,7 +147,7 @@ async def test_fail_open_retries_when_the_4xx_body_is_itself_streamed() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         model = json.loads(request.content)["model"]
         calls.append(model)
-        if model == "claude-haiku-4-5":
+        if model == "claude-haiku-5-5":
             return httpx.Response(400, content=_streamed_400_body())  # genuinely streamed 400
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=_SSE)
 
@@ -155,7 +155,7 @@ async def test_fail_open_retries_when_the_4xx_body_is_itself_streamed() -> None:
     resp = await _call(app, _stream_body("claude-opus-4-8", "say hi"))
     assert resp.status_code == 200
     assert resp.content == _SSE
-    assert calls == ["claude-haiku-4-5", "claude-opus-4-8"]
+    assert calls == ["claude-haiku-5-5", "claude-opus-4-8"]
 
 
 async def test_fail_open_proxies_an_unparseable_body_verbatim() -> None:

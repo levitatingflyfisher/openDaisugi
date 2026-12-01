@@ -136,7 +136,10 @@
      ]
     },
     "export-json": {
-     "mark": "read"
+     "mark": "read",
+     "writes_with": [
+      "--out"
+     ]
     },
     "inspect": {
      "mark": "read"
@@ -389,6 +392,12 @@
     "migrate": {
      "mark": "write"
     },
+    "move": {
+     "mark": "write",
+     "reads_with": [
+      "--dry-run"
+     ]
+    },
     "pending": {
      "mark": "read"
     },
@@ -453,6 +462,25 @@
     },
     "stats": {
      "mark": "read"
+    }
+   }
+  },
+  "persona": {
+   "subs": {
+    "export": {
+     "mark": "write"
+    },
+    "import": {
+     "mark": "write"
+    },
+    "init": {
+     "mark": "write"
+    },
+    "list": {
+     "mark": "read"
+    },
+    "new": {
+     "mark": "write"
     }
    }
   },
@@ -545,6 +573,43 @@
   },
   "restore": {
    "mark": "write"
+  },
+  "room": {
+   "subs": {
+    "init": {
+     "mark": "write"
+    },
+    "invite": {
+     "mark": "read"
+    },
+    "join": {
+     "mark": "write"
+    },
+    "log": {
+     "mark": "read"
+    },
+    "mcp": {
+     "mark": "write"
+    },
+    "post": {
+     "mark": "write"
+    },
+    "serve": {
+     "mark": "write"
+    },
+    "show": {
+     "mark": "read"
+    },
+    "status": {
+     "mark": "read"
+    },
+    "sync": {
+     "mark": "write"
+    },
+    "view": {
+     "mark": "read"
+    }
+   }
   },
   "route": {
    "mark": "read"
@@ -731,6 +796,43 @@
   },
   "weave": {
    "mark": "write"
+  },
+  "willow": {
+   "subs": {
+    "init": {
+     "mark": "write"
+    },
+    "invite": {
+     "mark": "read"
+    },
+    "join": {
+     "mark": "write"
+    },
+    "log": {
+     "mark": "read"
+    },
+    "mcp": {
+     "mark": "write"
+    },
+    "post": {
+     "mark": "write"
+    },
+    "serve": {
+     "mark": "write"
+    },
+    "show": {
+     "mark": "read"
+    },
+    "status": {
+     "mark": "read"
+    },
+    "sync": {
+     "mark": "write"
+    },
+    "view": {
+     "mark": "read"
+    }
+   }
   }
  }
 }

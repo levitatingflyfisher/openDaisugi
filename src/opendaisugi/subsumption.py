@@ -171,22 +171,30 @@ def _patterns_subsume(
     # skill-delegation check, on the same global context the resident warden
     # server's other threads may be solving on concurrently.
     with z3_checks.Z3_SOLVE_LOCK:
-        solver = z3.Solver()
-        solver.set("timeout", timeout_ms)
         v = z3.String("v")
-        inner_ok = z3.Or(*[_glob_to_z3(v, g) for g in inner_patterns])
         outer_ok = (
             z3.Or(*[_glob_to_z3(v, g) for g in outer_patterns])
             if outer_patterns
             else z3.BoolVal(False)
         )
-        solver.add(inner_ok, z3.Not(outer_ok))
-        result = solver.check()
-        if result == z3.sat:
-            witness = solver.model()[v]
-            return f"{label}: inner admits {witness} which outer forbids"
-        if result != z3.unsat:  # unknown / timeout → can't prove → deny
-            return f"{label}: could not prove subsumption (solver {result}) → denied"
+        not_outer = z3.Not(outer_ok)
+        deadline = time.monotonic() + (timeout_ms / 1000.0)
+        # Splitting (Or_i A_i(v)) AND NOT B(v) into per-pattern checks is logically
+        # identical (exists v. (Or_i A_i(v)) & ~B(v) <=> Or_i (exists v. A_i(v) & ~B(v)))
+        # and avoids Z3's string-disjunction backtracking cliff.
+        for idx, g in enumerate(inner_patterns):
+            remaining_ms = int((deadline - time.monotonic()) * 1000.0)
+            if idx > 0 and remaining_ms <= 0:
+                return f"{label}: could not prove subsumption (solver unknown) -> denied"
+            solver = z3.Solver()
+            solver.set("timeout", max(1, remaining_ms))
+            solver.add(_glob_to_z3(v, g), not_outer)
+            result = solver.check()
+            if result == z3.sat:
+                witness = solver.model()[v]
+                return f"{label}: inner admits {witness} which outer forbids"
+            if result != z3.unsat:  # unknown / timeout -> cannot prove -> deny
+                return f"{label}: could not prove subsumption (solver {result}) -> denied"
         return None
 
 
@@ -282,6 +290,21 @@ def _mcp_rules_subsume(inner: Permission, outer: Permission, *, timeout_ms: int)
                     solver.set("timeout", timeout_ms)
                     solver.add(inner_term, z3.Not(outer_term))
                     result = solver.check()
+                    if result == z3.unsat and not z3.is_true(inner_term):
+                        sat_solver = z3.Solver()
+                        sat_solver.set("timeout", timeout_ms)
+                        sat_solver.add(inner_term)
+                        sat_res = sat_solver.check()
+                        if sat_res == z3.unsat:
+                            return (
+                                f"mcp_rules: {rule.tool}: inner argument rules are "
+                                "unsatisfiable (vacuous subsumption rejected)"
+                            )
+                        if sat_res != z3.sat:
+                            return (
+                                f"mcp_rules: {rule.tool}: could not verify inner argument "
+                                f"satisfiability (solver {sat_res}) -> denied"
+                            )
             except ValueError as exc:
                 return f"mcp_rules: {rule.tool}: cannot prove it narrower than {o.tool}: {exc}"
             if result != z3.unsat:
@@ -654,8 +677,16 @@ def envelope_subsumes(
                 duration_ms=(time.monotonic() - t0) * 1000,
             )
 
-        inner_admits = z3.And(inner_shell, inner_inv)
-        outer_admits = z3.And(outer_shell, outer_inv)
+        check_shell = bool(inner.permissions.shell and inner.permissions.shell_allowlist)
+        if check_shell:
+            inner_admits = z3.And(inner_shell, inner_inv)
+            outer_admits = z3.And(outer_shell, outer_inv)
+        else:
+            # When inner admits no shell commands, conjoining inner_shell (False)
+            # would collapse inner_admits to False and skip invariant checking.
+            # Check inner_inv -> outer_inv directly so outer invariants still hold.
+            inner_admits = inner_inv
+            outer_admits = outer_inv
 
         # Share any metadata vars that exist on both scopes (same Z3 name → same var).
         shared_vars: dict[str, z3.ExprRef] = {}
@@ -747,6 +778,43 @@ def envelope_subsumes(
                 timed_out=True,
             )
         if result == z3.unsat:
+            # Anti-vacuity guard: when inner carries active shell or invariant
+            # constraints, verify SAT(inner_admits) before accepting UNSAT of
+            # (inner_admits AND NOT outer_admits). Otherwise an impossible
+            # inner constraint set slips through vacuously.
+            if check_shell or not z3.is_true(inner_inv):
+                # Keep soft nodes unconstrained here (matching vacuity.py):
+                # a negated soft predicate such as NotMatches(unsupported_regex)
+                # compiles to Not(soft), which is satisfiable when soft=False
+                # and would falsely read UNSAT if soft were pinned True.
+                sat_solver = z3.Solver()
+                sat_solver.set("timeout", timeout_ms)
+                if scope_inner.assumptions:
+                    sat_solver.add(*scope_inner.assumptions)
+                sat_solver.add(inner_admits)
+                sat_result = sat_solver.check()
+                duration_ms = (time.monotonic() - t0) * 1000
+                if sat_result == z3.unsat:
+                    return SubsumptionResult(
+                        holds=False,
+                        counterexample=None,
+                        unverified_invariants=unverified,
+                        reasons=[
+                            "vacuous subsumption rejected (fail-closed): inner admission "
+                            "constraints are unsatisfiable (contradictory invariants or "
+                            "shell allowlist)"
+                        ],
+                        duration_ms=duration_ms,
+                    )
+                if sat_result != z3.sat:
+                    return SubsumptionResult(
+                        holds=False,
+                        counterexample=None,
+                        unverified_invariants=unverified,
+                        reasons=[f"Z3 inner-satisfiability check exceeded {timeout_ms}ms"],
+                        duration_ms=duration_ms,
+                        timed_out=True,
+                    )
             return SubsumptionResult(
                 holds=True,
                 counterexample=None,
@@ -774,7 +842,7 @@ def envelope_subsumes(
         except z3.Z3Exception:
             outer_shell_val = z3.BoolVal(False)
             outer_inv_val = z3.BoolVal(False)
-        if z3.is_false(outer_shell_val):
+        if check_shell and z3.is_false(outer_shell_val):
             outer_violation = "shell_allowlist"
         elif z3.is_false(outer_inv_val):
             outer_violation = "invariant"
@@ -783,7 +851,7 @@ def envelope_subsumes(
         counter = Counterexample(
             step=step,
             outer_violation=outer_violation,
-            inner_justification="shell_allowlist",
+            inner_justification="shell_allowlist" if check_shell else "invariants",
             raw_model=raw,
         )
         return SubsumptionResult(

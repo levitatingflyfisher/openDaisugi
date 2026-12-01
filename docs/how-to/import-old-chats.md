@@ -98,15 +98,15 @@ project's share of a long chat that mixed several, with tool output and private
 matters already taken out. Write that part as a pieces file and import it:
 
 ```sh
-daisugi pando import --pieces trellis.jsonl --branch trellis --dry-run
-daisugi pando import --pieces trellis.jsonl --branch trellis
+daisugi pando import --pieces payments.jsonl --branch payments --dry-run
+daisugi pando import --pieces payments.jsonl --branch payments
 daisugi pando tend --profile NAME
 ```
 
 A pieces file is JSON Lines, one piece on each line:
 
 ```json
-{"kind":"owner","ts":"2026-03-01T10:00:00Z","project":"trellis","session":"a1b2","text":"which parser reads the epub"}
+{"kind":"owner","ts":"2026-03-01T10:00:00Z","project":"payments","session":"a1b2","text":"which parser reads the epub"}
 ```
 
 - `kind`: whose words these are. `owner`, `assistant` and `summary` are the

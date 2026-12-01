@@ -9,15 +9,25 @@ import (
 )
 
 func (s *Server) routes() {
+	s.mux.HandleFunc("POST /api/login", s.handleLogin)
+	s.mux.HandleFunc("POST /api/logout", s.handleLogout)
+	s.mux.HandleFunc("GET /api/state", s.guard(s.handleState))
+	s.mux.HandleFunc("GET /api/qr.svg", s.guard(s.handleQRSVG))
 	s.mux.HandleFunc("GET /api/token/check", s.guard(s.handleTokenCheck))
 	s.mux.HandleFunc("GET /api/panes", s.guard(s.handlePanes))
+	s.mux.HandleFunc("POST /api/conversations", s.guard(s.handleCreateConversation))
+	s.mux.HandleFunc("POST /api/conversations/{id}/message", s.guard(s.handleConversationMessage))
 	s.mux.HandleFunc("POST /api/ask/answer", s.guardAnswer(s.handleAskAnswer))
 	s.mux.HandleFunc("POST /api/push/test", s.guard(s.handlePushTest))
 	s.mux.HandleFunc("POST /api/voice/transcribe", s.guard(s.handleVoiceTranscribe))
 	s.mux.HandleFunc("POST /api/voice/partial", s.guard(s.handleVoicePartial))
 	s.mux.HandleFunc("GET /api/voice/status", s.guard(s.handleVoiceStatus))
 	s.mux.HandleFunc("POST /api/voice/retry", s.guard(s.handleVoiceRetry))
+	s.mux.HandleFunc("GET /api/backends/discover", s.guard(s.handleBackendsDiscover))
+	s.mux.HandleFunc("GET /api/personas", s.guard(s.handlePersonasList))
+	s.mux.HandleFunc("POST /api/personas", s.guard(s.handlePersonasCreate))
 	s.allotmentRoutes()
+	s.willowRoutes()
 }
 
 // handleTokenCheck answers only for a good token. The guard already checked
@@ -56,6 +66,17 @@ func (s *Server) guardAnswer(next http.HandlerFunc) http.HandlerFunc {
 		}
 		tok := bearerFrom(r)
 		if tok == "" {
+			if name, present, ok := s.cookieWho(r); ok {
+				if !sameOriginOK(r) {
+					writeErr(w, http.StatusForbidden, "Cross-origin mutating request refused.")
+					return
+				}
+				next(w, withName(r, name))
+				return
+			} else if present {
+				refuseNoToken(w)
+				return
+			}
 			refuseNoToken(w)
 			return
 		}
@@ -80,12 +101,13 @@ func (s *Server) guardAnswer(next http.HandlerFunc) http.HandlerFunc {
 
 func (s *Server) handleAskAnswer(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ToolUseID string `json:"tool_use_id"`
-		Decision  string `json:"decision"`
-		Reason    string `json:"reason"`
-		Confirm   string `json:"confirm"`
-		Scope     string `json:"scope"`
-		Pane      string `json:"pane"`
+		ToolUseID    string `json:"tool_use_id"`
+		Decision     string `json:"decision"`
+		Reason       string `json:"reason"`
+		Confirm      string `json:"confirm"`
+		Scope        string `json:"scope"`
+		Pane         string `json:"pane"`
+		ActionDigest string `json:"action_digest"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "The request body is not JSON.")
@@ -135,7 +157,16 @@ func (s *Server) handleAskAnswer(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadGateway, "coppice-server did not answer. Run coppice server status.")
 			return
 		}
+		if body.ActionDigest != "" && facts.Digest != "" && body.ActionDigest != facts.Digest {
+			writeErr(w, http.StatusConflict, "That approval changed or expired. Refresh and inspect the current command.")
+			return
+		}
 		reply.Tier, reply.Name = facts.Tier, facts.Name
+	} else if body.ActionDigest != "" {
+		if facts, err := lookupAsk(r.Context(), s.opts.Dial, body.ToolUseID, body.Pane); err == nil && facts.Digest != "" && body.ActionDigest != facts.Digest {
+			writeErr(w, http.StatusConflict, "That approval changed or expired. Refresh and inspect the current command.")
+			return
+		}
 	}
 	s.answer(w, reply, func() (string, bool) {
 		// A deny the warden has no file for may be an ask a harness holds.
@@ -180,10 +211,11 @@ func (s *Server) answer(w http.ResponseWriter, reply Reply, held func() (string,
 // askFacts is what an allow needs to know about an ask from the coppice
 // server: its tier and the name of the pane that holds it.
 type askFacts struct {
-	Pane string
-	Tier string
-	Name string
-	Held bool // a harness holds the ask itself
+	Pane   string
+	Tier   string
+	Name   string
+	Held   bool // a harness holds the ask itself
+	Digest string
 }
 
 // lookupAsk finds the pane whose state shows ask id, through agent.list.
@@ -223,7 +255,19 @@ func lookupAsk(ctx context.Context, d Dialer, id, pane string) (askFacts, error)
 			name = paneID
 		}
 		holder, _ := ask["holder"].(string)
-		return askFacts{Pane: paneID, Tier: tier, Name: name, Held: holder == "harness"}, nil
+		tool, _ := ask["tool"].(string)
+		summary, _ := ask["summary"].(string)
+		digestTier := tier
+		if digestTier == "" {
+			digestTier = TierUndoable
+		}
+		return askFacts{
+			Pane:   paneID,
+			Tier:   tier,
+			Name:   name,
+			Held:   holder == "harness",
+			Digest: ApprovalActionDigest(askID, tool, summary, digestTier),
+		}, nil
 	}
 	return askFacts{}, ErrNoAsk
 }

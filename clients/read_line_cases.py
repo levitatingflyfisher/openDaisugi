@@ -46,7 +46,7 @@ CASES = [
     "R=/var/tmp/x && python3 - <<'PY'\nimport re\nprint(re.sub(r'daisugi|warden', 'x', 'daisugi tree spawn'))\nPY\n"
     "cat > $R/ledger.md <<'EOF'\n# ledger\nrelease r164\nEOF\n",
     # The refusals the floor sent after them.
-    'cd /w/code && for r in Bulwark Lullaby Hatch Reckon; do echo "== $r"; '
+    'cd /w/code && for r in Alpha Beta Hatch Delta; do echo "== $r"; '
     'git -C $r-worktrees/fixes grep -n -e "commitRestore" -- lib | head -8; done',
     "cd /var/tmp/ak && for f in a.log b.log c.log; do tr '\\r' '\\n' < $f | grep -c 'restore failed'; done",
     'git grep -n -e "/home/user" -e "scratch/" -- lib docs',

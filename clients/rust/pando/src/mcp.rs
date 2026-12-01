@@ -59,10 +59,10 @@ pub const DATE_DESCRIPTION: &str = "When message id was logged, in UTC.";
 pub const RECALL_DESCRIPTION: &str = "Find where a word or a topic was said: give a query. You get node ids with a score and one line each, best first. Then zoom into an id to read it. k is how many (default 8, at most 32).";
 
 /// What the recall tool says about branches.
-pub const RECALL_BRANCH_TEXT: &str = " A hit in a branch below has an id like trellis:12+4: zoom it with branch trellis, id 12 and n 4.";
+pub const RECALL_BRANCH_TEXT: &str = " A hit in a branch below has an id like payments:12+4: zoom it with branch payments, id 12 and n 4.";
 
 /// What the zoom and date tools say about branches.
-pub const ZOOM_BRANCH_TEXT: &str = " Give branch, a label such as trellis, to read inside a branch; the id is then in that branch.";
+pub const ZOOM_BRANCH_TEXT: &str = " Give branch, a label such as payments, to read inside a branch; the id is then in that branch.";
 
 /// Answers the zoom tool over one chat.
 pub fn tool_zoom(c: &Chat, args: &Args) -> Result<String, String> {

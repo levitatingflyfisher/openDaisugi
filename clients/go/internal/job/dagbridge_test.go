@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"daisugi-verify/allotment"
 	"daisugi-verify/internal/callimprove"
 	"daisugi-verify/internal/dagcompile"
 )
@@ -22,10 +23,11 @@ func (f nearRepeatBuilder) Complete(ctx context.Context, system, user string) (s
 func testJobSandbox(t *testing.T) *callimprove.Sandbox {
 	t.Helper()
 	sb := callimprove.DefaultSandbox()
-	if _, err := sb.RunScript(t.Context(), "def solve(p):\n    return 'ok'\n", "", nil); err == nil {
-		return sb
+	// Only a host that cannot make a user namespace falls back: a sandbox
+	// of ours that fails must fail the test, not quietly unsandbox it.
+	if !callimprove.HostCanSandbox() {
+		sb.RequireBwrap = false
 	}
-	sb.RequireBwrap = false
 	return sb
 }
 
@@ -66,6 +68,11 @@ printf "Ticket %08x has %d items\n" "$((0xa1b20000 + n))" "$n" > "data/$1/number
 	opts.DAGCompile = &dagcompile.CompileOptions{
 		Sandbox:     testJobSandbox(t),
 		MinVariants: 3,
+		// The step's own model labels the held-out variants: it reads the
+		// ticket's item count, as the fake model above does.
+		Oracle: func(string) (callimprove.Replayer, error) {
+			return itemsOracle{}, nil
+		},
 		Builder: nearRepeatBuilder(func(_ context.Context, _, _ string) (string, error) {
 			return `{
   "form": "parameterized-script",
@@ -116,4 +123,19 @@ printf "Ticket %08x has %d items\n" "$((0xa1b20000 + n))" "$n" > "data/$1/number
 	if !strings.Contains(string(rawOut), "21") {
 		t.Fatalf("expected total 21 for day 21, got %s", string(rawOut))
 	}
+}
+
+// itemsOracle answers the judge step as its model does: {"total": items}.
+type itemsOracle struct{}
+
+func (itemsOracle) Replay(_ context.Context, _ string, body []byte) (allotment.Answer, int, error) {
+	_, usr := allotment.PromptParts(body)
+	var tid string
+	var n int
+	for _, line := range strings.Split(usr, "\n") {
+		if strings.HasPrefix(line, "Ticket ") {
+			_, _ = fmt.Sscanf(line, "Ticket %s has %d items", &tid, &n)
+		}
+	}
+	return allotment.Answer{Output: fmt.Sprintf(`{"total": %d}`, n)}, 200, nil
 }

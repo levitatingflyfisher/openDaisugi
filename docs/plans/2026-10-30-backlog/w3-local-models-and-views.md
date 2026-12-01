@@ -1033,14 +1033,14 @@ git commit -m "skin packs: a view may draw units from a sprite sheet in the user
 ### Task 19: Docs, the ledger and the hand checks
 
 **Files:**
-- Modify: `docs/roadmap.md` (the "Later" item "Constrained decoding for local models, with worker training" becomes a solved-when section with the evidence this plan produces; the Learned panel and the `rts` view go under the floor section), `docs/plans/2026-09-24-omarchy/ROADMAP.md` ("Later" loses the item), `harness/coppice/README.md` (Learned, rts, skins, one paragraph each, current state only), `site/CLAIMS.md` (one claim line each for: the schema sends shape not meaning; promotion is never automatic; the repo ships no game art), `.superpowers/sdd/backlog/progress.md` (the rulings LV-1 to LV-9, the box-gated list, the measured numbers when they exist)
+- Modify: `docs/roadmap.md` (the "Later" item "Constrained decoding for local models, with worker training" becomes a solved-when section with the evidence this plan produces; the Learned panel and the `rts` view go under the floor section), `archived design notes: ROADMAP.md` ("Later" loses the item), `harness/coppice/README.md` (Learned, rts, skins, one paragraph each, current state only), `site/CLAIMS.md` (one claim line each for: the schema sends shape not meaning; promotion is never automatic; the repo ships no game art), `.superpowers/sdd/backlog/progress.md` (the rulings LV-1 to LV-9, the box-gated list, the measured numbers when they exist)
 
 - [ ] **Step 1: Write the docs; run the names check** (`scripts/names-allow.txt` whole-word grep from W2: no `gate`, `gateway`, `foreman` in the new files)
 - [ ] **Step 2: The full Python suite once, as the heavy job** (`systemd-run --user --scope -q -p MemoryMax=5G -p MemorySwapMax=1G uv run pytest -q`), `ruff check . && ruff format --check .`
 - [ ] **Step 3: Commit**
 
 ```bash
-git add docs/roadmap.md docs/plans/2026-09-24-omarchy/ROADMAP.md harness/coppice/README.md site/CLAIMS.md
+git add docs/roadmap.md archived design notes: ROADMAP.md harness/coppice/README.md site/CLAIMS.md
 git commit -m "docs: worker training, constrained output, the Learned panel and the rts view as they stand"
 ```
 

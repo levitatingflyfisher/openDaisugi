@@ -199,6 +199,9 @@ func (s *Sandbox) BwrapArgs() []string {
 	cfg := s.normalized()
 	return []string{
 		"--unshare-all",
+		// --unshare-all only tries a user namespace; --disable-userns
+		// needs one asked for outright, or bwrap refuses every call.
+		"--unshare-user",
 		"--unshare-net",
 		"--disable-userns",
 		"--die-with-parent",
@@ -325,6 +328,21 @@ try:
 except Exception as e:
     sys.stdout.write(json.dumps({"ok": False, "error": str(e)}))
 `
+
+// HostCanSandbox reports whether bwrap can make an unprivileged user
+// namespace on this host, with the smallest possible command. It asks the
+// host alone, never whether a sandbox of ours ran: a test that falls back
+// when HostCanSandbox is false still fails when our own arguments are
+// wrong.
+func HostCanSandbox() bool {
+	if _, err := os.Stat(fence.BwrapPath); err != nil {
+		return false
+	}
+	cmd := exec.Command(fence.BwrapPath, "--unshare-user", "--ro-bind", "/usr", "/usr",
+		"--ro-bind-try", "/lib", "/lib", "--ro-bind-try", "/lib64", "/lib64",
+		"--", DefaultPythonPath, "-I", "-S", "-E", "-c", "pass")
+	return cmd.Run() == nil
+}
 
 // RunScript verifies source's SHA-256 (when wantSHA256 != "") and static
 // purity, then executes solve(params) inside the strict offline sandbox.

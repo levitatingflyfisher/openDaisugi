@@ -190,7 +190,7 @@ def test_a_transcript_is_priced_once_per_message(tmp_path):
         + "\n"
     )
     got = router_status.session_cost(str(t))
-    want = (10 * 3 + 1000 * 3 * 0.1 + 100 * 3 * 1.25 + 50 * 15) / 1e6 + (20 * 1 + 20 * 5) / 1e6
+    want = (10 * 2 + 1000 * 2 * 0.1 + 100 * 2 * 1.25 + 50 * 10) / 1e6 + (20 * 1 + 20 * 5) / 1e6
     assert got == {"dollars": want, "quota_tokens": 10 + 50 + 1000 + 100 + 40, "estimated": False}
 
 
@@ -269,9 +269,9 @@ def test_promote_when_the_graft_arm_costs_less_per_success(tmp_path):
     t = router_status.trial_state(tmp_path)
     g, c = t["arms"]["graft"], t["arms"]["control"]
     assert g["sessions"] == 4 and g["labeled"] == 3 and g["unlabeled"] == 1 and g["passed"] == 3
-    assert g["dollars_per_success"] == pytest.approx(0.003) and c[
+    assert g["dollars_per_success"] == pytest.approx(0.002) and c[
         "dollars_per_success"
-    ] == pytest.approx(0.006)
+    ] == pytest.approx(0.004)
     assert t["verdict"] == "promote"
     assert "set rule big-read to active" in t["verdict_text"]
     lines = router_status.trial_lines(t)

@@ -1372,7 +1372,7 @@ export const SAMPLE_DAGS = [
   {
     schema: 'dag.v1',
     name: 'home-budget-audit',
-    description: 'Home-Budget Ingest & Audit DAG (Glean / hledger): parse CSV statements, classify merchants at $0 CPU-ARC, reconcile transfers, flag anomalies, and commit after owner sign-off.',
+    description: 'Home-Budget Ingest & Audit DAG (hledger): parse CSV statements, classify merchants at $0 CPU-ARC, reconcile transfers, flag anomalies, and commit after owner sign-off.',
     envelope: {
       file_read: ['budget/statements/**'],
       file_write: ['budget/staging/**', 'budget/2026.journal'],

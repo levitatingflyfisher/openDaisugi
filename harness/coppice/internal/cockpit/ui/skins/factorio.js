@@ -6,6 +6,7 @@
    ========================================================================== */
 
 import { escapeHtml } from '../core/bus.js';
+import { renderWillowPavilionStrip } from './rooms.js';
 
 const STAGES = [
   { id: 'backlog', label: 'BACKLOG', sub: 'Input Buffer' },
@@ -48,7 +49,7 @@ export default {
   icon: '⚙',
   description: 'Interactive conveyor belt graph: Backlog -> Active -> QA -> Shipped with bottleneck alerts',
 
-  mount(root, bus) {
+  mount(root, bus, host) {
     let rafId = null;
     let beltPhase = 0;
     let zoom = 1.0;
@@ -70,6 +71,7 @@ export default {
         </div>
 
         <div class="fac-lane-strip" id="fac-lane-strip"></div>
+        <div class="fac-pavilion-dock" id="fac-pavilion-dock"></div>
 
         <div class="fac-main">
           <div class="fac-canvas-col" id="fac-canvas-col">
@@ -87,6 +89,7 @@ export default {
 
     const metricsEl = root.querySelector('#fac-metrics');
     const laneStripEl = root.querySelector('#fac-lane-strip');
+    const pavilionDockEl = root.querySelector('#fac-pavilion-dock');
     const canvasCol = root.querySelector('#fac-canvas-col');
     const canvas = root.querySelector('#fac-canvas');
     const inspectorEl = root.querySelector('#fac-inspector');
@@ -488,11 +491,18 @@ export default {
       );
       const hermes = (st.observers || []).find((o) => o.name === 'hermes');
       const host = st.host || {};
+      const rooms = st.willowRooms || [];
+      const branchedRooms = rooms.filter((rm) => Array.isArray(rm.heads) && rm.heads.length > 1).length;
 
       metricsEl.innerHTML = `
         <span class="fac-chip"><strong>BELT ITEMS</strong> ${totalItems}</span>
         <span class="fac-chip"><strong>ASSEMBLERS</strong> ${running}/${pillars.length}</span>
         <span class="fac-chip ${bottlenecks > 0 ? 'warn' : 'ok'}"><strong>BOTTLENECKS</strong> ${bottlenecks}</span>
+        ${
+          rooms.length > 0
+            ? `<span class="fac-chip ${branchedRooms > 0 ? 'warn' : 'ok'}"><strong>PAVILIONS</strong> ${rooms.length}${branchedRooms > 0 ? ` (${branchedRooms} branched)` : ''}</span>`
+            : ''
+        }
         <span class="fac-chip hide-sm"><strong>${st.transportMode === 'live' ? 'HOST' : 'REPOS'}</strong> ${
           st.transportMode === 'live'
             ? `ld ${Number(host.load_1 || 0).toFixed(2)} | RAM ${host.mem_used_pct || 0}%`
@@ -678,6 +688,11 @@ export default {
 
     resize();
     renderMetricsAndStrip();
+    renderWillowPavilionStrip(pavilionDockEl, bus, {
+      compact: true,
+      skin: 'factorio',
+      onOpenConsole: () => host?.activate('rooms'),
+    });
     renderInspector();
 
     const loop = () => {
@@ -689,6 +704,11 @@ export default {
     const unsub = bus.subscribe((_state, kind) => {
       if (kind !== 'tick') {
         renderMetricsAndStrip();
+        renderWillowPavilionStrip(pavilionDockEl, bus, {
+          compact: true,
+          skin: 'factorio',
+          onOpenConsole: () => host?.activate('rooms'),
+        });
         renderInspector();
       }
     });

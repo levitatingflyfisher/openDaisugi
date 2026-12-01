@@ -32,7 +32,7 @@ envelopes, rules and words. The proofs are mechanical. A human sets a ceiling an
 ## A JIT compiler for agents
 
 The analogy fits better now than when it was first used
-([strategy notes](docs/plans/2026-09-24-omarchy/strategy-2026-09-26.md)):
+(strategy notes (archived plan)):
 
 | JIT part | openDaisugi part |
 |---|---|
@@ -93,7 +93,7 @@ The first test ran on 2026-09-26 over a copy of the owner's journal (294 distinc
 permission sets only, a greedy pass). Fifteen named words cut the size by 17.5%, and the words
 read like a dialect ("read-only inspection", "build and test", "config files"). Small data and a
 simple method; the next test runs Stitch over envelopes and plans as trees. The design is
-[design-dialects.md](docs/plans/2026-09-24-omarchy/design-dialects.md). It grows from the
+design-dialects.md (archived plan). It grows from the
 definitions that already ship (`src/opendaisugi/aliases.py`).
 
 ### Full parity
@@ -102,7 +102,7 @@ Owner ruling, 2026-09-26: Python, Go and Rust ship as competing binaries that ch
 for mistakes, correctness and speed. Python is the oracle. It writes golden cases, and each port
 must agree on every case and on seeded fuzz. A port never allows what the oracle denies; a case
 it cannot decide, it denies with a reason. Anything a Go or Rust user would need Python for is
-ported to both. The map is the [part 2 plan](docs/plans/2026-09-24-omarchy/plan-part2-ports.md).
+ported to both. The map is the part 2 plan (archived plan).
 
 ### Problems, not a feature list
 
@@ -113,7 +113,7 @@ ported to both. The map is the [part 2 plan](docs/plans/2026-09-24-omarchy/plan-
 - **Does reuse stay correct?** A reused pathway must be as correct as fresh work, across many
   tasks, on a local model ([roadmap Stage 4](docs/roadmap.md)).
 - **Can a router save tokens it can prove?** Cheap first, the verifier escalating, a chooser
-  learned from the journal ([design-router.md](docs/plans/2026-09-24-omarchy/design-router.md)).
+  learned from the journal (design-router.md (archived plan)).
 - **Output checks.** openDaisugi checks actions before they run; the labs check outputs after. A
   pass/fail feature list is the missing "done" signal for a task and the missing label for the
   router.
@@ -143,7 +143,7 @@ Breaking one is a design regression, not a feature.
    deny. A slow box may deny more; it may never allow more. Where a port and the oracle must
    agree, limits are step counts and size caps, not wall-clock budgets.
 7. **Verify actions, not understanding.** An envelope can prove the arm stayed under 5 N. It can
-   never prove the model understood you wanted the fork and not the knife. This gap does not
+   never prove the model understood you wanted the fork and not the spoon. This gap does not
    close. It gets bounded.
 
 ## Honest scorecard (first written 2026-09-26, updated 2026-11-10)
@@ -181,7 +181,7 @@ gospel. Verify a claim before you rely on it. The numbers under "Built and teste
   clause, mode, model, tokens); ended agents in Recent with Resume; one-click new agent and a
   project picker; ready prompts that wait for a loop to be ready and refuse on a question; voice;
   a steward that starts and directs agents. The part 1 tasks are merged. The hand checks in
-  [RESUME.md](docs/plans/2026-09-24-omarchy/RESUME.md) wait for a person.
+  RESUME.md (archived plan) wait for a person.
 - **A first security queue, in the Python oracle.** A payload's session id never selects an
   envelope; an operator's edited call passes the whole warden again; subsumption checks stakes,
   custom steps and budgets; no agent can run `daisugi rank record`; definitions substitute
@@ -206,17 +206,17 @@ gospel. Verify a claim before you rely on it. The numbers under "Built and teste
 ### Designed or built in part
 
 - The router's later parts: escalate, plan then delegate, learn
-  ([design-router.md](docs/plans/2026-09-24-omarchy/design-router.md)).
+  (design-router.md (archived plan)).
 - Grafts, a fourth warden verdict, **rewrite**: "do this cheaper call instead", proved at install
-  ([design-grafts.md](docs/plans/2026-09-24-omarchy/design-grafts.md)). The deny-and-redirect shape
+  (design-grafts.md (archived plan)). The deny-and-redirect shape
   and the rule store are built.
-- Dialects ([design-dialects.md](docs/plans/2026-09-24-omarchy/design-dialects.md)). The system
+- Dialects (design-dialects.md (archived plan)). The system
   dialect is built. The dialect pack was parked on 2026-10-23, so the road in "Dialects" above is
   not the current work.
 
 The owner adopted each design's recommended answers as provisional rulings, to confirm or
 overturn later. They are in
-[DECISIONS-PENDING.md](docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md).
+DECISIONS-PENDING.md (archived plan).
 
 ### Open
 

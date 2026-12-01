@@ -2,7 +2,10 @@ package callimprove
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -15,8 +18,13 @@ import (
 // In the user text, each number has its digits turned, each hex id and
 // UUID its hex characters turned (a digit stays a digit and a letter a
 // letter), and each double-quoted run its letters and digits turned. The
-// template hash of the variant is the stored call's. The expected answer
-// is the stored answer with the same tokens changed.
+// template hash of the variant is the stored call's.
+//
+// A variant's expected answer is what the group's own model answers to it
+// (LabelVariant), as CPU-ARC labels its variants. The stored answer with
+// the same tokens swapped is no label: it is wrong for a step that
+// computes ("12 parts in boxes of 5" is 3 boxes, and swapping the digits
+// leaves the 3), and it passes a script that copies a number by chance.
 //
 // A token that every call of the group carries is not data: it is part
 // of the prompt ("in 3 lines"), and it is left as it is. The system text
@@ -133,8 +141,6 @@ type changer struct {
 	keep map[string]bool
 	// to maps a token (a quoted run's inner text) to its variant.
 	to map[string]string
-	// quoted holds the inner texts of quoted runs.
-	quoted map[string]bool
 }
 
 func (c *changer) change(s string) string {
@@ -152,9 +158,6 @@ func (c *changer) change(s string) string {
 		nv, ok := c.to[key]
 		if !ok {
 			nv = turn(key, !t.quoted)
-			if t.quoted {
-				c.quoted[key] = true
-			}
 			c.to[key] = nv
 		}
 		if t.quoted {
@@ -163,62 +166,6 @@ func (c *changer) change(s string) string {
 		} else {
 			b.WriteString(nv)
 		}
-	}
-	b.WriteString(s[last:])
-	return b.String()
-}
-
-// mapOut changes an answer the way the input was changed: first the
-// quoted runs' inner texts where they stand, then each token the input
-// changed. A token the input did not hold stays.
-func (c *changer) mapOut(s string) string {
-	type hit struct {
-		a, b int
-		to   string
-	}
-	var hits []hit
-	taken := func(a, b int) bool {
-		for _, h := range hits {
-			if a < h.b && h.a < b {
-				return true
-			}
-		}
-		return false
-	}
-	qs := make([]string, 0, len(c.quoted))
-	for q := range c.quoted {
-		if len([]rune(q)) >= 3 {
-			qs = append(qs, q)
-		}
-	}
-	// The longest first, so that a run inside another is not split.
-	sort.Slice(qs, func(i, j int) bool { return len(qs[i]) > len(qs[j]) || len(qs[i]) == len(qs[j]) && qs[i] < qs[j] })
-	for _, q := range qs {
-		from := 0
-		for {
-			i := strings.Index(s[from:], q)
-			if i < 0 {
-				break
-			}
-			a, b := from+i, from+i+len(q)
-			if !taken(a, b) {
-				hits = append(hits, hit{a, b, c.to[q]})
-			}
-			from = b
-		}
-	}
-	for _, t := range tokensOf(s, false) {
-		if nv, ok := c.to[s[t.a:t.b]]; ok && !c.quoted[s[t.a:t.b]] && !taken(t.a, t.b) {
-			hits = append(hits, hit{t.a, t.b, nv})
-		}
-	}
-	sort.Slice(hits, func(i, j int) bool { return hits[i].a < hits[j].a })
-	var b strings.Builder
-	last := 0
-	for _, h := range hits {
-		b.WriteString(s[last:h.a])
-		b.WriteString(h.to)
-		last = h.b
 	}
 	b.WriteString(s[last:])
 	return b.String()
@@ -337,29 +284,67 @@ func sharedTokens(bodies [][]byte) map[string]bool {
 	return shared
 }
 
-// makeVariant is the variant of a stored call and its expected answer.
-// ok is false when the user text has no token to change, or when the
-// variant's template hash is not the stored call's (a change the mask
-// does not hide): such a call gives no variant.
-func makeVariant(body []byte, want allotment.Answer, keep map[string]bool) ([]byte, allotment.Answer, bool) {
+// variantOf is the variant of a stored request. ok is false when the
+// user text has no token to change, or when the variant's template hash
+// is not the stored call's (a change the mask does not hide): such a call
+// gives no variant.
+func variantOf(body []byte, keep map[string]bool) ([]byte, bool) {
 	m, ok := decode(body)
 	if !ok {
-		return nil, allotment.Answer{}, false
+		return nil, false
 	}
-	c := &changer{keep: keep, to: map[string]string{}, quoted: map[string]bool{}}
+	c := &changer{keep: keep, to: map[string]string{}}
 	userTexts(m, c.change)
 	if len(c.to) == 0 {
-		return nil, allotment.Answer{}, false
+		return nil, false
 	}
 	out := encode(m)
 	if out == nil || allotment.TemplateHash(out) != allotment.TemplateHash(body) {
-		return nil, allotment.Answer{}, false
+		return nil, false
 	}
-	exp := want
-	exp.Output = c.mapOut(want.Output)
-	exp.ToolCalls = nil
-	for _, t := range want.ToolCalls {
-		exp.ToolCalls = append(exp.ToolCalls, allotment.ToolCall{Name: t.Name, Arguments: c.mapOut(t.Arguments)})
+	return out, true
+}
+
+// ErrNoLabel is the error LabelVariant wraps when the group's own model
+// gave no answer to a variant.
+var ErrNoLabel = errors.New("the group's own model gave no answer")
+
+// LabelVariant builds the variant of a stored request and asks the
+// group's own model, through oracle, for its answer: the variant's
+// expected answer. The request goes as the variant stands, its model
+// unchanged. ok is false when no variant can be made. An error wraps
+// ErrNoLabel when the model gave no usable answer, and is the context's
+// error when that ended.
+func LabelVariant(ctx context.Context, oracle Replayer, route string, body []byte, keep map[string]bool) (vb []byte, want allotment.Answer, ok bool, err error) {
+	vb, ok = variantOf(body, keep)
+	if !ok {
+		return nil, allotment.Answer{}, false, nil
 	}
-	return out, exp, true
+	got, status, rerr := oracle.Replay(ctx, route, vb)
+	if ctx.Err() != nil {
+		return nil, allotment.Answer{}, true, ctx.Err()
+	}
+	switch {
+	case rerr != nil:
+		return nil, allotment.Answer{}, true, fmt.Errorf("%w: %v", ErrNoLabel, rerr)
+	case status < 200 || status >= 300:
+		return nil, allotment.Answer{}, true, fmt.Errorf("%w: status %d", ErrNoLabel, status)
+	case strings.TrimSpace(got.Output) == "" && len(got.ToolCalls) == 0:
+		return nil, allotment.Answer{}, true, fmt.Errorf("%w: an empty answer", ErrNoLabel)
+	}
+	return vb, got, true, nil
+}
+
+// OracleFor is the replayer of a group's own model: oracle's, when the
+// caller gave one, else the ladder rung that names the model.
+func OracleFor(oracle func(string) (Replayer, error), ladder []Rung, replayer func(Rung) (Replayer, error), model string) (Replayer, error) {
+	if oracle != nil {
+		return oracle(model)
+	}
+	for _, r := range ladder {
+		if r.Model == model && r.Skip == "" && replayer != nil {
+			return replayer(r)
+		}
+	}
+	return nil, fmt.Errorf("no profile reaches the model %q", model)
 }

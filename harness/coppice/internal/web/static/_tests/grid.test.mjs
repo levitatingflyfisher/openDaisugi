@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ATTR, newGrid, applyFrame, gridToText, drawGrid, measureAdvance, lastContentRow } from '../grid.js';
+import { ATTR, newGrid, applyFrame, gridToText, drawGrid, measureAdvance, lastContentRow } from '../core/grid.js';
 
 // The seven bits come from PINS.md, which is read from vt.go by
 // static_test.go. Reading the same line here means a bump to that row and a

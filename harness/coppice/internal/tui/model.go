@@ -62,6 +62,8 @@ type Row struct {
 	// watching or off), "" when the server sends none. Marker is
 	// "watching" while the owner set the agent to watching.
 	Mode, Marker string
+	// Ask holds the raw pending approval request from pane.list or state events.
+	Ask map[string]any
 }
 
 // KindHeadless is the Row.Kind of an agent that takes whole messages
@@ -129,124 +131,104 @@ type Section struct {
 	Rows  []Row
 }
 
-// PeekView is the open detail view on one pane: the last lines of its screen,
-// the ask it holds, and the warden's verdict when the data carries one. Ask
-// is the same line the row shows, the tool and a colon leading the summary
-// when the tool is known.
-type PeekView struct {
-	Pane      string
-	Label     string
-	Text      string
-	Ask       string
-	Tool      string
-	Verdict   string
-	Rule      int
-	HasWarden bool
-	// AskID is the id of the ask the pane holds, or "" when it holds
-	// none. Tier is that ask's tier, undoable or permanent. An ask with no
-	// tier is permanent.
-	AskID string
-	Tier  string
-	// Trust is true when the pane shows Claude's folder trust screen and
-	// holds no ask. y trusts the folder and n is not now.
-	Trust bool
+// ApprovalCard is an inline permission request displayed directly above the
+// active conversation's composer. ctrl-y allows once, ctrl-n denies, and
+// plain Enter NEVER approves.
+type ApprovalCard struct {
+	Pane    string
+	Label   string
+	AskID   string
+	Tool    string
+	Summary string
+	Scope   string
+	Reason  string
+	Tier    string
+	Trust   bool
 }
 
-// Name is what the operator types to allow a permanent ask: the pane's
-// label, or its id when it has no label. The server uses the same rule.
-func (p *PeekView) Name() string {
-	if p.Label != "" {
-		return p.Label
+// Name returns the confirmation name for a permanent approval.
+func (a *ApprovalCard) Name() string {
+	if a == nil {
+		return ""
 	}
-	return p.Pane
+	if a.Label != "" {
+		return a.Label
+	}
+	return a.Pane
 }
 
-// Answerable is true when the peek shows an ask the operator can answer.
-func (p *PeekView) Answerable() bool { return p != nil && p.AskID != "" }
+// Permanent is true when the approval tier is permanent.
+func (a *ApprovalCard) Permanent() bool {
+	return a != nil && a.Tier != proto.TierUndoable
+}
 
-// Permanent is true when the peek's ask needs the pane name to allow.
-func (p *PeekView) Permanent() bool { return p.Tier != proto.TierUndoable }
-
-// Model is the whole state of the floor screen. Tiles is the slot model
-// the tiles beside the roster draw from, and Screens holds one screen per
-// pane a shown tile holds. The floor attaches each such pane with input
-// rights at its tile's size. Both are nil on a floor with no tiles.
+// Model is the whole state of the Calm TUI: one focused conversation viewport,
+// an optional responsive 24-column Conversation List sidebar, an optional
+// inline Approval card, the ctrl-k Palette overlay, and opt-in Raw Terminal.
 type Model struct {
 	Rows    []Row
 	Cursor  int
-	Peek    *PeekView
 	Prompt  string
 	Message string
 	// Unconfined is the server's notice line while agent work runs with no
-	// fence, or the sandbox cannot start (floorNote). The floor keeps it on
-	// screen; it is not a per-call message.
+	// fence, or the sandbox cannot start (floorNote).
 	Unconfined string
-	// Restarted is how many agents the restart line offered to bring
-	// back. While it is above 0 the footer adds R resume all. Any key
-	// ends it.
+	// Restarted is how many agents the restart line offered to bring back.
 	Restarted int
 	Default   string
 	NeedYou   int
 	Tiles     *tiles.Tiles
 	Screens   map[string]*attach.Screen
-	// Talking is true while the prompt line has the keyboard: Space is
-	// text and Enter runs the line. ctrl-t sets it, and so does the first
-	// printable byte. Esc clears it with the prompt.
-	Talking bool
-	// Confirm holds the id of the pane ctrl-w asked to close. The prompt
-	// line shows the question until y closes it or any other key cancels.
-	// With ConfirmMode the question is m's: whether to lower the agent to
-	// watching.
-	Confirm     string
-	ConfirmMode bool
-	// ConfirmRoute is the route (direct or router) the question asks
-	// about when Confirm names an agent to restart for a route swap.
+
+	// Palette is the centered ctrl-k fuzzy Palette / Switcher overlay.
+	Palette *PaletteView
+	// SidebarOpen controls the 24-column Conversation List sidebar.
+	// SidebarSet is false until the operator explicitly toggles with ctrl-b;
+	// before then the sidebar auto-shows when cols >= 110.
+	SidebarOpen bool
+	SidebarSet  bool
+	// RawPTY is true during opt-in Raw Terminal mode (ctrl-t enters, ctrl-] returns).
+	RawPTY bool
+	// InlineApproval is the active conversation's pending permission request,
+	// rendered directly above the composer.
+	InlineApproval *ApprovalCard
+	// Drafts and DraftCursors preserve per-conversation composer text across switches.
+	Drafts       map[string]string
+	DraftCursors map[string]int
+	// ActiveID is the currently focused conversation id (1 conversation = 1 viewport).
+	ActiveID string
+	// DetachArmed is set on the first ctrl-c on an empty idle conversation so
+	// a second ctrl-c detaches cleanly.
+	DetachArmed bool
+
+	// Confirm holds the id of the conversation awaiting a one-step confirmation
+	// (e.g. stop conversation or mode change).
+	Confirm      string
+	ConfirmMode  bool
 	ConfirmRoute string
-	// ConfirmLoop is the harness the question asks about when Confirm names
-	// an agent whose conversation moves there, and ConfirmLine the replay
-	// cost line the server's preview gave.
-	ConfirmLoop string
-	ConfirmLine string
+	ConfirmLoop  string
+	ConfirmLine  string
 	// Tasks is the last task.list, refreshed with the roster.
 	Tasks []TaskRow
-	// Path is the stack of tasks the roster is pushed into, from the
-	// top task down. The roster shows the panes of the last task and its
-	// descendants. An empty path shows every pane.
+	// Path is the optional task scope stack.
 	Path []string
-	// Tree is the open tree view, which stands in for the roster while
-	// it is open.
-	Tree *TreeView
-	// Journal is the open journal, which covers the windows while it is
-	// open.
+	// Journal is the open journal view (toggled from ctrl-k palette).
 	Journal *JournalView
 	// RowAt holds, for every screen line of the last render, the
-	// cursor-order index of the roster row drawn there, or -1. TileAt holds,
-	// for every screen column, the shown slot index drawn there, or -1.
+	// cursor-order index of the conversation list row drawn there, or -1.
 	RowAt  []int
 	TileAt []int
 	// TileY holds, for every screen line of the last render, whether the
-	// tiles are drawn on that line. A click hits a tile only on such a
-	// line.
+	// conversation viewport is drawn on that line.
 	TileY []bool
-	// TileSizes holds, for every pane the last render showed in a tile,
-	// the tile's inner size: its width, and its height less the header
-	// line. The floor attaches and resizes the pane to it.
+	// TileSizes holds, for every shown conversation viewport, its inner size.
 	TileSizes map[string]Size
-	// Typing is the id of the pane whose tile owns the keyboard, or ""
-	// while the roster owns it.
+	// Typing holds the conversation id currently receiving raw PTY input when RawPTY is true.
 	Typing string
-	// HeadlessLine and HeadlessCursor hold, for every headless pane a key
-	// has ever reached, its own input line and the byte offset of the
-	// cursor in it. A window shows this instead of forwarding keys raw:
-	// Enter sends it as agent.prompt and clears it. It survives a click
-	// away and back, keyed by pane id.
+	// HeadlessLine and HeadlessCursor alias per-conversation drafts for compatibility.
 	HeadlessLine   map[string]string
 	HeadlessCursor map[string]int
-	// StewardID is the pane id of the floor's tracked steward, from
-	// floor.facts, or "". Its window draws Chat, the messages of
-	// floor.chat, with an input line of its own that sends floor.talk.
-	// ChatScreen turns that window to the steward's terminal. ChatSeen is
-	// the id of the newest reply a chat window has shown.
+	// StewardID is the pane id of a tracked chat helper, from floor.facts, or "".
 	StewardID  string
 	Chat       []ChatMsg
 	ChatSeen   string
@@ -290,64 +272,176 @@ type Model struct {
 	// WinRows is the inner height of a window in the last render, or 0
 	// with no windows.
 	WinRows int
-	// Picker is the open project picker, which stands in for the rail
-	// while it is open.
-	Picker *Picker
-	// Renaming holds the id of the pane the prompt line renames. The
-	// prompt holds the new label until Enter sends it or Esc drops it.
-	Renaming string
-	// Swapping holds the id of the agent whose model or route the prompt
-	// line swaps. The prompt holds the line, model NAME or route
-	// direct|router, until Enter sends it or Esc drops it.
-	Swapping string
-	// ClearAll is true while the prompt line asks whether to forget
-	// every ended agent the fold lists.
+	// ClearAll is true while confirming whether to forget every ended conversation.
 	ClearAll bool
-	// CursorX and CursorY are where the last render put the hardware
-	// cursor: the typing agent's own cursor inside its window, the end of
-	// the prompt line while it has the keyboard, or the selected row.
+	// CursorX and CursorY are where the last render put the hardware cursor.
 	CursorX, CursorY int
-	// RailW is the width of the rail in the last render. TileX holds the
-	// first column of every shown window and TileW its width. HeaderY is
-	// the screen line of the window headers, or -1. EndedY is the screen
-	// line of the ended line, or -1.
+	// RailW is the width of the sidebar in the last render (0 when hidden).
 	RailW   int
 	TileX   []int
 	TileW   []int
 	HeaderY int
 	EndedY  int
-	// atHeader is true when the cursor was put on a group header on
-	// purpose. See norm.
+	// atHeader is true when the cursor was put on a group header on purpose.
 	atHeader bool
-	// shown is how many windows the last render showed. bodyCur is the
-	// body line of the cursor in the last render, or -1.
+	// shown is how many conversation viewports the last render showed.
 	shown   int
 	bodyCur int
-	// slim is true when the last render drew the slim rail.
-	slim bool
 }
 
-// Picker is the open project picker: the projects from project.list and
-// the one under its cursor.
-type Picker struct {
-	Projects []Project
-	Cursor   int
-}
-
-// Project is one row of project.list.
-type Project struct {
-	Path   string
-	Name   string
-	Pinned bool
-	// Missing is true when the directory is gone. The picker draws such a
-	// row dim, and x removes it from the list.
-	Missing bool
-}
-
-// modal is true while a question, the picker, the rename field, the prompt
-// line or the tree has the keys.
+// modal is true while the Palette overlay or a confirmation prompt has focus.
 func (m *Model) modal() bool {
-	return m.Confirm != "" || m.ClearAll || m.Picker != nil || m.Renaming != "" || m.Swapping != "" || m.Talking || m.Tree != nil
+	return m.Palette != nil || m.Confirm != "" || m.ClearAll
+}
+
+// canonicalState maps internal state names to canonical operator vocabulary.
+func canonicalState(state string) string {
+	switch state {
+	case "blocked":
+		return "needs you"
+	case "working":
+		return "working"
+	case "done":
+		return "done"
+	case "failed":
+		return "failed"
+	case "idle", "":
+		return "idle"
+	default:
+		return state
+	}
+}
+
+// activeConversation returns the focused conversation id, falling back to
+// the selected row or first live conversation.
+func (m *Model) activeConversation() string {
+	if m == nil {
+		return ""
+	}
+	if m.ActiveID != "" && m.has(m.ActiveID) {
+		return m.ActiveID
+	}
+	if r, ok := m.Selected(); ok && r.Parent == "" {
+		return r.ID
+	}
+	for _, r := range m.Rows {
+		if r.Parent == "" {
+			return r.ID
+		}
+	}
+	return ""
+}
+
+// SelectConversation focuses conversation id, updates tiles slot 0, moves
+// the sidebar cursor, and syncs any inline approval card.
+func (m *Model) SelectConversation(id string) {
+	if m == nil || id == "" || !m.has(id) {
+		return
+	}
+	m.ActiveID = id
+	m.Cursor = m.indexOf(id, m.Cursor)
+	if m.Tiles != nil {
+		m.Tiles.Fill(id)
+	}
+	m.syncInlineApproval()
+}
+
+// Draft returns the saved draft text and cursor byte offset for conversation id.
+func (m *Model) Draft(id string) (string, int) {
+	if m == nil {
+		return "", 0
+	}
+	if id == "" {
+		return m.Prompt, len(m.Prompt)
+	}
+	if m.Drafts != nil {
+		if v, ok := m.Drafts[id]; ok {
+			cur := m.DraftCursors[id]
+			if cur < 0 || cur > len(v) {
+				cur = len(v)
+			}
+			return v, cur
+		}
+	}
+	if m.HeadlessLine != nil {
+		if v, ok := m.HeadlessLine[id]; ok {
+			cur := m.HeadlessCursor[id]
+			if cur < 0 || cur > len(v) {
+				cur = len(v)
+			}
+			return v, cur
+		}
+	}
+	return "", 0
+}
+
+// SetDraft stores draft text and cursor byte offset for conversation id.
+func (m *Model) SetDraft(id, text string, cur int) {
+	if m == nil {
+		return
+	}
+	if cur < 0 {
+		cur = 0
+	}
+	if cur > len(text) {
+		cur = len(text)
+	}
+	if id == "" {
+		m.Prompt = text
+		return
+	}
+	if m.Drafts == nil {
+		m.Drafts = map[string]string{}
+	}
+	if m.DraftCursors == nil {
+		m.DraftCursors = map[string]int{}
+	}
+	m.Drafts[id] = text
+	m.DraftCursors[id] = cur
+	m.setHeadlessBuf(id, text, cur)
+}
+
+// syncInlineApproval updates m.InlineApproval from the active conversation row.
+func (m *Model) syncInlineApproval() {
+	if m == nil {
+		return
+	}
+	id := m.activeConversation()
+	if id == "" {
+		m.InlineApproval = nil
+		return
+	}
+	r, ok := m.row(id)
+	if !ok || !r.needsYou() {
+		m.InlineApproval = nil
+		return
+	}
+	card := &ApprovalCard{
+		Pane:  r.ID,
+		Label: r.Label,
+		Trust: r.Trust && r.Ask == nil,
+	}
+	if r.Ask != nil {
+		card.AskID = str(r.Ask, "id")
+		card.Tool = str(r.Ask, "tool")
+		card.Summary = lineFor("", r.Ask)
+		card.Scope = str(r.Ask, "scope")
+		card.Reason = str(r.Ask, "reason")
+		card.Tier = proto.NormalTier(str(r.Ask, "tier"))
+		if warden, ok := r.Ask["warden"].(map[string]any); ok && card.Reason == "" {
+			if verdict := str(warden, "verdict"); verdict != "" {
+				card.Reason = "Warden: " + verdict
+			}
+		}
+	}
+	if card.Summary == "" {
+		card.Summary = r.Line
+	}
+	if card.AskID == "" && !card.Trust && card.Summary == "" {
+		m.InlineApproval = nil
+		return
+	}
+	m.InlineApproval = card
 }
 
 // RestartLine is what the status line says once, after a start that found
@@ -595,18 +689,10 @@ func (m *Model) Pop() {
 	m.Cursor = m.indexOf(keep, 0)
 }
 
-// rescope brings the count and the peek in line with a new scope.
+// rescope brings the count and inline approval in line with a new scope.
 func (m *Model) rescope() {
 	m.recount()
-	if m.Peek == nil {
-		return
-	}
-	for _, r := range m.visible() {
-		if r.ID == m.Peek.Pane {
-			return
-		}
-	}
-	m.ClosePeek()
+	m.syncInlineApproval()
 }
 
 // NewTree opens the tree on the scope: every task on the top floor, or
@@ -688,7 +774,7 @@ const (
 	BlockedByWarden    = "Blocked. The warden gave no detail."
 	BlockedOwnQuestion = "Waiting on the agent's own question. Open it to answer."
 	// TrustLine is what a row on Claude's folder trust screen shows.
-	TrustLine = "Asks to trust this folder. Peek with Space, then y trusts it or n is not now."
+	TrustLine = "Asks to trust this folder. Press ctrl-y to trust or ctrl-n to decline."
 )
 
 // trustOf reports whether a pane.list row or a state event shows Claude's
@@ -748,6 +834,7 @@ func RowsFrom(list []map[string]any, now float64) []Row {
 		r.Changed = stringsOf(p, "workspace_changed")
 		r.Stack = stackText(p)
 		r.Mode, r.Marker = daisugiOf(p)
+		r.Ask = askOf(p)
 		if r.State == "blocked" {
 			r.Held = heldOf(p, now)
 		}
@@ -804,10 +891,20 @@ func (m *Model) Apply(list []map[string]any, now float64) {
 		fallback = clamp(fallback, n)
 	}
 	m.Cursor = m.indexOf(keep, fallback)
-	if m.Peek != nil && !m.has(m.Peek.Pane) {
-		m.ClosePeek()
+	if m.ActiveID != "" && !m.has(m.ActiveID) {
+		m.ActiveID = ""
+		if m.RawPTY {
+			m.RawPTY = false
+			m.Typing = ""
+		}
+	}
+	if m.ActiveID == "" {
+		if next := m.activeConversation(); next != "" {
+			m.ActiveID = next
+		}
 	}
 	m.vacateGone()
+	m.syncInlineApproval()
 }
 
 // vacateGone empties the slot of every pane that left the roster. A slot
@@ -949,6 +1046,7 @@ func (m *Model) Event(ev map[string]any) {
 		m.Rows[i].Source = str(ev, "source")
 		m.Rows[i].Line = eventLine(ev)
 		m.Rows[i].Trust = trustOf(ev)
+		m.Rows[i].Ask = askOf(ev)
 		m.Rows[i].Age = 0
 		m.Rows[i].Held = nil
 		if m.Rows[i].State == "blocked" {
@@ -961,6 +1059,7 @@ func (m *Model) Event(ev map[string]any) {
 	}
 	m.recount()
 	m.Cursor = m.indexOf(keep, m.Cursor)
+	m.syncInlineApproval()
 }
 
 // Child folds one child event into the subagent rows of its parent. A
@@ -1051,37 +1150,6 @@ func (m *Model) NextNeed() {
 	m.atHeader = false
 }
 
-// OpenPeek opens the peek on the row under the cursor. read is the pane's
-// visible text. ask, which may be nil, carries the ask the pane holds, and
-// an optional warden sub-map with the verdict and the rule that decided it.
-// The verdict shows only when that sub-map is present. An empty floor has
-// nothing to peek at, so nothing opens.
-func (m *Model) OpenPeek(read string, ask map[string]any) {
-	r, ok := m.Selected()
-	if !ok {
-		return
-	}
-	p := &PeekView{Pane: r.ID, Label: r.Label, Text: read, Trust: r.Trust && ask == nil}
-	if ask != nil {
-		p.Ask = lineFor("", ask)
-		p.Tool = str(ask, "tool")
-		p.AskID = str(ask, "id")
-		p.Tier = proto.NormalTier(str(ask, "tier"))
-		if warden, ok := ask["warden"].(map[string]any); ok {
-			p.HasWarden = true
-			p.Verdict = str(warden, "verdict")
-			rule, _ := num(warden, "rule")
-			p.Rule = int(rule)
-		}
-	}
-	m.Peek = p
-}
-
-// ClosePeek removes the peek. Closing a peek that is not open does nothing.
-func (m *Model) ClosePeek() {
-	m.Peek = nil
-}
-
 // labelOf is the label of pane id, or the id when it has none.
 func (m *Model) labelOf(id string) string {
 	if r, ok := m.row(id); ok && r.Label != "" {
@@ -1090,8 +1158,8 @@ func (m *Model) labelOf(id string) string {
 	return id
 }
 
-// PromptLine is the text after the prompt mark: the question ctrl-w
-// asked, the clear-all question, the rename field, or the typed prompt.
+// PromptLine is the text after the prompt mark: a confirmation question
+// when one is active, or the active conversation's composer draft.
 func (m *Model) PromptLine() string {
 	switch {
 	case m.Confirm != "" && m.ConfirmRoute != "":
@@ -1104,12 +1172,9 @@ func (m *Model) PromptLine() string {
 		return StopQuestion(m.labelOf(m.Confirm))
 	case m.ClearAll:
 		return ClearAllQuestion(len(m.recent()))
-	case m.Renaming != "":
-		return "rename " + textwidth.Printable(m.labelOf(m.Renaming), 0) + ": " + m.Prompt
-	case m.Swapping != "":
-		return "swap " + textwidth.Printable(m.labelOf(m.Swapping), 0) + ": " + m.Prompt
 	}
-	return m.Prompt
+	draft, _ := m.Draft(m.activeConversation())
+	return draft
 }
 
 // RouteQuestion is the one question s asks before a route swap.

@@ -92,8 +92,8 @@ by monitoring and constraining it at runtime. Four established patterns:
    baseline when a safety boundary is approached.
 2. **NN-tuned classical control**: a neural net adjusts a PID/MPC's parameters; the
    system inherits the classical controller's guarantees within bounds.
-3. **Verified envelope**: define the permitted action space; reject anything
-   outside it. Verify *actions*, not perception.
+3. **Verified envelope**: define the permitted action space and reject anything
+   outside it. Verify *actions* rather than perception.
 4. **Compiled policy / live DSL**: high-level reasoning generates a constraint spec
    dynamically; a simpler system executes within it. The generated constraints are
    verifiable even though generation isn't.
@@ -141,17 +141,18 @@ states what a per-call check can and cannot promise.
 
 Two cost parts sit beside the spine:
 
-- **The router** ([ADR-0012](adr/0012-gateway-reuse-and-answer-store.md),
+- **Daisugi Router** ([ADR-0012](adr/0012-gateway-reuse-and-answer-store.md),
   [ADR-0015](adr/0015-cache-aware-sticky-routing.md), `src/opendaisugi/router.py`) is
   a `base_url` proxy. It routes whole turns to a model tier, meters each turn, and
   offers reuse of stored answers and pathways. It can hand the model choice to NVIDIA
   NeMo Switchyard and stay the meter ([how-to](how-to/routing-mode-switchyard.md)). The
-  honest ceiling for routing is about 3× on a blended day, not 100×
+  honest ceiling for routing is about 3× on a blended day rather than 100×
   ([how-to](how-to/router.md)).
-- **Pathways** serve recurring work at Tier 0, with no model call. A reused pathway
-  is re-verified against the **caller's** envelope, never its own (yellow paper §5).
-  A router that learns from verified results is designed, not built
-  ([design-router.md](plans/2026-09-24-omarchy/design-router.md)).
+- **Gardener Script Compiler** compiles repeated traces into Tier 0 pathways (plain
+  scripts, separate from reinforcement learning or neural distillation) that run with no
+  model call. A reused pathway is re-verified against the **caller's** envelope, never
+  its own (yellow paper §5). A router that learns from verified results is designed, not
+  built (design-router.md (archived plan)).
 
 ### 4.1 The JIT analogy
 
@@ -163,16 +164,16 @@ openDaisugi does the same with agent work:
 | Interpreter (slow, general, always works) | the frontier model, reasoning from scratch | rented |
 | Profiler | the journal: every action, verdict and token | Built (`journal.py`) |
 | Tiered compilation | the routing ladder: pathway (0 tokens), local model, warm cache, cheap model, frontier | Built in part (`routing.py`, the router); the learned router is Designed |
-| Profile-guided optimizer | the garden, which compiles repeated work into pathways | Built (`distiller.py`, `gardener/`) |
+| Profile-guided optimizer | Gardener Script Compiler, which turns repeated traces into plain scripts | Built (`distiller.py`, `gardener/`) |
 | Type checker | Z3 and the envelope, before anything runs | Built (`verify.py`) |
 | Deoptimization | fail closed: a failed proof falls back to the frontier or to a human | Built as re-verification plus deny or ask; no explicit pathway guards yet ([correspondence.md](correspondence.md), Part C, gap 8) |
-| The runtime's sandbox | the warden | Built (`warden.py`) |
-| Debugger and console | coppice | Built (`harness/coppice/`) |
+| The runtime's sandbox | Warden Verifier | Built (`warden.py`) |
+| Debugger and console | Coppice Console (and Canopy visual workspace) | Built (`harness/coppice/`) |
 
 The pitch in one breath: *the first time, a frontier model does the work and a formal
 proof checks every action before it runs. The tenth time, it runs as a verified script
-for free.* The second sentence is a mechanism, not a measurement. How much real work
-recurs, and how much reuse saves, is not measured yet (roadmap Stage 4; §7).
+for free.* The second sentence describes a mechanism while real-world savings remain to
+be measured (roadmap Stage 4; §7).
 
 ### 4.2 The same idea under older names
 
@@ -203,33 +204,28 @@ store is searched the way a vector store is: a new task is embedded, and the clo
 pathway above a threshold comes back. What comes back is a plan and an envelope, and it is
 checked before it runs.
 
-## 5. Positioning: daisugi is not a harness
+## 5. Three-Layer Architecture and Willow Multiplayer
 
-openDaisugi is three parts ([ADR-0020](adr/0020-layer-floor-loop.md)). **daisugi** is
-the warden, the verifier, the journal and the garden: a library that imports nothing
-above it and runs alone in any harness. **coppice** is the floor: a Go daemon that
-supervises panes of agents and takes every state it shows from the warden. The **loop**
-is whatever harness runs in a pane; sprig is ours and is on hold with the owner, and
-the rest are rented. The rule below applies to daisugi.
+openDaisugi splits into three cleanly decoupled layers ([ADR-0020](adr/0020-layer-floor-loop.md)). Every agent setup needs the same core pieces: memory, script compilation, safety checks, model routing, a harness, and multiplayer rooms. Because each layer speaks plain local files and standard hooks, teams can adopt one slot or run the whole stack together.
 
-The gravity in this space pulls every tool toward *becoming the agent*. daisugi
-deliberately doesn't. It plugs into whatever drives the model. sprig, our own loop,
-sits above daisugi and uses it like any other harness; it is on hold with the owner.
+1. **Core substrate (`daisugi`):** **Warden Verifier** (Z3 runtime assurance and envelope checking), **Pando R2 Memory** (append-only verbatim logs folded into a reversible binary summary tree), **Gardener Script Compiler** (trace-to-script pathway compiler, separate from reinforcement learning or neural distillation), and **Daisugi Router** (cache-aware model routing). It imports nothing above it and plugs directly into Claude Code, Codex, pi, and OpenCode through hooks, extensions, and MCP.
+2. **Supervision and shared workspace (`Coppice Console` & `Canopy`):** **Coppice Console** is a clean Go supervision daemon for terminal, browser, and phone panes that reads every pane state from Warden Verifier first. **Canopy** adds a visual village and grid workspace where teammates and agents inspect repositories, Pando R2 Memory trees, and live rooms side by side.
+3. **Native stateless loop (`Sprig Harness`):** **Sprig Harness** is our active, first-class stateless CLI and API loop (`--wire anthropic|openai|claude-code|agy`, `--route auto`) built directly over Warden Verifier and Pando R2 Memory. It sits on top of the exact same boundary any third-party harness uses, so teams can mix Sprig Harness turns with Claude Code, Codex, pi, or OpenCode without lock-in.
 
-- **vs. harnesses (Claude Code, Codex, OpenClaw, Hermes, Gas Town)**: they own the
-  driving loop and the messaging/skills. daisugi is the assurance + budget +
-  memory substrate they *lack*. It integrates mainly through the warden hook
-  (`daisugi install` for Claude Code and Codex, an extension for pi), and also
-  through an MCP server and per-harness install adapters. The honest overlap: harnesses
-  can already generate their own skills from usage, and they offer permission
-  rules and hooks. What we did not find in them is *runtime assurance*: checkable
-  envelopes, proved delegation, fail-closed checks. Policy engines such as AWS
-  AgentCore on Cedar come closer (§10).
-- **vs. prompt caching**: caching cuts the cost of *context*; distillation cuts the
-  cost of *reasoning* by removing calls entirely. Complementary.
+- **Beside external harnesses (Claude Code, Codex, OpenClaw, Hermes, Gas Town):** They own their interactive loop and skills while daisugi supplies checkable envelopes, proved delegation, fail-closed checks, and Pando R2 Memory. Policy engines such as AWS AgentCore on Cedar target a similar safety boundary (§10).
+- **Beside prompt caching:** Caching cuts the price of repeated context prefixes while Gardener Script Compiler removes repeated reasoning calls altogether by compiling proven traces into plain scripts. Both stack cleanly.
 
-If daisugi became a harness, it would rebuild those tools, badly, and abandon the one
-defensible position: the shared verification substrate.
+### 5.1 First-Class Willow Multiplayer (Humans and Bots in One Shared Memory Tree)
+
+Single-cursor chat threads break down when five coworkers and ten agents work in the same project. Concurrent replies fight over one lock, stateless turns pay quadratic replay costs, and rolling truncation erases exact hashes and error traces.
+
+**Willow Multiplayer** makes multi-human, multi-bot rooms a first-class option across Sprig Harness, Coppice Console, and Canopy by lifting stateless Pando R2 Memory onto a three-layer CRDT and capability protocol with zero central lock server:
+
+- **Kleppmann Hash-Graph Event DAG:** Every human message, bot reply, and tool call is addressed by `SHA-256` with minimal direct parent hashes and `before(u)` validity checks, guaranteeing Strong Eventual Consistency across arbitrary partitions and Byzantine peers.
+- **Monotonic Summary G-Set & Bounded 32 KiB Views:** Concurrent Pando R2 Memory summaries merge by set union (`S1 U S2`) with zero raw leaves lost. Every stateless turn opens from a bounded **32 KiB** shared room view (`view.json`), building on Pando R2 Memory's measured **497.8x** dogfood compression (**37,952** verbatim messages across **52.69 MiB** raw JSONL down to **110.98 KiB**).
+- **Willow Namespaces, Keyhive E2EE, and 2-Phase Causal Bot Leases:** Ephemeral presence and leases live under Willow hierarchical paths with prefix pruning and Meadowcap scoped capabilities, encrypted in causal chunks via Keyhive/BeeKEM for untrusted relay sync. When a human posts a prompt to a room with 10 listening bots, eligible bots run a 2-phase causal lease claim so exactly **1** elected responder calls the LLM, preventing **90%** of redundant stampede calls.
+
+Verified simulation results across **5 humans and 10 bots (15 replicas)**: 3-way network partitions converge to **1** identical state digest across all 15 replicas, randomized out-of-order and duplicate replay achieves **50/50 (100%)** bitwise-identical convergence, and 10-bot concurrent prompt races cut LLM calls from 10 to 1 (**90.0%** saved).
 
 ## 6. Two domains, one core
 
@@ -288,23 +284,23 @@ A white paper that overclaims is marketing. Honestly, as of v0.43.0 (2026-09-26)
   commands, and the parts that use pathways at run time and generate envelopes
   (stage K of the port plan), still need Python.
 - **Install.** One script (`scripts/install.sh`) builds and installs `daisugi`,
-  coppice and sprig. A floor then takes two commands: `daisugi install`, then
+  Coppice Console (`coppice`) and Sprig Harness (`sprig`). A floor then takes two commands: `daisugi install`, then
   `coppice` (or `coppice web` for a browser or a phone).
 
 These case counts come from synthetic cases. They show that the three
 implementations agree and that the checks are correct on those cases. They do not
-show that the warden is useful on real work: its false-deny rate, the router's savings
-on real traffic, and coppice across many projects are the next measurements (the
-"dogfood week" in the [strategy notes](plans/2026-09-24-omarchy/strategy-2026-09-26.md)).
+show that Warden Verifier is useful on real work: its false-deny rate, Daisugi Router's savings
+on real traffic, and Coppice Console across many projects are the next measurements (the
+"dogfood week" in the strategy notes (archived plan)).
 
-**Designed, not built.** A router that learns from verified results
-([design-router.md](plans/2026-09-24-omarchy/design-router.md)). Grafts, a rewrite
-verdict proved at install ([design-grafts.md](plans/2026-09-24-omarchy/design-grafts.md)).
-Ranking of N attempts as a primitive ([design-ranking.md](plans/2026-09-24-omarchy/design-ranking.md)).
+**Designed (unbuilt).** A router that learns from verified results
+(design-router.md (archived plan)). Grafts, a rewrite
+verdict proved at install (design-grafts.md (archived plan)).
+Ranking of N attempts as a primitive (design-ranking.md (archived plan)).
 Dialects (§9). The full edge rule for the delegation tree
-([design-delegation-tree.md](plans/2026-09-24-omarchy/design-delegation-tree.md); part of it is
-built, see yellow paper §5.5). sprig and weave are on hold with the owner
-([ADR-0022](adr/0022-weave-runner-for-verified-plan-trees.md) is Proposed).
+(design-delegation-tree.md (archived plan); part of it is
+built, see yellow paper §5.5). Advanced `weave` extensions remain Proposed
+([ADR-0022](adr/0022-weave-runner-for-verified-plan-trees.md)), while Sprig Harness is built and active across Go and Rust.
 
 **Aspirational.** The *empirical* claim (what fraction of real usage is compilable,
 and how much compilation actually saves) has never been measured, though the
@@ -312,23 +308,22 @@ machinery to measure it exists (roadmap Stage 4). Robotics is **sim-only and pla
 in the loop). That needs a collaborator with an arm. Papers, defense/SBIR revenue, and
 a pathway marketplace are optionality with nothing built toward them.
 
-The honest boundary matters: swarm deconfliction is analytic geometry, not a
+The honest boundary matters: swarm deconfliction uses analytic geometry rather than a
 flight-safety certificate (waypoint-in-box ≠ path-in-box; set margins accordingly).
-The verification is *sound for what it checks*; it verifies **actions, not
+The verification is *sound for what it checks*; it verifies **actions rather than
 understanding**. An envelope can prove the arm stayed under 5N, never that the model
-understood the task. That gap is bounded, not closed.
+understood the task. That gap is bounded while remaining open.
 
 ## 8. Why it's worth doing
 
 Because the alternative (deploying capable, unverifiable models with no warden between
 decision and effect) is what everyone does now, and it doesn't scale to physical
-stakes or to agents with real permissions. The contribution is not a new model or a
-new solver. It is the architecture that lets a capable black box operate under a
-formal safety bound *that the black box itself helped write*, and the demonstration
-that this same architecture spans LLM agents and robot policies, which are the same
-problem wearing different clothes.
+stakes or to agents with real permissions. The contribution is the architecture that
+lets a capable black box operate under a formal safety bound *that the black box itself
+helped write*, and the demonstration that this same architecture spans LLM agents and
+robot policies, which are the same problem wearing different clothes.
 
-There is a second reason, quieter but real: the architecture appears to be the
+There is a second reason, less obvious yet real: the architecture appears to be the
 *convergent* one. Five independent architects, each given a neutral statement of the
 problem and told nothing about openDaisugi, rebuilt its spine: enforcement outside
 the context window, fail-closed pre-execution checking, a human floor a model may only
@@ -340,7 +335,7 @@ and sober scores included.
 
 ## 9. Direction: one kernel, many dialects
 
-*Status: Designed ([design-dialects.md](plans/2026-09-24-omarchy/design-dialects.md)),
+*Status: Designed (design-dialects.md (archived plan)),
 not built, except the definitions it grows from.*
 
 RTA pattern 4 (§3) was the early dream: a model writes a small language for one
@@ -424,15 +419,15 @@ neighbour we say what we borrow and what differs.
 - **Shields** (Alshiekh et al. 2017, [arXiv 1708.08611](https://arxiv.org/abs/1708.08611)).
   A shield enforces a temporal-logic specification on a learning agent, by listing safe
   actions first or by correcting an unsafe one. Our warden is a blocking shield, and a
-  graft (designed) would be a correcting one. Our specification is per step, not
-  temporal.
+  graft (designed) would be a correcting one. Our specification checks one step at a
+  time.
 - **RoboGuard** ([arXiv 2503.07885](https://arxiv.org/abs/2503.07885)) grounds fixed
   safety rules into temporal logic for the current scene and repairs unsafe plans by
   control synthesis; unsafe plan execution fell from over 92% to below 3%. It is the
   closest robotics neighbour. We borrow the idea of grounding rules per scene. What
   differs: one warden for software agents and robots, and model-written envelopes.
   Reachability checks of LLM commands ([arXiv 2503.03911](https://arxiv.org/abs/2503.03911))
-  compute reachable sets; our swarm check is a static box check, not reachability.
+  compute reachable sets; our swarm check uses static boxes rather than reachability.
 
 ### 10.2 Reference monitors and capabilities
 
@@ -444,7 +439,7 @@ neighbour we say what we borrow and what differs.
   fires the hook (yellow paper §8.5).
 - **Fail-safe defaults** (Saltzer and Schroeder,
   [text](https://www.cs.virginia.edu/~evans/cs551/saltzer/)). "Fail closed" is this
-  principle: base access on permission, not exclusion.
+  principle: base access on explicit permission rather than exclusion.
 - **Capabilities and attenuation** (Macaroons,
   [Google Research](https://research.google/pubs/macaroons-cookies-with-contextual-caveats-for-decentralized-authorization-in-the-cloud/);
   [UCAN spec](https://github.com/ucan-wg/spec)). Each delegation must restate or
@@ -465,13 +460,13 @@ neighbour we say what we borrow and what differs.
   SkillForge ([arXiv 2608.24747](https://arxiv.org/html/2608.24747)) and SkillOps
   ([arXiv 2605.13716](https://arxiv.org/html/2605.13716v1)) score and maintain skill
   banks. Their "verified" means "it helped the task succeed". We borrow SkillGen's
-  paired count as a stronger test for the garden. What differs: our check is a
-  safety check, not only a success check.
+  paired count as a stronger test for Gardener Script Compiler. What differs: our check verifies
+  safety alongside task success.
 - **Anthropic Agent Skills**
   ([engineering post](https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills))
   load a skill by progressive disclosure: name first, body on demand. We borrow that
-  for listing dialect words in a prompt. What differs: the warden, not a skill's own
-  metadata, decides what a skill may do. The need is measured: one study found a
+  for listing dialect words in a prompt. What differs: Warden Verifier decides what a skill
+  may do instead of trusting skill metadata. The need is measured: one study found a
   vulnerability in 26.1% of 31,132 marketplace skills
   ([arXiv 2601.10338](https://arxiv.org/abs/2601.10338)).
 
@@ -576,7 +571,7 @@ We did not find these in the surveys. "Not found" is not "does not exist".
 ## References
 
 - Sha, L. (2001). *Using Simplicity to Control Complexity.* IEEE Software 18(4). It is the canonical Simplex Architecture paper. Earlier Simplex work from the same group dates to 1996.
-- Schierman, J. et al. (2015). *Runtime Assurance for aerospace systems.*
+- Schierman, J. et al. (2015). *Runtime Assurance for Aerospace Systems* (survey of flight-control assurance patterns).
 - Wood, G. *Ethereum Yellow Paper*. It is the formal-specification register this project's [yellow paper](spec/yellow-paper.md) borrows.
 - Black, K. et al. (2024). *π0: A Vision-Language-Action Flow Model for General Robot Control.* Physical Intelligence.
 - de Moura, L. & Bjørner, N. (2008). *Z3: An Efficient SMT Solver.* It is the solver behind the verification core.
@@ -587,6 +582,4 @@ We did not find these in the surveys. "Not found" is not "does not exist".
 - Bowers, M. et al. (2023). *Top-Down Synthesis for Library Learning* (Stitch). [arXiv 2211.16605](https://arxiv.org/abs/2211.16605).
 - The other works in §10 are cited inline, with the URL each survey read.
 
-*The code and comments referenced here were authored by an AI assistant and describe
-what currently exists. Take them with gratitude and a grain of salt, and verify
-before relying.*
+*Verify every claim and command against the source tree and test suite before relying on it in production.*

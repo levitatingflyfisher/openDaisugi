@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>openDaisugi: runtime assurance for agents and robots</title>
-<meta name="description" content="Runtime assurance for agents and robots. Every action is checked against your rules before it runs. Work that repeats becomes muscle memory: plain code that runs with no model call.">
+<meta name="description" content="Runtime assurance for agents and robots. Every action validated before execution. Repeated work becomes muscle memory, plain code without any model calls.">
 <link rel="stylesheet" href="assets/site.css">
 <script>document.documentElement.className+=" js"</script>
 </head>
@@ -19,17 +19,16 @@
 
 <header class="top"><div class="col">
   <div class="mark"><span class="seal" lang="ja" aria-hidden="true">台杉</span><span>openDaisugi</span></div>
-  <nav class="sc" aria-label="Page sections">
-    <a href="#check">Check</a><a href="#robots">Robots</a><a href="#repeats">Repeats</a><a href="#parts">Fit</a><a href="#questions">Questions</a><a href="#try">Install</a>
+  <nav class="sc" aria-label="Site pages">
+    <a href="index.html" aria-current="page">Home</a><a href="whitepaper.html">Whitepaper</a><a href="yellow-paper.html">Yellow paper</a><a href="start-here.html">Start here</a><a href="#try">Install</a>
   </nav>
 </div></header>
 
 <main>
 <div class="col hero">
   <h1>Runtime assurance for agents and robots.</h1>
-  <p class="beat">Every action is checked against your rules before it runs.</p>
-  <p class="beat">Work that repeats becomes muscle memory: plain code that runs with no model call.</p>
-  <p class="gap">Ask a robot for the fork and it may pick up the knife. The check cannot see that mistake: it proves each motion stays inside your rules, and it cannot prove the camera read the table right. That is the perception gap. We put a limit on it: whatever the robot misread, it moves only as fast and as far as your rules allow.</p>
+  <p class="beat">Every action validated before execution.</p>
+  <p class="beat">Repeated work becomes muscle memory, plain code without any model calls.</p>
 </div>
 
 <div class="band" id="get">
@@ -38,7 +37,13 @@
     <pre class="oneline"><code>git clone https://github.com/levitatingflyfisher/openDaisugi.git &amp;&amp; cd openDaisugi &amp;&amp; scripts/install.sh</code></pre>
     <a class="btn" href="start-here.html">Get started</a>
   </div>
-  <p class="band-note">You need Linux with git, Go, a C toolchain, curl and Python. openDaisugi starts in watch mode: it logs each call it would refuse and lets it run. A few standing rules still block, to keep an agent away from openDaisugi&rsquo;s own files.</p>
+  <details class="aside-fold band-fold">
+    <summary>Build requirements (Go, Rust, C) &amp; watch mode</summary>
+    <div class="aside-body">
+      <p><strong>Linux toolchain.</strong> Needs <code>git</code> &middot; <code>Go</code> &middot; <code>Rust</code> &middot; <code>C compiler</code> &middot; <code>curl</code> &middot; <code>Python</code> on Linux.</p>
+      <p><strong>Watch mode by default.</strong> Logs every call it would refuse while letting it run, except standing rules that protect openDaisugi&rsquo;s own files.</p>
+    </div>
+  </details>
 </div>
 
 <div class="halves">
@@ -52,10 +57,10 @@
     <figcaption>Each step to the right means fewer model calls and lower cost. Work that repeats moves toward the right end, and there it is also faster, with no model to wait for.</figcaption>
   </figure>
     <ul class="facts">
-      <li><b>Route and meter.</b> Easy turns go to a cheaper model, and every turn&rsquo;s tokens are counted. Off until you turn it on.</li>
-      <li><b>Earlier answers.</b> When your agent asks a question it asked before, it gets the stored answer with no model call, while that answer is fresh. Off until you turn it on.</li>
-      <li><b>Pathways.</b> A task done three times becomes a plain script. It runs with no model call and is checked against your rules on every run.</li>
-      <li><b>PandoR2 (Reversible Recollections).</b> Keeps every chat word for word and starts each new chat with a short view of the old ones. Any line in the view opens the exact words behind it. On by default.</li>
+      <li><span class="od-tool">Daisugi Router</span> <b>Cheap turns first.</b> Sends easy turns to smaller models and counts tokens (opt-in).</li>
+      <li><b>Cached recall.</b> Reuses fresh stored answers on repeat questions with no model call (opt-in).</li>
+      <li><span class="od-tool">Gardener Script Compiler</span> <b>Zero-token replay.</b> Compiles a three-time repeat into a plain script checked against your rules.</li>
+      <li><span class="od-tool">PandoR2 Memory</span> (Reversible Recollections) <b>Stays compact.</b> Opens each session with a short summary tree that drills back to exact words.</li>
     </ul>
     <p class="go"><a href="#repeats">How repeats move down <span aria-hidden="true">&rarr;</span></a></p>
   </section>
@@ -66,25 +71,46 @@
     <a class="half-pic" href="#robots" aria-label="See the robot scenes"><svg class="dg" viewBox="0 0 480 312" preserveAspectRatio="xMidYMid meet" role="img" aria-label="A robot stops short of a keep-out zone around a child. The refused plans are red and the accepted plan is green."><use href="#dg-delivery"/></svg></a>
     <p class="half-cap">In simulation, a child runs out in front of a delivery robot. The plans that cross the keep-out zone around the child are refused, and the robot stops short.</p>
     <ul class="facts">
-      <li><b>The envelope</b> is the rules you write. Z3, a solver, proves each action stays inside them. An agent that your agent starts gets tighter rules.</li>
-      <li><b>The warden</b> checks each tool call against the envelope. When it refuses one, it tells the agent which rule stopped it.</li>
-      <li><b>Robot plans</b> get the same check, in simulation only. Of 600 plans, it refused 587, and none of the 13 it accepted enters a forbidden zone.</li>
+      <li><b>The envelope.</b> Written rules for one task, proved by the Z3 solver before any action runs. Sub-agents only inherit tighter rules.</li>
+      <li><span class="od-tool">Warden Verifier</span> <b>Fail-closed gate.</b> Checks each tool call against the envelope and names the rule whenever it refuses.</li>
+      <li><b>Simulated robot plans.</b> Runs the same Z3 proof check on candidate trajectories in simulation only. Of 600 plans, it refused 587, and none of the 13 it accepted enters a forbidden zone.</li>
     </ul>
     <p class="go"><a href="#check">How the check works <span aria-hidden="true">&rarr;</span></a></p>
   </section>
 
   <section class="half" id="swap" aria-labelledby="h-swap">
-    <p class="kicker sc">The parts you can swap</p>
-    <h2 id="h-swap">Each part is modular.</h2>
-    <ol class="stack" aria-label="Five parts, from you down to the model">
-      <li><b>Agent multiplexer</b><span class="pick">daisugi pick: coppice</span><span>Top picks: tmux, cmux, Herdr</span></li>
-      <li><b>Harness</b><span class="pick">daisugi pick: sprig</span><span>Top picks: Claude Code, pi, Codex, OpenCode, Oh My Pi (omp), Cursor, Windsurf</span></li>
-      <li><b>Memory</b><span class="pick">daisugi pick: PandoR2</span><span>Top picks: Mem0, Letta, Zep, OptMem</span></li>
-      <li><b>Router</b><span class="pick">daisugi pick: the daisugi router</span><span>Top picks: RouteLLM, Not Diamond, OpenRouter, LiteLLM</span></li>
+    <p class="kicker sc">Built for modularity</p>
+    <h2 id="h-swap">One trunk, swappable shoots.</h2>
+    <ol class="stack" aria-label="Six modular layers, from you down to the model">
+      <li><b>Agent multiplexer &amp; rooms</b><span class="mod-badges"><span class="mod-badge">Coppice Console</span><span class="mod-badge">Willow Multiplayer</span></span><span>Compatible with: tmux, cmux, Herdr, Zed channels</span></li>
+      <li><b>Harness</b><span class="mod-badges"><span class="mod-badge">Sprig Harness</span></span><span>Compatible with: Claude Code, Codex, pi, OpenCode, Oh My Pi (omp), Cursor, Windsurf</span></li>
+      <li><b>Safety &amp; repeats</b><span class="mod-badges"><span class="mod-badge">Warden Verifier</span><span class="mod-badge">Gardener Script Compiler</span></span><span>Compatible with: any MCP or shell-hook agent</span></li>
+      <li><b>Memory</b><span class="mod-badges"><span class="mod-badge">PandoR2 Memory</span></span><span>Compatible with: Mem0, Letta, Zep, OptMem</span></li>
+      <li><b>Router</b><span class="mod-badges"><span class="mod-badge">Daisugi Router</span></span><span>Compatible with: Not Diamond, RouteLLM, OpenRouter, LiteLLM, NeMo Switchyard</span></li>
       <li><b>Model</b><span>Local: llama.cpp, Ollama, Gemma, Llama, Mistral, gpt-oss</span><span>Hosted: Claude, GPT, Gemini, OpenCode Go</span></li>
     </ol>
-    <p class="stack-note">Whatever you swap, the warden checks each tool call before it runs. It is wired today for Claude Code, Codex, pi and OpenCode.</p>
+    <p class="stack-note">Adopt one layer or swap any slot without discarding the rest.</p>
+    <details class="aside-fold">
+      <summary>Agents wired today</summary>
+      <div class="aside-body">
+        <p><span class="od-tool">Warden Verifier</span> hooks ship today for <span class="od-tool">Sprig Harness</span> alongside Claude Code, Codex, pi, OpenCode.</p>
+      </div>
+    </details>
     <p class="go"><a href="#parts">How the parts fit <span aria-hidden="true">&rarr;</span></a></p>
+  </section>
+
+  <section class="half" id="collab" aria-labelledby="h-collab">
+    <p class="kicker sc">Built for live collaboration</p>
+    <h2 id="h-collab">People and mixed models share one live context tree.</h2>
+    <a class="half-pic" href="#multiplayer" aria-label="See how collaborative live rooms work"><svg class="dg collab" viewBox="0 0 480 312" preserveAspectRatio="xMidYMid meet" role="img" aria-label="People and bots from different models write parallel branches into one Willow shared tree, merge without conflicts, and read a compact PandoR2 summary view."><use href="#dg-collab"/></svg></a>
+    <p class="half-cap">Teammates and mixed-lab bots work in parallel branches of one room, merging live without stepping on each other.</p>
+    <ul class="facts">
+      <li><span class="od-tool">PandoR2 Memory</span> <b>Infinite recall, compact view.</b> Keeps every chat verbatim and hands each turn a summary tree with exact drill-down.</li>
+      <li><span class="od-tool">Willow Multiplayer</span> <b>Peer-to-peer rooms.</b> Syncs over Git, SSH, or HTTP (<a href="https://github.com/levitatingflyfisher/pando">standalone Go binary</a> or full stack).</li>
+      <li><b>Mix any model.</b> Run Claude, GPT, Gemini, and local weights together under <span class="od-tool">Warden Verifier</span> envelopes.</li>
+    </ul>
+    <p class="half-cap collab-credits"><b>Inspired by</b> <a href="https://github.com/VictorTaelin/OptMem">Victor Taelin</a> (OptMem &amp; UniiChat), Grok Projects, <a href="https://willowprotocol.org">Willow Protocol</a>, <a href="https://doi.org/10.1145/3517209.3524042">Martin Kleppmann</a> (BFT-CRDTs), and <a href="https://zed.dev">Zed</a> channels.</p>
+    <p class="go"><a href="#multiplayer">How live rooms work <span aria-hidden="true">&rarr;</span></a></p>
   </section>
 </div>
 <div class="col hero-end">
@@ -101,22 +127,28 @@
   <p class="map-hint">Six pictures of how it works. Click one to open it.</p>
   <a class="tile" href="#check" data-zoom="fig-gate">
     <svg class="thumb dg" viewBox="0 0 480 366" preserveAspectRatio="xMidYMid meet" role="img" aria-label="The check: an action is proposed, Z3 checks it, it runs or is refused."><use href="#dg-gate"/></svg>
-    <span class="t"><span class="tx">How the check works.</span> <span class="ar" aria-hidden="true">→</span></span></a>
+    <span class="t"><span class="tx">How the check works.</span> <span class="ar" aria-hidden="true">→</span></span>
+    <span class="scent"><span class="scent-tag">Zoom diagram</span> Z3 proof gate</span></a>
   <a class="tile" href="#robots">
     <svg class="thumb dg" viewBox="0 0 480 312" preserveAspectRatio="xMidYMid meet" role="img" aria-label="A robot stops short of a keep-out zone around a child. The refused plans are red and the accepted plan is green."><use href="#dg-delivery"/></svg>
-    <span class="t"><span class="tx">A robot&rsquo;s plan is checked the same way.</span> <span class="ar" aria-hidden="true">→</span></span></a>
+    <span class="t"><span class="tx">A robot&rsquo;s plan is checked the same way.</span> <span class="ar" aria-hidden="true">→</span></span>
+    <span class="scent"><span class="scent-tag">Watch sims</span> Delivery &amp; drone paths</span></a>
   <a class="tile" href="#actions" data-zoom="fig-avd">
     <svg class="thumb dg" viewBox="0 0 360 400" preserveAspectRatio="xMidYMin slice" role="img" aria-label="The model decides the plan and the envelope says what is allowed."><use href="#dg-avd"/></svg>
-    <span class="t"><span class="tx">It checks the actions an agent takes.</span> <span class="ar" aria-hidden="true">→</span></span></a>
+    <span class="t"><span class="tx">It checks the actions an agent takes.</span> <span class="ar" aria-hidden="true">→</span></span>
+    <span class="scent"><span class="scent-tag">Zoom diagram</span> Symbolic vs. perceptual</span></a>
   <a class="tile" href="#repeats" data-zoom="fig-anim">
     <svg class="thumb dg" viewBox="0 30 360 320" preserveAspectRatio="xMidYMin slice" role="img" aria-label="Arrows for similar tasks point the same way and form a group."><use href="#dg-anim"/></svg>
-    <span class="t"><span class="tx">Repeated work moves down to code.</span> <span class="ar" aria-hidden="true">→</span></span></a>
+    <span class="t"><span class="tx">Repeated work moves down to code.</span> <span class="ar" aria-hidden="true">→</span></span>
+    <span class="scent"><span class="scent-tag">Zoom diagram</span> Traces to plain scripts</span></a>
   <a class="tile" href="#flow" data-zoom="fig-flow">
     <svg class="thumb dg" viewBox="0 0 480 372" preserveAspectRatio="xMidYMid meet" role="img" aria-label="New work is planned by a model, repeated work comes from a store, and one check covers both."><use href="#dg-flow"/></svg>
-    <span class="t"><span class="tx">New work is planned by a model, and a repeat is reused.</span> <span class="ar" aria-hidden="true">→</span></span></a>
+    <span class="t"><span class="tx">New work is planned by a model, and a repeat is reused.</span> <span class="ar" aria-hidden="true">→</span></span>
+    <span class="scent"><span class="scent-tag">Zoom diagram</span> Two lanes, one check</span></a>
   <a class="tile" href="#parts" data-zoom="fig-stack">
     <svg class="thumb dg" viewBox="0 0 640 498" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Six layers of an agent system, with the parts openDaisugi provides in green."><use href="#dg-stack"/></svg>
-    <span class="t"><span class="tx">It works with the agent you already run.</span> <span class="ar" aria-hidden="true">→</span></span></a>
+    <span class="t"><span class="tx">It works with the agent you already run.</span> <span class="ar" aria-hidden="true">→</span></span>
+    <span class="scent"><span class="scent-tag">Zoom diagram</span> Six swappable layers</span></a>
 </div>
 
 <div class="col"><span class="rule" aria-hidden="true"><svg><use href="#brush"/></svg></span></div>
@@ -129,7 +161,8 @@
     <div class="dgbox"><svg id="dg-gate" class="dg gate" viewBox="0 0 480 366" role="img" aria-labelledby="cap-gate" aria-describedby="gate-d" xmlns="http://www.w3.org/2000/svg"><desc id="gate-d">An agent or a robot proposes an action. Z3 checks the action against the envelope, your written rules. If the action is inside the envelope, it runs. If it is outside, it is refused, and the refusal names the rule.</desc><defs><marker id="ga" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto"><path d="M0 1 L10 5 L0 9z" class="ah"/></marker><marker id="gc" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto"><path d="M0 1 L10 5 L0 9z" class="ahc"/></marker><marker id="gn" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto"><path d="M0 1 L10 5 L0 9z" class="ahn"/></marker></defs><rect class="node" x="140" y="14" width="200" height="46" rx="6"/><text x="240" y="43" text-anchor="middle">an agent or a robot</text><path class="edge" d="M240 60 V112" marker-end="url(#ga)"/><text class="elab" x="252" y="92">proposes an action</text><rect class="node ok" x="70" y="112" width="340" height="100" rx="6"/><text x="240" y="143" text-anchor="middle"><tspan class="b">Z3, a solver, checks it</tspan></text><text x="240" y="166" text-anchor="middle">against your written rules</text><rect class="node" x="132" y="178" width="64" height="24" rx="4"/><text class="sub" x="164" y="195" text-anchor="middle">rule 1</text><rect class="node no" x="208" y="178" width="64" height="24" rx="4"/><text class="sub not" x="240" y="195" text-anchor="middle">rule 2</text><rect class="node" x="284" y="178" width="64" height="24" rx="4"/><text class="sub" x="316" y="195" text-anchor="middle">rule 3</text><path class="edge ok" d="M170 212 V282" marker-end="url(#gc)"/><text class="elab okt" x="158" y="252" text-anchor="end">allowed</text><path class="edge no" d="M330 212 V282" marker-end="url(#gn)"/><text class="elab not" x="342" y="252">not allowed</text><rect class="node ok" x="70" y="282" width="180" height="70" rx="6"/><text class="okt b" x="160" y="323" text-anchor="middle">it runs</text><rect class="node no" x="270" y="282" width="190" height="70" rx="6"/><text class="not b" x="365" y="312" text-anchor="middle">it is refused</text><text class="sub" x="365" y="334" text-anchor="middle">refused by rule 2</text></svg></div>
     <figcaption id="cap-gate">Every action goes through the check before it runs.</figcaption>
   </figure>
-  <p>The envelope is a short file of rules for one task. A model drafts it, you can read it and tighten it, and Z3, a solver, does the checking. After a refusal the agent gets the rule and proposes another action; a robot takes its next plan.</p>
+  <p><strong>Fail-closed verification.</strong> The envelope is a short file of rules for one task. A model drafts it for you to inspect and tighten; <span class="od-tool">Warden Verifier</span> then checks every action with the Z3 solver before it executes.</p>
+  <p><strong>Actionable refusals.</strong> When Z3 blocks a call, the agent receives the exact rule that stopped it and proposes another action; a robot takes its next plan.</p>
 </section>
 
 <section id="refused" class="col">
@@ -143,7 +176,7 @@
   reason: permissions: Step 's0' file_read path
   '.../infra/deploy_region.txt' not permitted
   by file_read ['.../workspace/**']</code></pre>
-  <p>From a recorded run: an agent tried to read a file outside its workspace, and the read never happened. <a href="https://github.com/levitatingflyfisher/openDaisugi/blob/master/examples/injection-denied/TRANSCRIPT.md">The full transcript</a>.</p>
+  <p><strong>Recorded run.</strong> An agent tried to read a file outside its workspace, and <span class="od-tool">Warden Verifier</span> stopped the read before it touched disk. <a href="https://github.com/levitatingflyfisher/openDaisugi/blob/master/examples/injection-denied/TRANSCRIPT.md">The full transcript</a>.</p>
 </section>
 </div>
 
@@ -168,8 +201,13 @@
   </div>
   <div class="g2">
   <div>
-  <p class="scenenote">Simulation: a scripted planner drives, and the simulator gives the person&rsquo;s position. <a href="https://github.com/levitatingflyfisher/openDaisugi/tree/master/examples/gallery3d#readme">What is proved and what is judged</a>.</p>
-  <p>A planner offers several plans, and each one is checked before the robot moves. Refused plans are drawn in red and the accepted plan in green.</p>
+  <p><strong>Plan-level safety gate.</strong> A fast planner proposes candidate trajectories, and <span class="od-tool">Warden Verifier</span> proves each path against your envelope before the robot moves. Refused plans turn red; the accepted plan stays green.</p>
+  <details class="aside-fold">
+    <summary>Simulation setup &amp; scope note</summary>
+    <div class="aside-body">
+      <p>In these scenes, a scripted planner drives the robot and the simulator supplies the person&rsquo;s position. <a href="https://github.com/levitatingflyfisher/openDaisugi/tree/master/examples/gallery3d#readme">What is proved and what is judged</a>.</p>
+    </div>
+  </details>
   </div>
   <figure id="fig-loop" class="wide dgfig stackfig">
     <div class="dgbox"><div class="dg-wide"><svg class="dg w" viewBox="0 0 640 426" role="img" aria-labelledby="cap-robot" aria-describedby="rlw" xmlns="http://www.w3.org/2000/svg"><desc id="rlw">A fast policy is in control. Sensors feed it and it decides what the machine does: sensors in, motor commands out. The policy may be a learned model, such as reinforcement learning, a vision-language-action model or a native-token model. In our scenes it is a scripted planner. daisugi is in the loop. A model writes the envelope ahead of time. The verifier checks each plan against the envelope before it runs. An accepted plan runs on the motors. A refused plan is dropped.</desc><defs><marker id="rwa" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto"><path d="M0 1 L10 5 L0 9z" class="ah"/></marker><marker id="rwc" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto"><path d="M0 1 L10 5 L0 9z" class="ahc"/></marker></defs><text class="cap" x="0" y="26" text-anchor="start">Drives the robot</text><rect class="node" x="0" y="74" width="160" height="62" rx="6"/><text x="80" y="101" text-anchor="middle"><tspan class="b">sensors</tspan></text><text class="sub" x="80" y="121" text-anchor="middle">camera, position</text><path class="edge" d="M160 105 L210 105" marker-end="url(#rwa)"/><rect class="node" x="210" y="44" width="250" height="122" rx="6"/><text x="335" y="71" text-anchor="middle"><tspan class="b">a fast policy</tspan></text><text class="sub" x="335" y="93" text-anchor="middle">sensors in, motor commands out</text><text class="sub" x="335" y="123" text-anchor="middle">it may be a learned model</text><text class="sub" x="335" y="153" text-anchor="middle">here: a scripted planner</text><rect class="node" x="510" y="74" width="130" height="62" rx="6"/><text x="575" y="101" text-anchor="middle"><tspan class="b">motors</tspan></text><text class="sub" x="575" y="121" text-anchor="middle">run accepted plans</text><path class="edge" d="M335 166 L335 270" marker-end="url(#rwa)"/><text class="elab" x="347" y="224" text-anchor="start">each plan</text><text class="cap" x="0" y="252" text-anchor="start">Checks each plan: openDaisugi</text><rect class="node" x="0" y="270" width="160" height="86" rx="6"/><text x="80" y="299" text-anchor="middle"><tspan class="b">the rules</tspan></text><text class="sub" x="80" y="321" text-anchor="middle">written by a model,</text><text class="sub" x="80" y="341" text-anchor="middle">ahead of time</text><path class="edge" d="M160 313 L210 313" marker-end="url(#rwa)"/><rect class="node ok" x="210" y="270" width="250" height="86" rx="6"/><text x="335" y="299" text-anchor="middle"><tspan class="b">the verifier</tspan></text><text class="sub" x="335" y="321" text-anchor="middle">checks each plan</text><text class="sub" x="335" y="341" text-anchor="middle">before it runs</text><path class="edge ok" d="M460 300 L575 300 L575 136" marker-end="url(#rwc)"/><text class="elab" x="517" y="291" text-anchor="middle">accepted</text><path class="edge" d="M335 356 L335 392" marker-end="url(#rwa)"/><text class="elab" x="335" y="414" text-anchor="middle">a refused plan is dropped</text></svg></div><div class="dg-narrow"><svg class="dg m" viewBox="0 0 340 448" role="img" aria-labelledby="cap-robot" aria-describedby="rln" xmlns="http://www.w3.org/2000/svg"><desc id="rln">A fast policy is in control. Sensors feed it and it decides what the machine does: sensors in, motor commands out. The policy may be a learned model, such as reinforcement learning, a vision-language-action model or a native-token model. In our scenes it is a scripted planner. daisugi is in the loop. A model writes the envelope ahead of time. The verifier checks each plan against the envelope before it runs. An accepted plan runs on the motors. A refused plan is dropped.</desc><defs><marker id="rna" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto"><path d="M0 1 L10 5 L0 9z" class="ah"/></marker><marker id="rnc" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto"><path d="M0 1 L10 5 L0 9z" class="ahc"/></marker></defs><text class="cap" x="0" y="16" text-anchor="start">Drives the robot</text><rect class="node" x="0" y="28" width="340" height="50" rx="6"/><text x="14" y="50" text-anchor="start"><tspan class="b">sensors</tspan></text><text class="sub" x="14" y="68" text-anchor="start">camera, position</text><path class="edge" d="M170 78 L170 106" marker-end="url(#rna)"/><rect class="node" x="0" y="106" width="340" height="88" rx="6"/><text x="14" y="128" text-anchor="start"><tspan class="b">a fast policy</tspan></text><text class="sub" x="14" y="146" text-anchor="start">sensors in, motor commands out</text><text class="sub" x="14" y="162" text-anchor="start">it may be a learned model: RL, a VLA</text><text class="sub" x="14" y="178" text-anchor="start">or a native-token model. Here: a scripted planner</text><path class="edge" d="M250 194 L250 254" marker-end="url(#rna)"/><text class="elab" x="260" y="229" text-anchor="start">each plan</text><text class="cap" x="0" y="242" text-anchor="start">Checks each plan: openDaisugi</text><rect class="node ok" x="0" y="254" width="340" height="70" rx="6"/><text x="170" y="277" text-anchor="middle"><tspan class="b">the verifier</tspan></text><text class="sub" x="170" y="296" text-anchor="middle">checks each plan before it runs</text><text class="sub" x="170" y="312" text-anchor="middle">a refused plan is dropped</text><path class="edge" d="M80 376 L80 324" marker-end="url(#rna)"/><text class="elab" x="90" y="354" text-anchor="start">checked against</text><path class="edge ok" d="M260 324 L260 376" marker-end="url(#rnc)"/><text class="elab" x="270" y="354" text-anchor="start">accepted</text><rect class="node" x="0" y="376" width="160" height="66" rx="6"/><text x="80" y="399" text-anchor="middle"><tspan class="b">the rules</tspan></text><text class="sub" x="80" y="417" text-anchor="middle">written by a model,</text><text class="sub" x="80" y="432" text-anchor="middle">ahead of time</text><rect class="node" x="180" y="376" width="160" height="66" rx="6"/><text x="260" y="399" text-anchor="middle"><tspan class="b">motors</tspan></text><text class="sub" x="260" y="417" text-anchor="middle">run accepted plans</text></svg></div></div>
@@ -188,7 +226,17 @@
     <div class="dgbox"><div class="dg-narrow"><svg id="dg-avd" class="dg m" viewBox="0 0 360 640" role="img" aria-labelledby="cap-avd" aria-describedby="vnd" xmlns="http://www.w3.org/2000/svg"><desc id="vnd">Your request goes to a language model, which turns a fuzzy intent into a concrete plan. That part is decided, and it stays a black box. The plan then meets a fork: can a calculation check it? If yes, the check is symbolic and Z3 proves it, a guarantee that costs almost nothing. If it needs eyes, such as a camera, the check is perceptual and a model judges it within bounds. The proven check is drawn in green. Both checks belong to the allowed side, the envelope.</desc><defs><marker id="vna" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto"><path d="M0 1 L10 5 L0 9z" class="ah"/></marker><marker id="vnc" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto"><path d="M0 1 L10 5 L0 9z" class="ahc"/></marker></defs><rect class="node" x="110" y="14" width="140" height="40" rx="6"/><text x="180" y="39.3" text-anchor="middle">your request</text><rect class="cluster" x="10" y="84" width="340" height="170" rx="10"/><text class="cap" x="26" y="110">The model decides</text><rect class="node" x="30" y="158" width="300" height="84" rx="6"/><text x="180" y="187.3" text-anchor="middle"><tspan class="b">LLM</tspan></text><text x="180" y="206.3" text-anchor="middle">turns a request into a plan</text><text class="sub" x="180" y="224.3" text-anchor="middle">it can be any model</text><rect class="node" x="110" y="286" width="140" height="40" rx="6"/><text x="180" y="311.3" text-anchor="middle">a concrete plan</text><polygon class="node" points="180,346 202,368 180,390 158,368"/><text class="elab" x="148" y="364" text-anchor="end">can a calculation</text><text class="elab" x="148" y="382" text-anchor="end">check it?</text><rect class="cluster" x="10" y="424" width="340" height="202" rx="10"/><text class="cap" x="180" y="610" text-anchor="middle">The rules allow or refuse</text><rect class="node ok" x="20" y="500" width="152" height="84" rx="6"/><text x="96" y="529.3" text-anchor="middle"><tspan class="b">symbolic</tspan> check</text><text class="okt" x="96" y="548.3" text-anchor="middle">Z3 proves it ✓</text><text class="sub okt" x="96" y="566.3" text-anchor="middle">a proof against your rules</text><rect class="node" x="188" y="500" width="152" height="84" rx="6"/><text x="264" y="529.3" text-anchor="middle"><tspan class="b">perceptual</tspan> check</text><text x="264" y="548.3" text-anchor="middle">a model judges it</text><text class="sub" x="264" y="566.3" text-anchor="middle">bounded, not proven</text><path class="edge" d="M180 54 V158" marker-end="url(#vna)"/><path class="edge" d="M180 242 V286" marker-end="url(#vna)"/><path class="edge" d="M180 326 V346" marker-end="url(#vna)"/><path class="edge ok" d="M180 390 C180 452, 96 438, 96 500" marker-end="url(#vnc)"/><path class="edge" d="M180 390 C180 452, 264 438, 264 500" marker-end="url(#vna)"/><text class="elab okt" x="164" y="410" text-anchor="end">yes</text><text class="elab" x="196" y="410" text-anchor="start">no, it needs eyes</text></svg></div></div>
     <figcaption id="cap-avd">The model decides the plan, and the envelope says what is allowed.</figcaption>
   </figure>
-  <p>Most formal tools prove that a program is correct. openDaisugi proves that each action stays inside the envelope, whatever model made the plan.</p>
+  <div>
+  <p><strong>Per-action proofs.</strong> Most formal tools try to prove an entire program correct. <span class="od-tool">Warden Verifier</span> proves each individual action stays inside your envelope, whatever model made the plan.</p>
+  <p class="gap"><strong>The perception gap.</strong> Ask a robot for the fork and it may pick up the spoon. The check cannot see that mistake: it proves each motion stays inside your rules, and it cannot prove the camera read the table right. We put a limit on it: whatever the robot misread, it moves only as fast and as far as your rules allow.</p>
+  <details class="aside-fold">
+    <summary>Symbolic proof vs. perceptual bound</summary>
+    <div class="aside-body">
+      <p><strong>Symbolic checks</strong> use Z3 to prove concrete constraints: file paths, shell arguments, network hosts, kinematics.</p>
+      <p><strong>Perceptual checks</strong> rely on cameras or judge models, so <span class="od-tool">Warden Verifier</span> caps speed and workspace bounds around them.</p>
+    </div>
+  </details>
+  </div>
   </div>
 </section>
 
@@ -202,8 +250,14 @@
     <div class="dgbox"><svg id="dg-anim" class="dg anim" viewBox="0 0 360 584" role="img" aria-labelledby="cap-anim" aria-describedby="anim-d" xmlns="http://www.w3.org/2000/svg"><desc id="anim-d">Six runs arrive one at a time. The task of each run becomes an arrow from one starting point. The three rename tasks point nearly the same way. Their cosine scores are 0.77 and 0.72, above the 0.25 threshold, so they form one group. The two email tasks point a second way and score 0.87 with each other. The test task points a third way. The three directions sit at right angles, a score of 0.00. The rename group has three runs and is distilled into a pathway. The email group has two runs and waits for a third. The test run waits. With reduced motion, the picture shows the finished state.</desc><path class="floor" d="M180,196 L301.2,266 L180,336 L58.8,266 Z"/><path class="grid" d="M240.6,231 L119.4,301 M119.4,231 L240.6,301"/><path class="ax" d="M180,196 L180,56 M180,196 L301.2,266 M180,196 L58.8,266"/><path class="ax" d="M180,184 L190.4,190 L190.4,202"/><path class="ax" d="M190.4,202 L180,208 L169.6,202"/><path class="ax" d="M169.6,202 L169.6,190 L180,184"/><path class="wedge ga f3" d="M180,196 L130.9,95.3 A112 112 0 0 1 172.2,84.3 Z"/><path class="wedge ga f7" d="M180,196 L172.2,84.3 A112 112 0 0 1 214.6,89.5 Z"/><path class="wedge gb f9" d="M180,196 L286.5,230.6 A112 112 0 0 1 263.2,270.9 Z"/><g class="vec ga g1"><line x1="180" y1="196" x2="127" y2="87.2"/><polygon points="123,79.2 130.6,85.5 123.4,89"/></g><g class="vec ga g2"><line x1="180" y1="196" x2="171.1" y2="69.3"/><polygon points="170.5,60.3 175.1,69 167.2,69.6"/></g><g class="vec gb g4"><line x1="180" y1="196" x2="293.2" y2="232.8"/><polygon points="301.7,235.6 291.9,236.6 294.4,229"/></g><g class="vec gc g5"><line x1="180" y1="196" x2="84.7" y2="260.3"/><polygon points="77.2,265.3 82.4,257 86.9,263.6"/></g><g class="vec ga g7"><line x1="180" y1="196" x2="214.3" y2="90.4"/><polygon points="217.1,81.9 218.1,91.7 210.5,89.2"/></g><g class="vec gb g9"><line x1="180" y1="196" x2="264" y2="271.6"/><polygon points="270.7,277.6 261.3,274.6 266.7,268.6"/></g><text class="sc ga f2" x="170.5" y="51.3" text-anchor="middle">0.77</text><text class="sc ga f7" x="225.1" y="82.9" text-anchor="start">0.72</text><text class="sc gb f9" x="277.7" y="289.6" text-anchor="start">0.87</text><text class="gl ga f1" x="113" y="71.2" text-anchor="end">rename photos</text><text class="gl ga b f8" x="113" y="87.2" text-anchor="end">now a pathway</text><text class="gl gb f4" x="352" y="213.6" text-anchor="end">summarize email</text><text class="gl gc f5" x="77.2" y="285.3" text-anchor="middle">fix the test</text><text class="lab f6" x="180" y="358" text-anchor="middle">The three groups sit at right angles: 0.00 between them.</text><path class="ax" d="M8 372 H352"/><text class="lab" x="8" y="390">the task of each run</text><text class="lab" x="352" y="390" text-anchor="end">score, joins at 0.25</text><g class="row ga f1"><circle cx="13" cy="408" r="3.5"/><text x="26" y="412">rename the photos by date</text><text class="r" x="352" y="412" text-anchor="end">starts a group</text></g><g class="row ga f2"><circle cx="13" cy="426" r="3.5"/><text x="26" y="430">rename photos in this folder by date taken</text><text class="r" x="352" y="430" text-anchor="end">0.77 joins</text></g><g class="row ga f7"><circle cx="13" cy="444" r="3.5"/><text x="26" y="448">rename these photos by their date</text><text class="r" x="352" y="448" text-anchor="end">0.72 joins</text></g><text class="st ga b f8" x="26" y="466">three runs: distilled into a pathway</text><g class="row gb f4"><circle cx="13" cy="488" r="3.5"/><text x="26" y="492">summarize this week's email</text><text class="r" x="352" y="492" text-anchor="end">0.00 new group</text></g><g class="row gb f9"><circle cx="13" cy="506" r="3.5"/><text x="26" y="510">summarize the email from this week</text><text class="r" x="352" y="510" text-anchor="end">0.87 joins</text></g><text class="st  f10" x="26" y="528">two runs: waits for a third</text><g class="row gc f5"><circle cx="13" cy="550" r="3.5"/><text x="26" y="554">fix the failing test</text><text class="r" x="352" y="554" text-anchor="end">0.00 new group</text></g><text class="st  f10" x="26" y="572">one run: waits</text></svg></div>
     <figcaption id="cap-anim">Each arrow is the task of one run. Runs that point the same way form a group, and a group of three becomes a script.</figcaption>
   </figure>
-  <p>The first time, a large model does the task. When the same task has come back three times, its steps become a plain script that runs with no model call.</p>
+  <p><strong>Zero-token replay.</strong> The first time, a large model does the task. When the same task has come back three times, <span class="od-tool">Gardener Script Compiler</span> turns its steps into a plain script that runs with no model call.</p>
   <p>In the background, if you turn it on, it dreams: it goes over past work and turns what repeats into muscle memory.</p>
+  <details class="aside-fold">
+    <summary>How trace clustering &amp; script signing work</summary>
+    <div class="aside-body">
+      <p>Finished runs join a cluster once cosine similarity clears <code>0.25</code>. At three runs, <span class="od-tool">Gardener Script Compiler</span> compiles a signed plain script, and <span class="od-tool">Warden Verifier</span> checks every run against your current envelope.</p>
+    </div>
+  </details>
 </section>
 
 <section id="flow" class="col">
@@ -211,7 +265,7 @@
   <figure id="fig-flow" class="dgfig">
     <div class="dgbox"><svg id="dg-flow" class="dg gate" viewBox="0 0 480 372" role="img" aria-label="New work is planned by a model, repeated work comes from a stored script, and one check covers both." aria-describedby="flow-d" xmlns="http://www.w3.org/2000/svg"><desc id="flow-d">Two lanes. New work goes to a model that plans it. Repeated work is served from a store of plain scripts, with no model call. Both lanes go through one check, Z3 against your rules, and then run. Finished runs feed the store.</desc><defs><marker id="fa" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto"><path d="M0 1 L10 5 L0 9z" class="ah"/></marker><marker id="fc" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto"><path d="M0 1 L10 5 L0 9z" class="ahc"/></marker></defs><text class="cap" x="120" y="22" text-anchor="middle">new work</text><text class="cap" x="330" y="22" text-anchor="middle">repeated work</text><path class="edge" d="M120 30 V64" marker-end="url(#fa)"/><path class="edge" d="M330 30 V64" marker-end="url(#fa)"/><rect class="node" x="30" y="64" width="180" height="62" rx="6"/><text x="120" y="101" text-anchor="middle">a model plans it</text><rect class="node" x="240" y="64" width="180" height="62" rx="6"/><text x="330" y="91" text-anchor="middle">a stored script</text><text class="sub" x="330" y="113" text-anchor="middle">no model call</text><path class="edge" d="M120 126 V176" marker-end="url(#fa)"/><path class="edge" d="M330 126 V176" marker-end="url(#fa)"/><rect class="node ok" x="30" y="176" width="390" height="62" rx="6"/><text x="225" y="203" text-anchor="middle"><tspan class="b">one check</tspan></text><text class="sub" x="225" y="225" text-anchor="middle">Z3, against your rules</text><path class="edge ok" d="M120 238 V288" marker-end="url(#fc)"/><path class="edge ok" d="M330 238 V288" marker-end="url(#fc)"/><rect class="node ok" x="30" y="288" width="390" height="50" rx="6"/><text class="okt b" x="225" y="319" text-anchor="middle">it runs</text><path class="edge dash" d="M420 313 H456 V95 H420" marker-end="url(#fa)"/><text class="elab" x="225" y="362" text-anchor="middle">finished runs become stored scripts</text></svg></div>
   </figure>
-  <p>Both paths go through the same check against your envelope.</p>
+  <p><strong>One gate for both lanes.</strong> Fresh model plans and compiled plain scripts pass through the same <span class="od-tool">Warden Verifier</span> check against your envelope.</p>
 </section>
 </div>
 
@@ -225,20 +279,46 @@
     <div class="dgbox"><div class="dg-wide"><svg id="dg-stack" class="dg w" viewBox="0 0 640 498" role="img" aria-labelledby="cap-stack" aria-describedby="skw" xmlns="http://www.w3.org/2000/svg"><desc id="skw">Six layers between you and the model, each with one question. openDaisugi provides five of them, drawn in green: one screen for many agents, the check, plain scripts for repeated work, a record of every action, and a router. The agent itself, such as Claude Code, Codex, pi or OpenCode, is yours.</desc><text class="cap" x="320" y="18" text-anchor="middle">you</text><rect class="node ok" x="0" y="30" width="640" height="66" rx="6"/><text x="20" y="58" text-anchor="start"><tspan class="b">Many agents</tspan></text><text class="sub" x="20" y="80" text-anchor="start">How do I follow them all?</text><text class="okt" x="620" y="58" text-anchor="end">one screen</text><text class="sub" x="620" y="80" text-anchor="end">terminal, browser or phone</text><rect class="node" x="0" y="104" width="640" height="66" rx="6"/><text x="20" y="132" text-anchor="start"><tspan class="b">The agent</tspan></text><text class="sub" x="20" y="154" text-anchor="start">Who runs the agent loop?</text><text x="620" y="132" text-anchor="end">your agent</text><text class="sub" x="620" y="154" text-anchor="end">Claude Code, Codex, pi, OpenCode</text><rect class="node ok" x="0" y="178" width="640" height="66" rx="6"/><text x="20" y="206" text-anchor="start"><tspan class="b">Safety</tspan></text><text class="sub" x="20" y="228" text-anchor="start">May it do this?</text><text class="okt" x="620" y="206" text-anchor="end">the check</text><text class="sub" x="620" y="228" text-anchor="end">Z3 proves each action, a sandbox limits the rest</text><rect class="node ok" x="0" y="252" width="640" height="66" rx="6"/><text x="20" y="280" text-anchor="start"><tspan class="b">Repeats</tspan></text><text class="sub" x="20" y="302" text-anchor="start">Has it done this before?</text><text class="okt" x="620" y="280" text-anchor="end">plain scripts</text><text class="sub" x="620" y="302" text-anchor="end">replayed with no model call</text><rect class="node ok" x="0" y="326" width="640" height="66" rx="6"/><text x="20" y="354" text-anchor="start"><tspan class="b">Memory</tspan></text><text class="sub" x="20" y="376" text-anchor="start">What did it do?</text><text class="okt" x="620" y="354" text-anchor="end">a record of every action</text><text class="sub" x="620" y="376" text-anchor="end">search it and replay it</text><rect class="node ok" x="0" y="400" width="640" height="66" rx="6"/><text x="20" y="428" text-anchor="start"><tspan class="b">Model</tspan></text><text class="sub" x="20" y="450" text-anchor="start">Which model takes this turn?</text><text class="okt" x="620" y="428" text-anchor="end">router</text><text class="sub" x="620" y="450" text-anchor="end">the model itself is yours</text><text class="cap okt" x="320" y="488" text-anchor="middle">green: openDaisugi provides it</text></svg></div><div class="dg-narrow"><svg class="dg m" viewBox="0 0 340 604" role="img" aria-labelledby="cap-stack" aria-describedby="skn" xmlns="http://www.w3.org/2000/svg"><desc id="skn">Six layers between you and the model, each with one question. openDaisugi provides five of them, drawn in green: one screen for many agents, the check, plain scripts for repeated work, a record of every action, and a router. The agent itself, such as Claude Code, Codex, pi or OpenCode, is yours.</desc><text class="cap" x="170" y="16" text-anchor="middle">you</text><rect class="node ok" x="0" y="28" width="340" height="84" rx="6"/><text x="14" y="53" text-anchor="start"><tspan class="b">Many agents</tspan></text><text class="okt" x="326" y="53" text-anchor="end">one screen</text><text class="sub" x="14" y="76" text-anchor="start">How do I follow them all?</text><text class="sub" x="14" y="96" text-anchor="start">terminal, browser or phone</text><rect class="node" x="0" y="120" width="340" height="84" rx="6"/><text x="14" y="145" text-anchor="start"><tspan class="b">The agent</tspan></text><text x="326" y="145" text-anchor="end">your agent</text><text class="sub" x="14" y="168" text-anchor="start">Who runs the agent loop?</text><text class="sub" x="14" y="188" text-anchor="start">Claude Code, Codex, pi, OpenCode</text><rect class="node ok" x="0" y="212" width="340" height="84" rx="6"/><text x="14" y="237" text-anchor="start"><tspan class="b">Safety</tspan></text><text class="okt" x="326" y="237" text-anchor="end">the check</text><text class="sub" x="14" y="260" text-anchor="start">May it do this?</text><text class="sub" x="14" y="280" text-anchor="start">Z3 proves each action, a sandbox limits the rest</text><rect class="node ok" x="0" y="304" width="340" height="84" rx="6"/><text x="14" y="329" text-anchor="start"><tspan class="b">Repeats</tspan></text><text class="okt" x="326" y="329" text-anchor="end">plain scripts</text><text class="sub" x="14" y="352" text-anchor="start">Has it done this before?</text><text class="sub" x="14" y="372" text-anchor="start">replayed with no model call</text><rect class="node ok" x="0" y="396" width="340" height="84" rx="6"/><text x="14" y="421" text-anchor="start"><tspan class="b">Memory</tspan></text><text class="okt" x="326" y="421" text-anchor="end">a record of every action</text><text class="sub" x="14" y="444" text-anchor="start">What did it do?</text><text class="sub" x="14" y="464" text-anchor="start">search it and replay it</text><rect class="node ok" x="0" y="488" width="340" height="84" rx="6"/><text x="14" y="513" text-anchor="start"><tspan class="b">Model</tspan></text><text class="okt" x="326" y="513" text-anchor="end">router</text><text class="sub" x="14" y="536" text-anchor="start">Which model takes this turn?</text><text class="sub" x="14" y="556" text-anchor="start">the model itself is yours</text><text class="cap okt" x="170" y="596" text-anchor="middle">green: openDaisugi provides it</text></svg></div></div>
     <figcaption id="cap-stack">Five of the six layers come with openDaisugi, and the agent is yours.</figcaption>
   </figure>
-  <p>It connects to Claude Code, Codex, pi and OpenCode, and it comes with one screen for all your agents, in the terminal, a browser or your phone. <a href="https://github.com/levitatingflyfisher/openDaisugi/blob/master/docs/explanation/landscape.md">Each part, and other good choices for it</a>.</p>
+  <p><strong>Bring your own agent.</strong> Connects to Claude Code, Codex, pi, OpenCode, and <span class="od-tool">Sprig Harness</span>, with <span class="od-tool">Coppice</span> in terminal or unified browser app (Workbench + Kyoto Canopy). <a href="https://github.com/levitatingflyfisher/openDaisugi/blob/master/docs/explanation/landscape.md">Each part and peer choices</a>.</p>
 </section>
 <section id="today" class="col">
   <p class="kicker sc">Status</p>
   <h2>What it does today.</h2>
   <ul class="plain">
-    <li>Checks every tool call of an agent against an envelope, and records each call and verdict.</li>
-    <li>Proves that an agent started by another agent can only have tighter rules than its parent.</li>
-    <li>Turns repeated tasks into signed scripts that run with no model call.</li>
-    <li>Checks robot motion plans in simulation.</li>
+    <li><span class="od-tool">Warden Verifier</span> checks every tool call against an envelope and records each call with its verdict.</li>
+    <li><b>Strict delegation.</b> Proves an agent started by another agent can only have tighter rules than its parent.</li>
+    <li><span class="od-tool">Gardener Script Compiler</span> turns repeated traces into signed plain scripts that run with no model call.</li>
+    <li><span class="od-tool">PandoR2 Memory</span> and <span class="od-tool">Willow Multiplayer</span> share one stateless context tree across peers.</li>
+    <li><b>Robot simulation.</b> Checks robot motion plans against keep-out zones and speed bounds in simulation.</li>
   </ul>
   <p><a href="https://github.com/levitatingflyfisher/openDaisugi/blob/master/VISION.md#honest-scorecard-2026-09-26">Roadmap</a></p>
 </section>
 </div>
+
+<div class="col"><span class="rule" aria-hidden="true"><svg><use href="#brush"/></svg></span></div>
+
+<section id="multiplayer" class="col">
+  <p class="kicker sc">Built for live collaboration</p>
+  <h2>Infinite stateless chat for collaborative live work.</h2>
+  <div class="g2">
+    <figure id="fig-collab" class="wide dgfig">
+      <div class="dgbox"><svg id="dg-collab" class="dg collab" viewBox="0 0 480 312" role="img" aria-labelledby="cap-collab" aria-describedby="collab-d" xmlns="http://www.w3.org/2000/svg"><desc id="collab-d">Alice on Claude, Bob on GPT or Gemini, and a local open-weights bot write parallel branches into one Willow shared hash-graph tree synced over Git, SSH, or HTTP. Concurrent branches merge cleanly with one elected bot lease per prompt, and every turn reads a compact PandoR2 Memory summary tree with verbatim drill-down.</desc><defs><marker id="ca" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto"><path d="M0 1 L10 5 L0 9z" class="ah"/></marker><marker id="cc" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto"><path d="M0 1 L10 5 L0 9z" class="ahc"/></marker></defs><rect class="node" x="10" y="8" width="140" height="54" rx="6"/><text x="80" y="31" text-anchor="middle"><tspan class="b">Alice</tspan></text><text class="sub" x="80" y="51" text-anchor="middle">Claude</text><rect class="node" x="170" y="8" width="140" height="54" rx="6"/><text x="240" y="31" text-anchor="middle"><tspan class="b">Bob</tspan></text><text class="sub" x="240" y="51" text-anchor="middle">GPT &middot; Gemini</text><rect class="node ok" x="330" y="8" width="140" height="54" rx="6"/><text class="okt" x="400" y="31" text-anchor="middle"><tspan class="b">Local bot</tspan></text><text class="sub" x="400" y="51" text-anchor="middle">open weights</text><path class="edge" d="M80 62 V96" marker-end="url(#ca)"/><path class="edge" d="M240 62 V96" marker-end="url(#ca)"/><path class="edge ok" d="M400 62 V96" marker-end="url(#cc)"/><text class="elab" x="160" y="84" text-anchor="middle">parallel writes</text><text class="elab okt" x="320" y="84" text-anchor="middle">1 bot lease</text><rect class="cluster collab-box" x="10" y="98" width="460" height="112" rx="8"/><text class="cap okt" x="24" y="120" text-anchor="start">Willow shared tree</text><text class="sub" x="456" y="120" text-anchor="end">Git &middot; SSH &middot; HTTP</text><path class="edge" d="M59 164 C92 164 106 142 137 142 H229"/><path class="edge" d="M59 168 C92 168 106 190 137 190 H229"/><path class="edge ok" d="M243 142 C278 142 292 164 322 164"/><path class="edge ok" d="M243 190 C278 190 292 168 322 168"/><path class="edge ok" d="M338 166 H408" marker-end="url(#cc)"/><circle class="nd-root" cx="52" cy="166" r="7"/><circle class="nd" cx="144" cy="142" r="6.5"/><circle class="nd" cx="236" cy="142" r="6.5"/><circle class="nd" cx="144" cy="190" r="6.5"/><circle class="nd" cx="236" cy="190" r="6.5"/><circle class="nd-ok" cx="330" cy="166" r="8"/><circle class="nd-ok" cx="418" cy="166" r="8"/><text class="sub" x="52" y="198" text-anchor="middle">root</text><text class="elab" x="190" y="170" text-anchor="middle">concurrent branches</text><text class="sub okt" x="330" y="198" text-anchor="middle">merge</text><text class="sub okt" x="418" y="198" text-anchor="middle">reply</text><path class="edge ok" d="M240 210 V242" marker-end="url(#cc)"/><text class="elab okt" x="252" y="232" text-anchor="start">summary view + drill-down</text><rect class="node ok" x="10" y="244" width="460" height="60" rx="6"/><text class="okt" x="240" y="270" text-anchor="middle"><tspan class="b">PandoR2 Memory</tspan></text><text class="sub" x="240" y="292" text-anchor="middle">every message verbatim &middot; compact tree per turn</text></svg></div>
+      <figcaption id="cap-collab">Parallel branches merge into one shared tree while every turn reads a bounded summary view.</figcaption>
+    </figure>
+    <div>
+      <p><strong>Stateless rooms, zero lock server.</strong> <span class="od-tool">Sprig Harness</span> pairs <span class="od-tool">PandoR2 Memory</span> with <span class="od-tool">Willow Multiplayer</span> in one content-addressed CRDT tree. Offline branches merge cleanly, bots elect one responder per prompt, and every turn loads a 32 KiB view.</p>
+      <p><strong>Any lab in one room.</strong> SHA-256 linked UTF-8 messages replace vendor thread IDs, letting Claude, GPT, Gemini, and local models collaborate under <span class="od-tool">Warden Verifier</span> rules.</p>
+      <details class="aside-fold">
+        <summary>Scale ladder (15 to 1,000 peers), inspirations &amp; compatible tools</summary>
+        <div class="aside-body">
+          <p><strong>p99 partition heal:</strong> 15 peers 0.04 ms; 100 0.14 ms; 500 0.61 ms; 1,000 (200 people, 800 bots) 1.33 ms (22.6 KiB).</p>
+          <p><strong>Inspirations:</strong> <a href="https://github.com/VictorTaelin/OptMem">Victor Taelin</a> (OptMem/UniiChat), Grok Projects, <a href="https://willowprotocol.org">Willow Protocol</a>, <a href="https://doi.org/10.1145/3517209.3524042">Martin Kleppmann</a> (BFT-CRDTs), and <a href="https://zed.dev">Zed</a> channels.</p>
+          <p><strong>Works with:</strong> <span class="od-tool">Coppice Console</span>, Canopy, <a href="https://zed.dev">Zed</a>, <a href="https://www.librechat.ai">LibreChat</a>, <a href="https://dust.tt">Dust</a>, <a href="https://cove.ai">Cove</a>, <a href="https://www.typingmind.com/teams">TypingMind Teams</a>, <a href="https://poe.com">Poe</a>.</p>
+        </div>
+      </details>
+    </div>
+  </div>
+</section>
 
 <div class="col"><span class="rule" aria-hidden="true"><svg><use href="#brush"/></svg></span></div>
 
@@ -249,23 +329,23 @@
   <div class="g3 qas">
   <div class="qa">
   <h3>My agent already has a sandbox and permission prompts. Why add this?</h3>
-  <p>A sandbox limits where code runs, and a prompt asks you each time. This checks each action against rules written for the one task, with a solver, the same way for every agent.</p>
+  <p>A sandbox limits where code runs; a prompt interrupts you each time. <span class="od-tool">Warden Verifier</span> proves each action against per-task rules with Z3, uniformly across any agent.</p>
   </div>
   <div class="qa">
   <h3>Isn&rsquo;t this just file access control?</h3>
-  <p>No. The rules also cover shell commands, network hosts, token budgets and which agent may start which. In simulation they cover robot limits such as workspace bounds and speed.</p>
+  <p>No. Envelopes also govern shell commands, network hosts, token budgets, plus which agent may start another. In simulation they cover robot workspace bounds and speed.</p>
   </div>
   <div class="qa">
   <h3>Who writes the envelope?</h3>
-  <p>A model drafts it from the task, or you write it. Z3 only checks, so a wrong draft can refuse too much or allow too much, and you can read it to see which.</p>
+  <p>A model drafts it from your task, or you write it directly. Z3 only checks what is written, so you can read and tighten any draft before it runs.</p>
   </div>
   <div class="qa">
   <h3>What does the proof not cover?</h3>
-  <p>It covers actions, not what the model understood, and it trusts what the sensors report. <a href="whitepaper.html">The whitepaper</a> says exactly what is proved.</p>
+  <p>Proofs verify executed actions against written rules while trusting sensor reports, leaving model comprehension outside the solver. <a href="whitepaper.html">The whitepaper</a> states the exact proof boundary.</p>
   </div>
   <div class="qa">
   <h3>Why the name?</h3>
-  <p><i lang="ja">Daisugi</i> (<span lang="ja">台杉</span>) is a Japanese forestry technique: straight new timber grows from the trunk of an existing tree.</p>
+  <p><i lang="ja">Daisugi</i> (<span lang="ja">台杉</span>) is a Japanese forestry method where straight new timber grows from the trunk of an existing cedar.</p>
   </div>
   </div>
 </section>
@@ -277,19 +357,24 @@
   <h2>Install openDaisugi on Linux.</h2>
   <p class="lead">Six steps on Linux. The first build compiles Z3, which happens once.</p>
 
-  <p class="needs">You need git, a C toolchain, Go, curl and Python. The script asks before it writes to any agent&rsquo;s settings, and the checker starts by watching: it logs what it would refuse and blocks nothing. <a href="start-here.html">What it touches, and how to make it block</a>.</p>
+  <details class="aside-fold">
+    <summary>Build requirements (Go 1.21+, Rust, C) &amp; watch-mode defaults</summary>
+    <div class="aside-body">
+      <p><strong>Required toolchain.</strong> Linux with <code>git</code> &middot; <code>Go 1.21+</code> &middot; <code>Rust</code> &middot; <code>C compiler</code> &middot; <code>curl</code> &middot; <code>Python</code>. Older Debian and Ubuntu ship Go below 1.21; install a newer Go from <code>go.dev/dl</code> first.</p>
+      <p><strong>Watch-mode start.</strong> The installer asks before editing configs, and <span class="od-tool">Warden Verifier</span> logs refusals without blocking until you enforce. <a href="start-here.html">What it touches</a>.</p>
+    </div>
+  </details>
 
   <div class="g2">
   <ol class="steps">
     <li>
       <p class="st">Install the packages for your system.</p>
-      <p class="label sc">Omarchy and Arch</p>
+      <p class="label sc">Arch Linux</p>
       <div class="cmdwrap"><pre data-copy><code>sudo pacman -S --needed git base-devel pkgconf go curl python</code></pre></div>
       <p class="label sc">Fedora</p>
       <div class="cmdwrap"><pre data-copy><code>sudo dnf install git gcc gcc-c++ make pkgconf-pkg-config golang curl python3 binutils</code></pre></div>
       <p class="label sc">Debian 13 and Ubuntu 24.04 or later</p>
       <div class="cmdwrap"><pre data-copy><code>sudo apt install git build-essential pkg-config golang-go curl python3 binutils xz-utils</code></pre></div>
-      <p class="next">Older Debian and Ubuntu ship a Go below 1.21. Install a newer Go from go.dev/dl first.</p>
     </li>
     <li>
       <p class="st">Get the code.</p>
@@ -302,9 +387,9 @@ cd openDaisugi</code></pre></div>
       <p class="next">Make sure <code>~/.local/bin</code> is on your PATH.</p>
     </li>
     <li>
-      <p class="st">Connect the checker, called the warden, to your agent.</p>
+      <p class="st">Connect <span class="od-tool">Warden Verifier</span> to your agent.</p>
       <div class="cmdwrap"><pre data-copy><code>daisugi install</code></pre></div>
-      <p class="next">It lists its writes for each agent it finds and asks first.</p>
+      <p class="next">Lists its writes for each agent it finds and asks first.</p>
     </li>
     <li>
       <p class="st">In your project directory, write a starter envelope.</p>
@@ -316,10 +401,14 @@ cd openDaisugi</code></pre></div>
     </li>
   </ol>
   <div>
-  <h3>Undo it</h3>
-  <p>This takes out the warden hooks and the three programs the install added: daisugi, coppice (the screen for your agents) and sprig (an experimental agent harness).</p>
-  <div class="cmdwrap"><pre data-copy><code>daisugi install --uninstall
+  <details class="aside-fold">
+    <summary>Uninstall hooks &amp; binaries</summary>
+    <div class="aside-body">
+      <p>Removes <span class="od-tool">Warden Verifier</span> hooks along with the installed binaries (<code>daisugi</code>, <span class="od-tool">Coppice Console</span>, <span class="od-tool">Sprig Harness</span>).</p>
+      <div class="cmdwrap"><pre data-copy><code>daisugi install --uninstall
 rm ~/.local/bin/coppice ~/.local/bin/sprig ~/.local/bin/daisugi</code></pre></div>
+    </div>
+  </details>
 
   <p class="did">Next: the <a href="start-here.html">start here guide</a> and the <a href="https://github.com/levitatingflyfisher/openDaisugi/blob/master/docs/recipes/README.md">recipes</a>.</p>
   </div>
@@ -327,7 +416,7 @@ rm ~/.local/bin/coppice ~/.local/bin/sprig ~/.local/bin/daisugi</code></pre></di
 </section>
 </main>
 
-<footer><div class="col">MIT license. This page loads only its own files. Read the <a href="whitepaper.html">whitepaper</a>, the <a href="yellow-paper.html">yellow paper</a> or <a href="start-here.html">start here</a>.</div></footer>
+<footer><div class="col">MIT license; this page loads only local files. Read the <a href="whitepaper.html">whitepaper</a> &middot; <a href="yellow-paper.html">yellow paper</a> &middot; <a href="start-here.html">start here</a>.</div></footer>
 
 <script>
 (function(){

@@ -9,15 +9,16 @@ from opendaisugi.recipes import RECIPE_DIR, load, load_all, names, render_show
 runner = CliRunner()
 
 
-def test_five_recipes_ship_and_validate():
+def test_six_recipes_ship_and_validate():
     assert names() == [
         "bring-your-own",
+        "civic-watchdog",
         "coppice-claude-warden",
         "router-and-routing-mode",
         "sprig-coworker",
         "warden-only",
     ]
-    assert len(load_all()) == 5
+    assert len(load_all()) == 6
     assert RECIPE_DIR.is_dir()
 
 

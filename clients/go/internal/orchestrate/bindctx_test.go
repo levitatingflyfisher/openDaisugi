@@ -36,13 +36,13 @@ func TestOrchestrateBindsFromItsOwnProcess(t *testing.T) {
 	now := time.Now()
 	o := Options{Store: s, MatcherKey: "lexical", Threshold: -1, Prompt: "find the notes",
 		DecomposeModel: "anthropic/claude-x",
-		BindContext:    ctxparams.CallerContext(nil, label("tenjin"), "/srv/ws", "/home/u", now)}
+		BindContext:    ctxparams.CallerContext(nil, label("planner"), "/srv/ws", "/home/u", now)}
 	plan := o.maybeReuse()
 	if plan == nil {
 		t.Fatal("not reused")
 	}
 	got := plan.Value("steps").([]any)[0].(*pyjson.Object).Value("command")
-	want := "grep -rn notes /srv/ws/reports/tenjin-" + now.Format("2006-01-02") + ".md"
+	want := "grep -rn notes /srv/ws/reports/planner-" + now.Format("2006-01-02") + ".md"
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%v", got)
 	}

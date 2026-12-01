@@ -29,6 +29,14 @@ func WardenOffNotice(who string) string {
 	return who + ": the warden is off (--warden=false): nothing is checked or recorded"
 }
 
+// WardenOffNoticeFor prints the off-mode warning matching the flag spelling used.
+func WardenOffNoticeFor(who, flagVal string) string {
+	if strings.EqualFold(strings.TrimSpace(flagVal), "off") {
+		return who + ": the warden is off (--warden=off): nothing is checked or recorded"
+	}
+	return WardenOffNotice(who)
+}
+
 // DaisugiWarden is the differentiator: it verifies each proposed tool call against
 // an openDaisugi envelope BEFORE it runs, as a separate process. The design
 // research settled the clean boundary (AgentSpec, arXiv 2606.26057, P1-P4): an
@@ -50,6 +58,9 @@ type DaisugiWarden struct {
 	// SessionID names the run on every payload, so the journal keeps each
 	// run apart. Empty sends none.
 	SessionID string
+	// Mode optionally passes --mode=enforce or --mode=audit to the warden
+	// command when set and not already present in Command.
+	Mode string
 }
 
 // wardenVocabulary maps sprig's lowercase tool names to the names openDaisugi's
@@ -98,7 +109,20 @@ func (g DaisugiWarden) Check(call ToolCall) Verdict {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, g.Command[0], g.Command[1:]...)
+	args := append([]string(nil), g.Command[1:]...)
+	if g.Mode == "enforce" || g.Mode == "audit" {
+		hasMode := false
+		for _, a := range args {
+			if a == "--mode" || strings.HasPrefix(a, "--mode=") {
+				hasMode = true
+				break
+			}
+		}
+		if !hasMode {
+			args = append(args, "--mode="+g.Mode)
+		}
+	}
+	cmd := exec.CommandContext(ctx, g.Command[0], args...)
 	cmd.Stdin = bytes.NewReader(payload)
 	cmd.Env = ChildEnv("")
 	var out, errb bytes.Buffer

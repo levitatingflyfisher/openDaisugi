@@ -1,10 +1,10 @@
 //! The one-time move from the old shape to flat
 //! branches. The twin of Go's pando flatten.go.
 //!
-//! The old shape had branches inside branches (<store>/branches/trellis/
+//! The old shape had branches inside branches (<store>/branches/payments/
 //! branches/ui/), worker transcripts in children/ at any level, and a
 //! session map, branch.sessions. Flatten moves a nested branch whole to the
-//! top as one label (trellis/ui becomes trellis.ui): nothing in it is
+//! top as one label (payments/ui becomes payments.ui): nothing in it is
 //! renumbered or written again. children/ and the session maps go aside to
 //! <store>/attic-<date>/, never deleted. A branch's folder comes from its
 //! dir routes in the old map when they name exactly one folder.
@@ -35,7 +35,7 @@ struct FlatMove {
     old_rel: String,
     /// Where it is when its turn comes (its parent moved first).
     cur: PathBuf,
-    /// Its new label, trellis.ui.
+    /// Its new label, payments.ui.
     name: String,
 }
 

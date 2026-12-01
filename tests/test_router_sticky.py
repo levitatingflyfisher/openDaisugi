@@ -108,9 +108,9 @@ def test_sticky_to_cheap_conversation_keeps_the_cheap_cache_warm():
     # The conversation already lives on the cheap model: its warm cache is the
     # cheap one, so a deep prefix must NOT bounce it back to the frontier.
     body = _body(_EASY, pad_chars=STICKY_PREFIX_THRESHOLD_TOKENS * 8)
-    d = route_turn(body, sticky_model="claude-haiku-4-5")
+    d = route_turn(body, sticky_model="claude-haiku-5-5")
     assert d.tier == "tier1-cheap"
-    assert d.model == "claude-haiku-4-5"
+    assert d.model == "claude-haiku-5-5"
 
 
 # --- pipeline: stickiness is remembered per conversation ------------------------
@@ -119,7 +119,7 @@ def test_sticky_to_cheap_conversation_keeps_the_cheap_cache_warm():
 def test_pipeline_remembers_the_cheap_conversation():
     gw = Router()
     first = gw.prepare(_body(_EASY))
-    assert first.decision.model == "claude-haiku-4-5"
+    assert first.decision.model == "claude-haiku-5-5"
     # Same conversation, now with a deep prefix: without memory the deep prefix
     # would trigger frontier stickiness; with it, the cheap cache stays warm.
     grown = {
@@ -131,7 +131,7 @@ def test_pipeline_remembers_the_cheap_conversation():
         ],
     }
     second = gw.prepare(grown)
-    assert second.decision.model == "claude-haiku-4-5"
+    assert second.decision.model == "claude-haiku-5-5"
 
 
 def test_pipeline_local_model_prices_as_zero():

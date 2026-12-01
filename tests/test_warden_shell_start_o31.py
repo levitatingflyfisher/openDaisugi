@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from opendaisugi.floor_config import HOME_OPAQUE_REFUSAL
 from opendaisugi.models import Envelope, Permission
 from opendaisugi.warden import evaluate_call
 
@@ -88,7 +89,11 @@ def test_a_write_to_a_start_file_is_refused(home, allow_all, name, mode):
 def test_a_shell_line_that_names_a_start_file_is_refused(home, allow_all, command):
     command = command.replace("HOME/", str(home) + "/")
     d = evaluate_call(_bash(command), allow_all, mode="audit")
-    assert d.allow is False and d.reason == REFUSAL, command
+    # A line that defines a function before a ~ or $HOME may change HOME
+    # where the warden cannot follow it; that invariant refuses it first
+    # (Jack's review, 1 Dec 2026).
+    want = HOME_OPAQUE_REFUSAL if "()" in command else REFUSAL
+    assert d.allow is False and d.reason == want, command
 
 
 def test_the_moved_homes_of_the_start_files_are_guarded(home, allow_all, monkeypatch, tmp_path):

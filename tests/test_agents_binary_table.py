@@ -17,7 +17,7 @@ RETIRED = {"help", OLD_VERB}  # the help verb, and the old name
 # (Python and Rust ports wait until the design proves itself).
 # calls and improve: they read the call record that only the Go allotment
 # doors write (ADR-0036).
-# dag: the unified Action-DAG compiler CLI (ADR-0037) is in the Python oracle
+# dag: the unified Action-DAG compiler CLI (ADR-0039) is in the Python oracle
 # and the Go binary; Rust is frozen and carries the library module only.
 GO_ONLY = {"allotment", "calls", "dag", "improve", "job", "steward"}
 
@@ -26,13 +26,24 @@ def go_commands() -> set[str]:
     src = (REPO / "clients/go/internal/cli/cli.go").read_text()
     start = src.index("\tswitch args[0] {")
     end = src.index("\n\t}\n", start)
-    found = re.findall(r'^\s*case "([a-z][a-z-]*)":', src[start:end], re.M)
-    return set(found) - RETIRED
+    # A case may name several commands: case "willow", "room":
+    found: set[str] = set()
+    for names in re.findall(
+        r'^\s*case ("[a-z][a-z-]*"(?:, "[a-z][a-z-]*")*):', src[start:end], re.M
+    ):
+        found |= set(re.findall(r'"([a-z][a-z-]*)"', names))
+    return found - RETIRED
 
 
 def rust_commands() -> set[str]:
     src = (REPO / "clients/rust/src/cli/mod.rs").read_text()
-    return set(re.findall(r'^\s*"([a-z][a-z-]*)" => return self\.', src, re.M)) - RETIRED
+    # An arm may name several commands: "willow" | "room" => return self.room_cmd(..)
+    found: set[str] = set()
+    for names in re.findall(
+        r'^\s*("[a-z][a-z-]*"(?: \| "[a-z][a-z-]*")*) => return self\.', src, re.M
+    ):
+        found |= set(re.findall(r'"([a-z][a-z-]*)"', names))
+    return found - RETIRED
 
 
 def row(prefix: str) -> set[str]:

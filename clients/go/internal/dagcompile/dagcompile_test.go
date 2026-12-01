@@ -19,10 +19,11 @@ import (
 func testSandbox(t *testing.T) *callimprove.Sandbox {
 	t.Helper()
 	sb := callimprove.DefaultSandbox()
-	if _, err := sb.RunScript(t.Context(), "def solve(p):\n    return 'ok'\n", "", nil); err == nil {
-		return sb
+	// Only a host that cannot make a user namespace falls back: a sandbox
+	// of ours that fails must fail the test, not quietly unsandbox it.
+	if !callimprove.HostCanSandbox() {
+		sb.RequireBwrap = false
 	}
-	sb.RequireBwrap = false
 	return sb
 }
 
@@ -208,6 +209,38 @@ func incidentBuilder(t *testing.T) callimprove.ModelClient {
 	})
 }
 
+// incidentOracle answers the incident steps as their own model would:
+// extract reads the id and the count, classify reads the extracted JSON.
+// It labels the held-out variants.
+func incidentOracle(string) (callimprove.Replayer, error) {
+	return funcReplayer(func(_ context.Context, _ string, body []byte) (allotment.Answer, int, error) {
+		sys, usr := allotment.PromptParts(body)
+		var id string
+		var errs int
+		switch {
+		case strings.HasPrefix(sys, "Extract"):
+			if _, err := fmt.Sscanf(usr, "Incident %s reported %d errors on node.", &id, &errs); err != nil {
+				return allotment.Answer{}, 500, err
+			}
+			return allotment.Answer{Output: fmt.Sprintf(`{"id":"%s","errors":%d}`, id, errs)}, 200, nil
+		case strings.HasPrefix(sys, "Classify"):
+			var in struct {
+				ID     string `json:"id"`
+				Errors int    `json:"errors"`
+			}
+			if err := json.Unmarshal([]byte(usr), &in); err != nil {
+				return allotment.Answer{}, 500, err
+			}
+			sev := "low"
+			if in.Errors >= 10 {
+				sev = "high"
+			}
+			return allotment.Answer{Output: fmt.Sprintf(`{"id":"%s","severity":"%s"}`, in.ID, sev)}, 200, nil
+		}
+		return allotment.Answer{}, 500, fmt.Errorf("unexpected step")
+	}), nil
+}
+
 func TestFullFiveTierProgressiveCompilationFusionAndExport(t *testing.T) {
 	sb := testSandbox(t)
 	env := testEnvelope("env-triage-strict", false, []string{"data/**"})
@@ -250,6 +283,7 @@ func TestFullFiveTierProgressiveCompilationFusionAndExport(t *testing.T) {
 	// LLM nodes "extract" & "classify", human gate preserved, AND Tier 4 Z3-proven
 	// fusion of extract -> classify -> format into one $0 compound script!).
 	rep, err := CompileDAG(t.Context(), dag, histories, CompileOptions{
+		Oracle:      incidentOracle,
 		Builder:     incidentBuilder(t),
 		BuilderInfo: &callimprove.Rung{Profile: "builder", Model: "builder-v1"},
 		Sandbox:     sb,
@@ -430,6 +464,7 @@ func TestSimplexDriftTriggersAutoDeoptimizationAndUnfold(t *testing.T) {
 	histories := makeNearRepeatHistories()
 
 	_, err := CompileDAG(t.Context(), dag, histories, CompileOptions{
+		Oracle:   incidentOracle,
 		Builder:  incidentBuilder(t),
 		Sandbox:  sb,
 		Envelope: env,
@@ -519,6 +554,7 @@ func TestCompilerRejectsImpureScriptFailClosed(t *testing.T) {
 }`, nil
 	})
 	res, err := CompileNode(t.Context(), dag.Node("extract"), histories["extract"], CompileOptions{
+		Oracle:   incidentOracle,
 		Builder:  impureBuilder,
 		Sandbox:  sb,
 		Envelope: env,
@@ -541,6 +577,7 @@ func TestSupervisorConcurrentRaceSafety(t *testing.T) {
 	histories := makeNearRepeatHistories()
 
 	_, err := CompileDAG(t.Context(), dag, histories, CompileOptions{
+		Oracle:   incidentOracle,
 		Builder:  incidentBuilder(t),
 		Sandbox:  sb,
 		Envelope: env,
@@ -609,5 +646,77 @@ func TestGardenPathwayStoreBridge(t *testing.T) {
 	}
 	if len(dag.Nodes) != 1 || dag.Nodes[0].ID != "pw-healthy" || dag.Nodes[0].Kind != KindPathway {
 		t.Fatalf("expected only healthy pathway node, got %+v", dag.Nodes)
+	}
+}
+
+// A node that computes ("Pack N parts into boxes of 6" is ceil(N/6)
+// boxes) is promoted to a correct script only when each held-out variant
+// is held against the node's own model's answer. The stored answer with
+// its tokens swapped keeps the old box count and rejected every correct
+// script; and with no way to reach the node's model, nothing is promoted.
+func TestAComputingNodeIsLabelledByItsOwnModel(t *testing.T) {
+	sb := testSandbox(t)
+	env := testEnvelope("env-pack", false, []string{"data/**"})
+	pack := func(user string) string {
+		var n, size int
+		_, _ = fmt.Sscanf(user, "Pack %d parts into boxes of %d.", &n, &size)
+		return fmt.Sprintf(`{"boxes":%d}`, (n+size-1)/size)
+	}
+	var hist []ExecutionRecord
+	base := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	for i := range 12 {
+		user := fmt.Sprintf("Pack %d parts into boxes of 6.", 13+i*5)
+		hist = append(hist, ExecutionRecord{
+			RunID: fmt.Sprintf("%04d", i+1), Timestamp: base.Add(time.Duration(i) * time.Hour),
+			SystemPrompt: "Answer with JSON: how many boxes the parts need.", UserInput: user,
+			Output: pack(user), Model: "frontier-xl", TokensIn: 300, TokensOut: 20,
+		})
+	}
+	builder := funcBuilder(func(context.Context, string, string) (string, error) {
+		return `{
+  "form": "parameterized-script",
+  "params": [
+    {"name": "parts", "type": "integer", "pattern": "Pack (\\d+) parts", "min": 0, "required": true},
+    {"name": "size", "type": "integer", "pattern": "boxes of (\\d+)", "min": 1, "required": true}
+  ],
+  "script": "def solve(params):\n    p, s = params['parts'], params['size']\n    return {'boxes': (p + s - 1) // s}\n"
+}`, nil
+	})
+	node := func() *Node {
+		d := NewDAG("dag-pack", "pack", "job")
+		d.Envelope, d.EnvelopeID = env, env.ID
+		d.AddNode(&Node{ID: "pack", Kind: KindLLM, Tier: TierFrontier, Model: "frontier-xl",
+			Prompt: "Answer with JSON: how many boxes the parts need.", OutputKind: callimprove.Structured})
+		return d.Node("pack")
+	}
+	labels := 0
+	oracle := func(model string) (callimprove.Replayer, error) {
+		if model != "frontier-xl" {
+			return nil, fmt.Errorf("asked for %q", model)
+		}
+		return funcReplayer(func(_ context.Context, _ string, body []byte) (allotment.Answer, int, error) {
+			labels++
+			_, usr := allotment.PromptParts(body)
+			return allotment.Answer{Output: pack(usr)}, 200, nil
+		}), nil
+	}
+	res, err := CompileNode(t.Context(), node(), hist, CompileOptions{
+		TargetTier: TierCPUARC, Builder: builder, Oracle: oracle, Sandbox: sb, Envelope: env,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Promoted || labels == 0 {
+		t.Fatalf("a correct computing script was not promoted (labels %d): %+v", labels, res)
+	}
+
+	res, err = CompileNode(t.Context(), node(), hist, CompileOptions{
+		TargetTier: TierCPUARC, Builder: builder, Sandbox: sb, Envelope: env,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Promoted || !strings.Contains(res.Reason, "cannot be labelled") {
+		t.Fatalf("with no way to reach frontier-xl the node was promoted or did not say why: %+v", res)
 	}
 }

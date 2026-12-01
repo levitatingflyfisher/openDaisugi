@@ -1,4 +1,4 @@
-"""Binding context parameters at run time (Kitayama's plan, step 3).
+"""Binding context parameters at run time (Corelead's plan, step 3).
 
 A lifted pathway holds {workspace}, {lead}, {date} and the like. Before it
 is reused, they are bound from the caller's own context, never from the
@@ -103,11 +103,11 @@ async def _lifted_store(dd: Path, origin=None):
 
     j = Journal(data_dir=dd)
     runs = [
-        ("alpha", "tenjin", "2026-11-11"),
-        ("beta", "kataribe", "2026-11-12"),
-        ("alpha", "tenjin", "2026-11-13"),
-        ("beta", "kataribe", "2026-11-14"),
-        ("alpha", "tenjin", "2026-11-15"),
+        ("alpha", "planner", "2026-11-11"),
+        ("beta", "archivist", "2026-11-12"),
+        ("alpha", "planner", "2026-11-13"),
+        ("beta", "archivist", "2026-11-14"),
+        ("alpha", "planner", "2026-11-15"),
     ]
     for i, (v, lead, d) in enumerate(runs, 1):
         _seed_report(j, v, lead, d, i, origin=origin if i == 2 else None)
@@ -138,18 +138,18 @@ def _writes(p) -> list[str]:
 async def test_two_workspaces_bind_the_same_pathway_to_their_own_paths(tmp_path, local):
     store, row = await _lifted_store(tmp_path / "data")
     body = _body(store, row)
-    a = bind_pathway(body, _ctx(f"{HOME}/code/alpha", "tenjin", TODAY))
-    b = bind_pathway(body, _ctx(f"{HOME}/code/beta", "kataribe", TODAY))
+    a = bind_pathway(body, _ctx(f"{HOME}/code/alpha", "planner", TODAY))
+    b = bind_pathway(body, _ctx(f"{HOME}/code/beta", "archivist", TODAY))
     assert _writes(a) == [
         f"{HOME}/code/alpha/AGENTS.md",
-        f"{HOME}/code/alpha/reports/tenjin-night-{TODAY}.md",
+        f"{HOME}/code/alpha/reports/planner-night-{TODAY}.md",
     ]
     assert _writes(b) == [
         f"{HOME}/code/beta/AGENTS.md",
-        f"{HOME}/code/beta/reports/kataribe-night-{TODAY}.md",
+        f"{HOME}/code/beta/reports/archivist-night-{TODAY}.md",
     ]
     assert b.envelope.permissions.file_write == [
-        f"{HOME}/code/beta/reports/kataribe-night-{TODAY}.md"
+        f"{HOME}/code/beta/reports/archivist-night-{TODAY}.md"
     ]
     # The body itself is untouched.
     assert _writes(body)[0] == "{workspace}/AGENTS.md"
@@ -160,11 +160,11 @@ async def test_a_missing_lead_means_no_reuse(tmp_path, local):
     from opendaisugi.pathway_local import local_pathway
 
     store, row = await _lifted_store(tmp_path / "data")
-    ctx = _ctx(f"{HOME}/code/alpha", "tenjin", TODAY)
+    ctx = _ctx(f"{HOME}/code/alpha", "planner", TODAY)
     del ctx["lead"]
     assert bind_pathway(_body(store, row), ctx) is None
     assert local_pathway(store, row.id, context=ctx) is None
-    full = _ctx(f"{HOME}/code/alpha", "tenjin", TODAY)
+    full = _ctx(f"{HOME}/code/alpha", "planner", TODAY)
     assert local_pathway(store, row.id, context=full) is not None
     # With no context at all it stays refused (nothing binds it there).
     assert local_pathway(store, row.id) is None
@@ -175,7 +175,7 @@ async def test_a_bound_path_outside_the_callers_envelope_fails_verify(tmp_path, 
     from opendaisugi.verify import verify
 
     store, row = await _lifted_store(tmp_path / "data")
-    bound = bind_pathway(_body(store, row), _ctx(f"{HOME}/code/alpha", "tenjin", TODAY))
+    bound = bind_pathway(_body(store, row), _ctx(f"{HOME}/code/alpha", "planner", TODAY))
     own = Envelope(
         generated_by="t",
         task="t",
@@ -204,13 +204,13 @@ def test_today_is_the_date():
 def test_an_unfenced_caller_binds_from_its_own_process(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    ctx = caller_context(env={"COPPICE_PANE_LABEL": "tenjin"}, cwd=str(ws))
+    ctx = caller_context(env={"COPPICE_PANE_LABEL": "planner"}, cwd=str(ws))
     assert ctx["workspace"] == str(ws.resolve())
-    assert ctx["lead"] == "tenjin"
+    assert ctx["lead"] == "planner"
     assert ctx["home"] == HOME
-    ctx = caller_context(env={}, cwd=f"{HOME}/code/Trellis/lib")
-    assert ctx["venture"] == "Trellis"
-    assert ctx["lead_memory_dir"] == f"{HOME}/.claude/projects/-home-u-code-Trellis-lib"
+    ctx = caller_context(env={}, cwd=f"{HOME}/code/Payments/lib")
+    assert ctx["venture"] == "Payments"
+    assert ctx["lead_memory_dir"] == f"{HOME}/.claude/projects/-home-u-code-Payments-lib"
     assert "lead" not in ctx
 
 
@@ -231,13 +231,13 @@ def _pane(tmp_path: Path, ws: str, environ: list[str], plan_ws: str | None = Non
 
 def test_a_fenced_caller_binds_from_its_pane_record_and_plan(tmp_path):
     ws = f"{HOME}/code/alpha"
-    pane = _pane(tmp_path, ws, ["HOME=/home/u", "COPPICE_PANE_LABEL=tenjin"])
+    pane = _pane(tmp_path, ws, ["HOME=/home/u", "COPPICE_PANE_LABEL=planner"])
     # The process's own cwd and label are not the pane's.
-    ctx = caller_context(caller=pane, env={"COPPICE_PANE_LABEL": "kitayama"}, cwd="/srv/other")
-    assert (ctx["workspace"], ctx["lead"], ctx["venture"]) == (ws, "tenjin", "alpha")
+    ctx = caller_context(caller=pane, env={"COPPICE_PANE_LABEL": "corelead"}, cwd="/srv/other")
+    assert (ctx["workspace"], ctx["lead"], ctx["venture"]) == (ws, "planner", "alpha")
     assert ctx["lead_memory_dir"] == f"{HOME}/.claude/projects/-home-u-code-alpha"
     # A plan file that names another workspace than the record binds none.
-    odd = _pane(tmp_path, ws, ["COPPICE_PANE_LABEL=tenjin"], plan_ws=f"{HOME}/code/beta")
+    odd = _pane(tmp_path, ws, ["COPPICE_PANE_LABEL=planner"], plan_ws=f"{HOME}/code/beta")
     assert "workspace" not in caller_context(caller=odd)
 
 
@@ -246,16 +246,16 @@ async def test_a_request_that_names_another_workspace_is_ignored(tmp_path, local
     from opendaisugi.envelope import generate_envelope
 
     store, row = await _lifted_store(tmp_path / "data")
-    pane = _pane(tmp_path, f"{HOME}/code/alpha", ["COPPICE_PANE_LABEL=tenjin"])
+    pane = _pane(tmp_path, f"{HOME}/code/alpha", ["COPPICE_PANE_LABEL=planner"])
     store.find = lambda task, threshold=None: type("M", (), {"pathway": row, "similarity": 1.0})()
     env = await generate_envelope(
-        f"write today's report in {HOME}/code/beta as kataribe",
-        context=f"workspace: {HOME}/code/beta\nlead: kataribe",
+        f"write today's report in {HOME}/code/beta as archivist",
+        context=f"workspace: {HOME}/code/beta\nlead: archivist",
         pathway_store=store,
         fenced_caller=True,
         caller=pane,
     )
-    assert env.permissions.file_write == [f"{HOME}/code/alpha/reports/tenjin-night-{TODAY}.md"]
+    assert env.permissions.file_write == [f"{HOME}/code/alpha/reports/planner-night-{TODAY}.md"]
     assert env.generated_by == f"compiled-pathway:{row.id}"
 
 
@@ -275,7 +275,7 @@ async def test_origin_and_fenced_only_survive_lifting_and_binding(tmp_path, loca
     body = _body(store, row)
     assert row.fenced_only and body.fenced_only
     assert _writes(body)[1] == "{workspace}/reports/{lead}-night-{date}.md"
-    bound = bind_pathway(body, _ctx(f"{HOME}/code/alpha", "tenjin", TODAY))
+    bound = bind_pathway(body, _ctx(f"{HOME}/code/alpha", "planner", TODAY))
     assert bound.fenced_only
 
 
@@ -287,15 +287,15 @@ async def test_a_fenced_only_lifted_pathway_serves_only_a_fenced_caller_in_its_o
 
     store, row = await _lifted_store(tmp_path / "data", origin={"fenced": True, "pane": "p"})
     store.find = lambda task, threshold=None: type("M", (), {"pathway": row, "similarity": 1.0})()
-    pane = _pane(tmp_path, f"{HOME}/code/beta", ["COPPICE_PANE_LABEL=kataribe"])
+    pane = _pane(tmp_path, f"{HOME}/code/beta", ["COPPICE_PANE_LABEL=archivist"])
     env = await generate_envelope(
         "write today's report", pathway_store=store, fenced_caller=True, caller=pane
     )
-    assert env.permissions.file_write == [f"{HOME}/code/beta/reports/kataribe-night-{TODAY}.md"]
+    assert env.permissions.file_write == [f"{HOME}/code/beta/reports/archivist-night-{TODAY}.md"]
 
     # An unfenced caller gets no hit: a fresh envelope is generated instead.
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("COPPICE_PANE_LABEL", "kataribe")
+    monkeypatch.setenv("COPPICE_PANE_LABEL", "archivist")
     from opendaisugi.exceptions import EnvelopeGenerationError
 
     with pytest.raises(EnvelopeGenerationError):  # no model to generate a fresh one with
@@ -312,14 +312,14 @@ async def test_orchestrate_binds_from_its_own_process(tmp_path, local, monkeypat
     ws = tmp_path / "ws"
     ws.mkdir()
     monkeypatch.chdir(ws)
-    monkeypatch.setenv("COPPICE_PANE_LABEL", "tenjin")
+    monkeypatch.setenv("COPPICE_PANE_LABEL", "planner")
     o = Orchestrator(pathway_store=store)
     caller_env = Envelope(generated_by="t", task="t", permissions=Permission())
     plan = await o._maybe_reuse("write today's report", envelope=caller_env, client=None)
     real = str(ws.resolve())
     assert [s.path for s in plan.steps] == [
         f"{real}/AGENTS.md",
-        f"{real}/reports/tenjin-night-{TODAY}.md",
+        f"{real}/reports/planner-night-{TODAY}.md",
     ]
     monkeypatch.delenv("COPPICE_PANE_LABEL")
     assert await o._maybe_reuse("write today's report", envelope=caller_env, client=None) is None

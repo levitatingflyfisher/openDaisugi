@@ -67,7 +67,7 @@ const DEFAULT_PILLARS = [
     shortName: 'Websites & Cash',
     color: '#9b5117',
     darkColor: '#e59e54',
-    northStar: 'All 7 domains green on HTTPS with zero-tracker storefronts ready for launch.',
+    northStar: 'Clean deployments, reproducible builds, and live static site checks.',
     progressPct: 88,
     branch: 'master',
     sha: 'a81d4c2',
@@ -242,14 +242,7 @@ function makeInitialState(initialToken) {
       total_procs: 318,
       uptime_sec: 86400,
     },
-    siteHealth: {
-      checked_at: 'today',
-      total: 7,
-      green: 7,
-      degraded: 0,
-      min_tls_days: 90,
-      domains: [],
-    },
+    siteHealth: null,
     pulseMeta: {
       title: 'Workshop Pulse: Live Fleet',
       generatedAt: 'static seed',
@@ -264,7 +257,7 @@ function makeInitialState(initialToken) {
         repos_touched_today: 3,
         repos_dirty: 0,
         live_previews: 4,
-        live_domains: 7,
+        live_domains: 0,
       },
     },
     pillars: DEFAULT_PILLARS.map((p) => ({ ...p, entities: [], stages: { ...p.stages } })),
@@ -457,18 +450,31 @@ function makeInitialState(initialToken) {
         createdAt: nowTime(),
       },
       {
-        id: 'card-morning-sites',
+        id: 'card-release-qa',
         agentId: 'worker-e',
         pillar: 'docs_ci',
-        title: 'Confirm live domains morning green status',
-        summary: 'All hosted domains returned HTTP 200 with 90d TLS expiry and clean robots/llms headers.',
-        impact: 'Morning Roll Call',
+        title: 'Approve responsive viewport QA sweep',
+        summary: 'Zero horizontal overflow across 390px phone and 1440px desktop views with clean console output.',
+        impact: 'Release QA',
         reversibility: 'Read-only check',
-        diff: '  docs.example.org : 200 OK (TLS 90d)\n  all domains      : GREEN\n  robots / llms    : OK',
+        diff: '  390x844 phone   : 0px overflow\n  1440x900 desktop: PASS\n  console errors  : 0',
         status: 'pending',
         createdAt: nowTime(),
       },
     ],
+    willowRooms: [],
+    activeWillowRoom: '',
+    willowViews: {},
+    willowExpandedBlobs: {},
+    willowPending: {},
+    willowDrafts: {},
+    willowErrors: {},
+    willowSettledIds: {},
+    willowImpact: {},
+    willowDrawerOpen: false,
+    willowLoading: false,
+    willowSyncing: false,
+    willowAuthor: 'human',
   };
 }
 
@@ -677,6 +683,7 @@ export class LiveSSETransport {
     }
     await this._fetchState();
     await this._fetchStewardHistory();
+    await this.bus.fetchWillowRooms({ silent: true });
     this._openSSE();
 
     this.timer = setInterval(() => {
@@ -761,6 +768,7 @@ export class LiveSSETransport {
         this.bus.notifyToast('Steward session unlocked (HttpOnly cookie)', 'ok');
         this._openSSE();
         await this._fetchStewardHistory();
+        await this.bus.fetchWillowRooms({ silent: true });
       }
       this.bus.emit('state');
       return true;
@@ -986,11 +994,11 @@ export class WorkshopSnapshotTransport {
 
     setTimeout(() => {
       const pending = this.bus.getPendingCards().length;
-      const sh = this.bus.state.siteHealth;
+      const rooms = (this.bus.state.willowRooms || []).length;
       const reply =
-        payload.quick_action === 'check_sites'
-          ? `Snapshot Site Check: ${sh ? `${sh.green}/${sh.total} domains green` : '7/7 green'}. Connect to live coppice-cockpit on Tailscale :8091 for real-time checks.`
-          : `Snapshot preview reply for "${turn.message}". ${pending} owner gate(s) waiting in Triage Deck. Launch coppice-cockpit live to run real agy/opencode/local turns.`;
+        payload.quick_action === 'room_digest'
+          ? `Snapshot Room Digest: ${rooms} shared room(s) indexed. Connect to live coppice-cockpit to inspect live causal branches.`
+          : `Snapshot preview reply for "${turn.message}". ${pending} pending approval(s) waiting in Triage Deck. Launch coppice-cockpit live to run real agy/opencode/local turns.`;
       this.bus._upsertStewardTurn({
         ...turn,
         status: 'done',
@@ -1039,6 +1047,7 @@ export class AgentBus {
     this.state = makeInitialState(storedToken);
     this.listeners = new Set();
     this.toastListeners = new Set();
+    this._willowImpactSeq = 0;
 
     this.liveTransport = new LiveSSETransport(this);
     this.snapshotTransport = new WorkshopSnapshotTransport(this);
@@ -1112,6 +1121,12 @@ export class AgentBus {
     }
     if (snap.pairing) {
       st.pairing = snap.pairing;
+    }
+    if (Array.isArray(snap.willow_rooms)) {
+      st.willowRooms = snap.willow_rooms;
+      if (!st.activeWillowRoom && st.willowRooms.length > 0) {
+        st.activeWillowRoom = st.willowRooms[0].name;
+      }
     }
     if (snap.pulse) {
       mapPulseToState(st, snap.pulse, snap);
@@ -1428,6 +1443,452 @@ export class AgentBus {
         break;
     }
     this.emit('state');
+  }
+
+  _willowHeaders(isJson = false) {
+    const headers = {};
+    if (isJson) headers['Content-Type'] = 'application/json';
+    if (this.state.authToken) {
+      headers.Authorization = `Bearer ${this.state.authToken}`;
+    }
+    return headers;
+  }
+
+  async fetchWillowRooms(opts = {}) {
+    try {
+      const res = await fetch('./api/willow/rooms', {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: this._willowHeaders(false),
+      });
+      if (res.status === 401) {
+        this.state.authenticated = false;
+        this.emit('willow');
+        return [];
+      }
+      if (!res.ok) return this.state.willowRooms;
+      const data = await res.json();
+      if (Array.isArray(data.rooms)) {
+        this.state.willowRooms = data.rooms;
+        if (
+          this.state.activeWillowRoom &&
+          !data.rooms.some((r) => r.name === this.state.activeWillowRoom)
+        ) {
+          this.state.activeWillowRoom = data.rooms[0]?.name || '';
+        } else if (!this.state.activeWillowRoom && data.rooms.length > 0) {
+          this.state.activeWillowRoom = data.rooms[0].name;
+        }
+        this.emit('willow');
+      }
+      return this.state.willowRooms;
+    } catch (_) {
+      if (!opts.silent) this.notifyToast('Could not load Shared Rooms', 'warn');
+      return this.state.willowRooms;
+    }
+  }
+
+  setWillowDraft(name, text) {
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    this.state.willowDrafts[clean] = String(text ?? '');
+  }
+
+  getWillowDraft(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return '';
+    return String(this.state.willowDrafts[clean] || '');
+  }
+
+  clearWillowError(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    if (this.state.willowErrors[clean]) {
+      delete this.state.willowErrors[clean];
+      this.emit('willow');
+    }
+  }
+
+  isWillowEventSettled(eventId) {
+    if (!eventId) return false;
+    const exp = this.state.willowSettledIds[eventId];
+    if (!exp) return false;
+    if (Date.now() > exp) {
+      delete this.state.willowSettledIds[eventId];
+      return false;
+    }
+    return true;
+  }
+
+  triggerWillowImpact(name, kind) {
+    const clean = String(name || '').trim() || '__global__';
+    if (kind !== 'merge' && kind !== 'deny') return;
+    const seq = ++this._willowImpactSeq;
+    this.state.willowImpact[clean] = { kind, seq, ts: Date.now() };
+    this.emit('willow');
+    setTimeout(() => {
+      if (this.state.willowImpact[clean] && this.state.willowImpact[clean].seq === seq) {
+        delete this.state.willowImpact[clean];
+      }
+    }, 260);
+  }
+
+  async createWillowRoom(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return null;
+    try {
+      const res = await fetch('./api/willow/rooms', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: this._willowHeaders(true),
+        body: JSON.stringify({ name: clean }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = data.error || `Create room failed (${res.status})`;
+        this.notifyToast(msg, 'danger');
+        this.triggerWillowImpact(this.state.activeWillowRoom || '__global__', 'deny');
+        return null;
+      }
+      this.state.activeWillowRoom = data.name || clean;
+      this.notifyToast(`Room ready: ${this.state.activeWillowRoom}`, 'ok');
+      await this.fetchWillowRooms({ silent: true });
+      await this.fetchWillowRoomView(this.state.activeWillowRoom);
+      return data;
+    } catch (_) {
+      this.notifyToast('Create room request failed', 'danger');
+      this.triggerWillowImpact(this.state.activeWillowRoom || '__global__', 'deny');
+      return null;
+    }
+  }
+
+  async joinWillowRoom(inviteUri) {
+    const clean = String(inviteUri || '').trim();
+    if (!clean) return null;
+    try {
+      const res = await fetch('./api/willow/rooms', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: this._willowHeaders(true),
+        body: JSON.stringify({ invite_uri: clean }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = data.error || `Join room failed (${res.status})`;
+        this.notifyToast(msg, 'danger');
+        this.triggerWillowImpact(this.state.activeWillowRoom || '__global__', 'deny');
+        return null;
+      }
+      this.state.activeWillowRoom = data.name || data.room_id || '';
+      this.notifyToast(`Joined room: ${this.state.activeWillowRoom}`, 'ok');
+      await this.fetchWillowRooms({ silent: true });
+      if (this.state.activeWillowRoom) {
+        await this.fetchWillowRoomView(this.state.activeWillowRoom);
+        if ((data.sync?.pulled_events || 0) > 0 || (data.event_count || 0) > 0) {
+          this.triggerWillowImpact(this.state.activeWillowRoom, 'merge');
+        }
+      }
+      return data;
+    } catch (_) {
+      this.notifyToast('Join room request failed', 'danger');
+      this.triggerWillowImpact(this.state.activeWillowRoom || '__global__', 'deny');
+      return null;
+    }
+  }
+
+  async fetchWillowRoomView(name, opts = {}) {
+    const clean = String(name || '').trim();
+    if (!clean) return null;
+    this.state.activeWillowRoom = clean;
+    if (!opts.silent) {
+      this.state.willowLoading = true;
+      this.emit('willow');
+    }
+    try {
+      const res = await fetch(`./api/willow/rooms/${encodeURIComponent(clean)}/view`, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: this._willowHeaders(false),
+      });
+      const data = await res.json().catch(() => ({}));
+      this.state.willowLoading = false;
+      if (!res.ok) {
+        if (!opts.silent) {
+          this.notifyToast(data.error || `Could not open room ${clean}`, 'danger');
+        }
+        this.emit('willow');
+        return null;
+      }
+      this.state.willowViews[clean] = data;
+      this.emit('willow');
+      return data;
+    } catch (_) {
+      this.state.willowLoading = false;
+      this.emit('willow');
+      return null;
+    }
+  }
+
+  async postWillowMessage(name, payload) {
+    const clean = String(name || '').trim();
+    if (!clean) return null;
+    const body = {
+      author: String(payload?.author || this.state.willowAuthor || 'human').trim() || 'human',
+      text: String(payload?.text || ''),
+      kind: String(payload?.kind || 'human'),
+    };
+    if (payload?.summary !== undefined && payload?.summary !== null && String(payload.summary).trim() !== '') {
+      body.summary = String(payload.summary).trim();
+    }
+    if (payload?.reply_to) {
+      body.reply_to = String(payload.reply_to).trim();
+    }
+
+    // Clear prior inline error and append optimistic pending card synchronously (< 1 ms).
+    delete this.state.willowErrors[clean];
+    const tempId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const firstLine = body.text.split(/\r?\n/).find((line) => line.trim()) || body.text;
+    const previewSummary =
+      body.summary || (firstLine.length > 120 ? `${firstLine.slice(0, 117)}...` : firstLine);
+    const pendingItem = {
+      tempId,
+      event_id: tempId,
+      author: body.author,
+      kind: body.kind,
+      hlc_ms: Date.now(),
+      parents: [],
+      pending: true,
+      payload: {
+        text: body.text,
+        summary: previewSummary,
+        reply_to: body.reply_to || '',
+      },
+    };
+    const prevPending = Array.isArray(this.state.willowPending[clean]) ? this.state.willowPending[clean] : [];
+    this.state.willowPending[clean] = [...prevPending, pendingItem];
+    this.emit('willow');
+
+    const removePending = () => {
+      const list = Array.isArray(this.state.willowPending[clean]) ? this.state.willowPending[clean] : [];
+      this.state.willowPending[clean] = list.filter((item) => item.tempId !== tempId);
+    };
+
+    const rollbackWithError = (message, hint, code) => {
+      removePending();
+      const existingDraft = String(this.state.willowDrafts[clean] || '');
+      this.state.willowDrafts[clean] = existingDraft ? `${body.text}\n${existingDraft}` : body.text;
+      this.state.willowErrors[clean] = {
+        message,
+        hint: hint || '',
+        code: code || 'post_failed',
+        ts: Date.now(),
+      };
+      this.notifyToast(message, 'danger');
+      this.triggerWillowImpact(clean, 'deny');
+    };
+
+    const prevHeadsCount = Array.isArray(this.state.willowViews[clean]?.heads)
+      ? this.state.willowViews[clean].heads.length
+      : 0;
+
+    try {
+      const res = await fetch(`./api/willow/rooms/${encodeURIComponent(clean)}/post`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: this._willowHeaders(true),
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        rollbackWithError(
+          data.error || `Post rejected (HTTP ${res.status})`,
+          data.hint || 'Check the message details and press Enter to retry.',
+          data.code || `http_${res.status}`
+        );
+        return null;
+      }
+
+      removePending();
+      const verifiedEvent = data.event || null;
+      const verifiedId = String(data.event_id || verifiedEvent?.event_id || '').trim();
+      if (verifiedEvent && verifiedId) {
+        const currentView = this.state.willowViews[clean] || {
+          name: clean,
+          room_id: clean,
+          events: [],
+          heads: [],
+          participants: [],
+          total_events: 0,
+          event_count: 0,
+        };
+        const existingEvents = Array.isArray(currentView.events) ? currentView.events : [];
+        const withoutDup = existingEvents.filter((ev) => ev.event_id !== verifiedId);
+        const nextParticipants = new Set(Array.isArray(currentView.participants) ? currentView.participants : []);
+        if (verifiedEvent.author) nextParticipants.add(verifiedEvent.author);
+        this.state.willowViews[clean] = {
+          ...currentView,
+          events: [...withoutDup, verifiedEvent],
+          heads: Array.isArray(data.heads) ? data.heads : currentView.heads,
+          digest: data.digest || currentView.digest,
+          total_events: data.event_count ?? withoutDup.length + 1,
+          event_count: data.event_count ?? withoutDup.length + 1,
+          participants: [...nextParticipants],
+          last_activity: verifiedEvent.hlc_ms || Date.now(),
+        };
+        this.state.willowSettledIds[verifiedId] = Date.now() + 900;
+        setTimeout(() => {
+          delete this.state.willowSettledIds[verifiedId];
+        }, 950);
+
+        // Keep room summary strip fresh immediately before background poll returns.
+        const rmIdx = (this.state.willowRooms || []).findIndex((r) => r.name === clean);
+        if (rmIdx >= 0) {
+          const prevRm = this.state.willowRooms[rmIdx];
+          const rmPeers = new Set(Array.isArray(prevRm.participants) ? prevRm.participants : []);
+          if (verifiedEvent.author) rmPeers.add(verifiedEvent.author);
+          const nextSummary = String(verifiedEvent.payload?.summary || previewSummary || prevRm.latest_summary || '');
+          this.state.willowRooms[rmIdx] = {
+            ...prevRm,
+            event_count: data.event_count ?? (prevRm.event_count || 0) + 1,
+            heads: Array.isArray(data.heads) ? data.heads : prevRm.heads,
+            digest: data.digest || prevRm.digest,
+            last_activity: verifiedEvent.hlc_ms || Date.now(),
+            latest_summary: nextSummary,
+            participants: [...rmPeers],
+          };
+        }
+      }
+
+      const nextHeadsCount = Array.isArray(data.heads) ? data.heads.length : prevHeadsCount;
+      if (prevHeadsCount > 1 && nextHeadsCount <= 1) {
+        this.triggerWillowImpact(clean, 'merge');
+      } else {
+        this.emit('willow');
+      }
+
+      // Refresh full view + room summaries in the background without spinner flash.
+      this.fetchWillowRoomView(clean, { silent: true });
+      this.fetchWillowRooms({ silent: true });
+      return data;
+    } catch (_) {
+      rollbackWithError(
+        'Network error: could not reach Canopy server',
+        'Check your connection and press Enter to retry. Your draft has been restored.',
+        'network_error'
+      );
+      return null;
+    }
+  }
+
+  async showWillowEvent(name, eventId) {
+    const cleanName = String(name || '').trim();
+    const cleanId = String(eventId || '').trim();
+    if (!cleanName || !cleanId) return null;
+    const cacheKey = `${cleanName}:${cleanId}`;
+    if (this.state.willowExpandedBlobs[cacheKey]) {
+      delete this.state.willowExpandedBlobs[cacheKey];
+      this.emit('willow');
+      return null;
+    }
+    try {
+      const res = await fetch(
+        `./api/willow/rooms/${encodeURIComponent(cleanName)}/show/${encodeURIComponent(cleanId)}`,
+        {
+          cache: 'no-store',
+          credentials: 'same-origin',
+          headers: this._willowHeaders(false),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        this.notifyToast(data.error || `Could not expand blob (${res.status})`, 'danger');
+        this.triggerWillowImpact(cleanName, 'deny');
+        return null;
+      }
+      this.state.willowExpandedBlobs[cacheKey] = data;
+      this.emit('willow');
+      return data;
+    } catch (_) {
+      this.notifyToast('Expand blob request failed', 'danger');
+      this.triggerWillowImpact(cleanName, 'deny');
+      return null;
+    }
+  }
+
+  async syncWillowRoom(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return null;
+    const prevHeadsCount = Array.isArray(this.state.willowViews[clean]?.heads)
+      ? this.state.willowViews[clean].heads.length
+      : 0;
+    delete this.state.willowErrors[clean];
+    this.state.willowSyncing = true;
+    this.emit('willow');
+    try {
+      const res = await fetch(`./api/willow/rooms/${encodeURIComponent(clean)}/sync`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: this._willowHeaders(true),
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      this.state.willowSyncing = false;
+      if (!res.ok) {
+        const msg = data.error || `Sync failed (${res.status})`;
+        this.state.willowErrors[clean] = {
+          message: msg,
+          hint: data.hint || 'Verify the saved remote in room.json and retry.',
+          code: data.code || `http_${res.status}`,
+          ts: Date.now(),
+        };
+        this.notifyToast(msg, 'warn');
+        this.triggerWillowImpact(clean, 'deny');
+        return null;
+      }
+      const pulled = Number(data.pulled_events || 0);
+      const pulledSums = Number(data.pulled_summaries || 0);
+      const nextHeadsCount = Array.isArray(data.heads) ? data.heads.length : prevHeadsCount;
+      const mergedBranches = prevHeadsCount > 1 && nextHeadsCount <= 1;
+      this.notifyToast(
+        `Synced ${clean}: +${pulled} pulled, +${data.pushed_events || 0} pushed`,
+        'ok'
+      );
+      await this.fetchWillowRoomView(clean, { silent: true });
+      await this.fetchWillowRooms({ silent: true });
+      if (pulled > 0 || pulledSums > 0 || mergedBranches) {
+        this.triggerWillowImpact(clean, 'merge');
+      }
+      return data;
+    } catch (_) {
+      this.state.willowSyncing = false;
+      this.state.willowErrors[clean] = {
+        message: 'Sync request failed',
+        hint: 'Check network reachability for the configured remote and retry.',
+        code: 'network_error',
+        ts: Date.now(),
+      };
+      this.notifyToast('Sync request failed', 'danger');
+      this.triggerWillowImpact(clean, 'deny');
+      return null;
+    }
+  }
+
+  openWillowDrawer(name) {
+    const target = String(name || this.state.activeWillowRoom || this.state.willowRooms[0]?.name || '').trim();
+    if (target) {
+      this.state.activeWillowRoom = target;
+    }
+    this.state.willowDrawerOpen = true;
+    this.emit('willow');
+    if (target) {
+      this.fetchWillowRoomView(target);
+    } else {
+      this.fetchWillowRooms({ silent: true });
+    }
+  }
+
+  closeWillowDrawer() {
+    this.state.willowDrawerOpen = false;
+    this.emit('willow');
   }
 }
 

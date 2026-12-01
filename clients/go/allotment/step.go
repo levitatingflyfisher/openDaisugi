@@ -56,6 +56,10 @@ type stepper struct {
 	renewed uint64
 	// granted is the leases this step gave, in order.
 	granted []Lease
+	// ramGranted is the memory granted on the memory card in this step.
+	// The machine's free figure is from the last observation, so it does
+	// not show these grants yet.
+	ramGranted int
 }
 
 // Step is the whole ledger: the next state and the effects of one event
@@ -298,18 +302,21 @@ func (st *stepper) ordered(card Card) []Entry { return st.s.ordered(card, st.now
 
 // schedule grants, on each card, the longest prefix of the order that
 // fits, and stops at the first claim that does not. A small claim never
-// slips past a blocked one, so freed capacity can only go to the claim
-// it was freed for, or to one ahead of it.
+// slips past a claim blocked by leases, so freed capacity can only go to
+// the claim it was freed for, or to one ahead of it. The one exception
+// is backfill: a memory head that waits for the machine itself.
 func (st *stepper) schedule() {
 	for _, card := range st.s.Cards {
-		for _, e := range st.ordered(card) {
+		ordered := st.ordered(card)
+		for i, e := range ordered {
 			if need(e.VRAMMB, card) > st.s.free(card) {
 				st.makeRoom(card, e)
 				break
 			}
 			// A memory grant also waits for the machine itself. Nobody
 			// is asked to yield for it: the shortage is not a lease's.
-			if isRAM(card) && st.s.ramShort(need(e.VRAMMB, card)) {
+			if isRAM(card) && st.ramShort(need(e.VRAMMB, card)) {
+				st.backfill(card, e, ordered[i+1:])
 				break
 			}
 			st.unqueue(e.Seq)
@@ -407,6 +414,9 @@ func (st *stepper) grant(e Entry, card Card) Lease {
 	}
 	if st.s.floored(e, st.now) {
 		l.FloorUntil = st.now.Add(st.s.Policy.ScavengerFloorWindow)
+	}
+	if isRAM(card) {
+		st.ramGranted += need(e.VRAMMB, card)
 	}
 	st.s.NextToken++
 	st.s.Leases = append(st.s.Leases, l)

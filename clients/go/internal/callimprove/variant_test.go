@@ -1,6 +1,8 @@
 package callimprove
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -11,10 +13,8 @@ func TestAVariantChangesTheDataAndKeepsTheTemplate(t *testing.T) {
 	body := []byte(`{"model":"m","temperature":0.2,"messages":[` +
 		`{"role":"system","content":"Answer in 3 lines about id 9f8e7d6c."},` +
 		`{"role":"user","content":"Ticket 4f3a9b21 of \"Rose Garden\" has 17 parts, uuid 123e4567-e89b-12d3-a456-426614174000, in 3 lines"}]}`)
-	want := allotment.Answer{Output: `{"id":"4f3a9b21","parts":17,"name":"Rose Garden","lines":3}`,
-		ToolCalls: []allotment.ToolCall{{Name: "put", Arguments: `{"n":17}`}}}
 	keep := map[string]bool{"3": true}
-	vb, exp, ok := makeVariant(body, want, keep)
+	vb, ok := variantOf(body, keep)
 	if !ok {
 		t.Fatal("no variant")
 	}
@@ -33,25 +33,54 @@ func TestAVariantChangesTheDataAndKeepsTheTemplate(t *testing.T) {
 			t.Errorf("the variant lost %q: %s", kept, v)
 		}
 	}
-	// The expected answer names the changed tokens: 4f3a9b21 -> 1c0d6e98
-	// (digits +7, a-f +3), 17 -> 84, "Rose Garden" -> rot13.
-	if exp.Output != `{"id":"1c0d6e98","parts":84,"name":"Ebfr Tneqra","lines":3}` {
-		t.Fatalf("expected output %s", exp.Output)
-	}
-	if exp.ToolCalls[0].Arguments != `{"n":84}` || want.ToolCalls[0].Arguments != `{"n":17}` {
-		t.Fatalf("tool call arguments %+v / %+v", exp.ToolCalls, want.ToolCalls)
-	}
-	if !strings.Contains(v, "Ticket 1c0d6e98") || !strings.Contains(v, `\"Ebfr Tneqra\"`) {
+	// 4f3a9b21 -> 1c0d6e98 (digits +7, a-f +3), 17 -> 84, "Rose Garden" -> rot13.
+	if !strings.Contains(v, "Ticket 1c0d6e98") || !strings.Contains(v, "84 parts") || !strings.Contains(v, `\"Ebfr Tneqra\"`) {
 		t.Fatalf("the variant is not the turned request: %s", v)
 	}
 }
 
+// A variant's expected answer is the group's own model's answer, sent
+// with the model unchanged. A model that gives no answer labels nothing.
+func TestAVariantIsLabelledByTheGroupsOwnModel(t *testing.T) {
+	body := []byte(`{"model":"big-m","messages":[{"role":"user","content":"Pack 14 parts into boxes of 6."}]}`)
+	oracle := &truthReplayer{solve: packTruth}
+	vb, want, ok, err := LabelVariant(t.Context(), oracle, "/v1/chat/completions", body, map[string]bool{"6": true})
+	if !ok || err != nil {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	// 14 -> 81 parts: 14 boxes of 6. The stored answer's 3 would be wrong.
+	if !strings.Contains(string(vb), "Pack 81 parts") || want.Output != `{"boxes":14}` {
+		t.Fatalf("variant %s labelled %q", vb, want.Output)
+	}
+	if len(oracle.models) != 1 || oracle.models[0] != "big-m" {
+		t.Fatalf("labelled by %v", oracle.models)
+	}
+	down := replayerFunc(func(context.Context, string, []byte) (allotment.Answer, int, error) {
+		return allotment.Answer{}, 503, nil
+	})
+	if _, _, ok, err := LabelVariant(t.Context(), down, "/v1/chat/completions", body, nil); !ok || !errors.Is(err, ErrNoLabel) {
+		t.Fatalf("a model that is down labelled a variant: ok=%v err=%v", ok, err)
+	}
+	empty := replayerFunc(func(context.Context, string, []byte) (allotment.Answer, int, error) {
+		return allotment.Answer{Output: "  "}, 200, nil
+	})
+	if _, _, _, err := LabelVariant(t.Context(), empty, "/v1/chat/completions", body, nil); !errors.Is(err, ErrNoLabel) {
+		t.Fatalf("an empty answer labelled a variant: %v", err)
+	}
+}
+
+type replayerFunc func(ctx context.Context, route string, body []byte) (allotment.Answer, int, error)
+
+func (f replayerFunc) Replay(ctx context.Context, route string, body []byte) (allotment.Answer, int, error) {
+	return f(ctx, route, body)
+}
+
 func TestNoVariantWithoutDataToChange(t *testing.T) {
 	body := []byte(`{"messages":[{"role":"user","content":"Say hello in 3 words"}]}`)
-	if _, _, ok := makeVariant(body, allotment.Answer{Output: "hi"}, map[string]bool{"3": true}); ok {
+	if _, ok := variantOf(body, map[string]bool{"3": true}); ok {
 		t.Fatal("a request whose only token every call holds gave a variant")
 	}
-	if _, _, ok := makeVariant([]byte(`"not an object"`), allotment.Answer{}, nil); ok {
+	if _, ok := variantOf([]byte(`"not an object"`), nil); ok {
 		t.Fatal("a request that is not an object gave a variant")
 	}
 }

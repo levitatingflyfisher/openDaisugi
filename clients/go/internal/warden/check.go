@@ -84,7 +84,7 @@ func (r *runner) verifyRecord(rec *record, env *envelope) []violation {
 			}
 		}
 	case "network":
-		vs = checkNetwork(rec.URL, step, env)
+		vs = checkNetwork(rec, step, env)
 	case "file_read":
 		if !r.pathMatches(rec.Path, env.FileRead) {
 			vs = append(vs, violation{Stage: "permissions",
@@ -153,7 +153,8 @@ func planReachable(stepType string, env *envelope) bool {
 	return !(stepType == "file_write" && len(env.FileWrite) == 0)
 }
 
-func checkNetwork(rawURL, step string, env *envelope) []violation {
+func checkNetwork(rec *record, step string, env *envelope) []violation {
+	rawURL := rec.URL
 	if !env.Network {
 		return []violation{{Stage: "permissions",
 			Message: fmt.Sprintf("Step '%s' requires network but envelope forbids it", step),
@@ -168,15 +169,43 @@ func checkNetwork(rawURL, step string, env *envelope) []violation {
 			Detail: kv("step", step, "scheme", scheme, "url", rawURL)}}
 	}
 	if len(env.NetworkHosts) > 0 {
-		_, netloc = urlSplit(rawURL)
-		host := urlHostname(netloc)
-		found := false
+		allowedHosts := make(map[string]bool, len(env.NetworkHosts))
 		for _, h := range env.NetworkHosts {
-			if pystr.Lower(h) == host {
-				found = true
-			}
+			allowedHosts[pystr.Lower(h)] = true
 		}
-		if !found {
+		_, netloc = urlSplit(rawURL)
+		host := pystr.Lower(urlHostname(netloc))
+		if rec.IsWebSearch && host == "web-search.invalid" {
+			if rec.HasAllowedDomains && rec.AllowedDomains != nil {
+				list, ok := rec.AllowedDomains.([]any)
+				valid := ok
+				if valid {
+					for _, item := range list {
+						s, isStr := item.(string)
+						if !isStr || pyStrip(s) == "" {
+							valid = false
+							break
+						}
+					}
+				}
+				if !valid {
+					return []violation{{Stage: "permissions",
+						Message: fmt.Sprintf("Step '%s' WebSearch allowed_domains must be a list of non-empty hostnames", step),
+						Detail:  kv("step", step, "url", rawURL)}}
+				}
+				for _, item := range list {
+					dhost := pystr.Lower(pyStrip(item.(string)))
+					if !allowedHosts[dhost] {
+						return []violation{{Stage: "permissions",
+							Message: fmt.Sprintf("Step '%s' network host '%s' not in network_hosts allowlist %s",
+								step, dhost, pyjson.ReprList(env.NetworkHosts)),
+							Detail: kv("step", step, "host", dhost, "url", rawURL)}}
+					}
+				}
+			}
+			return nil
+		}
+		if !allowedHosts[host] {
 			return []violation{{Stage: "permissions",
 				Message: fmt.Sprintf("Step '%s' network host '%s' not in network_hosts allowlist %s",
 					step, host, pyjson.ReprList(env.NetworkHosts)),
@@ -241,6 +270,16 @@ func (r *runner) checkShellCommand(command, step string, env *envelope, depth in
 	stripped := pyStrip(command)
 	if stripped == "" {
 		return nil
+	}
+	if badEnvs := findDangerousEnvAssignments(stripped); len(badEnvs) > 0 {
+		names := strings.Join(badEnvs, ", ")
+		return []violation{{
+			Stage: "permissions",
+			Message: fmt.Sprintf("Step '%s' shell command assigns disallowed environment variable(s): %s", step, names) +
+				depthSuffix(depth),
+			Detail:      kv("step", step, "dangerous_env", badEnvs, "depth", depth),
+			Remediation: fmt.Sprintf("Remove the %s environment assignment and invoke the command directly.", names),
+		}}
 	}
 	if !verify.HasShellMetachar(command) {
 		return r.verifySimpleCommand(stripped, step, env, depth)
@@ -370,6 +409,11 @@ func (r *runner) verifySimpleCommand(command, step string, env *envelope, depth 
 				pyjson.ReprList(env.ShellAllowlist)) + depthSuffix(depth),
 			Detail:      kv("step", step, "command_head", head, "depth", depth),
 			Remediation: fmt.Sprintf("Add '%s' to permissions.shell_allowlist", head)}}
+	}
+	if awkHeads[basename(head)] {
+		if awkVs := r.checkAwkCommand(stripped, step, env); len(awkVs) > 0 {
+			return awkVs
+		}
 	}
 	payload, ok := verify.ParseInterpreter(command)
 	if !ok {

@@ -1,13 +1,13 @@
 # Ranking inputs: how to rank N attempts at one task
 
 Date: 2026-09-26. Method: web research (every outside claim cites a page that was read) plus a
-read of `OpenHearth/eloEngine`. Status: research input for a design. Nothing here is built in
+read of `external Elo engine prior art`. Status: research input for a design. Nothing here is built in
 daisugi.
 
 ## Question
 
 The strategy notes ("Ranking is a primitive", "Human review at speed" in
-`docs/plans/2026-09-24-omarchy/strategy-2026-09-26.md`) ask daisugi to rank N attempts at one
+`archived design notes: strategy-2026-09-26.md`) ask daisugi to rank N attempts at one
 task. Hard constraints eliminate. Measured scores rank. Pairwise preferences from model judges
 and the owner break ties. The system asks the owner only the most informative pair and stops
 when it is confident. This note collects the outside evidence and the owner's prior art.
@@ -96,9 +96,9 @@ algorithm, and its thresholds need a test on real data.
 No product found shows a pairwise "which is better" screen with active pair choice. Grok and
 Cursor show ranked or side-by-side lists; Codex shows N tabs.
 
-## 5. Prior art: OpenHearth eloEngine
+## 5. Prior art: Dart Elo engine prior art
 
-Pure Dart, no dependencies, MIT (`OpenHearth/eloEngine/README.md`). Lilt and Mantle depend on it
+Pure Dart, no dependencies, MIT (`elo-engine reference`). Two downstream apps depended on it
 (their `pubspec.yaml`).
 
 **What it implements:**

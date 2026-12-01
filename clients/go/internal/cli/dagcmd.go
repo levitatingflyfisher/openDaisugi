@@ -19,7 +19,7 @@ import (
 
 const dagUsage = `Usage: daisugi dag [OPTIONS] COMMAND [ARGS]...
 
-  Unified self-compiling DAG engine (ADR-0037): inspect, compile, fuse,
+  Unified self-compiling DAG engine (ADR-0039): inspect, compile, fuse,
   and export job, pathway, or dag.v1 graphs down the 5-tier JIT ladder.
 
 Commands:
@@ -277,6 +277,18 @@ func (e *Env) dagCompile(args []string) error {
 	}
 	if builderName != "" || extractorName != "" {
 		profiles := agentprof.Resolve(agentprof.ConfiguredTable(home), e.lookup)
+		var ladder []string
+		if icfg, ierr := callimprove.ReadConfig(home); ierr == nil {
+			ladder = icfg.Ladder
+		}
+		// A node's own model labels its held-out variants.
+		opts.Oracle = func(model string) (callimprove.Replayer, error) {
+			p := oracleProfile(profiles, ladder, model)
+			if p == nil {
+				return nil, fmt.Errorf("no openai-wire agent profile names the model %q", model)
+			}
+			return e.improveReplayer(p, model)
+		}
 		if builderName != "" {
 			p, why := profiles.Lookup(&builderName)
 			if p == nil {

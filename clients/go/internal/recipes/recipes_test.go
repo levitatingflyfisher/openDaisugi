@@ -19,7 +19,7 @@ func TestShippedFilesAreTheOraclesBytes(t *testing.T) {
 			t.Errorf("%s differs from the oracle's file", name)
 		}
 	}
-	if len(Names()) != 5 {
+	if len(Names()) != 6 {
 		t.Fatalf("names = %v", Names())
 	}
 }

@@ -93,6 +93,20 @@ func improveLine(t *testing.T, at time.Time, caller, system, user string) string
 	return string(b)
 }
 
+// fakeBig answers each step right, as big-m does: its answers label the
+// held-out variants.
+func fakeBig(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{
+			"message": map[string]any{"content": fakeAnswer(allotment.PromptParts(b))}, "finish_reason": "stop"}}})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
 func improveHome(t *testing.T, url string, selfImprove bool) string {
 	t.Helper()
 	home := t.TempDir()
@@ -100,7 +114,7 @@ func improveHome(t *testing.T, url string, selfImprove bool) string {
 agent_profiles:
   big:
     wire: openai
-    base_url: http://127.0.0.1:9/v1
+    base_url: %s/v1
     model: big-m
   small:
     wire: openai
@@ -108,7 +122,7 @@ agent_profiles:
     model: small-m
 improve:
   ladder: [big, small]
-`, selfImprove, url)
+`, selfImprove, fakeBig(t).URL, url)
 	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +208,12 @@ func TestImproveProposesTheSmallerModelOnlyWhereItHolds(t *testing.T) {
 		if c.To == nil || c.To.Profile != "small" || c.To.Model != "small-m" || c.Skip != "" {
 			t.Fatalf("%s: rung %+v skip %q", c.Caller, c.To, c.Skip)
 		}
-		if c.Sample.Calls != 10 || c.Variants.Calls != 10 {
+		// A group that fails its stored calls costs big-m no labels.
+		wantVariants := 10
+		if c.Caller == "router" {
+			wantVariants = 0
+		}
+		if c.Sample.Calls != 10 || c.Variants.Calls != wantVariants {
 			t.Fatalf("%s: sample %+v variants %+v", c.Caller, c.Sample, c.Variants)
 		}
 	}
@@ -252,7 +271,9 @@ func TestImproveProposesTheSmallerModelOnlyWhereItHolds(t *testing.T) {
 			fresh++
 		}
 	}
-	if len(fake.users) != 60 || fresh != 30 {
+	// Three groups of 10 stored replays; variants for jobs and pando only,
+	// since router failed its stored calls.
+	if len(fake.users) != 50 || fresh != 20 {
 		t.Fatalf("replays %d, of them variants %d", len(fake.users), fresh)
 	}
 }

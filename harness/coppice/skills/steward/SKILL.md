@@ -93,9 +93,9 @@ Report one line per agent: its label, its project, its state, and what it
 did or needs. For example:
 
 ```
-claude-trellis (trellis): done. Tests pass, 3 commits on its branch.
-claude-glean (glean): waits on an ask to run git push. Yours to answer.
-claude-porch (porch): still working on the relay test.
+claude-webapp (webapp): done. Tests pass, 3 commits on its branch.
+claude-billing (billing): waits on an ask to run git push. Yours to answer.
+claude-relay (relay): still working on the relay test.
 ```
 
 Say first what needs the operator. Keep the rest short.

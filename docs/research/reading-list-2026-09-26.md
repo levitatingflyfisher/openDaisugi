@@ -5,7 +5,7 @@ Date: 2026-09-26. Method: WebSearch and WebFetch. Each title, author and year wa
 facts come from a search result page (publisher, library or index entries), not a fetched page.
 
 Purpose: these are the books and essays to compile into lenses (see the `rwtfm` and `lens-*`
-skills in `iss-skills`), so that openDaisugi's design work can argue from each field's own
+local lens skills), so that openDaisugi's design work can argue from each field's own
 sources. The concept map that uses them is [`../correspondence.md`](../correspondence.md).
 
 **Status rule.** Every row starts as "preliminary lens from research, planned": a lens built from

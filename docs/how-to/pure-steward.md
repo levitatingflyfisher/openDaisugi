@@ -35,7 +35,7 @@ steward's reply, once per event.
 ## Send it a message
 
 ```bash
-daisugi steward send --from rowan "Shipped 1a2b3c4, the epub fix."
+daisugi steward send --from cedar "Shipped 1a2b3c4, the epub fix."
 daisugi steward send --from larch --request-id larch-0412 --file report.md
 daisugi steward send --from timer --source timer "Morning: check the night's runs."
 ```
@@ -62,7 +62,7 @@ A real call needs a workspace and an envelope in `config.json`:
   "workspace": "/path/to/the/steward/folder",
   "envelope": "/path/to/steward-envelope.yaml",
   "rules": "/path/to/steward-rules.md",
-  "panes": {"rowan": "Rowan (Trellis)"}
+  "panes": {"cedar": "Cedar (Payments)"}
 }
 ```
 

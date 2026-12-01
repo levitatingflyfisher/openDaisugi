@@ -336,30 +336,51 @@ impl Server {
         }
     }
 
-    /// Starts the floor's steward with harness, or the default harness,
-    /// records it, and points the queue at it. The caller holds the lock.
+    /// Resolves the steward harness: explicit override -> [steward] harness ->
+    /// server StewardConfig.harness -> top-level default -> first configured harness.
+    fn steward_harness_name(&self, override_h: &str) -> Option<String> {
+        let o = override_h.trim();
+        if !o.is_empty() {
+            return Some(o.to_string());
+        }
+        if let Ok(Some(c)) = config::load() {
+            let sh = c.steward.harness.trim();
+            if !sh.is_empty() {
+                return Some(sh.to_string());
+            }
+            let cfg_h = self.cfg.steward.harness.trim();
+            if !cfg_h.is_empty() {
+                return Some(cfg_h.to_string());
+            }
+            if let Some(h) = c.steward_harness("") {
+                return Some(h);
+            }
+        }
+        let cfg_h = self.cfg.steward.harness.trim();
+        if !cfg_h.is_empty() {
+            return Some(cfg_h.to_string());
+        }
+        None
+    }
+
+    /// Starts the floor's steward with harness, or the configured steward or
+    /// default harness, records it, and points the queue at it.
     fn start_steward(
         self: &Arc<Server>,
         t: &mut TalkQueue,
         req_id: &str,
         harness: &str,
     ) -> Result<String, Response> {
-        let mut harness = harness.to_string();
-        if harness.is_empty() {
-            match config::load() {
-                Ok(Some(c)) if !c.default.is_empty() => harness = c.default,
-                _ => {
-                    return Err(proto::err_resp(
-                        req_id,
-                        proto::ERR_BAD_REQUEST,
-                        &format!(
-                            "no default harness in {}, so no steward can start. Run coppice open HARNESS once to set one.",
-                            config::path().display()
-                        ),
-                    ))
-                }
-            }
-        }
+        let Some(harness) = self.steward_harness_name(harness) else {
+            return Err(proto::err_resp(
+                req_id,
+                proto::ERR_BAD_REQUEST,
+                &format!(
+                    "no default harness in {}, so no steward can start. Run coppice open HARNESS once to set one.",
+                    config::path().display()
+                ),
+            ));
+        };
         let dir = self.steward_dir();
         let mut made = Ok(());
         if !self.write_data(|| {
@@ -385,11 +406,9 @@ impl Server {
                 ),
             ));
         }
-        let (mount_args, mount_env, mount_note) = self.steward_mount(&harness);
-        self.tools_mounted.store(
-            !mount_args.is_empty() || !mount_env.is_empty(),
-            std::sync::atomic::Ordering::SeqCst,
-        );
+        let (mount_args, mount_env, mounted, mount_note) = self.steward_mount(&harness);
+        self.tools_mounted
+            .store(mounted, std::sync::atomic::Ordering::SeqCst);
         let mut create = vec![
             ("id", json!(req_id)),
             ("cmd", json!("pane.create")),

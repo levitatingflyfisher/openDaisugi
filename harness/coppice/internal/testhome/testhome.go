@@ -56,7 +56,7 @@ func CanaryWritten() []string {
 func RealHome() string { return realHome }
 
 // Isolate clears every XDG_* variable, COPPICE_DATA_DIR and
-// CLAUDE_CONFIG_DIR, points HOME, XDG_CONFIG_HOME, XDG_DATA_HOME,
+// CLAUDE_CONFIG_DIR, and in the first process COPPICE_PANE and COPPICE_SOCK, points HOME, XDG_CONFIG_HOME, XDG_DATA_HOME,
 // XDG_STATE_HOME, XDG_CACHE_HOME, XDG_BIN_HOME and XDG_RUNTIME_DIR into a
 // new scratch directory, sets OPENDAISUGI_HOME to the canary in it, and
 // returns it. The libghostty-vt prefix the cgo tests look
@@ -86,6 +86,14 @@ func Isolate(prefix string) (string, error) {
 	}
 	for _, k := range []string{"OPENDAISUGI_HOME", "COPPICE_DATA_DIR", "CLAUDE_CONFIG_DIR"} {
 		_ = os.Unsetenv(k)
+	}
+	// In the first process, COPPICE_PANE and COPPICE_SOCK are the caller's
+	// pane and the operator's server: a test run from a pane would
+	// otherwise speak as that pane and could dial the live server. In a
+	// child they are the test's own fake pane and server, and stay.
+	if parent == "" {
+		_ = os.Unsetenv("COPPICE_PANE")
+		_ = os.Unsetenv("COPPICE_SOCK")
 	}
 	for k, sub := range map[string]string{
 		"HOME": "home", "XDG_CONFIG_HOME": "config", "XDG_DATA_HOME": "data",

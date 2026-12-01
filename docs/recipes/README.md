@@ -12,6 +12,7 @@ in [the modular stack](../explanation/modular-stack.md). Other tools that fill t
 | [coppice, Claude Code and the warden](coppice-claude-warden.md) | Many guarded agents in one terminal, browser or phone. | `daisugi recipe apply coppice-claude-warden --set workspace=~/Work` |
 | [Bring your own: Switchyard, Hermes Agent, Mem0](bring-your-own.md) | Our router with other tools in three slots. No warden. | `daisugi recipe apply bring-your-own --set efficient_model=qwen3-coder:30b` |
 | [Standalone sprig for a coworker](../how-to/coworker-setup.md) | Any model provider profile, private Pando store, and workspace warden envelope. | `daisugi recipe apply sprig-coworker --set profile=alice --set wire=openai --set pando_store=alice --set workspace=~/work` |
+| [Sovereign Civic Watchdog](civic-watchdog.md) | Local municipal/school-board watchdog with isolated Pando vote memory and draft-only Warden enforcement. | `daisugi recipe apply civic-watchdog --set workspace=~/civic-watchdog` |
 
 Each recipe is a data file inside the binary. `daisugi recipe list` names them; `daisugi recipe
 show NAME` prints the steps; `daisugi recipe apply NAME` shows what it would write and writes it with

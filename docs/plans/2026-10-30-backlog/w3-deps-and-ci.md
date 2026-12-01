@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12 (stdlib `tomllib`, pytest), bash, Go, Rust (cargo), GitHub Actions. New dependencies: none by default. Two are asked of the owner in `decisions-pending-walkthrough.md` (pytest-xdist, sccache) and each has a task that waits for the answer.
 
-**Spec:** this file; `docs/roadmap.md` sections 8 and 9; `docs/reference/dependencies.md` (the register's prose form today, its "Open" list is the removal queue); rulings DS-1 to DS-8 in `docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md`; the ledger `.superpowers/sdd/omarchy/progress.md` 2026-10-21 (the owner's speed ideas, `pcompare`, `build-at.sh`, sccache parked); `docs/how-to/testing.md`; the three workflows under `.github/workflows/`.
+**Spec:** this file; `docs/roadmap.md` sections 8 and 9; `docs/reference/dependencies.md` (the register's prose form today, its "Open" list is the removal queue); rulings DS-1 to DS-8 in `archived design notes: DECISIONS-PENDING.md`; the ledger `.superpowers/sdd/floor/progress.md` 2026-10-21 (the owner's speed ideas, `pcompare`, `build-at.sh`, sccache parked); `docs/how-to/testing.md`; the three workflows under `.github/workflows/`.
 
 **Names.** This plan is written in the names W2 lands: warden (was gate), router (was gateway), routing mode (key `routing_mode`), steward (was foreman), Pando R2 (the chair's memory). Builds start after W2 merges. Post-rename paths are used throughout: `clients/warden_compare.py`, `clients/fixtures/warden/`, `clients/go/internal/warden`, `daisugi-warden`, `router-probe`, `harness/coppice/internal/server/steward_*_test.go`, `daisugi warden audit`.
 
@@ -87,16 +87,16 @@ Each row says what the dependency costs, and the ruling this plan applies. Rows 
 | Suite | Command | Measured | Source |
 |---|---|---|---|
 | Python, full | `uv run --no-sync pytest -q` | 6,801 tests collected today; older logs: 2,673 tests in 386 s to 461 s (0.14 to 0.17 s per test). Extrapolated: 16 to 20 min. **Task 1 measures.** | `.pytest_cache` node ids; `~/opendaisugi-scratch` logs |
-| coppice `internal/server` | `go test -p 1 ./internal/server -count=1` | 305 s idle (2026-10-22); 653 s and 753 s for the steward subset alone (2026-10-15, 2026-10-14); 2,092 s under load (2026-10-21); the owner's own figure: 500 s. 863 test functions, 0 `t.Parallel()`, 133 `time.Sleep` calls in 87 test files. | omarchy ledger |
+| coppice `internal/server` | `go test -p 1 ./internal/server -count=1` | 305 s idle (2026-10-22); 653 s and 753 s for the steward subset alone (2026-10-15, 2026-10-14); 2,092 s under load (2026-10-21); the owner's own figure: 500 s. 863 test functions, 0 `t.Parallel()`, 133 `time.Sleep` calls in 87 test files. | linux ledger |
 | coppice, all packages | `go test -p 1 ./... -count=1` (26 packages) | **Task 1 measures.** | |
-| coppice compare, full | `clients/coppice_compare.py` over 2,082 cases | serial 17 min 26 s; `--jobs auto` 8 min 58 s (2026-10-21) | omarchy ledger |
+| coppice compare, full | `clients/coppice_compare.py` over 2,082 cases | serial 17 min 26 s; `--jobs auto` 8 min 58 s (2026-10-21) | linux ledger |
 | `clients/go` tests | `go test -p 1 ./... -count=1` | **Task 1 measures.** | |
-| `clients/rust` tests | `cargo test --release --locked` | about 500 tests (count only) | omarchy ledger |
-| `coppice-rs`, `sprig-rs` tests | `cargo test --release` | 594 to 624 tests; 63 tests (counts only) | omarchy ledger |
+| `clients/rust` tests | `cargo test --release --locked` | about 500 tests (count only) | linux ledger |
+| `coppice-rs`, `sprig-rs` tests | `cargo test --release` | 594 to 624 tests; 63 tests (counts only) | linux ledger |
 | warden compare | `clients/warden_compare.py --binary ... --oracle` | 1,310 cases; a cold gate call is 8.8 ms Go, 6.1 ms Rust, about 430 ms Python | AGENTS.md |
 | Rust release build with Z3 from cold | release tarball | 29 min | AGENTS.md |
-| Rust coppice rebuild at a new sha, deps reused | `build-at.sh rust` | 38.9 s | omarchy ledger |
-| Full merge verify (today's practice) | build Go + Rust, Go server package, full compare, e2e web | hours per fixer round; each fixer repeated it | omarchy ledger 2026-10-21 |
+| Rust coppice rebuild at a new sha, deps reused | `build-at.sh rust` | 38.9 s | linux ledger |
+| Full merge verify (today's practice) | build Go + Rust, Go server package, full compare, e2e web | hours per fixer round; each fixer repeated it | linux ledger 2026-10-21 |
 
 ### CI today versus what it should run
 
@@ -841,7 +841,7 @@ Commit (repo files only): `build: sccache for the Rust dep rebuilds, measured <b
 ### Task 15: Docs, roadmap, DECISIONS-PENDING retirements, the ledger
 
 **Files:**
-- Modify: `docs/roadmap.md` sections 8 and 9 ("Where it stands" written as the current state: the register, the removals that landed, the box loop, the CI shape (push and hand runs, no timer); "Solved when" for 8 adds "and the register check is green"; for 9 adds "and the box loop runs once per head sha"), `docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md` (DS-4 to DS-8 rows: "Retires when" cells filled with the date and the task; DS-6's three parts named one by one), `docs/reference/dependencies.toml` (every row's status is the truth at merge), `VISION.md` scorecard (the dependency line, if it has one), `clients/ADJUDICATIONS.md` (any refusal or disagreement found in Tasks 4 to 9, under a dated heading `DC-R-n`), the ledger
+- Modify: `docs/roadmap.md` sections 8 and 9 ("Where it stands" written as the current state: the register, the removals that landed, the box loop, the CI shape (push and hand runs, no timer); "Solved when" for 8 adds "and the register check is green"; for 9 adds "and the box loop runs once per head sha"), `archived design notes: DECISIONS-PENDING.md` (DS-4 to DS-8 rows: "Retires when" cells filled with the date and the task; DS-6's three parts named one by one), `docs/reference/dependencies.toml` (every row's status is the truth at merge), `VISION.md` scorecard (the dependency line, if it has one), `clients/ADJUDICATIONS.md` (any refusal or disagreement found in Tasks 4 to 9, under a dated heading `DC-R-n`), the ledger
 
 - [ ] **Step 1:** `uv run --no-sync python scripts/deps_register.py --check` green; `git grep -n -i -E 'litellm|instructor' -- ':!docs/research' ':!clients/ADJUDICATIONS.md' ':!docs/plans'` returns only the register's banned rows and the test.
 - [ ] **Step 2:** fill the acceptance table below with every "After" number; copy it to the ledger.

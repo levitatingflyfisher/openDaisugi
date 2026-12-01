@@ -42,6 +42,11 @@ READ_COMMANDS = [
     ["gardener", "status"],
     ["registry", "status"],
     ["coppice", "backends"],
+    ["willow", "status"],
+    ["willow", "view"],
+    ["willow", "show"],
+    ["willow", "log"],
+    ["willow", "invite"],
 ]
 
 

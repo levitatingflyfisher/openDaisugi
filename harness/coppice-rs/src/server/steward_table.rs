@@ -49,6 +49,10 @@ pub struct StewardConfig {
     /// The steward's working dir from [steward] dir; empty means the
     /// default (Server::default_steward_dir).
     pub dir: String,
+    /// [steward] harness when set.
+    pub harness: String,
+    /// [steward] lead_harness when set.
+    pub lead_harness: String,
     /// When set, the store's dir itself (a test sets it). Else a set
     /// log_dir holds the store too; else the store is pando/<store> under
     /// the data home.
@@ -73,6 +77,8 @@ impl StewardConfig {
         StewardConfig {
             store: s.store.clone(),
             dir: s.dir.clone(),
+            harness: s.harness.clone(),
+            lead_harness: s.lead_harness.clone(),
             ..Default::default()
         }
     }

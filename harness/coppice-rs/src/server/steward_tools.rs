@@ -163,7 +163,11 @@ impl ToolSocket {
                 if br.attempts == 0 && !br.why.is_empty() {
                     return Err("why goes with attempts".into());
                 }
-                let mut ps = super::steward_work::PandoSpawn { branch: str_arg(a, "branch", false)?, long: false };
+                let mut ps = super::steward_work::PandoSpawn {
+                    branch: str_arg(a, "branch", false)?,
+                    long: false,
+                    harness: str_arg(a, "harness", false)?,
+                };
                 match a.get("long_running") {
                     None => {}
                     Some(Value::Bool(b)) => ps.long = *b,

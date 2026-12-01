@@ -31,13 +31,13 @@ func TestAChildOfARootRunGetsABranchOfTheParentsStore(t *testing.T) {
 		t.Fatalf("a tree child was made a worker: %v %+v", m, c)
 	}
 	// A parent in a branch: the child shares it (branches are one level).
-	env, c = PandoChildEnv([]string{"SPRIG_PANDO_STORE=work", "SPRIG_PANDO_PARENT=trellis"}, &agentprof.Builtin, "k", true)
-	if m := envMap(env); m["DAISUGI_PANDO_BRANCH"] != "trellis" || m["SPRIG_PANDO_PARENT"] != "trellis" || c.Made != "" {
+	env, c = PandoChildEnv([]string{"SPRIG_PANDO_STORE=work", "SPRIG_PANDO_PARENT=payments"}, &agentprof.Builtin, "k", true)
+	if m := envMap(env); m["DAISUGI_PANDO_BRANCH"] != "payments" || m["SPRIG_PANDO_PARENT"] != "payments" || c.Made != "" {
 		t.Fatalf("env %v %+v", m, c)
 	}
 	// A lead's pane with the marker and no parent var: the lead's branch.
-	env, _ = PandoChildEnv([]string{"SPRIG_PANDO_STORE=work", "DAISUGI_PANDO_BRANCH=trellis"}, &agentprof.Builtin, "k", true)
-	if m := envMap(env); m["DAISUGI_PANDO_BRANCH"] != "trellis" {
+	env, _ = PandoChildEnv([]string{"SPRIG_PANDO_STORE=work", "DAISUGI_PANDO_BRANCH=payments"}, &agentprof.Builtin, "k", true)
+	if m := envMap(env); m["DAISUGI_PANDO_BRANCH"] != "payments" {
 		t.Fatalf("env %v", m)
 	}
 	if ChildBranch("a b/c:"+strings.Repeat("x", 80)) != ("sprig.a-b-c-" + strings.Repeat("x", 52)) {
@@ -72,7 +72,7 @@ func TestAWorkerStaysAWorker(t *testing.T) {
 func TestACoworkersProfileKeepsItsOwnStore(t *testing.T) {
 	ana := "ana"
 	prof := &agentprof.Profile{Name: "ana", Wire: "openai", PandoStore: &ana}
-	env, c := PandoChildEnv([]string{"SPRIG_PANDO_STORE=work", "SPRIG_PANDO_PARENT=.", "DAISUGI_PANDO_BRANCH=trellis"}, prof, "k", true)
+	env, c := PandoChildEnv([]string{"SPRIG_PANDO_STORE=work", "SPRIG_PANDO_PARENT=.", "DAISUGI_PANDO_BRANCH=payments"}, prof, "k", true)
 	m := envMap(env)
 	if m["SPRIG_PANDO_STORE"] != "ana" || m["DAISUGI_PANDO_BRANCH"] != "" || m["SPRIG_PANDO_PARENT"] != "" || c.Made != "" {
 		t.Fatalf("env %v %+v", m, c)

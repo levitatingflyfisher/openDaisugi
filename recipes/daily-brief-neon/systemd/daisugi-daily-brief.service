@@ -1,0 +1,14 @@
+[Unit]
+Description=openDaisugi Stateless Gemini 4 Neon Daily Brief
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/daisugi-daily-brief --podcast
+Nice=10
+MemoryMax=512M
+TimeoutStartSec=300
+Environment=DAISUGI_BRIEF_MODEL=gemini-4-neon
+StandardOutput=journal
+StandardError=journal

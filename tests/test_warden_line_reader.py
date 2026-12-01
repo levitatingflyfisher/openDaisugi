@@ -157,7 +157,7 @@ KURA_5 = (
     "git worktree list | grep -c check"
 )
 AKARI_LOOP = (
-    'cd /w/code && for r in Bulwark Lullaby Hatch Reckon; do echo "== $r"; '
+    'cd /w/code && for r in Alpha Beta Hatch Delta; do echo "== $r"; '
     'git -C $r-worktrees/fixes grep -n -e "commitRestore" -- lib | head -8; done'
 )
 AKARI_LOGS = (
@@ -174,7 +174,7 @@ O26_COMMIT = (
 
 
 @pytest.mark.parametrize("cmd", [KURA_5, AKARI_LOOP, AKARI_LOGS, AIO_LEAK, AIO_LEAK_2, O26_COMMIT])
-def test_the_refusals_banto_sent_now_pass(cmd):
+def test_the_refusals_steward_sent_now_pass(cmd):
     assert read_line(cmd).ok, read_line(cmd).reason
     assert shell_search_reaches(cmd, "/w/code") is False, cmd
     assert line_unreadable(cmd) is False, cmd
@@ -185,10 +185,10 @@ def test_a_loop_over_literal_words_is_read_once_per_word():
     line = read_line(AKARI_LOOP)
     gits = [c for c in line.commands if c.head == "git"]
     assert [c.words[1].text for c in gits] == [
-        "Bulwark-worktrees/fixes",
-        "Lullaby-worktrees/fixes",
+        "Alpha-worktrees/fixes",
+        "Beta-worktrees/fixes",
         "Hatch-worktrees/fixes",
-        "Reckon-worktrees/fixes",
+        "Delta-worktrees/fixes",
     ]
     assert all(w.literal for c in gits for w in c.words)
 

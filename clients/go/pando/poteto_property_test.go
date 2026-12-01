@@ -16,7 +16,7 @@ func TestPotetoPropertyBinaryTreeSpanAndPartition(t *testing.T) {
 		idx := rng.Int63n(1 << 20)
 		n := NodeID{L: level, I: idx}
 
-		if n.Count() != (int64(1) << level) || n.Count() <= 0 {
+		if n.Count() != (int64(1)<<level) || n.Count() <= 0 {
 			t.Fatalf("iter %d: bad count for %+v", i, n)
 		}
 		if n.First() > n.Last() {

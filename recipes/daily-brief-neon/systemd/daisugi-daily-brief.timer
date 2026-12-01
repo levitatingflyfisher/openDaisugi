@@ -1,0 +1,11 @@
+[Unit]
+Description=Run openDaisugi Stateless Daily Brief every morning at 06:30
+
+[Timer]
+OnCalendar=*-*-* 06:30:00
+RandomizedDelaySec=120
+Persistent=true
+Unit=daisugi-daily-brief.service
+
+[Install]
+WantedBy=timers.target

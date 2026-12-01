@@ -37,17 +37,20 @@ func TestStandingFindsTheSocketOfTheDataDir(t *testing.T) {
 	}()
 	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"status"}}` + "\n"
 	for _, tc := range []struct {
-		name    string
-		dataDir string
-		env     string
-		argv    []string
+		name        string
+		dataDir     string
+		env         string
+		stewardSock string
+		argv        []string
 	}{
-		{"flag", dir, "", []string{"--standing"}},
-		{"no args", dir, "", nil},
-		{"env", "", dir, []string{"--standing"}},
+		{"flag", dir, "", "", []string{"--standing"}},
+		{"no args", dir, "", "", nil},
+		{"env", "", dir, "", []string{"--standing"}},
+		{"steward_sock", "", "", StandingSock(dir), []string{"--standing"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("COPPICE_DATA_DIR", tc.env)
+			t.Setenv("COPPICE_STEWARD_SOCK", tc.stewardSock)
 			var out, errb strings.Builder
 			if code := ToolsMainIn(tc.dataDir, tc.argv, strings.NewReader(call), &out, &errb); code != 0 {
 				t.Fatalf("exit %d: %s", code, errb.String())

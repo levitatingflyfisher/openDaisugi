@@ -74,7 +74,7 @@ The measured fact: steward turns cost about 1.5 bytes a token (a 45 KB shadow tu
 ## The view turn of 19 Nov 2026 (the lead's card, approved)
 
 The owner, 18 Nov, on the cut: the turn had missed the Pando R2 memory build "based on
-OptChat". The foreman's design (docs/plans/2026-09-24-omarchy/design-foreman.md, M3 and
+OptChat". The foreman's design (docs/plans/archive/design-foreman.md, M3 and
 M3c) says the view is the memory: every turn carries a fixed-size view of the whole chat,
 fine near now and coarse in the past, so the steward knows the shape of everything without
 having to think to search; zoom and date drill down; recall is an extra. The cut had made

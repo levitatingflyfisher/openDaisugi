@@ -162,7 +162,7 @@ func workerToolsFor(w *workerRec) []string {
 	return append([]string{}, workerTools...)
 }
 
-// defaultProfile is the profile of a spawn that names none: Claude Code.
+// defaultProfile is the profile of a spawn that names none.
 const defaultProfile = "default"
 
 func envelopeDir() string { return filepath.Join(filepath.Dir(config.Path()), "envelopes") }
@@ -283,8 +283,9 @@ func (s *Server) logWork(fc *stewardTable, text string) {
 // a branch gets read-only search and zoom on it, and its transcript is kept
 // under it. The zero value is today's worker with closed memory.
 type pandoSpawn struct {
-	Branch string
-	Long   bool
+	Branch  string
+	Long    bool
+	Harness string
 }
 
 // toolSpawnFull is the steward's spawn tool. It checks the project and its
@@ -314,11 +315,17 @@ func (s *Server) toolSpawnFull(fc *stewardTable, project, brief, profile, model 
 	if model != "" && !flagValue.MatchString(model) {
 		return "", fmt.Errorf("the model %q is not a model id", model)
 	}
+	if ps.Harness != "" && !flagValue.MatchString(ps.Harness) {
+		return "", fmt.Errorf("the harness %q is not a harness name", ps.Harness)
+	}
 	if ps.Long {
 		if br.Attempts > 0 {
 			return "", errors.New("a long-running agent runs in a pane of its own: it takes no attempts")
 		}
-		return s.spawnLead(dir, ps.Branch, brief, model)
+		return s.spawnLead(dir, ps.Branch, brief, model, ps.Harness)
+	}
+	if ps.Harness != "" {
+		return "", errors.New("harness goes with long_running: true")
 	}
 	// A short worker's branch exists before it starts, so its pando server
 	// can search it from the first call (F5). A closed branch stays closed.
@@ -527,7 +534,7 @@ func (s *Server) workerEnv() []string {
 	// DAISUGI_PANDO_SKIP: a worker is not the owner's chat. It gets no
 	// memory view and its messages are kept nowhere.
 	// The skip list names its sessions before they run: the worker's tree
-	// runs `claude -p` in the project, where the owner's own chats live too.
+	// runs in the project, where the owner's own chats live too.
 	env := pando.SkipEnvironWithList(append(os.Environ(), "COPPICE_DATA_DIR="+s.cfg.DataDir), steward.StoreRoot(s.cfg.DataDir))
 	// A worker never carries a branch it did not get from its spawn.
 	return pando.BranchEnviron(env, "")
@@ -553,7 +560,7 @@ var flagValue = regexp.MustCompile(`^[A-Za-z0-9._:/@+][A-Za-z0-9._:/@+-]*$`)
 // SHA-256 of the envelope bytes, the budget and the file's mtime. A changed file (an approve,
 // a default grant, an edit by hand) names a new root, so the next worker
 // runs under the envelope the file holds now, never a root made from an
-// older one (the Trellis refusal of 2026-11-06).
+// older one (the Webapp refusal of 2026-11-06).
 func rootSession(name string, pe *projectEnvelope) string {
 	h := sha256.New()
 	h.Write(bytes.TrimSpace(pe.Envelope))

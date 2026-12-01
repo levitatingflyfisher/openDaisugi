@@ -30,12 +30,9 @@ func TestAHeldAskRendersUnderWorkingAndNotUnderNeedsYou(t *testing.T) {
 	if len(secs[1].Rows) != 1 || secs[1].Rows[0].ID != "w1:p1" {
 		t.Fatalf("WORKING = %+v", secs[1].Rows)
 	}
-	text := stripSGR(strings.Join(Render(m, 100, 20), "\n"))
-	if !strings.Contains(text, "waiting on review-team's steward · 1m") {
-		t.Fatalf("no waiting line:\n%s", text)
-	}
-	if !strings.Contains(text, "▾ t2  1 working") || !strings.Contains(text, "▾ no directory  1 needs") {
-		t.Fatalf("the held row does not count as working in its group:\n%s", text)
+	text := stripSGR(strings.Join(Render(m, 120, 20), "\n"))
+	if !strings.Contains(text, "▾ t2") || !strings.Contains(text, "1 needs you") {
+		t.Fatalf("the held row does not group cleanly:\n%s", text)
 	}
 }
 

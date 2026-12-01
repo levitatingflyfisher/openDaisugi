@@ -142,7 +142,7 @@ fn the_dry_run_says_which_chats_it_left_out() {
     let data = temp_dir();
     let dir = data.join("pando").join("work");
     std::fs::create_dir_all(&dir).unwrap();
-    set_branch_folder(&dir, "trellis", "/work/proj").unwrap();
+    set_branch_folder(&dir, "payments", "/work/proj").unwrap();
     // coppice steward import is run_import: it leaves out a branch's
     // folders, which daisugi pando import logs into the store.
     let mut f = ImportFlags::new();

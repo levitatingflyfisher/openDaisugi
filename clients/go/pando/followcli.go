@@ -98,7 +98,7 @@ func cliImportAgy(env CLIEnv, dir string, f cliFlags) int {
 		}
 		since = t.UTC()
 	}
-	src := &AgySource{Root: agyRoot(env, f)}
+	src := &AgySource{Root: agyRoot(env, f), SubagentMode: f.agySubagents}
 	if f.dry {
 		chats, msgs, err := src.ScanDry(context.Background(), since, LoadSkip(SkipListPath(dir)), hasActOf(dir))
 		if err != nil {
@@ -189,7 +189,7 @@ func cliFollow(env CLIEnv, dir string, f cliFlags) int {
 		}
 	}
 	if want("agy", agyDefaultEnabled(env, f)) {
-		o.Sources = append(o.Sources, &AgySource{Root: agyRoot(env, f)})
+		o.Sources = append(o.Sources, &AgySource{Root: agyRoot(env, f), SubagentMode: f.agySubagents})
 	}
 	// The merges run once a night, in the auto tend, so the local model
 	// loads once a day and not during work. Follow logs only;

@@ -26,7 +26,7 @@ from opendaisugi.warden import register_envelope, warden_and_contract
 SID = "s1"
 
 # Each was refused to an agent on 21 Nov 2026 (the owner's report and the
-# kura queue), and only reads.
+# keeper queue), and only reads.
 READS = [
     "daisugi agent-profiles list",
     "daisugi agent-profiles list --json",
@@ -44,6 +44,7 @@ READS = [
     "daisugi pando date 7",
     "daisugi pando profile",
     "daisugi pando tend --dry-run",
+    "daisugi pando move --chat 'agy:*' --to bench --dry-run",
     "daisugi pando tend --profile p --trial 3 --report /w/out/report.json",
     "daisugi install --help",
     "daisugi warden disarm --help",
@@ -65,6 +66,7 @@ WRITES = {
     "daisugi pando profile inkling": PANDO_REFUSAL,
     "daisugi pando tend --profile inkling": PANDO_REFUSAL,
     "daisugi pando append hi": PANDO_REFUSAL,
+    "daisugi pando move --chat 'agy:*' --to bench": PANDO_REFUSAL,
     "daisugi pando --store work tend": PANDO_REFUSAL,
     "daisugi pando --store log tend": PANDO_REFUSAL,
     "daisugi pando --data-dir HOME/w/d tend --profile p --trial 3 --report HOME/w/d/r.json": (

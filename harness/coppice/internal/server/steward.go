@@ -345,19 +345,42 @@ func (s *Server) runTalkLocked() {
 	}
 }
 
-// startSteward starts the floor's steward with harness, or the default
-// harness when it is "", records its id, and points the queue at it. It
-// answers the new pane's id, or the refusal. The caller holds talkMu.
-func (s *Server) startSteward(reqID, harness string) (string, *proto.Response) {
-	if harness == "" {
-		name, ok := defaultHarnessName()
-		if !ok {
-			resp := proto.ErrResp(reqID, proto.ErrBadRequest,
-				fmt.Sprintf("no default harness in %s, so no steward can start. Run coppice open HARNESS once to set one.", config.Path()))
-			return "", &resp
-		}
-		harness = name
+// stewardHarnessName resolves the harness for the floor's steward:
+// explicit request override, else [steward] harness in coppice.toml, else
+// server StewardConfig.Harness, else top-level default, else the first
+// configured harness in [harness.*].
+func (s *Server) stewardHarnessName(override string) (string, bool) {
+	if h := strings.TrimSpace(override); h != "" {
+		return h, true
 	}
+	if cfg, found, err := config.Load(); err == nil && found {
+		if h := strings.TrimSpace(cfg.Steward.Harness); h != "" {
+			return h, true
+		}
+		if h := strings.TrimSpace(s.cfg.Steward.Harness); h != "" {
+			return h, true
+		}
+		if h, ok := cfg.StewardHarness(""); ok {
+			return h, true
+		}
+	}
+	if h := strings.TrimSpace(s.cfg.Steward.Harness); h != "" {
+		return h, true
+	}
+	return "", false
+}
+
+// startSteward starts the floor's steward with harness, or the configured
+// steward/default harness when it is "", records its id, and points the queue
+// at it. It answers the new pane's id, or the refusal. The caller holds talkMu.
+func (s *Server) startSteward(reqID, harness string) (string, *proto.Response) {
+	name, ok := s.stewardHarnessName(harness)
+	if !ok {
+		resp := proto.ErrResp(reqID, proto.ErrBadRequest,
+			fmt.Sprintf("no default harness in %s, so no steward can start. Run coppice open HARNESS once to set one.", config.Path()))
+		return "", &resp
+	}
+	harness = name
 	dir := s.stewardDir()
 	var err error
 	if !s.writeData(func() { err = os.MkdirAll(dir, 0o700) }) {
@@ -368,8 +391,8 @@ func (s *Server) startSteward(reqID, harness string) (string, *proto.Response) {
 		resp := proto.ErrResp(reqID, proto.ErrInternal, "cannot make the steward's directory "+dir+": "+err.Error())
 		return "", &resp
 	}
-	mountArgs, mountEnv, mountNote := s.stewardMount(harness)
-	s.toolsMounted.Store(len(mountArgs) > 0 || len(mountEnv) > 0)
+	mountArgs, mountEnv, mounted, mountNote := s.stewardMount(harness)
+	s.toolsMounted.Store(mounted)
 	create := map[string]any{
 		"id": reqID, "cmd": "pane.create", "kind": "pty", "harness": harness, "cwd": dir, "label": DefaultStewardLabel,
 	}

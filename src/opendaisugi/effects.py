@@ -1524,6 +1524,9 @@ def next_cwds(
     return out
 
 
+_REWRITTEN = re.compile(r"[*?\[]|\$'|\{[^{}]*(?:,|\.\.)[^{}]*\}")
+
+
 def _next_cwd(tokens: list[str], cwd: str | None) -> str | None:
     """The cwd after one command. bash's cd works on the logical path: a ..
     drops the part before it, as normpath does. A cd is followed only to a
@@ -1542,6 +1545,10 @@ def _next_cwd(tokens: list[str], cwd: str | None) -> str | None:
     elif len(args) == 1 and not args[0].startswith("-"):
         target = args[0]
     else:
+        return None
+    # A glob, a brace list or $'...' lands where bash's rewrite puts it,
+    # which the warden does not follow (Jack's review, 1 Dec 2026).
+    if _REWRITTEN.search(target):
         return None
     expanded = os.path.expanduser(target)
     if not os.path.isabs(expanded):

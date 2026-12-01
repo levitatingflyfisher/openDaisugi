@@ -27,6 +27,7 @@ _VISIBLE_TOP_LEVEL = {
     "pathways",
     "journal",
     "pando",
+    "willow",
     "help",
     "recipe",
 }
@@ -80,6 +81,7 @@ def test_help_all_lists_every_command():
         "models",
         "pack",
         "bench",
+        "willow",
     ):
         assert name in res.output, name
 
@@ -90,11 +92,12 @@ def test_help_all_survives_quiet():
     assert "start" in res.output
 
 
-def test_top_level_visible_commands_are_the_thirteen_named():
+def test_top_level_visible_commands_are_the_fourteen_named():
     """SF-5 (spec §8.2) named ten commands; the router group and recipe joined them when the
-    router became a named part (ADR-0026), and pando when the owner's conversation memory
-    moved into daisugi (ADR-0023). Exactly these are visible; everything
-    else (onboard, run, verify, tend, setup, and every operational group) is hidden."""
+    router became a named part (ADR-0026), pando when the owner's conversation memory
+    moved into daisugi (ADR-0023), and willow for shared BFT CRDT rooms. Exactly these are
+    visible; everything else (onboard, run, verify, tend, setup, room, and every operational
+    group) is hidden."""
     from typer.main import get_command
 
     cmd = get_command(app)

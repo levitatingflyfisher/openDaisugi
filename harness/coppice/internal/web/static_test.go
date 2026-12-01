@@ -8,13 +8,12 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
 
-// The shell has to load before the operator has pasted anything, so this is
-// the one part of the surface with no token on it.
 func TestTheAppShellLoadsWithoutAToken(t *testing.T) {
 	_, d := newFakeServer(t, echoOK)
 	ts, _, _ := newTestServer(t, Options{Dial: d})
@@ -27,8 +26,14 @@ func TestTheAppShellLoadsWithoutAToken(t *testing.T) {
 		t.Fatalf("GET / returned %d", resp.StatusCode)
 	}
 	body, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(body), "screen-roster") {
-		t.Fatalf("index.html has no roster screen:\n%s", body)
+	html := string(body)
+	for _, want := range []string{`id="view-stage"`, `data-view="workbench"`, `data-view="approvals"`, `data-view="rooms"`, `data-view="fleet"`, `data-view="canopy"`, `/core/shell.js`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("index.html is missing %s", want)
+		}
+	}
+	if strings.Contains(strings.ToLower(html), "<iframe") {
+		t.Errorf("index.html must not contain <iframe> elements")
 	}
 }
 
@@ -62,7 +67,7 @@ func TestTheManifestAndServiceWorkerAreServedCorrectly(t *testing.T) {
 func TestStaticSetsNoCacheNoSniffAndAContentSecurityPolicy(t *testing.T) {
 	_, d := newFakeServer(t, echoOK)
 	ts, _, _ := newTestServer(t, Options{Dial: d})
-	resp, err := http.Get(ts.URL + "/app.js")
+	resp, err := http.Get(ts.URL + "/core/shell.js")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,21 +78,170 @@ func TestStaticSetsNoCacheNoSniffAndAContentSecurityPolicy(t *testing.T) {
 	if resp.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Errorf("X-Content-Type-Options is %q", resp.Header.Get("X-Content-Type-Options"))
 	}
-	csp := resp.Header.Get("Content-Security-Policy")
-	for _, want := range []string{"default-src 'self'", "base-uri 'none'", "img-src 'self';"} {
-		if !strings.Contains(csp, want) {
-			t.Errorf("CSP %q is missing %q", csp, want)
+	cspHdr := resp.Header.Get("Content-Security-Policy")
+	for _, want := range []string{"default-src 'self'", "base-uri 'none'", "img-src 'self';", "frame-ancestors 'none'"} {
+		if !strings.Contains(cspHdr, want) {
+			t.Errorf("CSP %q is missing %q", cspHdr, want)
 		}
 	}
-	if strings.Contains(csp, "unsafe-inline") {
-		t.Errorf("CSP allows inline script or style: %q", csp)
+	if strings.Contains(cspHdr, "unsafe-inline") {
+		t.Errorf("CSP allows inline script or style: %q", cspHdr)
 	}
 }
 
-// The failure this names: an inline handler or style would force
-// unsafe-inline into the policy, and the policy is the reason a stray script
-// cannot read the operator's token. This walks every .html file the embed
-// carries, not just index.html, so it stays true as more screens are added.
+func TestKyotoGardenWebPAssetsAreEmbeddedUnderSizeBudgetAndImmutable(t *testing.T) {
+	_, d := newFakeServer(t, echoOK)
+	ts, _, _ := newTestServer(t, Options{Dial: d})
+
+	var totalBytes int64
+	webpCount := 0
+	err := fs.WalkDir(StaticFiles(), "skins/kyoto-garden", func(p string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(p, ".png") {
+			t.Errorf("unexpected PNG inside embedded kyoto-garden pack: %s", p)
+		}
+		if strings.HasSuffix(p, ".webp") {
+			webpCount++
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		totalBytes += info.Size()
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if webpCount < 55 {
+		t.Fatalf("expected at least 55 embedded Kyoto WebP assets (base + Pack A + Pack B + base flora), got %d", webpCount)
+	}
+	if totalBytes >= 2*1024*1024 {
+		t.Fatalf("embedded kyoto-garden pack is %d bytes, exceeds 2 MiB budget", totalBytes)
+	}
+
+	resp, err := http.Get(ts.URL + "/skins/kyoto-garden/sprites/k01.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET k01.webp returned %d", resp.StatusCode)
+	}
+	if cc := resp.Header.Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("expected immutable Cache-Control on Kyoto WebP, got %q", cc)
+	}
+}
+
+func TestRomanVillaWebPAssetsAreEmbeddedUnderSizeBudgetAndImmutable(t *testing.T) {
+	_, d := newFakeServer(t, echoOK)
+	ts, _, _ := newTestServer(t, Options{Dial: d})
+
+	var totalBytes int64
+	webpCount := 0
+	err := fs.WalkDir(StaticFiles(), "skins/roman-villa", func(p string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(p, ".png") {
+			t.Errorf("unexpected PNG inside embedded roman-villa pack: %s", p)
+		}
+		if strings.HasSuffix(p, ".webp") {
+			webpCount++
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		totalBytes += info.Size()
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if webpCount < 18 {
+		t.Fatalf("expected at least 18 embedded Roman Villa WebP assets, got %d", webpCount)
+	}
+	if totalBytes >= 1200*1024 {
+		t.Fatalf("embedded roman-villa pack is %d bytes, exceeds 1.2 MiB budget", totalBytes)
+	}
+
+	// Ensure zero PNGs anywhere under embedded skins/
+	if err := fs.WalkDir(StaticFiles(), "skins", func(p string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() && strings.HasSuffix(strings.ToLower(p), ".png") {
+			t.Errorf("unexpected PNG under skins/: %s", p)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.Get(ts.URL + "/skins/roman-villa/b01.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET /skins/roman-villa/b01.webp returned %d", resp.StatusCode)
+	}
+	if cc := resp.Header.Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("expected immutable Cache-Control on Roman Villa WebP, got %q", cc)
+	}
+}
+
+func TestCustomSkinDirServesValidAssetsAndBlocksTraversal(t *testing.T) {
+	_, d := newFakeServer(t, echoOK)
+	skinDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(skinDir, "skin.json"), []byte(`{"id":"custom"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skinDir, ".secret.json"), []byte(`nope`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skinDir, "bad.txt"), []byte(`nope`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ts, _, _ := newTestServer(t, Options{Dial: d, SkinDir: skinDir})
+
+	resp, err := http.Get(ts.URL + "/skins/custom/skin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"custom"`) {
+		t.Fatalf("GET /skins/custom/skin.json returned %d %q", resp.StatusCode, string(body))
+	}
+
+	for _, bad := range []string{
+		"/skins/custom/..%2Fskin.json",
+		"/skins/custom/.secret.json",
+		"/skins/custom/bad.txt",
+		"/skins/custom/missing.webp",
+	} {
+		r, err := http.Get(ts.URL + bad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		if r.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s returned %d, want 404", bad, r.StatusCode)
+		}
+	}
+}
+
 func TestNoStaticFileUsesInlineScriptOrStyle(t *testing.T) {
 	onAttr := regexp.MustCompile(`\bon[a-z]+\s*=`)
 	scriptTag := regexp.MustCompile(`<script\b[^>]*>`)
@@ -106,7 +260,7 @@ func TestNoStaticFileUsesInlineScriptOrStyle(t *testing.T) {
 		if m := onAttr.FindString(html); m != "" {
 			t.Errorf("%s contains %q, which the CSP forbids", path, m)
 		}
-		for _, bad := range []string{"<style", "srcdoc=", "javascript:"} {
+		for _, bad := range []string{"<style", "srcdoc=", "javascript:", "style="} {
 			if strings.Contains(html, bad) {
 				t.Errorf("%s contains %q, which the CSP forbids", path, bad)
 			}
@@ -125,30 +279,31 @@ func TestNoStaticFileUsesInlineScriptOrStyle(t *testing.T) {
 
 func TestEveryFileTheShellNeedsIsEmbedded(t *testing.T) {
 	for _, name := range []string{
-		"index.html", "app.css", "app.js", "grid.js", "chips.js", "roster.js", "pane.js",
-		"tiles.js", "floor.js", "windows.js", "keys.js", "rail.js", "dock.js", "newpane.js", "chat.js", "settings.js", "record.js", "messages.js", "reconcile.js", "envcard.js", "wardencard.js", "stackbar.js", "overlay.js", "garden.js", "sw.js", "sw-policy.js",
-		"manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png",
+		"index.html", "styles.css",
+		"core/bus.js", "core/grid.js", "core/kyoto_composer.js", "core/shell.js",
+		"views/workbench.js", "views/approvals.js", "views/rooms.js", "views/fleet.js", "views/canopy.js",
+		"skins/kyoto-garden/skin.json",
+		"skins/kyoto-garden/sprites/sprites.json",
+		"skins/kyoto-garden/terrain/terrain.json",
+		"skins/kyoto-garden/sprites/k01.webp",
+		"skins/kyoto-garden/terrain/meadow_a.webp",
+		"skins/kyoto-garden/pack_paths/manifest.json",
+		"skins/kyoto-garden/pack_paths/bridge_arch_nw_se.webp",
+		"skins/kyoto-garden/pack_flora_props/manifest.json",
+		"skins/kyoto-garden/pack_flora_props/k10_willow_room_pavilion.webp",
+		"skins/kyoto-garden/base_flora/trees.json",
+		"skins/kyoto-garden/base_flora/biome/biome.json",
+		"skins/roman-villa/manifest.json",
+		"skins/roman-villa/b01.webp",
+		"skins/roman-villa/b14.webp",
+		"skins/roman-villa/grove_cypress.webp",
+		"skins/roman-villa/roman_low_wall_lantern.webp",
+		"skins/roman-villa/path_flagstone_a.webp",
+		"sw.js", "sw-policy.js", "manifest.webmanifest",
+		"icons/icon-192.png", "icons/icon-512.png",
 	} {
 		if _, err := fs.Stat(StaticFiles(), name); err != nil {
 			t.Errorf("%s is not embedded: %v", name, err)
-		}
-	}
-}
-
-// The failure this names: mountPane's own wiring throws when one of its
-// other buttons is missing from the page, but record.js's mountRecord
-// carries no such guard, so deleting <button id="record"> from index.html
-// would silently drop the feature from the shipped page with every Go and
-// Node test in this suite still green.
-func TestIndexHTMLCarriesTheComposeRowButtons(t *testing.T) {
-	raw, err := fs.ReadFile(StaticFiles(), "index.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	html := string(raw)
-	for _, id := range []string{`id="compose"`, `id="text"`, `id="send-enter"`, `id="record"`, `id="keys-toggle"`, `id="sheet-edge"`, `id="sheet-back"`} {
-		if !strings.Contains(html, id) {
-			t.Errorf("index.html is missing %s", id)
 		}
 	}
 }
@@ -162,8 +317,6 @@ func TestTheTestsDirectoryIsNotShipped(t *testing.T) {
 	}
 }
 
-// parsedShell reads the SHELL array out of sw-policy.js as text, since Go
-// cannot run the module itself, and returns it as a set.
 func parsedShell(t *testing.T) map[string]bool {
 	t.Helper()
 	raw, err := fs.ReadFile(StaticFiles(), "sw-policy.js")
@@ -184,10 +337,6 @@ func parsedShell(t *testing.T) map[string]bool {
 	return got
 }
 
-// embeddedShellPaths is what SHELL should hold: every embedded file, each
-// as its own served path, except sw.js, which the browser fetches on its
-// own to register the worker and never needs from the cache, and
-// index.html, which is served at / instead.
 func embeddedShellPaths(t *testing.T) map[string]bool {
 	t.Helper()
 	want := map[string]bool{"/": true}
@@ -195,7 +344,7 @@ func embeddedShellPaths(t *testing.T) map[string]bool {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || path == "sw.js" || path == "index.html" {
+		if d.IsDir() || path == "sw.js" || path == "index.html" || strings.HasPrefix(path, "skins/") || strings.HasPrefix(path, "portraits/") {
 			return nil
 		}
 		want["/"+path] = true
@@ -207,16 +356,6 @@ func embeddedShellPaths(t *testing.T) map[string]bool {
 	return want
 }
 
-// The failure this names: caches.addAll rejects the whole install if one
-// entry in SHELL cannot be fetched, so a wrong or stray name in
-// sw-policy.js would leave the phone with no offline shell at all. The
-// other direction matters just as much: a file the shell needs, dropped
-// from SHELL by an edit that never touched this file, breaks offline
-// support just as silently, and an empty SHELL passes a one directional
-// check with nothing left to walk. Comparing both sets, in both
-// directions, catches an emptied list, a dropped entry, and an added
-// entry all at once. Go cannot run sw-policy.js, so this reads SHELL as
-// text and checks it against the same embed the server answers from.
 func TestServiceWorkerShellListMatchesTheEmbedExactly(t *testing.T) {
 	got := parsedShell(t)
 	want := embeddedShellPaths(t)
@@ -232,12 +371,6 @@ func TestServiceWorkerShellListMatchesTheEmbedExactly(t *testing.T) {
 	}
 }
 
-// The failure this names: grid.js's ATTR is copied from PINS.md by hand,
-// so a later bump to the frame cell attrs row, or a typo in grid.js, would
-// have the phone paint the wrong style for a bold, faint, or inverse cell
-// and nothing here would say so. This checks grid.js against the same
-// PINS.md row pins_test.go checks against vt.go, in the same shape as the
-// SHELL test above.
 func TestGridAttrMatchesThePinnedBits(t *testing.T) {
 	pins, err := os.ReadFile("../../PINS.md")
 	if err != nil {
@@ -247,13 +380,13 @@ func TestGridAttrMatchesThePinnedBits(t *testing.T) {
 		t.Fatal("PINS.md no longer records the seven attrs bits this test checks grid.js against")
 	}
 
-	raw, err := fs.ReadFile(StaticFiles(), "grid.js")
+	raw, err := fs.ReadFile(StaticFiles(), "core/grid.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := regexp.MustCompile(`ATTR\s*=\s*\{([^}]*)\}`).FindStringSubmatch(string(raw))
 	if m == nil {
-		t.Fatal("grid.js has no ATTR object")
+		t.Fatal("core/grid.js has no ATTR object")
 	}
 	for name, bit := range map[string]string{
 		"BOLD": "1", "FAINT": "2", "ITALIC": "4", "UNDERLINE": "8",
@@ -261,16 +394,11 @@ func TestGridAttrMatchesThePinnedBits(t *testing.T) {
 	} {
 		re := regexp.MustCompile(name + `\s*:\s*` + bit + `\b`)
 		if !re.MatchString(m[1]) {
-			t.Errorf("grid.js ATTR does not set %s to %s", name, bit)
+			t.Errorf("core/grid.js ATTR does not set %s to %s", name, bit)
 		}
 	}
 }
 
-// The failure this names: serving the shell on every path, including the
-// API's own, turns a wrong verb on a real route into a 404 that says
-// "no such route" when the route is there and the verb is wrong. It also
-// turns an unmapped directory into a generated listing. Both are checked
-// against the real mux RegisterStatic builds, not a handler in isolation.
 func TestStaticRoutesLeaveAPIMethodMismatchesToTheAPI(t *testing.T) {
 	_, d := newFakeServer(t, echoOK)
 	ts, _, tok := newTestServer(t, Options{Dial: d})
@@ -310,9 +438,6 @@ func TestStaticRoutesLeaveAPIMethodMismatchesToTheAPI(t *testing.T) {
 	}
 }
 
-// assertSecurityHeaders fails the test if any of the four headers every
-// response carries is missing, whatever status code the response answered
-// with.
 func assertSecurityHeaders(t *testing.T, resp *http.Response, where string) {
 	t.Helper()
 	if resp.Header.Get("Cache-Control") != "no-cache" {
@@ -329,11 +454,6 @@ func assertSecurityHeaders(t *testing.T, resp *http.Response, where string) {
 	}
 }
 
-// The failure this names: once RegisterStatic answers only for the paths
-// it owns, a request the mux refuses on its own, a 404 for an unmatched
-// path or a 405 for the wrong method, carried none of the headers every
-// other response carries. The mux answers those before any handler in
-// this package runs, so only a wrapper around the whole mux reaches them.
 func TestEveryResponseCarriesTheSecurityHeadersEvenAMuxRefusal(t *testing.T) {
 	_, d := newFakeServer(t, echoOK)
 	ts, _, tok := newTestServer(t, Options{Dial: d})

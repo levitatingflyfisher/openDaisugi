@@ -95,7 +95,7 @@ var standingRefused = map[string][2]string{
 	"an edit of the floor's config":     {"sed -i s/a/b/ ~/.config/coppice/coppice.toml", floorRefusal},
 	"a heredoc piped to a shell":        {"cat <<'EOF' | sh\nsed -i s/a/b/ ~/.config/coppice/coppice.toml\nEOF", floorRefusal},
 	"a heredoc into the floor's config": {"cat > ~/.config/coppice/coppice.toml <<'EOF'\nx = 1\nEOF", floorRefusal},
-	"an echo run by eval":               {`eval "$(echo sed -i s/a/b/ ~/.config/coppice/coppice.toml)"`, floorRefusal},
+	"an echo run by eval":               {`eval "$(echo sed -i s/a/b/ ~/.config/coppice/coppice.toml)"`, homeOpaqueRefusal},
 	"a chat file":                       {"cat ~/.opendaisugi/coppice/chat/2026-11-13.jsonl", paneRefusal},
 	"a chat read from outside the pane": {`setsid python3 -c 'import socket; send({"cmd":"floor.chat"})'`, chatRefusal},
 	"the chat on another socket":        {`python3 -c 'send({"cmd":"pane.messages"})' --socket /run/x.sock`, chatRefusal},

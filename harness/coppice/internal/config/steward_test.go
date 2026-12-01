@@ -206,3 +206,70 @@ func TestTheStewardStoreNamesAPandoStoreAndRefusesAll(t *testing.T) {
 		t.Fatalf("all: %v", err)
 	}
 }
+
+func TestStewardAndLeadHarnessResolution(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	in := Config{
+		Default: "codex",
+		Steward: Steward{Harness: "opencode", LeadHarness: "sprig"},
+		Harness: map[string]Harness{
+			"codex":    {Command: "codex"},
+			"opencode": {Command: "opencode"},
+			"sprig":    {Command: "sprig"},
+		},
+	}
+	if err := Save(in); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := Load()
+	if err != nil || !ok {
+		t.Fatalf("Load = %v %v", ok, err)
+	}
+	st, err := got.StewardSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Harness != "opencode" || st.LeadHarness != "sprig" {
+		t.Fatalf("settings = %+v, want harness=opencode lead_harness=sprig", st)
+	}
+	if h, ok := got.StewardHarness(""); !ok || h != "opencode" {
+		t.Fatalf("StewardHarness() = %q %v, want opencode", h, ok)
+	}
+	if h, ok := got.StewardHarness("gemini"); !ok || h != "gemini" {
+		t.Fatalf("StewardHarness(gemini) = %q %v, want gemini", h, ok)
+	}
+	if h, ok := got.LeadHarness(""); !ok || h != "sprig" {
+		t.Fatalf("LeadHarness() = %q %v, want sprig", h, ok)
+	}
+	if h, ok := got.LeadHarness("agy"); !ok || h != "agy" {
+		t.Fatalf("LeadHarness(agy) = %q %v, want agy", h, ok)
+	}
+
+	// Priority fallback without lead_harness -> [steward] harness -> default -> FirstConfiguredHarness.
+	c1 := Config{Default: "codex", Steward: Steward{Harness: "opencode"}}
+	if h, ok := c1.LeadHarness(""); !ok || h != "opencode" {
+		t.Fatalf("LeadHarness fallback to steward.harness = %q %v", h, ok)
+	}
+	c2 := Config{Default: "codex"}
+	if h, ok := c2.LeadHarness(""); !ok || h != "codex" {
+		t.Fatalf("LeadHarness fallback to default = %q %v", h, ok)
+	}
+	c3 := Config{Harness: map[string]Harness{
+		"pi":     {Command: "pi"},
+		"codex":  {Command: "codex"},
+		"hermes": {Command: "hermes"},
+	}}
+	if h, ok := c3.FirstConfiguredHarness(); !ok || h != "codex" {
+		t.Fatalf("FirstConfiguredHarness = %q %v, want codex", h, ok)
+	}
+	c4 := Config{Harness: map[string]Harness{
+		"zeta":  {Command: "zeta"},
+		"alpha": {Command: "alpha"},
+	}}
+	if h, ok := c4.FirstConfiguredHarness(); !ok || h != "alpha" {
+		t.Fatalf("FirstConfiguredHarness custom = %q %v, want alpha", h, ok)
+	}
+	if h, ok := (Config{}).FirstConfiguredHarness(); ok || h != "" {
+		t.Fatalf("empty config FirstConfiguredHarness = %q %v", h, ok)
+	}
+}

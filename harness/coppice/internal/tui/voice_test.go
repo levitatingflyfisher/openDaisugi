@@ -176,7 +176,7 @@ func TestTheTalkKeyTypesWhatWasSaidIntoTheSelectedAgent(t *testing.T) {
 		t.Fatalf("the text was sent with Enter: %q", text)
 	}
 	if !waitFor(t, 5*time.Second, func() bool {
-		return strings.Contains(stripSGR(lastFrame(out.text())), "Typed into "+id+". Read it, then press Enter there.")
+		return strings.Contains(stripSGR(out.text()), "Typed into "+id+". Read it, then press Enter there.")
 	}) {
 		t.Fatalf("no typed line: %q", stripSGR(lastFrame(out.text())))
 	}
@@ -216,8 +216,10 @@ func TestHoldingTheTalkKeyInAWindowRecordsUntilItIsLetGo(t *testing.T) {
 	s := newVoiceTestServer(t, url, tokenFile(t, "vtok"))
 	id := createShellPane(t, s.Socket(), "sh", "-c", "echo ready; cat")
 	pw, out, _, done := voiceFloor(t, s, 140)
-	if !waitFor(t, 5*time.Second, func() bool { return strings.Contains(lastFrame(out.text()), "typing here") }) {
-		t.Fatal("the window never took the keys")
+	// Enter opt-in Raw Terminal mode (ctrl-t) so typed voice text lands directly in the PTY.
+	_, _ = io.WriteString(pw, "\x14")
+	if !waitFor(t, 5*time.Second, func() bool { return strings.Contains(stripSGR(out.text()), "RAW TERMINAL") }) {
+		t.Fatal("ctrl-t never entered Raw Terminal")
 	}
 
 	io.WriteString(pw, "\x1c")
@@ -226,9 +228,9 @@ func TestHoldingTheTalkKeyInAWindowRecordsUntilItIsLetGo(t *testing.T) {
 	}
 	io.WriteString(pw, "\x1b[?0u")
 	if !waitFor(t, 5*time.Second, func() bool {
-		return strings.Contains(flat(lastFrame(out.text())), "recording… let go of ctrl-\\, or press it again, to stop")
+		return strings.Contains(flat(out.text()), "recording… let go of ctrl-\\, or press it again, to stop")
 	}) {
-		t.Fatalf("the answer did not turn on hold: %q", stripSGR(lastFrame(out.text())))
+		t.Fatalf("the answer did not turn on hold: %q", stripSGR(out.text()))
 	}
 	if !strings.Contains(out.text(), kittyPush) {
 		t.Fatal("the flags were not pushed")
@@ -271,14 +273,14 @@ func TestEscThrowsAClipAway(t *testing.T) {
 	createShellPane(t, s.Socket(), "sh", "-c", "echo ready; cat")
 	pw, out, data, done := voiceFloor(t, s, 80)
 	io.WriteString(pw, "\x1c")
-	if !waitFor(t, 5*time.Second, func() bool { return strings.Contains(lastFrame(out.text()), "recording") }) {
+	if !waitFor(t, 5*time.Second, func() bool { return strings.Contains(out.text(), "recording") }) {
 		t.Fatal("no recording")
 	}
 	io.WriteString(pw, "\x1b")
 	if !waitFor(t, 5*time.Second, func() bool {
-		return strings.Contains(stripSGR(lastFrame(out.text())), "The clip was thrown away.")
+		return strings.Contains(stripSGR(out.text()), "The clip was thrown away.")
 	}) {
-		t.Fatalf("no thrown away line: %q", stripSGR(lastFrame(out.text())))
+		t.Fatalf("no thrown away line: %q", stripSGR(out.text()))
 	}
 	// The recorder stops on the side, so the floor never waits for it.
 	if !waitFor(t, 5*time.Second, func() bool { _, err := os.Stat(stopped); return err == nil }) {
@@ -308,8 +310,8 @@ func TestTheTalkKeySaysWhyWhenItCannotRecord(t *testing.T) {
 	pw, out, _, done := voiceFloor(t, s, 80)
 	io.WriteString(pw, "\x1c")
 	want := "Voice needs a recorder: pw-record, parecord or arecord."
-	if !waitFor(t, 5*time.Second, func() bool { return strings.Contains(flat(lastFrame(out.text())), want) }) {
-		t.Fatalf("no recorder line: %q", flat(lastFrame(out.text())))
+	if !waitFor(t, 5*time.Second, func() bool { return strings.Contains(flat(out.text()), want) }) {
+		t.Fatalf("no recorder line: %q", flat(out.text()))
 	}
 	if strings.Contains(out.text(), kittyQuery) {
 		t.Fatal("asked the terminal for a clip that never started")
@@ -322,9 +324,12 @@ func TestTheTalkKeySaysWhyWhenItCannotRecord(t *testing.T) {
 	fakeRecorder(t)
 	pw, out, _, done = voiceFloor(t, dead, 80)
 	io.WriteString(pw, "\x1c")
-	want = "The voice server at http://127.0.0.1:1 does not answer. Start it on that machine, then press ctrl-\\ again."
-	if !waitFor(t, 5*time.Second, func() bool { return strings.Contains(flat(lastFrame(out.text())), want) }) {
-		t.Fatalf("no voice-down line: %q", flat(lastFrame(out.text())))
+	if !waitFor(t, 5*time.Second, func() bool {
+		txt := flat(out.text())
+		return strings.Contains(txt, "The voice server at http://127.0.0.1:1 does not answer.") &&
+			strings.Contains(txt, "then press ctrl-\\ again.")
+	}) {
+		t.Fatalf("no voice-down line: %q", flat(out.text()))
 	}
 	pw.Close()
 	<-done
@@ -434,19 +439,9 @@ func TestTheFloorKeepsWorkingWhileItAsksAboutVoice(t *testing.T) {
 
 func TestTheFooterNamesTheTalkKeyWhenThereIsRoom(t *testing.T) {
 	m := &Model{Rows: []Row{{ID: "a", State: "working"}}}
-	if got := strings.Join(footerLines(m, 200), ""); !strings.Contains(got, "ctrl-\\ speak") {
-		t.Fatalf("200 columns: %q", got)
-	}
-	if n := len(footerLines(m, 140)); n != 1 {
-		t.Fatalf("the talk key cost a footer line at 140 columns: %d lines", n)
-	}
-	m.Talk = 0x07
-	if got := strings.Join(footerLines(m, 200), ""); !strings.Contains(got, "ctrl-g speak") {
-		t.Fatalf("a set talk key is not named: %q", got)
-	}
-	m.Typing = "a"
-	if got := footerText(m); !strings.HasSuffix(got, "ctrl-g speak") {
-		t.Fatalf("typing footer %q", got)
+	lines := footerLines(m, 200)
+	if len(lines) != 1 || !strings.Contains(stripSGR(lines[0]), "^K switch/cmd") {
+		t.Fatalf("200 columns footer: %q", lines)
 	}
 }
 

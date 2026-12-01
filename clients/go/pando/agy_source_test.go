@@ -614,3 +614,201 @@ func TestAgySourceConcurrentCursorReadsRaceSafe(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestAgySourceSubagentSummaryModeExtractsSendMessageAndSkipsNoise(t *testing.T) {
+	brain := t.TempDir()
+	storeDir := filepath.Join(t.TempDir(), "pando", "work")
+	convID := "7ae11d49-1149-4e38-a4eb-5e8194b7fed5"
+	parentID := "54989cb6-da8e-4b45-bd1d-ab80b5353078"
+
+	longReport := "Key findings:\n" + strings.Repeat("x", 300) + "\nDone."
+	doubleEncodedMsg, err := json.Marshal(longReport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doubleEncodedParent, err := json.Marshal(parentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeAgyTranscript(t, brain, convID,
+		// Step 0: SYSTEM_MESSAGE envelope identifying parent (no messages/*.json needed).
+		agyJSONLine(t, map[string]any{
+			"step_index": 0, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "status": "DONE",
+			"created_at": "2026-12-05T23:04:14Z",
+			"content":    "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-05T23:02:39Z sender=" + parentID + " priority=MESSAGE_PRIORITY_HIGH content=Do the audit.\n</SYSTEM_MESSAGE>",
+		}),
+		// Step 1: intermediate tool-use turn -> skipped in summary mode.
+		agyJSONLine(t, map[string]any{
+			"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+			"created_at": "2026-12-05T23:04:16Z",
+			"content":    "Reading the files now.",
+			"tool_calls": []map[string]any{
+				{"name": "read_file", "args": map[string]any{"Path": `"/tmp/a.go"`}},
+			},
+		}),
+		// Step 2: GENERIC tool output -> skipped.
+		agyJSONLine(t, map[string]any{
+			"step_index": 2, "source": "MODEL", "type": "GENERIC", "status": "DONE",
+			"created_at": "2026-12-05T23:04:18Z",
+			"content":    "raw stdout dump",
+		}),
+		// Step 3: waiting status chatter -> skipped.
+		agyJSONLine(t, map[string]any{
+			"step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+			"created_at": "2026-12-05T23:04:20Z",
+			"content":    "Waiting for the Go test suite to finish.",
+		}),
+		// Step 4: send_message to a non-parent peer -> ignored in summary mode.
+		agyJSONLine(t, map[string]any{
+			"step_index": 4, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+			"created_at": "2026-12-05T23:04:22Z",
+			"content":    "",
+			"tool_calls": []map[string]any{
+				{"name": "send_message", "args": map[string]any{
+					"Recipient": `"other-peer-id"`,
+					"Message":   `"Peer ping."`,
+				}},
+			},
+		}),
+		// Step 5: final send_message summary to parent (double-encoded agy args) + throwaway outer content.
+		agyJSONLine(t, map[string]any{
+			"step_index": 5, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+			"created_at": "2026-12-05T23:04:30Z",
+			"content":    "Sent the report to parent.",
+			"tool_calls": []map[string]any{
+				{"name": "send_message", "args": map[string]any{
+					"Recipient": string(doubleEncodedParent),
+					"Message":   string(doubleEncodedMsg),
+				}},
+			},
+		}),
+		// Step 6: post-send acknowledgement chatter -> skipped.
+		agyJSONLine(t, map[string]any{
+			"step_index": 6, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+			"created_at": "2026-12-05T23:04:32Z",
+			"content":    "Sent the report to the parent agent.",
+		}),
+	)
+
+	ctx := context.Background()
+	c, err := Open(ctx, Config{Dir: storeDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	src := &AgySource{Root: brain, SubagentMaxBytes: 120}
+	n, err := src.Poll(ctx, c, time.Time{})
+	if err != nil {
+		t.Fatalf("Poll: %v", err)
+	}
+	if n != 1 || c.Count() != 1 {
+		t.Fatalf("got n=%d count=%d, want 1", n, c.Count())
+	}
+	m, err := c.Message(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPrefix := "agy subagent summary (parent 54989cb6): Key findings:\n"
+	if !strings.HasPrefix(m.Text, wantPrefix) || !strings.HasSuffix(m.Text, "\n...[trimmed]") {
+		t.Fatalf("unexpected subagent summary text: %q", m.Text)
+	}
+	if m.Who != "agy subagent" || m.Act != "agy:"+convID+":5:summary" {
+		t.Fatalf("unexpected subagent metadata: %+v", m)
+	}
+	// Verify repeat poll is idempotent.
+	if n2, err := src.Poll(ctx, c, time.Time{}); err != nil || n2 != 0 {
+		t.Fatalf("repeat poll: n=%d err=%v", n2, err)
+	}
+}
+
+func TestAgySourceSubagentSkipAndFullModesAndManyMessagesParentDetect(t *testing.T) {
+	brain := t.TempDir()
+	parentID := "54989cb6-da8e-4b45-bd1d-ab80b5353078"
+	subID := "sub-many-msgs"
+
+	// Write >20 alphabetical task notification JSONs ahead of the invoke_subagent message.
+	msgDir := filepath.Join(brain, subID, ".system_generated", "messages")
+	if err := os.MkdirAll(msgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 24; i++ {
+		name := filepath.Join(msgDir, "00-task-"+string(rune('a'+i))+".json")
+		body := `{"sender":"` + subID + `/task-1","renderDetails":{"messageTitle":"Task finished"}}`
+		if err := os.WriteFile(name, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	parentMsg := `{"sender":"` + parentID + `","renderDetails":{"messageTitle":"Message from Parent Agent"},"sourceMetadata":{"tool":{"conversationId":"` + parentID + `","toolCall":{"name":"invoke_subagent"}}}}`
+	if err := os.WriteFile(filepath.Join(msgDir, "zz-parent.json"), []byte(parentMsg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	writeAgyTranscript(t, brain, subID,
+		agyJSONLine(t, map[string]any{
+			"step_index": 0, "type": "PLANNER_RESPONSE", "created_at": "2026-12-05T10:00:00Z",
+			"content": "Waiting for background task to finish.",
+		}),
+		agyJSONLine(t, map[string]any{
+			"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-12-05T10:00:05Z",
+			"content": "",
+			"tool_calls": []map[string]any{
+				{"name": "send_message", "args": map[string]any{
+					"Recipient": parentID,
+					"Message":   "All tests pass cleanly.",
+				}},
+			},
+		}),
+	)
+	writeAgyTranscript(t, brain, "root-conv",
+		agyJSONLine(t, map[string]any{
+			"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-05T10:01:00Z",
+			"content": "<USER_REQUEST>\nRoot question.\n</USER_REQUEST>",
+		}),
+	)
+
+	// Confirm parent detection survives >16 alphabetical task notifications.
+	if got := detectAgyParent(filepath.Join(brain, subID), subID); got != parentID {
+		t.Fatalf("detectAgyParent = %q, want %q", got, parentID)
+	}
+
+	ctx := context.Background()
+
+	// 1. Skip mode logs only the root conversation.
+	cSkip, err := Open(ctx, Config{Dir: filepath.Join(t.TempDir(), "pando", "work")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cSkip.Close()
+	srcSkip := &AgySource{Root: brain, SubagentMode: AgySubagentSkip}
+	if n, err := srcSkip.Poll(ctx, cSkip, time.Time{}); err != nil || n != 1 {
+		t.Fatalf("skip mode: n=%d err=%v", n, err)
+	}
+	if m, _ := cSkip.Message(0); m.Chat != "agy:root-conv" {
+		t.Fatalf("skip mode kept unexpected chat: %+v", m)
+	}
+
+	// 2. Full mode keeps legacy waiting turn plus root conversation.
+	cFull, err := Open(ctx, Config{Dir: filepath.Join(t.TempDir(), "pando", "work")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cFull.Close()
+	srcFull := &AgySource{Root: brain, SubagentMode: AgySubagentFull}
+	if n, err := srcFull.Poll(ctx, cFull, time.Time{}); err != nil || n != 2 {
+		t.Fatalf("full mode: n=%d err=%v", n, err)
+	}
+
+	// 3. CLI flag --agy-subagents validates and applies skip mode cleanly.
+	var out, errw bytes.Buffer
+	cliEnv := CLIEnv{Out: &out, Err: &errw, Home: t.TempDir(), DataHome: t.TempDir(), Now: time.Now}
+	if code := Run([]string{"import", "--source", "agy", "--agy-dir", brain, "--agy-subagents", "bogus"}, cliEnv); code != 2 {
+		t.Fatalf("invalid --agy-subagents: code=%d err=%q", code, errw.String())
+	}
+	out.Reset()
+	errw.Reset()
+	if code := Run([]string{"import", "--source", "agy", "--agy-dir", brain, "--agy-subagents", "skip", "--dry-run"}, cliEnv); code != 0 || !strings.Contains(out.String(), "agy: 1 chat (1 new message)") {
+		t.Fatalf("cli skip dry-run: code=%d out=%q err=%q", code, out.String(), errw.String())
+	}
+}

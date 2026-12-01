@@ -269,7 +269,7 @@ func TestAConvertedTraceCarriesTheSessionContext(t *testing.T) {
 	writePromptCap(t, filepath.Join(dd, "captures"), "s1", tr)
 	writePromptCap(t, filepath.Join(dd, "captures"), "s2", tr)
 	side := filepath.Join(dd, "captures", "s1.context.json")
-	if err := os.WriteFile(side, []byte(`{"workspace": "/srv/a", "lead": "tenjin"}`), 0o600); err != nil {
+	if err := os.WriteFile(side, []byte(`{"workspace": "/srv/a", "lead": "planner"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	autoTendCut(t, home, dd)
@@ -295,7 +295,7 @@ func TestAConvertedTraceCarriesTheSessionContext(t *testing.T) {
 		with++
 		// The local date of the part's first call (10:00:01 or 10:10:05 UTC).
 		date := time.Date(2026, 11, 14, 10, 5, 0, 0, time.UTC).Local().Format("2006-01-02")
-		if rec.Context["workspace"] != "/srv/a" || rec.Context["lead"] != "tenjin" || rec.Context["date"] != date {
+		if rec.Context["workspace"] != "/srv/a" || rec.Context["lead"] != "planner" || rec.Context["date"] != date {
 			t.Fatalf("%v", rec.Context)
 		}
 	}

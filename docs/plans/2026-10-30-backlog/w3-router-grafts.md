@@ -8,11 +8,11 @@
 
 **Tech Stack:** Python 3.12 (numpy, sqlite3, httpx MockTransport in tests), Go (cgo, Z3 5.1.0), Rust, Z3 subsumption, the fake upstream and fake model server the case writers already have.
 
-**Spec:** `docs/plans/2026-09-24-omarchy/design-router.md` (parts 1 to 4), `docs/plans/2026-09-24-omarchy/design-grafts.md` (shapes a and b, the two checks, the learning loop), `docs/roadmap.md` sections 4 and 5 (GEPA), `docs/research/prior-art-2026-09-26.md` section 6. Rulings: `docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md` (Router and Grafts tables), `clients/ADJUDICATIONS.md` (RP-1 to RP-15, SW-6 to SW-20, GR-R-1 to GR-R-3, RT-R-1 to RT-R-13a).
+**Spec:** `archived design notes: design-router.md` (parts 1 to 4), `archived design notes: design-grafts.md` (shapes a and b, the two checks, the learning loop), `docs/roadmap.md` sections 4 and 5 (GEPA), `docs/research/prior-art-2026-09-26.md` section 6. Rulings: `archived design notes: DECISIONS-PENDING.md` (Router and Grafts tables), `clients/ADJUDICATIONS.md` (RP-1 to RP-15, SW-6 to SW-20, GR-R-1 to GR-R-3, RT-R-1 to RT-R-13a).
 
 ## What is already built (do not plan it again)
 
-Evidence read on 2026-10-30 from `src/opendaisugi/`, `clients/ADJUDICATIONS.md` and `.superpowers/sdd/omarchy/progress.md`:
+Evidence read on 2026-10-30 from `src/opendaisugi/`, `clients/ADJUDICATIONS.md` and `.superpowers/sdd/floor/progress.md`:
 
 | Part | State | Where |
 |---|---|---|
@@ -1780,7 +1780,7 @@ Rulings `GP-1 to GP-n` in `clients/ADJUDICATIONS.md` (the prompt bytes, the Pare
 
 **Files:**
 - Create: `docs/reference/router-measured.md` (generated: `daisugi router status --markdown --data-dir <a fixture data dir under tests/fixtures/router-measured/>`; the fixture is synthetic and says so in its first line), `docs/adr/0027-the-rewrite-verdict.md`
-- Modify: `docs/how-to/token-saving-router.md` (W2's name for the gateway how-to; sections "Cheap first and escalation", "Shadow sampling and the learned chooser", "Grafts: shell rewrite and output replace", "What the meter shows" linking the reference file), `docs/how-to/warden.md` (`warden after`, `graft install --rule`, `graft prove`), `docs/feature-status.md` (rows for parts 1 to 4, grafts shapes a and b, the optimizer: Built in all three, with the case counts), `docs/roadmap.md` section 4 "Where it stands", `docs/plans/2026-09-24-omarchy/design-router.md` and `design-grafts.md` (a dated "Built" note per part, in the current-state voice), `docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md` (a "Router and grafts, wave 3" table with W3R-1 to W3R-13; RT-2, GR-3, GR-4 rows get "Retires when: built 2026-11" notes), `docs/research/token-saving-landscape-mapping.md` (one row: daisugi edits a tool call's input or result only by a proved, logged rule; never the model request), `docs/reference/dependencies.md` (no new dependency: say so), `README.md` (the router cell: `rules, switchyard, knn, model, learned`), `AGENTS.md` (the binaries table: `daisugi-spawn`; the concern map rows for `router_escalate.py`, `router_shadow.py`, `router_chooser.py`, `graft_proof.py`, `warden_after.py`, `gardener/graft_optimizer.py`)
+- Modify: `docs/how-to/token-saving-router.md` (W2's name for the gateway how-to; sections "Cheap first and escalation", "Shadow sampling and the learned chooser", "Grafts: shell rewrite and output replace", "What the meter shows" linking the reference file), `docs/how-to/warden.md` (`warden after`, `graft install --rule`, `graft prove`), `docs/feature-status.md` (rows for parts 1 to 4, grafts shapes a and b, the optimizer: Built in all three, with the case counts), `docs/roadmap.md` section 4 "Where it stands", `archived design notes: design-router.md` and `design-grafts.md` (a dated "Built" note per part, in the current-state voice), `archived design notes: DECISIONS-PENDING.md` (a "Router and grafts, wave 3" table with W3R-1 to W3R-13; RT-2, GR-3, GR-4 rows get "Retires when: built 2026-11" notes), `docs/research/token-saving-landscape-mapping.md` (one row: daisugi edits a tool call's input or result only by a proved, logged rule; never the model request), `docs/reference/dependencies.md` (no new dependency: say so), `README.md` (the router cell: `rules, switchyard, knn, model, learned`), `AGENTS.md` (the binaries table: `daisugi-spawn`; the concern map rows for `router_escalate.py`, `router_shadow.py`, `router_chooser.py`, `graft_proof.py`, `warden_after.py`, `gardener/graft_optimizer.py`)
 - Create: `tests/test_docs_router_claims.py`
 
 **Interfaces:**

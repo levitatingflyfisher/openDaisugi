@@ -10,13 +10,18 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"daisugi-verify/pando"
 )
 
-func TestAgyArgsUsesPlanModeDisablesSlashCommandsAndStreamsJSON(t *testing.T) {
+func TestAgyArgsDisableSlashCommandsAndStreamJSON(t *testing.T) {
 	args := agyArgs("agy", "gemini-2.5-pro")
 	joined := strings.Join(args, " ")
+	// agy 1.1 warns that --mode plan has no effect with slash commands off.
+	if strings.Contains(joined, "--mode ") || strings.Contains(joined, "--mode=") {
+		t.Fatalf("argv sets a mode agy ignores: %v", args)
+	}
 	for _, want := range []string{
-		"--mode plan",
 		"--disable-slash-commands",
 		"--settings=" + agyLockedSettings,
 		"--input-format stream-json",
@@ -84,7 +89,7 @@ for raw in sys.stdin:
         inf.write(content)
     if turn == 0:
         sys.stdout.write(json.dumps({"event": "init", "conversation_id": "conv-1"}) + "\n")
-        sys.stdout.write(json.dumps({"event": "step_update", "step_type": "thinking"}) + "\n")
+        sys.stdout.write(json.dumps({"event": "step_update", "step_update": {"step_index": 1, "state": "DONE", "step_type": "agent_response"}}) + "\n")
         body = json.dumps({"tool": "read", "input": {"path": `+strconv.Quote(target)+`}})
         call = "I will read it.\n`+"```"+`sprig-tool\n" + body + "\n`+"```"+`"
         res = {
@@ -265,7 +270,7 @@ for raw in sys.stdin:
 for raw in sys.stdin:
     if not raw.strip():
         continue
-    sys.stdout.write(json.dumps({"event": "step_update", "step_type": "tool_call"}) + "\n")
+    sys.stdout.write(json.dumps({"event": "step_update", "step_update": {"step_index": 2, "state": "ACTIVE", "step_type": "tool", "tool_name": "read_file"}}) + "\n")
     sys.stdout.flush()
 `)
 	m4 := NewAgyModel()
@@ -461,5 +466,74 @@ for raw in sys.stdin:
 	}
 	if HasVolatilePrefix(lines[0]) {
 		t.Fatalf("agy cwd %q matched volatile prefix pattern", lines[0])
+	}
+}
+
+// agy 1.1 ignores a rule it cannot parse, without a word. A bare "*" is
+// such a rule: on 1 Dec agy read a canary file under {"deny":["*"]} and
+// gave its text back. Every action is denied in the documented
+// action(*) form, and the settings name no key agy refuses
+// ("disableAllHooks" made agy exit 1: unknown setting).
+func TestAgyLockedSettingsDenyEveryActionInTheDocumentedForm(t *testing.T) {
+	var set map[string]map[string][]string
+	if err := json.Unmarshal([]byte(agyLockedSettings), &set); err != nil {
+		t.Fatalf("settings are not one object of permissions: %v", err)
+	}
+	if len(set) != 1 || set["permissions"] == nil {
+		t.Fatalf("settings carry a key other than permissions: %s", agyLockedSettings)
+	}
+	deny := map[string]bool{}
+	for _, r := range set["permissions"]["deny"] {
+		deny[r] = true
+	}
+	for _, action := range []string{"read_file", "write_file", "read_url", "execute_url", "command", "mcp"} {
+		if !deny[action+"(*)"] {
+			t.Errorf("%s(*) is not denied: %s", action, agyLockedSettings)
+		}
+	}
+	if deny["*"] {
+		t.Errorf("a bare * is a rule agy ignores: %s", agyLockedSettings)
+	}
+}
+
+// Before agy hears the opening request, sprig lists it in the agy brain's
+// skip file, so Pando's agy source never logs sprig's own calls (each
+// opening carries the whole Pando view).
+func TestAgyModelMarksItsOpeningRequestForPandoBeforeAgyStarts(t *testing.T) {
+	fakeDir := t.TempDir()
+	brain := t.TempDir()
+	t.Setenv(pando.AgyBrainEnv, brain)
+	mark := filepath.Join(brain, pando.AgyMarkFile)
+	writeFakeAgy(t, fakeDir, `
+d = `+strconv.Quote(fakeDir)+`
+mark = `+strconv.Quote(mark)+`
+for raw in sys.stdin:
+    if not raw.strip():
+        continue
+    content = json.loads(raw)["message"]["content"]
+    with open(os.path.join(d, "in.txt"), "w") as f:
+        f.write(content)
+    with open(os.path.join(d, "marked.txt"), "w") as f:
+        f.write(open(mark).read() if os.path.exists(mark) else "")
+    res = {"status": "SUCCESS", "response": "done", "usage": {"input_tokens": 1, "output_tokens": 1}}
+    sys.stdout.write(json.dumps({"event": "result", "result": res}) + "\n")
+    sys.stdout.flush()
+`)
+	m := NewAgyModel()
+	m.Binary = filepath.Join(fakeDir, "agy")
+	defer m.Close()
+	if _, err := m.Next([]Message{{Role: "user", Text: "hello"}}); err != nil {
+		t.Fatal(err)
+	}
+	in, err := os.ReadFile(filepath.Join(fakeDir, "in.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked, _ := os.ReadFile(filepath.Join(fakeDir, "marked.txt"))
+	if !strings.Contains(string(marked), pando.AgyRequestKey(string(in))) {
+		t.Fatalf("the opening request was not listed before agy read it; skip file: %q", marked)
+	}
+	if strings.Contains(string(marked), "hello") {
+		t.Fatal("the skip file holds the request's words")
 	}
 }

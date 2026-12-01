@@ -49,7 +49,7 @@ pub(super) fn worker_tools_for(w: &WorkerRec) -> Vec<&'static str> {
     t
 }
 
-/// The profile of a spawn that names none: Claude Code.
+/// The profile of a spawn that names none.
 pub(super) const DEFAULT_PROFILE: &str = "default";
 
 /// How long a stopped worker has to end its node before its group is
@@ -87,6 +87,7 @@ pub struct WorkerRec {
 pub struct PandoSpawn {
     pub branch: String,
     pub long: bool,
+    pub harness: String,
 }
 
 impl WorkerRec {
@@ -443,11 +444,26 @@ impl Server {
         if !ps.branch.is_empty() {
             pando::branch::parse_branch(&ps.branch)?;
         }
+        if !model.is_empty() && !flag_value(model) {
+            return Err(format!(
+                "the model {} is not a model id",
+                crate::sys::go_quote(model)
+            ));
+        }
+        if !ps.harness.is_empty() && !flag_value(&ps.harness) {
+            return Err(format!(
+                "the harness {} is not a harness name",
+                crate::sys::go_quote(&ps.harness)
+            ));
+        }
         if ps.long {
             if br.attempts > 0 {
                 return Err("a long-running agent runs in a pane of its own: it takes no attempts".into());
             }
-            return self.spawn_lead(&dir, &ps.branch, brief);
+            return self.spawn_lead(&dir, &ps.branch, brief, model, &ps.harness);
+        }
+        if !ps.harness.is_empty() {
+            return Err("harness goes with long_running: true".into());
         }
         // A short worker's branch exists before it starts (F5); a closed
         // branch stays closed.

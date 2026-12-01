@@ -21,12 +21,12 @@ hypothesis to check. Reality beats tests, tests beat code, code beats comments.
 | **the steward**, one fresh call per event, Go only | `clients/go/internal/steward/` (seed: `seed/`), guide `docs/how-to/pure-steward.md` |
 | Cross-check clients | `clients/ts/`, `clients/lean/` |
 | Golden cases, writers, compares, rulings | `clients/fixtures/<component>/`, `clients/*_cases.py`, `clients/*_compare.py`, `clients/ADJUDICATIONS.md` |
-| **coppice**, the floor (Go, cgo) | `harness/coppice/` (`README.md`, `PROTOCOL.md`, `PINS.md`) |
-| **sprig**, the loop, and weave: **on hold with the owner** | `harness/sprig/` |
+| **Coppice Console** (`coppice`), the supervision floor (Go, cgo) | `harness/coppice/` (`README.md`, `PROTOCOL.md`, `PINS.md`) |
+| **Sprig Harness** (`sprig`), active native stateless CLI/API loop | `harness/sprig/` |
 | Install and release | `scripts/install.sh`, `scripts/release.sh`, `packaging/aur/` |
 | Docs | `docs/` (hub `docs/README.md`), decisions `docs/adr/` |
 
-sprig and weave are on hold; grove is retired. Write any design that touches them as Proposed.
+`Sprig Harness` is active and built alongside `daisugi` and `coppice`. `grove` is retired; advanced `weave` extensions remain Proposed.
 coppice's sprig adapter reads `harness/sprig/cli.go` for flag names.
 
 Inside `src/opendaisugi/`, by concern:
@@ -68,8 +68,7 @@ Inside `src/opendaisugi/`, by concern:
   reason. Where a port and the oracle must agree, use step counts and size caps, not wall-clock.
 - **Python is the oracle.** Change it first, regenerate the affected golden cases, then match Go.
   Every disagreement gets a dated entry in `clients/ADJUDICATIONS.md`. Rust is frozen: note gaps.
-- **TDD.** Reproduce, write a failing test, fix, run the suite green, commit. Every bug fix ships
-  with a regression test.
+- **TDD & fix-on-discovery.** Reproduce, write a failing test, fix, run the suite green, commit. Every bug fix ships with a regression test. When a test matrix, audit, or benchmark confirms a real bug, kick off the fix immediately rather than pausing to ask (respecting the non-negotiables and live-state rules).
 
 ## Working here
 
@@ -91,11 +90,19 @@ Inside `src/opendaisugi/`, by concern:
   allotment (ADR-0031). Never write "seam". "Simplex" means Sha's runtime-assurance architecture.
 - **Write the current state,** not changelog voice. Mark what is built and tested, designed, or
   open. Every number names its source. Roadmaps are problems, not dated feature lists.
+- **Site typography & grid invariants (`site/`):**
+  1. Never let an explanatory subheading (`h2`) render larger than the section/pillar title (`kicker`) directly above it.
+  2. In multi-column desktop grids (`.halves`), align all column visuals/diagrams to the exact same top Y-coordinate (`0px` spread) via shared header height baselines, verified in headless Chromium at `1440px` and `1280px`.
+  3. Never impose narrow `max-width` caps on desktop hero beats that orphan-wrap the last two words onto a second line when the frame is wide enough to hold the sentence cleanly.
 
 ## Commits
 
 - Atomic commits, one concern each; the message states the why.
 - **No attribution lines.** No `Co-Authored-By`, no "Generated with". Deliberate policy.
+- **Midnight-UTC monthly timestamps.** Every commit MUST set both `GIT_AUTHOR_DATE` and
+  `GIT_COMMITTER_DATE` to `YYYY-MM-01T00:00:00Z` (midnight UTC on the 1st of the month) so no
+  local timezone or working-hour metadata ever enters git history. Never let CI workflows
+  commit real UTC timestamps to `gh-pages`.
 - Commit by explicit path. Never commit `CLAUDE.md` or `docs/superpowers/`.
 - Push only through the monthly fold script, on the owner's word. Never `git push --all` or
   `--mirror`: the local `backup*` branches hold machine paths.
@@ -104,4 +111,4 @@ Inside `src/opendaisugi/`, by concern:
 
 Prefer rejecting to admitting, a failing test to a plausible fix, the code around you to a new
 pattern. On a safety path, ask, or leave a TODO. Before you reopen a decision, read `docs/adr/`
-and `docs/plans/2026-09-24-omarchy/DECISIONS-PENDING.md`.
+and `archived design notes: DECISIONS-PENDING.md`.

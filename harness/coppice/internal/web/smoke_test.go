@@ -26,7 +26,7 @@ func browserToolsSkipReason() string {
 		return "no home directory, so the Playwright install path is unknown"
 	}
 	if _, err := os.Stat(filepath.Join(home, ".cache", "oh-visual-loop", "node_modules", "playwright")); err != nil {
-		return "playwright is not installed. Run iss-skills/skills/visual-loop/scripts/web-setup.sh"
+		return "playwright is not installed. Run npx playwright install chromium"
 	}
 	return ""
 }

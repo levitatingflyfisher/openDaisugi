@@ -9,7 +9,7 @@
 
 A worker the steward spawns runs under its project's envelope,
 `<config dir>/envelopes/<project>.json`. Only the owner wrote that file: the steward
-proposed one, and the owner approved a card. On 2026-11-06 the first real project (Trellis)
+proposed one, and the owner approved a card. On 2026-11-06 the first real project (Payments)
 stalled on that path again and again: a card for each new envelope, a root that kept the
 old envelope after an approve, a worker that asked for the whole budget, and a run cap that
 killed a worker with many short steps at 30 s.

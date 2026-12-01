@@ -1296,6 +1296,11 @@ func (r *runner) nextCwd(tokens []string, cwd *string) *string {
 	default:
 		return nil
 	}
+	// A glob, a brace list or $'...' lands where bash's rewrite puts it,
+	// which the warden does not follow (Jack's review, 1 Dec 2026).
+	if pySearch("effects._REWRITTEN", target) {
+		return nil
+	}
 	expanded := r.expanduser(target)
 	if !isabs(expanded) {
 		if cwd == nil || *cwd == "" {

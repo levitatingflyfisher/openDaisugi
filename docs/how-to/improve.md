@@ -72,8 +72,19 @@ The output has counts, hashes and scores only. It never shows the text of a prom
    and UUID gets new hex characters (a digit stays a digit and a letter stays a letter). Each
    double-quoted run gets new letters and digits. A token that every call of the group holds
    ("in 3 lines") is part of the prompt and stays. The system text never changes. A variant
-   whose template hash is not the stored call's is dropped. The expected answer is the stored
-   answer with the same tokens changed.
+   whose template hash is not the stored call's is dropped.
+
+   **The expected answer is the group's own model's answer to the variant**, as CPU-ARC
+   labels its variants. The improver sends each variant, model unchanged, to the profile that
+   names the group's model: the ladder rung first, else the first openai-wire profile by name.
+   Swapping the tokens in the stored answer would be a guess. It is wrong for a step that
+   computes: "Pack 14 parts into boxes of 6" is 3 boxes, and its variant "Pack 81 parts" is
+   14 boxes, not 3. It also passes a script that copies a number by chance.
+   - A variant the model gives no answer to is counted in `variants_unlabelled` and left out.
+   - With no profile that names the group's model, no variant can be labelled and the group
+     cannot pass. A script group then skips before the builder is called.
+   - The labels cost the group's model up to 10 calls. A group that fails its stored calls
+     costs none: it is not labelled.
 4. **The step's own check.**
    - **Structured** (a tool call, or a text that is JSON): the replay must give the same
      value. That means the same tool names and arguments and the same fields. Each leaf is an
@@ -206,11 +217,12 @@ a local Python script instead of calling a smaller model:
 3. **Static purity and sandbox.** Both a Go gate and a Python AST check reject any module
    outside the pure-stdlib allowlist, any private or dunder attribute access, and any call to
    `open`, `eval`, `exec`, `compile`, or `__import__`. Verification runs inside bubblewrap
-   (`--unshare-all --unshare-net --disable-userns --cap-drop ALL --ro-bind /usr /usr --tmpfs
-   /tmp`) wrapping `python3 -I -S -E` with an empty environment and hard wall, CPU, memory,
+   (`--unshare-all --unshare-user --unshare-net --disable-userns --cap-drop ALL --ro-bind /usr
+   /usr --tmpfs /tmp`) wrapping `python3 -I -S -E` with an empty environment and hard wall, CPU, memory,
    file-size (0 bytes), and output caps. If `bwrap` is missing, execution fails closed.
 4. **Verification bar.** A script proposal must pass **100%** of the 10 stored calls and
-   **100%** of the held-out mutated variants (at least 5 variants). With `--propose` and
+   **100%** of the held-out mutated variants (at least 5 variants), each labelled by the
+   group's own model (section 3, step 3). With `--propose` and
    `self_improve: true`, the verified source is written to
    `DATA_HOME/improve/scripts/<group>.py` (mode 0600) and referenced by SHA-256 in the
    proposal JSON.

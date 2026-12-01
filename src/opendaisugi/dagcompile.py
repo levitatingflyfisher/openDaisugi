@@ -1,4 +1,4 @@
-"""Unified self-compiling DAG engine (ADR-0037).
+"""Unified self-compiling DAG engine (ADR-0039).
 
 Unifies openDaisugi's pathway gardener, job improver, and ADR-0036 CPU-ARC
 call improver into a single self-compiling DAG engine with:
@@ -1053,6 +1053,24 @@ def _coerce_param(typ: str, raw: Any) -> Any:
         if isinstance(raw, bool):
             return raw
         return str(raw).strip().lower() in ("true", "1", "yes")
+    if t in ("array", "list"):
+        if isinstance(raw, list):
+            return raw
+        if isinstance(raw, str):
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return parsed
+        raise ValueError(f"expected JSON array, got {type(raw).__name__}")
+    if t in ("object", "dict", "mapping"):
+        if isinstance(raw, dict):
+            return raw
+        if isinstance(raw, str):
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+        raise ValueError(f"expected JSON object, got {type(raw).__name__}")
+    if isinstance(raw, (list, dict)):
+        return raw
     return str(raw)
 
 
@@ -1360,39 +1378,96 @@ def shared_prompt_tokens(texts: Sequence[str]) -> set[str]:
     return set.intersection(*sets) if sets else set()
 
 
-def build_variant(
-    user_input: str, output: str, keep: set[str], salt: int = 1
-) -> tuple[str, str, bool]:
-    """Mutate variable tokens (IDs, dates, integers) shared between input and output."""
-    mutated_in = user_input
-    mutated_out = output
-    changed = False
+def _json_keys(val: Any) -> set[str]:
+    keys: set[str] = set()
+    if isinstance(val, dict):
+        for k, v in val.items():
+            if isinstance(k, str):
+                keys.add(k)
+            keys.update(_json_keys(v))
+    elif isinstance(val, list):
+        for item in val:
+            keys.update(_json_keys(item))
+    return keys
 
-    # Mutate numbers not in keep that appear as whole tokens in both input and output.
+
+def build_variant(user_input: str, keep: set[str], salt: int = 1) -> tuple[str, bool]:
+    """Change the data of a stored input: its first number, or else its
+    first identifier, that not every input shares.
+
+    The variant carries no expected answer: label_variant asks the node's
+    own model for it. A token swap in the stored answer would be a guess,
+    wrong for a step that computes ("Pack 14 parts into boxes of 6" is 3
+    boxes; "Pack 32 parts" is 6, not 3). JSON keys and literals are the
+    input's shape, so they are never changed.
+    """
+    is_json, obj = _parse_json_value(user_input)
+    shape = {"true", "false", "null", "True", "False", "None"}
+    if is_json:
+        shape |= _json_keys(obj)
     for match in re.finditer(r"\b(\d+)\b", user_input):
         tok = match.group(1)
-        if tok in keep or len(tok) > 8:
+        if tok in keep or tok in shape or len(tok) > 8:
             continue
         new_tok = str(int(tok) + 17 + salt)
-        if re.search(rf"\b{re.escape(tok)}\b", mutated_out):
-            mutated_in = re.sub(rf"\b{re.escape(tok)}\b", new_tok, mutated_in, count=1)
-            mutated_out = re.sub(rf"\b{re.escape(tok)}\b", new_tok, mutated_out)
-            changed = True
+        return user_input[: match.start(1)] + new_tok + user_input[match.end(1) :], True
+    for match in re.finditer(r"\b([A-Za-z][A-Za-z0-9_-]{2,})\b", user_input):
+        tok = match.group(1)
+        if tok in keep or tok in shape:
+            continue
+        return user_input[: match.start(1)] + f"{tok}_v{salt}" + user_input[match.end(1) :], True
+    return user_input, False
+
+
+class Unlabelled(Exception):
+    """The node's own model cannot be reached to label the variants."""
+
+
+def _own_model(node: Node, ordered: Sequence[ExecutionRecord]) -> str:
+    if node.model:
+        return node.model
+    if ordered and ordered[0].model:
+        return ordered[0].model
+    return "default"
+
+
+def _oracle(o: CompileOptions) -> Callable[[str, str], str]:
+    if o.oracle is not None:
+        return o.oracle
+    if o.replayer is not None:
+        return o.replayer
+    raise Unlabelled(
+        "the variants cannot be labelled: no oracle or replayer reaches the node's model"
+    )
+
+
+def label_variants(
+    o: CompileOptions,
+    model: str,
+    sources: Sequence[ExecutionRecord],
+    keep: set[str],
+    limit: int,
+) -> list[tuple[ExecutionRecord, str, str]]:
+    """Variants of the source records, each with the node's own model's
+    answer to it: (record, variant input, expected answer), at most limit.
+    A variant the model gives no answer to is left out. Raises Unlabelled
+    when no caller reaches the model."""
+    oracle = _oracle(o)
+    out: list[tuple[ExecutionRecord, str, str]] = []
+    for idx, rec in enumerate(sources, start=1):
+        if len(out) >= limit:
             break
-
-    if not changed:
-        for match in re.finditer(r"\b([A-Za-z][A-Za-z0-9_-]{2,})\b", user_input):
-            tok = match.group(1)
-            if tok in keep:
-                continue
-            new_tok = f"{tok}_v{salt}"
-            if re.search(rf"\b{re.escape(tok)}\b", mutated_out):
-                mutated_in = re.sub(rf"\b{re.escape(tok)}\b", new_tok, mutated_in, count=1)
-                mutated_out = re.sub(rf"\b{re.escape(tok)}\b", new_tok, mutated_out)
-                changed = True
-                break
-
-    return mutated_in, mutated_out, changed
+        v_in, ok = build_variant(rec.user_input, keep, salt=idx)
+        if not ok:
+            continue
+        try:
+            want = oracle(model, v_in)
+        except Exception:
+            continue
+        if not isinstance(want, str) or not want.strip():
+            continue
+        out.append((rec, v_in, want))
+    return out
 
 
 @dataclass
@@ -1400,6 +1475,9 @@ class CompileOptions:
     target_tier: str = ""
     local_model: str = ""
     replayer: Callable[[str, str], str] | None = None
+    # oracle(model, user_input) is the node's own model's answer: it labels
+    # the held-out variants. None asks the replayer with the node's model.
+    oracle: Callable[[str, str], str] | None = None
     builder: Callable[[str, str], str] | None = None
     envelope: Envelope | None = None
     strict: bool | None = None
@@ -1588,26 +1666,31 @@ def compile_node(
             except Exception:
                 sample_score.record(AnswerMatch(False), True)
 
-        for idx, rec in enumerate(ordered, start=1):
-            if variant_score.calls >= max(DEFAULT_VARIANT_SIZE, o.min_variants):
-                break
-            v_in, v_out, ok = build_variant(rec.user_input, rec.output, keep, salt=idx)
-            if not ok:
-                continue
+        # Only a step that passes its stored calls costs the node's own
+        # model the labels of its variants.
+        labelled: list[tuple[ExecutionRecord, str, str]] = []
+        if o.min_variants > 0 and sample_score.rate() >= bar:
+            labelled = label_variants(
+                o,
+                _own_model(node, ordered),
+                ordered,
+                keep,
+                max(DEFAULT_VARIANT_SIZE, o.min_variants),
+            )
+        for rec, v_in, want in labelled:
             try:
                 got = o.replayer(o.local_model, v_in)
-                m = compare_answers(kind, v_out, got, rec.tool_calls)
+                m = compare_answers(kind, want, got, rec.tool_calls)
                 variant_score.record(m, False)
             except Exception:
                 variant_score.record(AnswerMatch(False), True)
 
         res.sample_score = sample_score
         res.variant_score = variant_score
-        if (
-            sample_score.rate() >= bar
-            and variant_score.calls >= o.min_variants
-            and variant_score.rate() >= bar
-        ):
+        variants_ok = o.min_variants == 0 or (
+            variant_score.calls >= o.min_variants and variant_score.rate() >= bar
+        )
+        if sample_score.rate() >= bar and variants_ok:
             prev_tier = node.tier
             prev_model = node.model
             node.tier = TIER_LOCAL_LLM
@@ -1669,6 +1752,15 @@ def compile_node(
             },
             indent=2,
         )
+        # A script is held against the node's own model's answers to its
+        # variants. Without that model, no builder call is worth making.
+        try:
+            if o.min_variants > 0:
+                _oracle(o)
+        except Unlabelled as exc:
+            if not res.promoted:
+                res.reason = str(exc)
+            return res
         try:
             reply = o.builder("Synthesize a pure-stdlib Python solve(params) script.", payload)
             form, params, schema, source = _parse_builder_response(reply)
@@ -1708,12 +1800,16 @@ def compile_node(
                 sample_score.record(AnswerMatch(False), True)
 
         variant_sources = list(ordered[builder_n:]) + list(ordered[:builder_n])
-        for idx, rec in enumerate(variant_sources, start=1):
-            if variant_score.calls >= max(DEFAULT_VARIANT_SIZE, o.min_variants):
-                break
-            v_in, v_out, ok = build_variant(rec.user_input, rec.output, keep, salt=idx)
-            if not ok:
-                continue
+        labelled = []
+        if o.min_variants > 0 and sample_score.rate() >= SCRIPT_BAR:
+            labelled = label_variants(
+                o,
+                _own_model(node, ordered),
+                variant_sources,
+                keep,
+                max(DEFAULT_VARIANT_SIZE, o.min_variants),
+            )
+        for rec, v_in, v_out in labelled:
             try:
                 got_text, got_tools, pt = execute_pure_script(
                     compiled,
@@ -1739,17 +1835,20 @@ def compile_node(
                     "passed (need 100%)"
                 )
             return res
-        if variant_score.calls < o.min_variants:
-            if not res.promoted:
-                res.reason = f"only {variant_score.calls} variants built (need {o.min_variants})"
-            return res
-        if variant_score.rate() < SCRIPT_BAR:
-            if not res.promoted:
-                res.reason = (
-                    f"script on held-out variants: {variant_score.passed}/{variant_score.calls} "
-                    "passed (need 100%)"
-                )
-            return res
+        if o.min_variants > 0:
+            if variant_score.calls < o.min_variants:
+                if not res.promoted:
+                    res.reason = (
+                        f"only {variant_score.calls} variants built (need {o.min_variants})"
+                    )
+                return res
+            if variant_score.rate() < SCRIPT_BAR:
+                if not res.promoted:
+                    res.reason = (
+                        f"script on held-out variants: {variant_score.passed}/{variant_score.calls} "
+                        "passed (need 100%)"
+                    )
+                return res
 
         target_tier = TIER_CPU_ARC if form == FORM_PARAM_SCRIPT else TIER_PLAIN_SCRIPT
         if o.target_tier == TIER_CPU_ARC and target_tier == TIER_PLAIN_SCRIPT:
@@ -1910,10 +2009,10 @@ def _prove_chain_envelope_subsumption(
             invariants.extend(n.envelope.invariants)
 
         for port in n.inputs:
-            if port.path and parent_env.permissions.file_read:
+            if port.path:
                 read_set.add(_strip_placeholders(port.path))
         for port in n.outputs:
-            if port.path and parent_env.permissions.file_write:
+            if port.path:
                 write_set.add(_strip_placeholders(port.path))
 
         if n.script is not None and n.script.run_command.strip():

@@ -1,0 +1,594 @@
+{
+  "schemaVersion": "7.0.0",
+  "id": "kyoto-garden",
+  "name": "Kyoto Zen Garden",
+  "shortLabel": "Kyoto Garden",
+  "tagline": "Sunlit Kyoto moss gardens, raked karesansui gravel courts, turquoise koi streams, hinoki timber pagodas, and crimson maple sanctuaries.",
+  "status": "installed",
+  "projection": {
+    "type": "dimetric-isometric",
+    "angleDeg": 30,
+    "diamondWidth": 256,
+    "diamondHeight": 128,
+    "spriteMaxSize": 512
+  },
+  "assets": {
+    "terrainManifest": "skins/kyoto-garden/terrain/terrain.json",
+    "terrainBasePath": "skins/kyoto-garden/terrain/",
+    "terrainTiles": {
+      "meadow_a": "skins/kyoto-garden/terrain/meadow_a.png",
+      "meadow_b": "skins/kyoto-garden/terrain/meadow_b.png",
+      "plaza": "skins/kyoto-garden/terrain/plaza.png",
+      "water": "skins/kyoto-garden/terrain/water.png",
+      "meadow_terrace": "skins/kyoto-garden/terrain/meadow_terrace.png",
+      "parcel_survey": "skins/kyoto-garden/terrain/parcel_survey.png",
+      "grove_trees": "skins/kyoto-garden/terrain/grove_trees.png",
+      "grove_small": "skins/kyoto-garden/terrain/grove_small.png",
+      "grove_cypress": "skins/kyoto-garden/terrain/grove_cypress.png"
+    },
+    "spritesManifest": "skins/kyoto-garden/sprites/sprites.json",
+    "spritesBasePath": "skins/kyoto-garden/sprites/",
+    "spritePool": [
+      "k01",
+      "k02",
+      "k03",
+      "k04",
+      "k05",
+      "k06"
+    ],
+    "defaultSprite": "k01",
+    "spriteMap": {
+      "b01": "k01",
+      "b02": "k02",
+      "b03": "k03",
+      "b04": "k04",
+      "b05": "k05",
+      "b06": "k05",
+      "b07": "k01",
+      "b08": "k06",
+      "b09": "k06",
+      "b10": "k05",
+      "b11": "k06",
+      "b12": "k03",
+      "b13": "k02",
+      "b14": "k04"
+    },
+    "sprites": [
+      {
+        "id": "k01",
+        "slug": "pagoda_observatory",
+        "label": "Three-Tier Hinoki Pagoda & Golden Glass Sky-Lantern",
+        "role": "Core platforms, orchestration, observatories, and frontier research",
+        "file": "k01.png",
+        "relativePath": "skins/kyoto-garden/sprites/k01.png",
+        "width": 470,
+        "height": 512,
+        "anchorX": 234.5,
+        "anchorY": 452.9,
+        "anchorRatioX": 0.4989,
+        "anchorRatioY": 0.8845,
+        "bottomTipX": 234.5,
+        "bottomTipY": 508,
+        "webpRelativePath": "skins/kyoto-garden/sprites/k01.webp",
+        "webpFile": "k01.webp"
+      },
+      {
+        "id": "k02",
+        "slug": "daisugi_shrine",
+        "label": "Sacred Daisugi Cedar Conservatory Shrine",
+        "role": "Memory vaults, Pando trees, knowledge conservatories, and venture halls",
+        "file": "k02.png",
+        "relativePath": "skins/kyoto-garden/sprites/k02.png",
+        "width": 512,
+        "height": 504,
+        "anchorX": 255.8,
+        "anchorY": 446.3,
+        "anchorRatioX": 0.4996,
+        "anchorRatioY": 0.8856,
+        "bottomTipX": 255.8,
+        "bottomTipY": 500,
+        "webpRelativePath": "skins/kyoto-garden/sprites/k02.webp",
+        "webpFile": "k02.webp"
+      },
+      {
+        "id": "k03",
+        "slug": "engawa_teahouse",
+        "label": "Sunlit Engawa Tea Pavilion & Raked Zen Court",
+        "role": "Household apps, visual studios, product frontends, and tranquil courts",
+        "file": "k03.png",
+        "relativePath": "skins/kyoto-garden/sprites/k03.png",
+        "width": 512,
+        "height": 432,
+        "anchorX": 255.9,
+        "anchorY": 381.6,
+        "anchorRatioX": 0.4998,
+        "anchorRatioY": 0.8833,
+        "bottomTipX": 255.9,
+        "bottomTipY": 428,
+        "webpRelativePath": "skins/kyoto-garden/sprites/k03.webp",
+        "webpFile": "k03.webp"
+      },
+      {
+        "id": "k04",
+        "slug": "torii_library",
+        "label": "Vermilion Torii Archive & Waterfall Pavilion",
+        "role": "Scroll libraries, curricula, governance councils, and reference archives",
+        "file": "k04.png",
+        "relativePath": "skins/kyoto-garden/sprites/k04.png",
+        "width": 512,
+        "height": 510,
+        "anchorX": 255.7,
+        "anchorY": 446.8,
+        "anchorRatioX": 0.4995,
+        "anchorRatioY": 0.8761,
+        "bottomTipX": 255.7,
+        "bottomTipY": 506,
+        "webpRelativePath": "skins/kyoto-garden/sprites/k04.webp",
+        "webpFile": "k04.webp"
+      },
+      {
+        "id": "k05",
+        "slug": "artisan_atelier",
+        "label": "Kyoto Machiya Craft Studio & Copper Kiln",
+        "role": "Hardware foundries, creative ateliers, media studios, and craft workshops",
+        "file": "k05.png",
+        "relativePath": "skins/kyoto-garden/sprites/k05.png",
+        "width": 512,
+        "height": 465,
+        "anchorX": 255.3,
+        "anchorY": 411.1,
+        "anchorRatioX": 0.4986,
+        "anchorRatioY": 0.8841,
+        "bottomTipX": 255.3,
+        "bottomTipY": 461,
+        "webpRelativePath": "skins/kyoto-garden/sprites/k05.webp",
+        "webpFile": "k05.webp"
+      },
+      {
+        "id": "k06",
+        "slug": "onsen_sanctuary",
+        "label": "Misty Stone Onsen & Lantern Sanctuary Pavilion",
+        "role": "Family sanctuaries, preservation vaults, household operations, and restorative pavilions",
+        "file": "k06.png",
+        "relativePath": "skins/kyoto-garden/sprites/k06.png",
+        "width": 512,
+        "height": 499,
+        "anchorX": 255.6,
+        "anchorY": 440.1,
+        "anchorRatioX": 0.4991,
+        "anchorRatioY": 0.882,
+        "bottomTipX": 255.6,
+        "bottomTipY": 494,
+        "webpRelativePath": "skins/kyoto-garden/sprites/k06.webp",
+        "webpFile": "k06.webp"
+      }
+    ],
+    "preferWebp": true,
+    "terrainTilesWebp": {
+      "meadow_a": "skins/kyoto-garden/terrain/meadow_a.webp",
+      "meadow_b": "skins/kyoto-garden/terrain/meadow_b.webp",
+      "plaza": "skins/kyoto-garden/terrain/plaza.webp",
+      "water": "skins/kyoto-garden/terrain/water.webp",
+      "meadow_terrace": "skins/kyoto-garden/terrain/meadow_terrace.webp",
+      "parcel_survey": "skins/kyoto-garden/terrain/parcel_survey.webp",
+      "grove_trees": "skins/kyoto-garden/terrain/grove_trees.webp",
+      "grove_small": "skins/kyoto-garden/terrain/grove_small.webp",
+      "grove_cypress": "skins/kyoto-garden/terrain/grove_cypress.webp"
+    }
+  },
+  "lighting": {
+    "day": {
+      "skyTop": [
+        212,
+        226,
+        218
+      ],
+      "skyBot": [
+        235,
+        237,
+        226
+      ],
+      "grassA": [
+        92,
+        134,
+        78
+      ],
+      "grassB": [
+        76,
+        118,
+        66
+      ],
+      "grassHi": [
+        114,
+        152,
+        92
+      ],
+      "cliffL": [
+        146,
+        144,
+        136
+      ],
+      "cliffR": [
+        112,
+        110,
+        104
+      ],
+      "plazaTop": [
+        228,
+        224,
+        214
+      ],
+      "plazaEdgeL": [
+        194,
+        190,
+        180
+      ],
+      "plazaEdgeR": [
+        162,
+        158,
+        148
+      ],
+      "roadTop": [
+        212,
+        208,
+        198
+      ],
+      "roadLine": [
+        178,
+        174,
+        164
+      ],
+      "waterDeep": [
+        32,
+        116,
+        112
+      ],
+      "waterBright": [
+        66,
+        164,
+        152
+      ],
+      "waterBank": [
+        174,
+        170,
+        158
+      ],
+      "treeLight": [
+        176,
+        56,
+        44
+      ],
+      "treeDark": [
+        44,
+        86,
+        54
+      ],
+      "cypress": [
+        38,
+        74,
+        48
+      ],
+      "cypressHi": [
+        64,
+        108,
+        68
+      ],
+      "trunk": [
+        88,
+        64,
+        46
+      ],
+      "parcelStroke": "rgba(184, 76, 46, 0.68)",
+      "parcelFill": "rgba(244, 236, 218, 0.24)",
+      "aqueductCore": "#c95832",
+      "aqueductGlow": "rgba(232, 140, 74, 0.48)",
+      "shadowAlpha": 0.24,
+      "lanternGlow": 0.14,
+      "labelBg": "rgba(250, 246, 238, 0.93)",
+      "labelText": "#1e241f",
+      "labelBorder": "rgba(104, 88, 66, 0.30)"
+    },
+    "golden": {
+      "skyTop": [
+        224,
+        178,
+        138
+      ],
+      "skyBot": [
+        242,
+        214,
+        176
+      ],
+      "grassA": [
+        114,
+        128,
+        72
+      ],
+      "grassB": [
+        94,
+        110,
+        60
+      ],
+      "grassHi": [
+        138,
+        144,
+        84
+      ],
+      "cliffL": [
+        158,
+        142,
+        122
+      ],
+      "cliffR": [
+        122,
+        106,
+        90
+      ],
+      "plazaTop": [
+        236,
+        214,
+        184
+      ],
+      "plazaEdgeL": [
+        198,
+        174,
+        146
+      ],
+      "plazaEdgeR": [
+        164,
+        140,
+        114
+      ],
+      "roadTop": [
+        218,
+        196,
+        168
+      ],
+      "roadLine": [
+        182,
+        158,
+        132
+      ],
+      "waterDeep": [
+        34,
+        102,
+        106
+      ],
+      "waterBright": [
+        98,
+        156,
+        146
+      ],
+      "waterBank": [
+        182,
+        162,
+        138
+      ],
+      "treeLight": [
+        206,
+        74,
+        46
+      ],
+      "treeDark": [
+        56,
+        76,
+        44
+      ],
+      "cypress": [
+        44,
+        66,
+        44
+      ],
+      "cypressHi": [
+        76,
+        98,
+        58
+      ],
+      "trunk": [
+        86,
+        58,
+        40
+      ],
+      "parcelStroke": "rgba(208, 92, 46, 0.76)",
+      "parcelFill": "rgba(255, 224, 174, 0.22)",
+      "aqueductCore": "#e68838",
+      "aqueductGlow": "rgba(248, 164, 72, 0.58)",
+      "shadowAlpha": 0.3,
+      "lanternGlow": 0.48,
+      "labelBg": "rgba(252, 242, 226, 0.94)",
+      "labelText": "#281e15",
+      "labelBorder": "rgba(154, 88, 44, 0.34)"
+    },
+    "night": {
+      "skyTop": [
+        14,
+        22,
+        28
+      ],
+      "skyBot": [
+        22,
+        36,
+        44
+      ],
+      "grassA": [
+        24,
+        48,
+        44
+      ],
+      "grassB": [
+        18,
+        38,
+        36
+      ],
+      "grassHi": [
+        32,
+        58,
+        52
+      ],
+      "cliffL": [
+        48,
+        58,
+        66
+      ],
+      "cliffR": [
+        32,
+        40,
+        48
+      ],
+      "plazaTop": [
+        62,
+        72,
+        82
+      ],
+      "plazaEdgeL": [
+        48,
+        58,
+        68
+      ],
+      "plazaEdgeR": [
+        34,
+        42,
+        52
+      ],
+      "roadTop": [
+        52,
+        62,
+        72
+      ],
+      "roadLine": [
+        70,
+        82,
+        94
+      ],
+      "waterDeep": [
+        16,
+        76,
+        86
+      ],
+      "waterBright": [
+        48,
+        172,
+        168
+      ],
+      "waterBank": [
+        68,
+        78,
+        88
+      ],
+      "treeLight": [
+        128,
+        46,
+        44
+      ],
+      "treeDark": [
+        18,
+        38,
+        34
+      ],
+      "cypress": [
+        20,
+        44,
+        40
+      ],
+      "cypressHi": [
+        34,
+        66,
+        58
+      ],
+      "trunk": [
+        42,
+        34,
+        30
+      ],
+      "parcelStroke": "rgba(232, 152, 78, 0.68)",
+      "parcelFill": "rgba(68, 186, 164, 0.14)",
+      "aqueductCore": "#f0a852",
+      "aqueductGlow": "rgba(248, 176, 88, 0.66)",
+      "shadowAlpha": 0.42,
+      "lanternGlow": 1.0,
+      "labelBg": "rgba(18, 26, 32, 0.93)",
+      "labelText": "#f2efe6",
+      "labelBorder": "rgba(222, 162, 94, 0.34)"
+    }
+  },
+  "uiTheme": {
+    "day": {
+      "--bg": "#d5e0d4",
+      "--panel-bg": "rgba(250, 246, 238, 0.91)",
+      "--panel-solid": "#faf6ee",
+      "--panel-alt": "rgba(236, 229, 215, 0.90)",
+      "--ink": "#1e241f",
+      "--mute": "#4e5c52",
+      "--rule": "rgba(96, 82, 62, 0.24)",
+      "--brass": "#b65132",
+      "--brass-soft": "rgba(182, 81, 50, 0.15)",
+      "--terra": "#b8442a",
+      "--teal": "#187872",
+      "--emerald": "#2c744c",
+      "--amber": "#c27c24",
+      "--indigo": "#3e548a",
+      "--slate": "#58666a"
+    },
+    "golden": {
+      "--bg": "#dcc9a8",
+      "--panel-bg": "rgba(252, 242, 226, 0.91)",
+      "--panel-solid": "#fcf2e2",
+      "--panel-alt": "rgba(240, 222, 194, 0.90)",
+      "--ink": "#281e15",
+      "--mute": "#68523d",
+      "--rule": "rgba(146, 86, 44, 0.26)",
+      "--brass": "#c45c2c",
+      "--brass-soft": "rgba(196, 92, 44, 0.16)"
+    },
+    "night": {
+      "--bg": "#121b20",
+      "--panel-bg": "rgba(18, 27, 32, 0.90)",
+      "--panel-solid": "#142026",
+      "--panel-alt": "rgba(26, 39, 46, 0.92)",
+      "--ink": "#f2efe6",
+      "--mute": "#9cb0ad",
+      "--rule": "rgba(218, 162, 98, 0.24)",
+      "--brass": "#e8a454",
+      "--brass-soft": "rgba(232, 164, 84, 0.18)",
+      "--terra": "#e67b56",
+      "--teal": "#42d4bc",
+      "--emerald": "#58cf92",
+      "--amber": "#f4b74c",
+      "--indigo": "#86a4ee",
+      "--slate": "#90a4ad"
+    }
+  },
+  "quarterColors": [
+    {
+      "day": "#187872",
+      "night": "#42d4bc"
+    },
+    {
+      "day": "#2c744c",
+      "night": "#58cf92"
+    },
+    {
+      "day": "#b8442a",
+      "night": "#f08d62"
+    },
+    {
+      "day": "#3e548a",
+      "night": "#86a4ee"
+    },
+    {
+      "day": "#5e6a6e",
+      "night": "#96aab0"
+    },
+    {
+      "day": "#b87a24",
+      "night": "#f0b956"
+    }
+  ],
+  "ambient": {
+    "motif": "koi-and-maple",
+    "canalLabel": "Koi Stream",
+    "plazaLabel": "Raked Zen Court",
+    "meadowLabel": "Kyoto Moss Garden",
+    "groveLabel": "Maple & Bamboo Grove"
+  }
+}

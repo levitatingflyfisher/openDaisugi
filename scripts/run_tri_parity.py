@@ -349,7 +349,7 @@ def _eval_dag_v1(case: dict[str, Any], lang: str) -> dict[str, Any]:
         if not py_dag.exists() and not py_dag_mod.is_file():
             return _cell(
                 "MISSING-IN-LANG",
-                "Python has opendaisugi.job (job.yaml) but not unified ADR-0037 dagcompile/dag.v1 yet.",
+                "Python has opendaisugi.job (job.yaml) but not unified ADR-0039 dagcompile/dag.v1 yet.",
                 (time.monotonic() - t0) * 1000,
             )
         py_exe = _find_python()
@@ -387,7 +387,7 @@ def _eval_dag_v1(case: dict[str, Any], lang: str) -> dict[str, Any]:
         if not go_dag.is_dir():
             return _cell(
                 "MISSING-IN-LANG",
-                "Go master has internal/job + internal/callimprove; ADR-0037 internal/dagcompile lives on wt/daisugi-unified-dag-compiler (unmerged).",
+                "Go master has internal/job + internal/callimprove; ADR-0039 internal/dagcompile lives on wt/daisugi-unified-dag-compiler (unmerged).",
                 (time.monotonic() - t0) * 1000,
             )
         res = subprocess.run(
@@ -410,12 +410,12 @@ def _eval_dag_v1(case: dict[str, Any], lang: str) -> dict[str, Any]:
     if not rs_dagcompile.exists() and not rs_dagcompile_rs.is_file():
         return _cell(
             "MISSING-IN-LANG",
-            "Frozen Rust port has ActionPlan dag.rs cycle check but no job or ADR-0037 dagcompile/dag.v1.",
+            "Frozen Rust port has ActionPlan dag.rs cycle check but no job or ADR-0039 dagcompile/dag.v1.",
             (time.monotonic() - t0) * 1000,
         )
     return _cell(
         "PASS",
-        "Rust clients/rust/src/dagcompile.rs present (ADR-0037 dag.v1)",
+        "Rust clients/rust/src/dagcompile.rs present (ADR-0039 dag.v1)",
         (time.monotonic() - t0) * 1000,
     )
 

@@ -165,3 +165,103 @@ func TestAReportOnTheRamCardInALedgerFileIsIgnored(t *testing.T) {
 		t.Fatalf("a report on the ram card from the file shows %v loaded, %v unleased", got.Loaded, got.Unleased)
 	}
 }
+
+// Backfill (Steward's ruling, 1 Dec 2026). A memory head that waits for
+// the machine, not for a lease, froze the queue for days: Inkling's
+// 16 GB claim sat at the head while every 3 GB test run waited behind
+// it. Nobody can yield for memory the allotment does not hold, so a
+// later claim that fits the machine now runs ahead. It stops as soon as
+// the head would fit with the backfilled grants gone, so the head is
+// never starved.
+
+func backfillRun(t *testing.T) *run {
+	t.Helper()
+	p := DefaultPolicy()
+	p.RAMReserveMB = 2000
+	r := newRun(t, p, boxCard(), ramCard(20000))
+	// 11000 free: the 16000 head needs 18000 with the reserve.
+	r.step(EvObserve{RAMFreeMB: 11000, RAMKnown: true})
+	r.queue(ramClaim("head", 16000))
+	return r
+}
+
+func TestASmallClaimRunsAheadOfAHeadTheMachineCannotFit(t *testing.T) {
+	r := backfillRun(t)
+	l := r.grant(ramClaim("test", 3000))
+	if !l.Backfill {
+		t.Fatalf("the lease that ran ahead is not marked backfill: %+v", l)
+	}
+	q := r.queue(ramClaim("head", 16000))
+	if q.Position != 1 {
+		t.Fatalf("the head lost its place: %d", q.Position)
+	}
+}
+
+func TestBackfillSkipsAClaimTheMachineCannotFitAndTakesALaterOne(t *testing.T) {
+	r := backfillRun(t)
+	// 10000 does not fit 11000 with the reserve; 4000 does.
+	r.queue(ramClaim("mid", 10000))
+	r.grant(ramClaim("small", 4000))
+}
+
+func TestBackfillStopsOnceTheHeadWouldFitWithoutIt(t *testing.T) {
+	r := backfillRun(t)
+	bf := r.grant(ramClaim("test", 3000))
+	// 15500 free: still short of 18000, but with the backfilled 3000
+	// back the head would fit. No more claims run ahead of it.
+	r.step(EvObserve{RAMFreeMB: 15500, RAMKnown: true})
+	r.queue(ramClaim("late", 1000))
+	r.step(EvRelease{Token: bf.Token})
+	r.step(EvObserve{RAMFreeMB: 18500, RAMKnown: true})
+	if l := r.grant(ramClaim("head", 16000)); l.Backfill {
+		t.Fatalf("the head was granted as backfill: %+v", l)
+	}
+}
+
+func TestBackfillNeverRunsAheadOfAHeadBlockedByTheBudget(t *testing.T) {
+	p := DefaultPolicy()
+	p.RAMReserveMB = 2000
+	r := newRun(t, p, boxCard(), ramCard(20000))
+	r.step(EvObserve{RAMFreeMB: 30000, RAMKnown: true})
+	r.grant(ramClaim("holder", 12000))
+	// The budget, not the machine, blocks the head: strict order holds.
+	r.queue(ramClaim("head", 10000))
+	r.queue(ramClaim("small", 1000))
+}
+
+func TestBackfillDoesNotOvercommitTheMachineInOneStep(t *testing.T) {
+	r := backfillRun(t)
+	// Both wait until one step serves them: 11000 free, 2000 reserve,
+	// so 9000 can go, and the two 5000 claims cannot both run.
+	r.step(EvObserve{RAMFreeMB: 3000, RAMKnown: true})
+	r.queue(ramClaim("a", 5000))
+	r.queue(ramClaim("b", 5000))
+	fx := r.step(EvObserve{RAMFreeMB: 11000, RAMKnown: true})
+	if n := len(all[FxGrant](fx)); n != 1 {
+		t.Fatalf("one observation granted %d backfill claims of 5000 into 9000", n)
+	}
+}
+
+// A waiter keeps its place only by claiming again within the TTL, so a
+// waiter whose process is gone is reaped by the sweep. On 1 Dec the
+// "stuck" inkling head was alive: its service repeated the claim, and it
+// left the queue within a TTL once the service stopped.
+func TestAWaiterWhoseProcessIsGoneIsReaped(t *testing.T) {
+	r := backfillRun(t)
+	r.advance(DefaultPolicy().TTL / 2)
+	r.queue(ramClaim("head", 16000)) // alive: it claims again
+	r.advance(DefaultPolicy().TTL / 2)
+	r.step(EvTick{})
+	if len(r.s.Queue) != 1 {
+		t.Fatalf("a live waiter was dropped: %+v", r.s.Queue)
+	}
+	r.advance(DefaultPolicy().TTL) // its process is gone: no claim
+	r.step(EvTick{})
+	if len(r.s.Queue) != 0 {
+		t.Fatalf("a waiter with no process kept its place: %+v", r.s.Queue)
+	}
+	// With the head gone, the queue is strict again for whoever comes.
+	if l := r.grant(ramClaim("test", 3000)); l.Backfill {
+		t.Fatalf("a claim with no head was granted as backfill: %+v", l)
+	}
+}

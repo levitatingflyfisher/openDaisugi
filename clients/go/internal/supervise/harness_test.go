@@ -75,9 +75,15 @@ func TestHarnessBuildArgsAllAdapters(t *testing.T) {
 			WardenMode:  WardenAudit,
 			WardenHooks: hooks,
 		})
-		wantAudit := []string{"--mode", "auto", "--output-format", "json", "--model", "gemini-2.5-pro", "--settings", hooks, "--print=hi"}
+		// No live test has shown agy run a warden hook from --settings
+		// (Jack, 1 Dec 2026), and agy exits on a settings key it does not
+		// know, so no hooks are passed and enforce refuses agy.
+		wantAudit := []string{"--mode", "auto", "--output-format", "json", "--model", "gemini-2.5-pro", "--print=hi"}
 		if !reflect.DeepEqual(argvAudit, wantAudit) {
 			t.Fatalf("agy audit argv = %q, want %q", argvAudit, wantAudit)
+		}
+		if a.Capabilities().WardenSettings {
+			t.Fatal("agy claims warden hook support that no live test has shown")
 		}
 	})
 
@@ -257,7 +263,8 @@ func TestAgenticTriStateWardenAndNonClaudeHarnesses(t *testing.T) {
 		t.Fatalf("agy off leaked --settings or --model:\n%s", rawAgyOff)
 	}
 
-	// 2. agy under WardenAudit: attaches --settings with --mode audit.
+	// 2. agy under WardenAudit: runs, with no --settings. No live test has
+	// shown agy run a warden hook (Jack's review, 1 Dec 2026).
 	aAudit := &Agentic{
 		Envelope:   env,
 		Runtime:    "agy",
@@ -272,11 +279,11 @@ func TestAgenticTriStateWardenAndNonClaudeHarnesses(t *testing.T) {
 		t.Fatalf("agy audit: res=%+v err=%v", res, err)
 	}
 	rawAgyAudit, _ := os.ReadFile(agyArgs)
-	if !strings.Contains(string(rawAgyAudit), "--settings") || !strings.Contains(string(rawAgyAudit), "--mode audit") {
-		t.Fatalf("agy audit missing audit hooks:\n%s", rawAgyAudit)
+	if strings.Contains(string(rawAgyAudit), "--settings") {
+		t.Fatalf("agy audit was given hooks it is not shown to run:\n%s", rawAgyAudit)
 	}
 
-	// 3. agy under WardenEnforce: attaches --settings with --mode enforce.
+	// 3. agy under WardenEnforce: fail-closed refusal, as codex.
 	aEnf := &Agentic{
 		Envelope:   env,
 		Runtime:    "agy",
@@ -287,12 +294,8 @@ func TestAgenticTriStateWardenAndNonClaudeHarnesses(t *testing.T) {
 		LookPath:   look,
 	}
 	res, err = aEnf.Run(agenticStep(ws, []string{"Read"}, nil), 30, 4096)
-	if err != nil || res.RC != 0 || res.Stdout != "agy-ok" {
-		t.Fatalf("agy enforce: res=%+v err=%v", res, err)
-	}
-	rawAgyEnf, _ := os.ReadFile(agyArgs)
-	if !strings.Contains(string(rawAgyEnf), "--settings") || !strings.Contains(string(rawAgyEnf), "--mode enforce") {
-		t.Fatalf("agy enforce missing enforce hooks:\n%s", rawAgyEnf)
+	if err != nil || res.RC != 1 || !strings.Contains(res.Stdout, "warden_mode=enforce") {
+		t.Fatalf("agy enforce should fail closed: res=%+v err=%v", res, err)
 	}
 
 	// 4. codex under WardenEnforce: fail-closed refusal (no hook support).

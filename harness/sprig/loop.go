@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 )
 
 // clarifyNudge is sent once when a reply is neither a clean tool call nor a
@@ -92,6 +93,10 @@ type Agent struct {
 	// OnContextHandoff runs when ContextCeiling is reached, e.g. to flush a
 	// handoff summary into Pando before rotation.
 	OnContextHandoff func(handoff string, tokens, ceiling int) error
+
+	// FreeHand, when enabled, appends a compact per-turn resource meter at the
+	// tail of tool results so KV prefix caches remain completely untouched.
+	FreeHand *FreeHandMeter
 
 	clarified       bool // whether the current unclear reply has already been nudged
 	contextWarned   bool // whether the 80% context warning has already been emitted
@@ -209,6 +214,13 @@ func (a *Agent) checkContextCeiling(allowFinish bool) error {
 // to — fail-closed, but not silent.
 func (a *Agent) Run(task string) (string, error) {
 	a.History = append(append([]Message{}, a.SeedHistory...), Message{Role: "user", Text: task})
+	if a.FreeHand != nil && a.FreeHand.Enabled && a.FreeHand.StartTime.IsZero() {
+		nowFn := a.FreeHand.Now
+		if nowFn == nil {
+			nowFn = time.Now
+		}
+		a.FreeHand.StartTime = nowFn()
+	}
 	a.report("running")
 	if a.SessionObserver != nil {
 		a.SessionObserver.OnPrompt(task)
@@ -277,13 +289,23 @@ func (a *Agent) Run(task string) (string, error) {
 			}
 		}
 		a.clarified = false // a real call arrived; the next unclear reply earns a fresh nudge
-		for _, call := range msg.Calls {
+		for i, call := range msg.Calls {
 			a.report("tool:" + call.Name)
 			res := a.Exec.Execute(call)
 			if !res.Allowed {
 				a.report("blocked")
 			}
-			a.History = append(a.History, Message{Role: "tool", Text: resultText(res)})
+			outText := resultText(res)
+			if a.FreeHand != nil && a.FreeHand.Enabled && i == len(msg.Calls)-1 {
+				if meter := a.FreeHand.FormatTail(turn+1, a.MaxTurns, a.ContextTokens(), a.TokensUsed()); meter != "" {
+					if outText == "" {
+						outText = meter
+					} else {
+						outText = outText + "\n\n" + meter
+					}
+				}
+			}
+			a.History = append(a.History, Message{Role: "tool", Text: outText})
 		}
 		if a.Help != nil && a.Help.Called {
 			a.report("done")
@@ -297,7 +319,7 @@ func (a *Agent) Run(task string) (string, error) {
 // attemptFences mark an intent to call a tool. If one survived into what would
 // otherwise be a final answer, the model tried and botched the call — so nudge.
 // ```json is excluded: a genuine answer may legitimately quote a JSON block.
-var attemptFences = []string{"```sprig-tool", "```tool"}
+var attemptFences = []string{"```sprig-tool", "```tool", "<tool_call", "<invoke:", "<invoke ", "<antml:invoke", "<function_calls>"}
 
 // needsClarification reports whether a no-call reply is too unclear to accept as
 // a final answer: empty, or a botched tool call that parsing could not recover.

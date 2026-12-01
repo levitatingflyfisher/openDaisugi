@@ -238,8 +238,8 @@ DREAM = "In the background, if you turn it on, it dreams: it goes over past work
 
 
 BEATS = (
-    "Every action is checked against your rules before it runs.",
-    "Work that repeats becomes muscle memory: plain code that runs with no model call.",
+    "Every action validated before execution.",
+    "Repeated work becomes muscle memory, plain code without any model calls.",
 )
 
 
@@ -250,19 +250,18 @@ def _first_screen(index):
 
 def test_the_first_screen():
     """replaces 0198 and 0207: the headline, the owner's two beats
-    with muscle memory word for word, the perception gap right under them, a
-    full-width band with the one-line install and Get started, then three
-    columns: Built for token efficiency, Built for runtime safety, and the
-    parts you can swap. A phone stacks them in that order. No measurement is a
+    with muscle memory word for word, a full-width band with the one-line
+    install and Get started, then four columns: Built for token efficiency,
+    Built for runtime safety, the parts you can swap, and Built for live
+    collaboration (PandoR2 + Willow). A phone stacks them in that order so
+    the growing tree and chevrons sit above the fold. No measurement is a
     subject: no mark, no legend and no figure in the first screen."""
     index = (SITE / "index.html").read_text(encoding="utf-8")
     first = _first_screen(index)
     head = f'<div class="col hero">\n  <h1>{HEADLINE}</h1>\n'
     head += "".join(f'  <p class="beat">{b}</p>\n' for b in BEATS)
     assert first.startswith(head)
-    gap = re.search(r'<p class="gap">([\s\S]*?)</p>', first).group(1)
-    assert "perception gap" in gap
-    assert first.index('<p class="gap">') < first.index('<div class="band"')
+    assert '<p class="gap">' not in first
     band = re.search(r'<div class="band"[\s\S]*?\n</div>', first).group(0)
     one = re.search(r'<pre class="oneline"><code>([^<]*)</code></pre>', band).group(1)
     assert one.startswith("git clone https://github.com/levitatingflyfisher/openDaisugi.git")
@@ -270,26 +269,40 @@ def test_the_first_screen():
     assert '<a class="btn" href="start-here.html">Get started</a>' in band
     assert first.index('<div class="band"') < first.index('<div class="halves">')
     halves = re.findall(r'<section class="half" id="(\w+)"', first)
-    assert halves == ["saves", "safe", "swap"]
+    assert halves == ["saves", "safe", "swap", "collab"]
     kickers = re.findall(r'<p class="kicker sc">([^<]*)</p>', first)
-    assert kickers[1:3] == ["Built for token efficiency", "Built for runtime safety"]
+    assert kickers[1:5] == [
+        "Built for token efficiency",
+        "Built for runtime safety",
+        "Built for modularity",
+        "Built for live collaboration",
+    ]
     assert "Safe" not in kickers and "Built to save tokens" not in kickers
+    collab = re.search(r'<section class="half" id="collab"[\s\S]*?</section>', first).group(0)
+    assert '<use href="#dg-collab"/>' in collab
+    for credit in ("Victor Taelin", "Grok Projects", "Willow Protocol", "Martin Kleppmann", "Zed"):
+        assert credit in collab, credit
+    assert "PandoR2 Memory" in collab and "Willow Multiplayer" in collab
     swap = re.search(r'<section class="half" id="swap"[\s\S]*?</section>', first).group(0)
     assert re.findall(r"<li><b>([^<]+)</b>", swap) == [
-        "Agent multiplexer",
+        "Agent multiplexer &amp; rooms",
         "Harness",
+        "Safety &amp; repeats",
         "Memory",
         "Router",
         "Model",
     ]
-    # Each part gives the daisugi pick, then the top picks; the model has none of ours.
-    assert re.findall(r'<span class="pick">daisugi pick: ([^<]+)</span>', swap) == [
-        "coppice",
-        "sprig",
-        "PandoR2",
-        "the daisugi router",
+    # Each part shows clean editorial module badges, then Compatible with: peer tools.
+    assert re.findall(r'<span class="mod-badge">([^<]+)</span>', swap) == [
+        "Coppice Console",
+        "Willow Multiplayer",
+        "Sprig Harness",
+        "Warden Verifier",
+        "Gardener Script Compiler",
+        "PandoR2 Memory",
+        "Daisugi Router",
     ]
-    assert swap.count("<span>Top picks: ") == 4 and "Ours" not in swap and "Yours" not in swap
+    assert swap.count("<span>Compatible with: ") == 5 and "Ours" not in swap and "Yours" not in swap
     assert "<span>Local: " in swap and "<span>Hosted: " in swap
     for left_out in ("Qwen", "DeepSeek", "Kimi", "GLM", "MiniMax", "Windscribe"):
         assert left_out not in swap, left_out
@@ -302,15 +315,29 @@ def test_the_first_screen():
     assert not re.search(
         r"\d", text.replace("Z3", "").replace("Mem0", "").replace("PandoR2", "").replace(robot, "")
     ), "no other figure"
-    assert text.index("The envelope") < text.index("The warden")
+    assert text.index("The envelope") < text.index("Warden Verifier")
     assert "simulation only" in text
     assert (
         index[index.index("<main>") :].lower().count("runtime assurance for agents and robots.")
         == 1
     )
     assert re.search(r"<title>[^<]*runtime assurance for agents and robots</title>", index)
+    top_nav = re.search(r'<header class="top">[\s\S]*?<nav[^>]*>([\s\S]*?)</nav>', index).group(1)
+    for target in ("index.html", "whitepaper.html", "yellow-paper.html", "start-here.html", "#try"):
+        assert f'href="{target}"' in top_nav, f"homepage top nav missing {target}"
+    for stale in ("#check", "#repeats", "#parts"):
+        assert f'href="{stale}"' not in top_nav, f"homepage top nav mixes section anchor {stale}"
+    start_here = (SITE.parent / "docs" / "start-here.md").read_text(encoding="utf-8")
+    assert "What we have measured" not in start_here
+    assert "## The Rust build" in start_here and "DAISUGI_PORT=rust" in start_here
+    assert len(start_here.split()) < 650, len(start_here.split())
     css = (SITE / "assets" / "site.css").read_text(encoding="utf-8")
-    assert ".halves{" in css and "repeat(3,minmax(0,1fr))" in css
+    assert ".halves{" in css and "repeat(4,minmax(0,1fr))" in css and "repeat(2,minmax(0,1fr))" in css
+    assert ".hero .beat{max-width:none}" in css, "desktop hero beat must not orphan-wrap"
+    kicker_sz = float(re.search(r"\.half \.kicker\{font-size:([\d.]+)rem", css).group(1))
+    h2_sz = float(re.search(r"\.half h2\{font-size:([\d.]+)rem", css).group(1))
+    assert kicker_sz > h2_sz, f"column kicker ({kicker_sz}rem) must lead larger than h2 ({h2_sz}rem)"
+    assert ".half h2{font-size:1.02rem;line-height:1.34;min-height:2.8em" in css, "desktop columns align visual tops"
 
 
 def test_the_six_pictures_follow_the_first_screen():
@@ -431,10 +458,12 @@ def test_the_bar_is_chevrons_with_a_plant_over_each_step_growing_to_a_full_tree(
 
 def test_the_clickable_pictures_say_what_they_are():
     index = (SITE / "index.html").read_text(encoding="utf-8")
-    grid = index[index.index('<div class="map"') :]
+    grid = index[index.index('<div class="map"') : index.index('<section id="check"')]
     assert grid.index(
         '<p class="map-hint">Six pictures of how it works. Click one to open it.</p>'
     ) < grid.index('class="tile"')
+    tags = re.findall(r'<span class="scent-tag">([^<]+)</span>', grid)
+    assert len(tags) == 6 and tags.count("Zoom diagram") == 5 and tags.count("Watch sims") == 1, tags
 
 
 def test_the_dreaming_idea_is_in_how_repeats_work_and_the_analogies_stay_in_the_white_paper():
@@ -517,7 +546,9 @@ def test_the_memory_is_pandor2_on_every_page(built):
         assert all(n == "PandoR2" for n in names), (name, names)
         if names:
             first = prose.index("PandoR2")
-            assert prose[first:].startswith("PandoR2 (Reversible Recollections)"), name
+            assert prose[first:].startswith(
+                ("PandoR2 (Reversible Recollections)", "PandoR2 Memory (Reversible Recollections)")
+            ), name
             assert prose.count("(Reversible Recollections)") == 1, name
     assert "Pando R2" in (SITE.parent / "docs" / "start-here.md").read_text(encoding="utf-8")
 
@@ -538,3 +569,21 @@ def test_a_page_that_opens_with_a_picture_still_has_a_description(built):
         r'<meta name="description" content="([^"]*)">', (built / "start-here.html").read_text()
     )
     assert m and m.group(1).startswith("openDaisugi sits beside")
+
+
+def test_zero_daisugi_pick_and_zero_knife_across_site_and_docs(built):
+    """Owner directives: kill 'daisugi pick:' everywhere in favor of clean
+    editorial module badges, and replace 'knife' with 'spoon' in the
+    perception-gap analogy moved below the hero."""
+    for name in ("index.html", "start-here.html", "whitepaper.html", "yellow-paper.html"):
+        text = read(built, name).lower()
+        assert "daisugi pick:" not in text, name
+        assert "knife" not in text, name
+    for rel in ("VISION.md", "docs/spec/yellow-paper.md", "site/CLAIMS.md"):
+        text = (SITE.parent / rel).read_text(encoding="utf-8").lower()
+        assert "daisugi pick:" not in text, rel
+        assert "knife" not in text, rel
+    index = read(built, "index.html")
+    actions = re.search(r'<section id="actions"[\s\S]*?</section>', index).group(0)
+    gap = re.search(r'<p class="gap">([\s\S]*?)</p>', actions).group(1)
+    assert "fork" in gap and "spoon" in gap and "perception gap" in gap

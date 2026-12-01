@@ -41,6 +41,9 @@ jobs:
       - name: Format check (ruff)
         run: uv run --no-sync ruff format --check .
 
+      - name: Public-repo personal-projects scrubber
+        run: python3 scripts/scrub_public_check.py
+
       - name: Test (pytest)
         # Smoke/calibration tests need a live LLM / `claude` binary and are checked by
         # env vars (DAISUGI_SMOKE / ANTHROPIC_API_KEY); they stay skipped in CI.

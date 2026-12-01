@@ -15,9 +15,9 @@ func TestServeRunsEventsAsTheyComeAndStops(t *testing.T) {
 	c, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- r.Serve(c, 5*time.Millisecond) }()
-	send(t, s, "rowan", "first")
+	send(t, s, "worker", "first")
 	time.Sleep(30 * time.Millisecond)
-	send(t, s, "rowan", "second")
+	send(t, s, "worker", "second")
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		evs, _ := s.Events(false)

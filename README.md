@@ -11,31 +11,35 @@
   <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT">
 </p>
 
-New here? [Start here](docs/start-here.md).
+New here? Read [Start here](docs/start-here.md) or the [3-Minute Coworker Quickstart](docs/COWORKER-QUICKSTART.md).
 
-**openDaisugi is a JIT compiler for AI agents.** The first time, a frontier model does the
-work and a proof checks every action before it runs. The tenth time, the work runs as a plain
-script for free.
+**openDaisugi is a runtime-assurance and script-compilation stack for AI agents.** **Warden Verifier** proves every tool call stays inside your rules with Z3 before execution, while **Gardener Script Compiler** compiles repeated traces into plain scripts with zero model calls.
 
-The idea under it: **separate what is _allowed_ from what is _decided_.** A model decides. An
-envelope says what is allowed. Z3 proves each action stays inside the envelope before it runs.
+Separate **what is _allowed_** from **what is _decided_**: a model proposes the action, your envelope sets the bounds, and Warden Verifier proves the fit.
 
 ## The parts
 
-Every agent system is built from the same parts. Seen from far off, they make six layers, and
-each layer answers one question about where the work goes next.
+Every agent setup needs the same core layers: **PandoR2 Memory**, **Gardener Script Compiler**, **Warden Verifier**, **Daisugi Router**, a harness (**Sprig Harness** or yours), and **Willow Multiplayer**. Adopt one slot or swap any layer without throwing away the rest.
 
 | Layer | The question it answers | Our part |
 |---|---|---|
-| Attention | How does one person follow many agents? | coppice: every agent on one screen |
-| Context | What does this agent know, and who helps it? | memory and the worker tree: Pando R2, the journal, the steward |
-| Safety | Can I do this? | the warden checks each action; the fence limits where code runs |
-| Script or skill | Is there a checked set of steps already? | the garden: pathways, replayed with no model call |
-| Model | Which model takes this turn? | the router; the model itself is yours |
+| Attention & Workspace | How do people follow many agents? | **Coppice** (calm 2-state terminal + unified web app with **Workbench**, **Approvals**, **Rooms**, **Fleet**, and embedded Kyoto Garden **Canopy** view) |
+| Context & Multiplayer | What does this team and its agents know? | **PandoR2 Memory** ([standalone pure-Go repo](https://github.com/levitatingflyfisher/pando)), **Willow Multiplayer** (shared CRDT rooms with 2-phase causal bot leases), and the journal |
+| Safety | Can I do this? | **Warden Verifier** checks each action with Z3; `daisugi fence` limits where code runs |
+| Script compilation | Is there a checked set of steps already? | **Gardener Script Compiler**: compiles repeated traces into plain scripts (replayed with no model call) |
+| Harness | Who runs the agent loop? | **Sprig Harness** (native stateless CLI and API loop) or bring Claude Code, Codex, pi, OpenCode |
+| Model routing | Which model takes this turn? | **Daisugi Router**; the model itself is yours |
 | Hardware | Who gets the GPU now? | allotment |
 
-Each part works alone and any part can be left out. Use our part, use someone else's, or write
-your own. Some parts sit inside another: the routing mode sits inside the router.
+Each part works alone and any part can be left out.
+
+### Willow Multiplayer (Humans + Bots in One Shared PandoR2 Memory Tree)
+
+**Willow Multiplayer** runs shared team rooms over stateless **PandoR2 Memory** with no central lock server in **Sprig Harness**, **Coppice Console**, and **Canopy**:
+
+- Partition convergence hits **50/50 (100%)** across 15 replicas (5 humans + 10 bots) using a content-addressed CRDT hash graph and monotonic summary G-set (zero raw leaves lost).
+- Two-phase causal leases cut redundant bot calls by **90%**, electing 1 responder per prompt across 10 listening bots before calling paid LLM APIs.
+- Shared room views stay capped at **32 KiB**, built on **497.8x** real **PandoR2 Memory** dogfood compression (`52.69 MiB` across `37,952` verbatim messages down to `110.98 KiB`).
 
 ```mermaid
 flowchart LR
@@ -66,7 +70,7 @@ flowchart LR
   class harness,knowmem,model,tools byo
 ```
 
-Green is ours. Dashed is bring your own. The warden is optional.
+Solid green blocks are openDaisugi components, dashed blocks are bring-your-own slots, and the warden is optional.
 
 ## Start with one command
 
@@ -89,26 +93,25 @@ fence and the model: [Start here](docs/start-here.md).
 
 ## What fills each part
 
-Full list with links: [the landscape](docs/explanation/landscape.md).
+Full comparison table with links: [comparable tools](docs/explanation/landscape.md).
 
 | Part | Ours | Other good choices |
 |---|---|---|
-| Worker tree | coppice, with the steward (a long chat at the root) and its tree of checked workers | your harness's subagents ([Claude Code](https://code.claude.com/docs/en/subagents), [Codex](https://developers.openai.com/codex/subagents)), [Gas Town](https://github.com/steveyegge/gastown), [claude-flow](https://github.com/ruvnet/ruflo), OpenAI Agents SDK, CrewAI, LangGraph |
-| View | coppice: terminal, web and phone; game skins are planned | tmux, [Herdr](https://github.com/ogulcancelik/herdr), [Claude Squad](https://github.com/smtg-ai/claude-squad), [tenex](https://github.com/Mockapapella/tenex), [graith](https://github.com/d0ugal/graith), [initech](https://github.com/nmelo/initech); skins: [Pixel Agents](https://github.com/pablodelucca/pixel-agents), [AgentCraft](https://github.com/blendi-remade/agentcraft) |
-| Semantic memory (facts) | none: bring your own, mounted beside daisugi as an MCP server | [Mem0](https://github.com/mem0ai/mem0), [Graphiti](https://github.com/getzep/graphiti), [Zep](https://www.getzep.com/), [Cognee](https://github.com/topoteretes/cognee), [Supermemory](https://github.com/supermemoryai/supermemory), [Hindsight](https://github.com/vectorize-io/hindsight), [Letta](https://github.com/letta-ai/letta), [LangMem](https://langchain-ai.github.io/langmem/), [GraphRAG](https://arxiv.org/abs/2404.16130), plain RAG |
-| Procedural memory (how to do it) | the garden: proved pathways and skills, and with a GPU a fine-tuned small model (`daisugi lora`). Repeated work moves down a ladder from a large model to a small model to a skill to a plain script | [Hermes Agent skills](https://hermes-agent.nousresearch.com/docs), [Agent Skills](https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills), [Voyager](https://arxiv.org/abs/2305.16291), [GEPA](https://arxiv.org/abs/2507.19457), [ACE](https://arxiv.org/abs/2510.04618), [OpenPipe ART](https://github.com/OpenPipe/ART); idea: [do-nothing scripting](https://blog.danslimmon.com/2019/07/15/do-nothing-scripting-the-key-to-gradual-automation/) |
+| Worker tree | **Coppice Console**, with the steward and its tree of checked workers | your harness's subagents ([Claude Code](https://code.claude.com/docs/en/subagents), [Codex](https://developers.openai.com/codex/subagents)), [Gas Town](https://github.com/steveyegge/gastown), [claude-flow](https://github.com/ruvnet/ruflo), OpenAI Agents SDK, CrewAI, LangGraph |
+| View & Multiplayer | **Coppice Console** (terminal, web, phone), **Canopy** (visual village/grid workspace), and **Willow Multiplayer** shared team rooms | tmux, [Herdr](https://github.com/ogulcancelik/herdr), [Claude Squad](https://github.com/smtg-ai/claude-squad), [tenex](https://github.com/Mockapapella/tenex), [graith](https://github.com/d0ugal/graith), [initech](https://github.com/nmelo/initech); skins: [Pixel Agents](https://github.com/pablodelucca/pixel-agents), [AgentCraft](https://github.com/blendi-remade/agentcraft) |
+| Semantic memory (facts) | none: bring your own, mounted beside daisugi as an MCP server | [Mem0](https://github.com/mem0ai/mem0), [Graphiti](https://github.com/getzep/graphiti), [Zep](https://www.getzep.com/), [Cognee](https://github.com/topoteretes/cognee), [Supermemory](https://github.com/supermemoryai/supermemory), [Hindsight](https://github.com/vectorize-io/hindsight), [Letta](https://www.letta.com/), [LangMem](https://langchain-ai.github.io/langmem/), [GraphRAG](https://arxiv.org/abs/2404.16130), plain RAG |
+| Script compilation (how to do it) | **Gardener Script Compiler**: compiles repeated traces into proved plain scripts and skills (not RL or neural distillation) | [Hermes Agent skills](https://hermes-agent.nousresearch.com/docs), [Agent Skills](https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills), [Voyager](https://arxiv.org/abs/2305.16291), [GEPA](https://arxiv.org/abs/2507.19457), [ACE](https://arxiv.org/abs/2510.04618), [OpenPipe ART](https://github.com/OpenPipe/ART); idea: [do-nothing scripting](https://blog.danslimmon.com/2019/07/15/do-nothing-scripting-the-key-to-gradual-automation/) |
 | Episodic memory: what agents did | the journal: every action, verdict and token count, kept across harnesses | Hermes Agent keeps past sessions in SQLite with full-text search |
-| Episodic memory: what was said | Pando R2 (Reversible Recollections), in coppice: every message is kept word for word, older stretches show as summary lines, and any line opens back to the exact messages | [OptMem and OptChat](https://github.com/VictorTaelin/OptMem) by Victor Taelin (the recipe ours follows), [Hermes OptChat plugin](https://hermes-agent.nousresearch.com/docs/plugins/optchat) |
-| Warden | `daisugi warden`: an LLM writes an envelope for the task, Z3 proves each tool call stays inside it, and an action it cannot prove is denied | harness permission prompts and rules, policy engines ([AWS AgentCore Policy](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy.md), [OPA](https://www.openpolicyagent.org)), guardrails ([Lakera](https://www.lakera.ai), [Invariant Labs](https://invariantlabs.ai), [NeMo Guardrails](https://github.com/NVIDIA-NeMo/Guardrails), [LlamaFirewall](https://arxiv.org/abs/2505.03574)) |
+| Episodic memory: what was said | **PandoR2 Memory** (Reversible Recollections): every message is kept word for word, older stretches fold into a binary summary tree, and any line opens back to the exact messages | [OptMem and OptChat](https://github.com/VictorTaelin/OptMem) by Victor Taelin (the recipe ours follows), [Hermes OptChat plugin](https://hermes-agent.nousresearch.com/docs/plugins/optchat) |
+| Verifier | **Warden Verifier** (`daisugi warden`): an LLM writes an envelope for the task, Z3 proves each tool call stays inside it, and an action it cannot prove is denied | harness permission prompts and rules, policy engines ([AWS AgentCore Policy](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy.md), [OPA](https://www.openpolicyagent.org)), guardrails ([Lakera](https://www.lakera.ai), [Invariant Labs](https://invariantlabs.ai), [NeMo Guardrails](https://github.com/NVIDIA-NeMo/Guardrails), [LlamaFirewall](https://arxiv.org/abs/2505.03574)) |
 | Sandbox | `daisugi fence`, opt-in: a Landlock ruleset around any harness, set by the kernel ([how to](docs/how-to/fence.md)) | [Claude Code /sandbox](https://code.claude.com/docs/en/sandboxing) (bubblewrap), [Codex](https://developers.openai.com/codex) (bubblewrap), Cursor (Landlock and seccomp), containers |
-| Harness (the agent loop) | none needed: daisugi works with the harness you have, and runs on Linux, tested on Omarchy. Its own minimal harness, `sprig`, routes across `agy`, `claude`, `opencode`, and local OpenAI/Ollama servers (`--route auto`) behind the warden | [Claude Code](https://code.claude.com/docs), [Codex](https://developers.openai.com/codex), [Hermes Agent](https://hermes-agent.nousresearch.com/docs), [pi](https://pi.dev), [OpenCode](https://opencode.ai) |
-| Router | `daisugi router serve`, a proxy between harness and model; routing modes: off, rules, switchyard, knn (learns from outcomes) or model (a model picks); a grader model can score turns | [NVIDIA NeMo Switchyard](docs/how-to/routing-mode-switchyard.md) (plugs into our routing mode), [RouteLLM](https://github.com/lm-sys/RouteLLM), [Not Diamond](https://www.notdiamond.ai) |
+| Harness (the agent loop) | **Sprig Harness** (`sprig`): our active native stateless CLI and API loop (`--route auto`) behind Warden Verifier and PandoR2 Memory; daisugi also plugs into any existing harness on Linux | [Claude Code](https://code.claude.com/docs), [Codex](https://developers.openai.com/codex), [Hermes Agent](https://hermes-agent.nousresearch.com/docs), [pi](https://pi.dev), [OpenCode](https://opencode.ai) |
+| Router | **Daisugi Router** (`daisugi router serve`), a proxy between harness and model; routing modes: off, rules, switchyard, knn (learns from outcomes) or model (a model picks); a grader model can score turns | [NVIDIA NeMo Switchyard](docs/how-to/routing-mode-switchyard.md) (plugs into our routing mode), [RouteLLM](https://github.com/lm-sys/RouteLLM), [Not Diamond](https://www.notdiamond.ai) |
 | Model | none: bring your own, any API model or a local one | any API model; local runners such as [Ollama](https://ollama.com), [llama.cpp](https://github.com/ggml-org/llama.cpp) and llamafile |
 | GPU sharing | allotment, a lease ledger in the coppice server: it decides which caller gets the graphics card next, so local models stop pushing each other off it. It is not in a release yet | the queue in your model server, such as Ollama's; [llama-swap](https://github.com/mostlygeek/llama-swap); [Slurm](https://slurm.schedmd.com) on a cluster |
 
-Other checks use rules, sandboxes, ML detection or fixed policies. We found none that proves each
-call against an envelope written for the task. That is a search result, not a proof.
-The warden checks meaning, not shape: see [what it proves that schemas and rules do not](docs/explanation/modular-stack.md#the-warden-checks-meaning-not-shape).
+Other tools rely on static rules, sandboxes, ML classifiers, plus fixed policies. Our survey found no other system that proves each call against a per-task envelope before execution.
+The warden checks action semantics beyond syntax schemas: see [what it proves that schemas and rules do not](docs/explanation/modular-stack.md#the-warden-checks-meaning-not-shape).
 
 ![Sixteen scenarios, each a real refusal](docs/assets/gallery-grid.gif)
 

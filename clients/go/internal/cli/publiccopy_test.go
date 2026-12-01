@@ -14,7 +14,7 @@ import (
 // pathways export writes the public copy: no prompt text
 // (tests/test_pathway_public.py).
 
-const exportPrompt = "move the Glean budget rows for our family into the new sheet"
+const exportPrompt = "move the Ledger budget rows for our family into the new sheet"
 
 func storeWith(t *testing.T, dd, steps string) {
 	t.Helper()
@@ -52,7 +52,7 @@ func TestPathwaysExportWritesNoPromptText(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, w := range []string{"Glean", "budget", "family", "sheet"} {
+		for _, w := range []string{"Ledger", "budget", "family", "sheet"} {
 			if strings.Contains(string(b), w) {
 				t.Fatalf("%s: %q in %s", format, w, b)
 			}
