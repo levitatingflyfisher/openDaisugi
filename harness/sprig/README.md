@@ -64,7 +64,9 @@ The model wire and the key:
   auto|gemini|agy|claude|opencode|local` selects the router backend):
   - `gemini` (zero-`agy` direct REST API, default model `gemini-4-neon`): calls
     `{base_url}/v1beta/models/{model}:generateContent` (or `:streamGenerateContent?alt=sse` with
-    `--stream`) using `GEMINI_API_KEY` (or `--key-fd N`). Supports `--thinking-level
+    `--stream`) using `GEMINI_API_KEY` (or `--key-fd N`). A key in the
+    environment goes to its provider's own host only, on every wire; another `--base-url` gets a key
+    only from `--key-fd` or a profile's `key_env`. Supports `--thinking-level
     low|medium|high|xhigh` (default `high`), `--cached-content REF`, native function calling,
     inline multimodal attachments, and `--dry-run` (deterministic offline in-process fake Gemini
     wire with zero API key and zero network calls).

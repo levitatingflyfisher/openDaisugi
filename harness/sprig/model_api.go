@@ -89,9 +89,10 @@ const DefaultAnthropicBase = "https://api.anthropic.com"
 
 // NewAPIModelFor is NewAPIModel with the key and the base given. With
 // keySet, key is the key and no key is read from the environment; else
-// ANTHROPIC_API_KEY is read. base is --base-url; "" falls back to
-// ANTHROPIC_BASE_URL, then the default. A key is required only for the
-// default base: a local server with no env key gets no x-api-key header.
+// ANTHROPIC_API_KEY is read for Anthropic's own host (providerKey). base
+// is --base-url; "" falls back to ANTHROPIC_BASE_URL, then the default. A
+// key is required only for the default base: any other server gets no
+// x-api-key header.
 func NewAPIModelFor(key string, keySet bool, base string) (*APIModel, error) {
 	return newAPIModelForChecked(key, keySet, base, false)
 }
@@ -105,7 +106,7 @@ func newAPIModelForChecked(key string, keySet bool, base string, allowRestricted
 		base = DefaultAnthropicBase
 	}
 	if !keySet {
-		key = os.Getenv("ANTHROPIC_API_KEY")
+		key = providerKey(base, DefaultAnthropicBase, "ANTHROPIC_API_KEY")
 	}
 	if key == "" && base == DefaultAnthropicBase {
 		return nil, fmt.Errorf("the api backend needs ANTHROPIC_API_KEY - E talks the raw API and breaks the exposure freeze, so set a key to opt in")

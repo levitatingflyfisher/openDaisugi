@@ -77,21 +77,23 @@ func (m *OpenAIModel) HeldKey() string { return m.APIKey }
 
 // NewOpenAIModel makes the OpenAI-wire backend. With keySet, key is the
 // key and no key is read from the environment; else OPENAI_API_KEY is
-// read. base is --base-url ("" for the default). A key is required only
-// for the default base; a local server gets no Authorization header.
+// read for OpenAI's own host (providerKey). base is --base-url ("" for the
+// default). A key is required only for the default base; any other server
+// gets no Authorization header.
 func NewOpenAIModel(key string, keySet bool, base, model string) (*OpenAIModel, error) {
 	return newOpenAIModelChecked(key, keySet, base, model, false)
 }
 
 func newOpenAIModelChecked(key string, keySet bool, base, model string, allowRestricted bool) (*OpenAIModel, error) {
-	if !keySet {
-		key = os.Getenv("OPENAI_API_KEY")
-	}
-	if base == "" {
+	noBase := base == ""
+	if noBase {
 		base = DefaultOpenAIBase
-		if key == "" {
-			return nil, fmt.Errorf("the openai wire needs a key for %s: pass --key-fd, or set --base-url to a server that needs none", DefaultOpenAIBase)
-		}
+	}
+	if !keySet {
+		key = providerKey(base, DefaultOpenAIBase, "OPENAI_API_KEY")
+	}
+	if noBase && key == "" {
+		return nil, fmt.Errorf("the openai wire needs a key for %s: pass --key-fd, or set --base-url to a server that needs none", DefaultOpenAIBase)
 	}
 	if model == "" {
 		model = os.Getenv("SPRIG_MODEL")

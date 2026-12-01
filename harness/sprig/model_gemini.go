@@ -100,7 +100,7 @@ func (m *GeminiModel) ModelName() string { return geminiWireModel(m.Model) }
 func (m *GeminiModel) HeldKey() string { return m.APIKey }
 
 // NewGeminiModel constructs a GeminiModel reading GEMINI_API_KEY or GOOGLE_API_KEY
-// when keySet is false.
+// for Google's own host (providerKey) when keySet is false.
 func NewGeminiModel(key string, keySet bool, base, model string) (*GeminiModel, error) {
 	return newGeminiModelChecked(key, keySet, base, model, false)
 }
@@ -115,10 +115,7 @@ func newGeminiModelChecked(key string, keySet bool, base, model string, allowRes
 		base = DefaultGeminiBase
 	}
 	if !keySet {
-		key = strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
-		if key == "" {
-			key = strings.TrimSpace(os.Getenv("GOOGLE_API_KEY"))
-		}
+		key = providerKey(base, DefaultGeminiBase, "GEMINI_API_KEY", "GOOGLE_API_KEY")
 	}
 	if key == "" && isDefaultBase {
 		return nil, fmt.Errorf("the gemini wire needs GEMINI_API_KEY or GOOGLE_API_KEY (or --key-fd); set a key, pass --base-url for a local mock, or use --dry-run")

@@ -233,16 +233,15 @@ func TestAPIModelCustomBaseURLHoldsAndRedactsEnvKeyOn401(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("SPRIG_BACKEND", "api")
 	t.Setenv("ANTHROPIC_BASE_URL", srv.URL)
-	t.Setenv("ANTHROPIC_API_KEY", sentinel)
 
 	cli := &CLI{Version: "test", NewModel: DefaultNewModel}
 	var out, errb bytes.Buffer
-	code := cli.Run([]string{"--warden=off", "say hi"}, strings.NewReader(""), &out, &errb)
+	code := cli.Run([]string{"--warden=off", "--key-fd", keyPipe(t, sentinel), "say hi"}, strings.NewReader(""), &out, &errb)
 	if code == 0 {
 		t.Fatalf("expected non-zero exit on 401, got 0")
 	}
 	if gotHeader != sentinel {
-		t.Fatalf("custom base URL dropped ANTHROPIC_API_KEY header: got %q, want %q", gotHeader, sentinel)
+		t.Fatalf("custom base URL dropped the key it was given: got %q, want %q", gotHeader, sentinel)
 	}
 	if strings.Contains(errb.String(), sentinel) || strings.Contains(out.String(), sentinel) {
 		t.Fatalf("sentinel API key leaked on HTTP 401: stdout=%q stderr=%q", out.String(), errb.String())

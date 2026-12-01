@@ -196,16 +196,15 @@ func TestOpenAIModelCustomBaseURLHoldsAndRedactsEnvKeyOn401(t *testing.T) {
 	defer srv.Close()
 
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	t.Setenv("OPENAI_API_KEY", sentinel)
 
 	cli := &CLI{Version: "test", NewModel: DefaultNewModel}
 	var out, errb bytes.Buffer
-	code := cli.Run([]string{"--warden=off", "--wire", "openai", "--base-url", srv.URL, "--model", "m", "say hi"}, strings.NewReader(""), &out, &errb)
+	code := cli.Run([]string{"--warden=off", "--wire", "openai", "--base-url", srv.URL, "--key-fd", keyPipe(t, sentinel), "--model", "m", "say hi"}, strings.NewReader(""), &out, &errb)
 	if code == 0 {
 		t.Fatalf("expected non-zero exit on 401, got 0")
 	}
 	if gotAuth != "Bearer "+sentinel {
-		t.Fatalf("custom base URL dropped OPENAI_API_KEY auth header: got %q, want %q", gotAuth, "Bearer "+sentinel)
+		t.Fatalf("custom base URL dropped the key it was given: got %q, want %q", gotAuth, "Bearer "+sentinel)
 	}
 	if strings.Contains(errb.String(), sentinel) || strings.Contains(out.String(), sentinel) {
 		t.Fatalf("sentinel API key leaked on HTTP 401: stdout=%q stderr=%q", out.String(), errb.String())
