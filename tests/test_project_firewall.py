@@ -111,3 +111,25 @@ def test_a_file_path_is_masked(terms, tmp_path) -> None:
 
 def test_the_firewall_scans_itself() -> None:
     assert not {f for f in scrub.SKIP_FILES if "firewall" in f or "scrub" in f}
+
+
+def test_no_terms_fails_so_a_check_of_nothing_never_reads_as_a_pass(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("OPENDAISUGI_FIREWALL_TERMS", str(tmp_path / "missing.txt"))
+    assert scrub.main([]) == 2
+    assert "nothing was checked" in capsys.readouterr().err
+    empty = tmp_path / "empty.txt"
+    empty.write_text("# a comment and no term\n[word]\n")
+    monkeypatch.setenv("OPENDAISUGI_FIREWALL_TERMS", str(empty))
+    assert scrub.main([]) == 2
+
+
+def test_ci_says_it_has_no_terms(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("OPENDAISUGI_FIREWALL_TERMS", str(tmp_path / "missing.txt"))
+    assert scrub.main(["--no-terms-ok"]) == 0
+    assert "nothing was checked" in capsys.readouterr().out
+    ci = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    assert "scrub_public_check.py --no-terms-ok" in ci

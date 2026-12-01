@@ -3,8 +3,10 @@
 
 The terms are private, so they are not in this file or anywhere in the repo.
 They are read from a local file named by OPENDAISUGI_FIREWALL_TERMS, or from
-~/.config/opendaisugi/firewall-terms.txt. With neither present (for example in
-CI), the check says so and passes: it guards a maintainer's machine before a push.
+~/.config/opendaisugi/firewall-terms.txt. With neither present, or with a file
+that holds no term, the check fails: a check that checked nothing must not
+read as a pass. CI, where no private terms can exist, says so with
+--no-terms-ok.
 tests/test_project_firewall.py runs the same check under pytest.
 
 A name split into string pieces ("ab" + "cd", "ab" "cd", or "".join of a list)
@@ -18,7 +20,8 @@ File format, one entry per line, '#' starts a comment:
   [allow]    TERM|PATH_PREFIX|REGEX: a match of TERM in a file under PATH_PREFIX
              (empty for any file) is allowed when the line matches REGEX
 
-Exit code 0 = no leaks (or no terms file). Exit code 1 = leaks found.
+Exit code 0 = no leaks. Exit code 1 = leaks found. Exit code 2 = no terms
+(exit 0 with --no-terms-ok).
 Stdlib Python only.
 """
 
@@ -194,12 +197,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="Emit a JSON summary on stdout")
     parser.add_argument("--count", action="store_true", help="Print only the violation count")
     parser.add_argument("--max-show", type=int, default=60, help="Maximum violations to print")
+    parser.add_argument(
+        "--no-terms-ok",
+        action="store_true",
+        help="Pass with a notice when there are no terms (CI only: no private terms exist there)",
+    )
     args = parser.parse_args(argv)
 
     path = terms_path()
-    if not path.is_file():
-        print("SKIP: no private firewall terms on this machine.")
-        return 0
+    if not path.is_file() or not Scanner(path).terms:
+        if args.no_terms_ok:
+            print("NOTICE: no private firewall terms here; nothing was checked.")
+            return 0
+        print(
+            f"FAIL: no private firewall terms at {path}, so nothing was checked. "
+            "Set OPENDAISUGI_FIREWALL_TERMS to the terms file.",
+            file=sys.stderr,
+        )
+        return 2
     violations = scan_repo(path)
     if args.count:
         print(len(violations))
