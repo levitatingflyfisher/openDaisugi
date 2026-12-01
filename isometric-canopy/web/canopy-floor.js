@@ -751,7 +751,7 @@
       ctx.stroke();
       ctx.restore();
 
-      // Hanging cloth noren banner on right veranda face
+      // Hanging cloth shop banner on right veranda face
       const norenCol = NOREN_COLORS[repo.pavilion] || '#325175';
       const n0 = this.iso(gx + iw + 0.01, gy - id * 0.35, lift + plinthH + wallH - 0.06);
       const n1 = this.iso(gx + iw + 0.01, gy + id * 0.35, lift + plinthH + wallH - 0.06);

@@ -1,31 +1,27 @@
 """CI project firewall: keep private names, paths and hosts out of the repository.
 
-The terms are private, so they are not in this file. The test reads them from a
-local file named by OPENDAISUGI_FIREWALL_TERMS, or from
-~/.config/opendaisugi/firewall-terms.txt, and skips when neither exists.
-
-File format, one entry per line, '#' starts a comment:
-  [word]     whole-word terms, matched without case
-  [literal]  substrings, matched without case
-  [allow]    TERM|PATH_PREFIX|REGEX: a match of TERM in a file under PATH_PREFIX
-             (empty for any file) is allowed when the line matches REGEX
+The terms are private, so they are not in this file, whole or in pieces. The
+test reads them from a local file named by OPENDAISUGI_FIREWALL_TERMS, or from
+~/.config/opendaisugi/firewall-terms.txt, and skips when neither exists. The
+scan and the file's format are in scripts/scrub_public_check.py.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import pathlib
-import re
 import subprocess
 
 import pytest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-SKIP_FILES = {
-    "tests/test_project_firewall.py",
-    # A compressed word list: random short letter runs are not names.
-    "clients/go/internal/pyre/names_gen.go",
-}
+_spec = importlib.util.spec_from_file_location(
+    "scrub_public_check", REPO_ROOT / "scripts" / "scrub_public_check.py"
+)
+assert _spec and _spec.loader
+scrub = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(scrub)
 
 
 def _terms_path() -> pathlib.Path:
@@ -37,84 +33,12 @@ def _terms_path() -> pathlib.Path:
     return pathlib.Path(home) / ".config" / "opendaisugi" / "firewall-terms.txt"
 
 
-def _load_terms(
-    path: pathlib.Path,
-) -> tuple[list[str], list[str], list[tuple[str, str, re.Pattern[str]]]]:
-    words: list[str] = []
-    literals: list[str] = []
-    allows: list[tuple[str, str, re.Pattern[str]]] = []
-    section = ""
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("[") and line.endswith("]"):
-            section = line[1:-1]
-            continue
-        if section == "word":
-            words.append(line)
-        elif section == "literal":
-            literals.append(line)
-        elif section == "allow":
-            term, prefix, regex = line.split("|", 2)
-            allows.append((term.lower(), prefix, re.compile(regex)))
-    return words, literals, allows
-
-
-def _tracked_files() -> list[str]:
-    out = subprocess.check_output(["git", "ls-files"], cwd=REPO_ROOT, text=True)
-    return [line for line in out.splitlines() if line]
-
-
 def test_project_firewall_zero_leaks() -> None:
     path = _terms_path()
     if not path.is_file():
         pytest.skip("no private firewall terms on this machine")
-    words, literals, allows = _load_terms(path)
-    if not words and not literals:
-        pytest.skip("the firewall terms file is empty")
-
-    word_re = (
-        re.compile(r"\b(?:" + "|".join(re.escape(t) for t in words) + r")\b", re.IGNORECASE)
-        if words
-        else None
-    )
-    literal_re = (
-        re.compile("|".join(re.escape(t) for t in literals), re.IGNORECASE) if literals else None
-    )
-    needles = tuple(t.lower() for t in (*words, *literals))
-
-    def allowed(rel: str, line: str, token: str) -> bool:
-        low = token.lower()
-        return any(t == low and rel.startswith(p) and rx.search(line) for t, p, rx in allows)
-
-    violations: list[str] = []
-    for rel in _tracked_files():
-        if rel in SKIP_FILES:
-            continue
-        file = REPO_ROOT / rel
-        if not file.is_file():
-            continue
-        raw = file.read_bytes()
-        if b"\x00" in raw[:8192]:
-            continue
-        text = raw.decode("utf-8", errors="ignore")
-        if not any(n in text.lower() for n in needles):
-            continue
-        for lineno, line in enumerate(text.splitlines(), start=1):
-            if not any(n in line.lower() for n in needles):
-                continue
-            if literal_re:
-                for m in literal_re.finditer(line):
-                    violations.append(f"{rel}:{lineno}: literal {m.group(0)!r}")
-            if word_re:
-                for m in word_re.finditer(line):
-                    if not allowed(rel, line, m.group(0)):
-                        violations.append(f"{rel}:{lineno}: term {m.group(0)!r}")
-
-    assert not violations, f"Project firewall found {len(violations)} violation(s):\n" + "\n".join(
-        violations[:60]
-    )
+    found = scrub.scan_repo(path)
+    assert not found, f"{len(found)} private term(s) in the repo:\n" + "\n".join(found[:60])
 
 
 def test_terms_path_reads_the_real_home(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -123,3 +47,67 @@ def test_terms_path_reads_the_real_home(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.delenv("OPENDAISUGI_FIREWALL_TERMS", raising=False)
     monkeypatch.setenv("DAISUGI_TEST_REAL_HOME", "/real/home")
     assert _terms_path() == pathlib.Path("/real/home/.config/opendaisugi/firewall-terms.txt")
+
+
+@pytest.fixture
+def terms(tmp_path: pathlib.Path) -> pathlib.Path:
+    path = tmp_path / "terms.txt"
+    path.write_text("[word]\nzorbly\n[literal]\n/srv/quuxbox\n[allow]\nzorbly|docs/|cloth zorbly\n")
+    return path
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a zorbly b",
+        "ZORBLY",
+        "x = '/srv/quuxbox/y'",
+        'x = "zor" + "bly"',
+        "x = 'zor' 'bly'",
+        'x = ("zor"\n     "bly")',
+        'x = "zor" +  # why\n    "bly"',
+        'x := "/srv/qu" + `uxbox`',
+        'x = r"/srv" + f"/quux" + "box"',
+        "x = ''.join(['zor', 'bly'])",
+        'x = "".join(("z", "orb",\n "ly"))',
+        "x='zor''bly'",
+        'local x = "zor" .. "bly"',
+    ],
+)
+def test_a_term_is_found_whole_or_in_pieces_and_never_printed(terms, text) -> None:
+    found = scrub.Scanner(terms).scan("src/a.py", "first line\n" + text)
+    assert found and all(v.startswith("src/a.py:") for v in found)
+    assert "zorbly" not in str(found).lower() and "quuxbox" not in str(found).lower()
+
+
+@pytest.mark.parametrize(
+    "text", ['["zor", "bly"]', "zorblying", '{"zor": "bly"}', "'zor' + x + 'bly'", 'f("", "")']
+)
+def test_what_is_not_the_term_passes(terms, text) -> None:
+    assert scrub.Scanner(terms).scan("src/a.py", text) == []
+
+
+def test_an_allow_line_holds_for_its_folder_only(terms) -> None:
+    scanner = scrub.Scanner(terms)
+    assert scanner.scan("docs/a.md", "a cloth zorbly") == []
+    assert scanner.scan("docs/a.md", "a zorbly") and scanner.scan("src/a.md", "a cloth zorbly")
+
+
+def test_a_split_name_is_placed_on_its_line(terms) -> None:
+    found = scrub.Scanner(terms).scan("a.py", 'x = 1\ny = "q" + "r"\nz = "zor" + "bly"\n')
+    assert found == ["a.py:3: [word] entry 1, split into string pieces"]
+
+
+def test_a_file_path_is_masked(terms, tmp_path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "zorbly").mkdir(parents=True)
+    (repo / "zorbly" / "a.py").write_text('x = "zor" + "bly"\n')
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    found = scrub.scan_repo(terms, repo)
+    assert len(found) == 3 and "zorbly" not in str(found)
+    assert "the path is ***/a.py" in found
+
+
+def test_the_firewall_scans_itself() -> None:
+    assert not {f for f in scrub.SKIP_FILES if "firewall" in f or "scrub" in f}

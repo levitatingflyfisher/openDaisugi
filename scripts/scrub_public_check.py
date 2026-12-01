@@ -7,6 +7,11 @@ They are read from a local file named by OPENDAISUGI_FIREWALL_TERMS, or from
 CI), the check says so and passes: it guards a maintainer's machine before a push.
 tests/test_project_firewall.py runs the same check under pytest.
 
+A name split into string pieces ("ab" + "cd", "ab" "cd", or "".join of a list)
+is still a name in public source, so the pieces are joined before the match.
+The output names a file, a line and the entry's number in the terms file. It
+never holds the term: a check's log may be public too.
+
 File format, one entry per line, '#' starts a comment:
   [word]     whole-word terms, matched without case
   [literal]  substrings, matched without case
@@ -70,54 +75,115 @@ def tracked_files(repo_root: pathlib.Path = REPO_ROOT) -> list[str]:
     return [line for line in out.splitlines() if line]
 
 
-def scan_repo(path: pathlib.Path, repo_root: pathlib.Path = REPO_ROOT) -> list[str]:
-    words, literals, allows = load_terms(path)
-    if not words and not literals:
-        return []
-    word_re = (
-        re.compile(r"\b(?:" + "|".join(re.escape(t) for t in words) + r")\b", re.IGNORECASE)
-        if words
-        else None
-    )
-    literal_re = (
-        re.compile("|".join(re.escape(t) for t in literals), re.IGNORECASE) if literals else None
-    )
-    needles = tuple(t.lower() for t in (*words, *literals))
+# What stands between two pieces of one string: the closing quote, a joining
+# operator or none, perhaps a line end and a comment, and the opening quote
+# with its prefix.
+_GAP = r"""(?:\s|\\\n|\#[^\n]*\n|//[^\n]*\n)*"""
+_SPLICE = re.compile(rf"""["'`]{_GAP}(?:\+|\.\.?|&|~)?{_GAP}[rbfuRBFU]{{0,2}}["'`]""")
+_JOIN_CALL = re.compile(r"""join\(\s*[\[(]([^\])]*)[\])]""")
+_LIST_GAP = re.compile(rf"""["'`]{_GAP},{_GAP}[rbfuRBFU]{{0,2}}["'`]""")
 
-    def allowed(rel: str, line: str, token: str) -> bool:
+
+def join_pieces(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """The text with split strings joined, and where each join is: pairs of
+    (offset in the joined text, offset in the original text after the cut)."""
+    cuts = [m.span() for m in _SPLICE.finditer(text)]
+    for call in _JOIN_CALL.finditer(text):
+        base = call.start(1)
+        cuts += [(base + a, base + b) for a, b in (m.span() for m in _LIST_GAP.finditer(call[1]))]
+    out: list[str] = []
+    joins: list[tuple[int, int]] = []
+    at = size = 0
+    for start, end in sorted(cuts):
+        if start < at:
+            continue
+        out.append(text[at:start])
+        size += start - at
+        joins.append((size, end))
+        at = end
+    out.append(text[at:])
+    return "".join(out), joins
+
+
+class Scanner:
+    """The terms of one file, as patterns. A hit is named by its entry."""
+
+    def __init__(self, path: pathlib.Path) -> None:
+        words, literals, self.allows = load_terms(path)
+        # The plain text is searched for each term first: a pattern of them
+        # all takes a minute over the recorded fixtures.
+        self.terms = [
+            (t.lower(), re.compile(re.escape(t), re.IGNORECASE), False, f"[literal] entry {i}")
+            for i, t in enumerate(literals, 1)
+        ] + [
+            (
+                t.lower(),
+                re.compile(rf"\b{re.escape(t)}\b", re.IGNORECASE),
+                True,
+                f"[word] entry {i}",
+            )
+            for i, t in enumerate(words, 1)
+        ]
+
+    def allowed(self, rel: str, line: str, token: str) -> bool:
         low = token.lower()
-        return any(t == low and rel.startswith(p) and rx.search(line) for t, p, rx in allows)
+        return any(t == low and rel.startswith(p) and rx.search(line) for t, p, rx in self.allows)
 
+    def hits(self, rel: str, text: str) -> list[tuple[int, int, str]]:
+        """(start, end, entry) of each term in the text that is not allowed."""
+        low = text.lower()
+        if len(low) != len(text):  # a letter that grows in lower case
+            low = "".join(c.lower() if len(c.lower()) == 1 else c for c in text)
+        found = []
+        for term, pattern, is_word, entry in self.terms:
+            at = low.find(term)
+            while at >= 0:
+                m = pattern.match(text, at)
+                if m:
+                    first = text.rfind("\n", 0, at) + 1
+                    last = text.find("\n", m.end())
+                    line = text[first : last if last >= 0 else len(text)]
+                    if not is_word or not self.allowed(rel, line, m[0]):
+                        found.append((at, m.end(), entry))
+                at = low.find(term, at + 1)
+        return sorted(found)
+
+    def scan(self, rel: str, text: str) -> list[str]:
+        out = [
+            f"{rel}:{text.count(chr(10), 0, start) + 1}: {entry}"
+            for start, _, entry in self.hits(rel, text)
+        ]
+        joined, joins = join_pieces(text)
+        for start, end, entry in self.hits(rel, joined) if joins else []:
+            across = [orig for at, orig in joins if start < at < end]
+            if across:
+                line = text.count("\n", 0, across[0]) + 1
+                out.append(f"{rel}:{line}: {entry}, split into string pieces")
+        return out
+
+
+def scan_repo(path: pathlib.Path, repo_root: pathlib.Path = REPO_ROOT) -> list[str]:
+    scanner = Scanner(path)
+    if not scanner.terms:
+        return []
     violations: list[str] = []
     for rel in tracked_files(repo_root):
         if rel in SKIP_FILES:
             continue
-        if literal_re and literal_re.search(rel):
-            violations.append(f"{rel}:0: literal in the file path")
-        if word_re:
-            for m in word_re.finditer(rel):
-                if not allowed(rel, rel, m.group(0)):
-                    violations.append(f"{rel}:0: term in the file path")
-                    break
+        shown = rel
+        for start, end, entry in sorted(scanner.hits(rel, rel), reverse=True):
+            shown = shown[:start] + "***" + shown[end:]
+            violations.append(f"{entry} in a file path")
+        if shown != rel:
+            violations.append(f"the path is {shown}")
         file = repo_root / rel
         if not file.is_file():
             continue
         raw = file.read_bytes()
         if b"\x00" in raw[:8192]:
             continue
-        text = raw.decode("utf-8", errors="ignore")
-        if not any(n in text.lower() for n in needles):
-            continue
-        for lineno, line in enumerate(text.splitlines(), start=1):
-            if not any(n in line.lower() for n in needles):
-                continue
-            if literal_re:
-                for m in literal_re.finditer(line):
-                    violations.append(f"{rel}:{lineno}: literal {m.group(0)!r}")
-            if word_re:
-                for m in word_re.finditer(line):
-                    if not allowed(rel, line, m.group(0)):
-                        violations.append(f"{rel}:{lineno}: term {m.group(0)!r}")
+        found = scanner.scan(rel, raw.decode("utf-8", errors="ignore"))
+        violations += [v.replace(rel, shown, 1) for v in found]
     return violations
 
 
