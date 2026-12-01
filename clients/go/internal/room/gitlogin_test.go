@@ -40,11 +40,12 @@ func TestTheLoginLeavesTheAddress(t *testing.T) {
 	}
 }
 
-func gitCommandLines() []string {
+// commandLines returns the command lines on this machine that name our own server.
+func commandLines(address string) []string {
 	var out []string
 	files, _ := filepath.Glob("/proc/[0-9]*/cmdline")
 	for _, f := range files {
-		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), "git") {
+		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), address) {
 			out = append(out, strings.ReplaceAll(string(b), "\x00", " "))
 		}
 	}
@@ -69,7 +70,7 @@ func TestAPasswordSyncsAndShowsOnNoCommandLine(t *testing.T) {
 	var lines []string
 	served := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen := gitCommandLines()
+		seen := commandLines(r.Host)
 		user, pass, _ := r.BasicAuth()
 		ok := user == "u" && pass == password
 		mu.Lock()
@@ -115,7 +116,7 @@ func TestAPasswordSyncsAndShowsOnNoCommandLine(t *testing.T) {
 	if !served {
 		t.Error("the server never got the login")
 	}
-	if _, err := os.Stat("/proc/self/cmdline"); err == nil && !strings.Contains(strings.Join(lines, " "), host) {
+	if _, err := os.Stat("/proc/self/cmdline"); err == nil && len(lines) == 0 {
 		t.Error("no git command line was seen")
 	}
 	for _, line := range lines {

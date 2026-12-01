@@ -22,7 +22,7 @@ daisugi willow invite sprint-1
 What a command prints can end up in an agent's transcript, so a secret stays out of it:
 
 - The room's saved token is left out of an invite, and the command says so. Add `--show-token` when the other person needs it to join.
-- A login inside the remote's address, such as `https://user:password@host/repo.git`, is yours. No command prints it, and whoever joins needs their own. A sync hands it to git without putting it on a command line. Percent-encode any `/`, `?`, `#` or `@` in it (`/` is `%2F`, `@` is `%40`); an address that has one of these in the wrong place, or a query string, is refused. A room whose saved address is refused still opens: `willow status` says so, and `willow sync` with a corrected address replaces it.
+- A login inside the remote's address, such as `https://user:password@host/repo.git`, is yours. No command prints it, and whoever joins needs their own. A sync hands it to git without putting it on a command line. If your git settings rewrite that host with `url.<base>.insteadOf`, for example from `https://github.com/` to ssh, git follows the rewrite and does not use this login. Percent-encode any `/`, `?`, `#` or `@` in it (`/` is `%2F`, `@` is `%40`); an address that has one of these in the wrong place, or a query string, is refused. A room whose saved address is refused still opens: `willow status` says so, and `willow sync` with a corrected address replaces it.
 
 **Coworker B** pastes that one line to initialize, save the default remote, and pull the room:
 

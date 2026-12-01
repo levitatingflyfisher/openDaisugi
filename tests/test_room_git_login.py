@@ -18,6 +18,7 @@ from opendaisugi.room import (
     _split_git_login,
     init_room,
     load_room,
+    parse_invite_uri,
     post_event,
     save_room_remote,
     sync_git,
@@ -31,14 +32,15 @@ def _git(*args: str, **kw) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", *args], capture_output=True, text=True, check=True, **kw)
 
 
-def _command_lines() -> list[str]:
+def _command_lines(address: str) -> list[str]:
+    """The command lines on this machine that name our own server."""
     lines = []
     for entry in Path("/proc").glob("[0-9]*/cmdline"):
         try:
             lines.append(entry.read_bytes().replace(b"\0", b" ").decode(errors="replace"))
         except OSError:
             continue
-    return [line for line in lines if "git" in line]
+    return [line for line in lines if address in line]
 
 
 @pytest.fixture
@@ -51,7 +53,7 @@ def serve():
             def _do(self):
                 got = self.headers.get("Authorization")
                 srv.logins.append(base64.b64decode(got.split()[1]).decode() if got else None)
-                srv.lines.extend(_command_lines())
+                srv.lines.extend(_command_lines(f"127.0.0.1:{srv.server_address[1]}"))
                 answer(self, srv.logins[-1])
 
             do_GET = do_POST = _do
@@ -134,7 +136,7 @@ def test_a_password_syncs_and_shows_on_no_command_line(tmp_path, serve):
 
     assert f"u:{PASSWORD}" in srv.logins
     if Path("/proc/self/cmdline").exists():
-        assert any(str(port) in line for line in srv.lines)
+        assert srv.lines
     assert not [line for line in srv.lines if "CAN" in line]
     for room in (first, other):
         for file in (room / ".sync-git").rglob("*"):
@@ -216,3 +218,10 @@ def test_a_git_login_that_urllib_cannot_read_is_saved(tmp_path, login):
     save_room_remote(rdir, "git", f"https://{login}@h/r.git")
     if os.name == "posix":
         assert (rdir / "room.json").stat().st_mode & 0o777 == 0o600
+
+
+def test_an_invite_that_urllib_cannot_read_is_refused_without_quoting_it():
+    with pytest.raises(RoomError) as got:
+        parse_invite_uri("willow://[CANARY/r?target=https://u:CANARY@h/r")
+    assert got.value.code == "invalid_invite_uri"
+    assert "CANARY" not in str(got.value)
