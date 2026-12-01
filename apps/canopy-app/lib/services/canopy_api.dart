@@ -122,9 +122,17 @@ class HttpCanopyClient implements CanopyBackend {
     Map<String, String>? query,
     Map<String, dynamic>? body,
   }) async {
+    final Uri uri;
+    try {
+      uri = _uri(path, query);
+    } on FormatException {
+      throw CanopyApiException(
+        'The app can\'t read the host "${config.host}". Check it on the Connect tab.',
+      );
+    }
     try {
       final req = await _http
-          .openUrl(method, _uri(path, query))
+          .openUrl(method, uri)
           .timeout(const Duration(seconds: 8));
       _headers.forEach(req.headers.set);
       if (body != null) {

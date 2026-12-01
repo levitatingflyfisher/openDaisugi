@@ -736,22 +736,27 @@ class ConnectionConfig {
   String get cleanHost {
     var h = host.trim().replaceFirst(RegExp('^https?://', caseSensitive: false), '');
     if (h.endsWith('/')) h = h.substring(0, h.length - 1);
-    return h.isEmpty ? '127.0.0.1' : h;
+    if (h.isEmpty) return '127.0.0.1';
+    try {
+      Uri.parseIPv6Address(h);
+      return '[$h]';
+    } on FormatException {
+      return h;
+    }
   }
 
-  String get baseUrl {
+  String get _authority {
     final h = cleanHost;
-    if (h.contains(':')) return '$scheme://$h';
-    return '$scheme://$h:$port';
+    final hasPort = h.startsWith('[') ? !h.endsWith(']') : h.contains(':');
+    return hasPort ? h : '$h:$port';
   }
 
-  String get wsUrl {
-    final h = cleanHost;
-    if (h.contains(':')) return '$wsScheme://$h/ws/v1/events';
-    return '$wsScheme://$h:$port/ws/v1/events';
-  }
+  String get baseUrl => '$scheme://$_authority';
 
-  /// The host and port the app really connects to.
+  String get wsUrl => '$wsScheme://$_authority/ws/v1/events';
+
+  /// The host and port the app really connects to. Throws a [FormatException]
+  /// when [host] can't be read as one.
   String get hostAndPort {
     final uri = Uri.parse(baseUrl);
     final h = uri.host.contains(':') ? '[${uri.host}]' : uri.host;

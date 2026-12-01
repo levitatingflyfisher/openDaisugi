@@ -16,8 +16,8 @@ The app looks up the host and checks the address it is about to use:
   would travel unencrypted. Nothing is sent until you choose "Connect anyway".
   The app remembers that answer for that host and port.
 
-A name such as `box.example.ts.net` counts as your tailnet only when it resolves
-to a tailnet address. If you serve the daemon over https, turn on "Use HTTPS" or
+A name such as `box.example.ts.net` connects without the question only when it
+resolves to a tailnet address. If you serve the daemon over https, turn on "Use HTTPS" or
 type `https://` before the host.
 
 The app doesn't follow a redirect to another scheme, host or port.

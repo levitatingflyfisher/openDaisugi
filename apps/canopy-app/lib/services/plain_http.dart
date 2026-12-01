@@ -8,6 +8,25 @@ import 'canopy_api.dart';
 /// tailnet. Anywhere else the token and chat could be read on the way, so the
 /// person is asked first. The rule looks at the address the socket will use,
 /// because a name proves nothing about where its traffic goes.
+///
+/// A `*.ts.net` name belongs to the tailnet, so only a tailnet address will do:
+/// another network's DNS could point it at a machine on that network.
+bool isTrustedFor(String host, InternetAddress address) {
+  final name = host.endsWith('.') ? host.substring(0, host.length - 1) : host;
+  return name.toLowerCase().endsWith('.ts.net')
+      ? isTailnetAddress(address)
+      : isPrivateAddress(address);
+}
+
+/// 100.64.0.0/10 and fd7a:115c:a1e0::/48.
+bool isTailnetAddress(InternetAddress address) {
+  final b = address.rawAddress;
+  if (b.length == 4) return b[0] == 100 && (b[1] & 0xc0) == 64;
+  const prefix = [0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0];
+  return Iterable<int>.generate(6).every((i) => b[i] == prefix[i]);
+}
+
+/// Loopback, private, link-local and tailnet addresses.
 bool isPrivateAddress(InternetAddress address) {
   var b = address.rawAddress;
   if (b.length == 16) {
@@ -35,19 +54,20 @@ Future<Socket> _dial(InternetAddress address, int port) =>
     Socket.connect(address, port, timeout: const Duration(seconds: 3));
 
 /// An [HttpClient] that opens sockets only to the configured daemon. A redirect
-/// to another scheme, host or port fails before anything is sent.
+/// to another scheme, host or port fails before anything is sent. Building one
+/// never throws: a host that can't be read fails when it is used.
 HttpClient daemonHttpClient(
   ConnectionConfig config, {
   AddressLookup lookup = InternetAddress.lookup,
   AddressDial dial = _dial,
 }) {
-  final daemon = Uri.parse(config.baseUrl);
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
   if (!config.usesHttps) {
     // A proxy would carry the plain text somewhere this rule can't see.
     client.findProxy = (_) => 'DIRECT';
   }
   client.connectionFactory = (uri, proxyHost, proxyPort) async {
+    final daemon = Uri.parse(config.baseUrl);
     if (uri.scheme != daemon.scheme ||
         uri.host != daemon.host ||
         uri.port != daemon.port) {
@@ -61,10 +81,10 @@ HttpClient daemonHttpClient(
           : SecureSocket.startConnect(uri.host, uri.port);
     }
     final found = await lookup(uri.host);
-    final private = found.where(isPrivateAddress).toList();
+    final trusted = found.where((a) => isTrustedFor(uri.host, a)).toList();
     final List<InternetAddress> targets;
-    if (private.isNotEmpty) {
-      targets = private;
+    if (trusted.isNotEmpty) {
+      targets = trusted;
     } else if (found.isNotEmpty && !config.allowsPlainHttp) {
       throw PlainHttpNeedsConsent(config.hostAndPort);
     } else {

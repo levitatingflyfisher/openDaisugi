@@ -35,6 +35,43 @@ void main() {
     expect(const ConnectionConfig(host: 'box').baseUrl, 'http://box:8096');
   });
 
+  test('a bare IPv6 address gets its brackets and the port', () {
+    const bare = ConnectionConfig(host: 'fd7a:115c:a1e0::9');
+    expect(bare.baseUrl, 'http://[fd7a:115c:a1e0::9]:8096');
+    expect(bare.wsUrl, 'ws://[fd7a:115c:a1e0::9]:8096/ws/v1/events');
+    expect(bare.hostAndPort, '[fd7a:115c:a1e0::9]:8096');
+    expect(const ConnectionConfig(host: '[::1]').baseUrl, 'http://[::1]:8096');
+    expect(const ConnectionConfig(host: '[::1]:9').baseUrl, 'http://[::1]:9');
+    expect(const ConnectionConfig(host: 'box:9').baseUrl, 'http://box:9');
+  });
+
+  test('a host that cannot be read says so when it is used', () async {
+    for (final host in ['box:80x', '[fd7a::9', 'fe80::1%wlan0']) {
+      final c = HttpCanopyClient(ConnectionConfig(host: host));
+      addTearDown(c.close);
+      await expectLater(
+        c.fetchState(),
+        throwsA(isA<CanopyApiException>()
+            .having((e) => e.message, 'message', contains('"$host"'))),
+      );
+      expect(await c.connectEvents().toList(), isEmpty);
+    }
+  });
+
+  test('a *.ts.net name is trusted only on a tailnet address', () {
+    bool trusted(String host, String a) => isTrustedFor(host, InternetAddress(a));
+    for (final a in ['100.64.0.1', '100.127.0.1', 'fd7a:115c:a1e0::9']) {
+      expect(trusted('box.tail.ts.net', a), isTrue, reason: a);
+    }
+    for (final a in ['192.168.1.5', '10.0.0.1', '127.0.0.1', 'fd7a:115c:a1e1::9', 'fe80::1', '8.8.8.8']) {
+      for (final host in ['box.tail.ts.net', 'BOX.TAIL.TS.NET', 'box.tail.ts.net.']) {
+        expect(trusted(host, a), isFalse, reason: '$host $a');
+      }
+    }
+    expect(trusted('box', '192.168.1.5'), isTrue);
+    expect(trusted('notts.net', '192.168.1.5'), isTrue);
+  });
+
   test('a remembered answer survives saving, for that host and port only', () {
     const config = ConnectionConfig(
       host: 'daemon.example',
@@ -150,6 +187,14 @@ void main() {
       }
       expect(dialled, isEmpty);
       expect(seen, isEmpty);
+    });
+
+    test('asks about a tailnet name that points into the LAN', () async {
+      await expectLater(
+        client(['192.168.1.5'], host: 'box.tail.ts.net').fetchState(),
+        throwsA(isA<PlainHttpNeedsConsent>()),
+      );
+      expect(dialled, isEmpty);
     });
 
     test('reaches a public address after consent', () async {

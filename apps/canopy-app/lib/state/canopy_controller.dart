@@ -483,6 +483,13 @@ class CanopyController extends ChangeNotifier {
   }
 
   Future<void> updateConnection(ConnectionConfig next) async {
+    if (next.sandboxDemoMode != _config.sandboxDemoMode ||
+        next.baseUrl != _config.baseUrl) {
+      // What is on screen came from the demo or from another daemon.
+      _state = null;
+      _items = const [];
+      _swarm = null;
+    }
     _config = next;
     await platform.saveConfig(_config);
     _rebuildBackend();
