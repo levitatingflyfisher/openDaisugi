@@ -15,20 +15,20 @@ import (
 // ConversationState is the canonical conversation view object shared across
 // Workbench, Approvals, Fleet, and Canopy.
 type ConversationState struct {
-	ID              string         `json:"id"`
-	Title           string         `json:"title"`
-	Agent           string         `json:"agent"`
-	Workspace       string         `json:"workspace"`
-	Cwd             string         `json:"cwd,omitempty"`
-	State           string         `json:"state"` // working | needs_you | idle | done | failed
-	Mode            string         `json:"mode,omitempty"`
-	Kind            string         `json:"kind,omitempty"`
-	Warden          string         `json:"warden,omitempty"`
-	AgeSec          int64          `json:"age_sec,omitempty"`
-	ContextPct      int            `json:"context_pct"`
-	LastMessage     string         `json:"last_message,omitempty"`
+	ID              string            `json:"id"`
+	Title           string            `json:"title"`
+	Agent           string            `json:"agent"`
+	Workspace       string            `json:"workspace"`
+	Cwd             string            `json:"cwd,omitempty"`
+	State           string            `json:"state"` // working | needs_you | idle | done | failed
+	Mode            string            `json:"mode,omitempty"`
+	Kind            string            `json:"kind,omitempty"`
+	Warden          string            `json:"warden,omitempty"`
+	AgeSec          int64             `json:"age_sec,omitempty"`
+	ContextPct      int               `json:"context_pct"`
+	LastMessage     string            `json:"last_message,omitempty"`
 	Transcript      []TranscriptEntry `json:"transcript,omitempty"`
-	PendingApproval *ApprovalState `json:"pending_approval,omitempty"`
+	PendingApproval *ApprovalState    `json:"pending_approval,omitempty"`
 }
 
 // TranscriptEntry is one structured conversation turn for headless sessions.

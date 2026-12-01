@@ -15,14 +15,14 @@ const defaultBackendProbeTimeout = 40 * time.Millisecond
 
 // DiscoveredRuntime describes one local loopback LLM runtime probed by Coppice.
 type DiscoveredRuntime struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Endpoint   string   `json:"endpoint"`
-	ProbeURL   string   `json:"probe_url"`
-	Online     bool     `json:"online"`
-	LatencyMS  int64    `json:"latency_ms"`
-	Models     []string `json:"models,omitempty"`
-	Error      string   `json:"error,omitempty"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Endpoint  string   `json:"endpoint"`
+	ProbeURL  string   `json:"probe_url"`
+	Online    bool     `json:"online"`
+	LatencyMS int64    `json:"latency_ms"`
+	Models    []string `json:"models,omitempty"`
+	Error     string   `json:"error,omitempty"`
 }
 
 // DiscoveredCLI describes one installed local agent CLI on PATH.
@@ -112,9 +112,9 @@ func (s *Server) handleBackendsDiscover(w http.ResponseWriter, r *http.Request) 
 		"installed_clis":   clis,
 		"cloud_notes": map[string]any{
 			"openrouter_pkce": map[string]any{
-				"title":   "OpenRouter OAuth PKCE (Zero-Copy Key Onboarding)",
+				"title":    "OpenRouter OAuth PKCE (Zero-Copy Key Onboarding)",
 				"auth_url": "https://openrouter.ai/auth",
-				"summary": "Authenticate once in the browser with PKCE (code_challenge S256) to mint a scoped user key locally without pasting raw secrets into chat or shell history. Store the exchanged key via coppice/sprig --key-fd or ~/.opendaisugi/config.yaml.",
+				"summary":  "Authenticate once in the browser with PKCE (code_challenge S256) to mint a scoped user key locally without pasting raw secrets into chat or shell history. Store the exchanged key via coppice/sprig --key-fd or ~/.opendaisugi/config.yaml.",
 			},
 			"gemini_live_voice": map[string]any{
 				"title":   "Gemini 4 Live Voice Mode (Optional Cloud + Local Fallback)",

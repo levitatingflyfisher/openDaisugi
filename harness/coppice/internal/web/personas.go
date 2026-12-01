@@ -541,7 +541,7 @@ func (s *Server) handlePersonasCreate(w http.ResponseWriter, r *http.Request) {
 		Portrait128:   "portrait-128.webp",
 		PandoStore:    pandoStore,
 		WardenEnvelope: map[string]any{
-			"mode":                           "enforce",
+			"mode":                            "enforce",
 			"allow_outbound_without_approval": false,
 		},
 		WillowHandle: willowHandle,
