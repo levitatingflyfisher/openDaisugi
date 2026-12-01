@@ -2525,6 +2525,7 @@ def warden_and_contract(
     ask_timeout_s: float = 90.0,
     checkpoints: bool = False,
     claude_ask: bool = False,
+    narrow: Path | None = None,
 ) -> WardenOutcome:
     """Full warden entry: raw hook stdin → decision → host contract.
 
@@ -2565,6 +2566,12 @@ def warden_and_contract(
     line the warden cannot read, a call the envelope does not cover) into
     Claude Code's own prompt instead of a deny (:func:`host_can_ask`). The
     standing rules stay hard denies.
+
+    ``narrow`` (--narrow) names a second envelope file, a persona's
+    warden-envelope.json. A call the first decision lets through is checked
+    against it too, and stands only if it allows as well: the two envelopes
+    intersect, so a persona can narrow a run and never widen it
+    (:func:`_narrowed`). The flag can only add denies.
     """
     t0 = time.monotonic()
     _CALL.policy = None
@@ -2581,10 +2588,70 @@ def warden_and_contract(
             ask_timeout_s=ask_timeout_s,
             checkpoints=checkpoints,
             claude_ask=claude_ask,
+            narrow=narrow,
             t0=t0,
         )
     finally:
         _CALL.policy = None
+
+
+NARROW_PREFIX = "persona envelope: "
+_NARROW_MAX_BYTES = 1 << 20
+
+
+def load_narrow(path: Path) -> tuple[Envelope | None, str | None]:
+    """A --narrow envelope: (envelope, None), or (None, why it is refused). A
+    file that is missing, not a regular file, too big, not JSON or not an
+    envelope is refused, and a refused narrow file denies every call."""
+    import stat
+
+    try:
+        st = path.lstat()
+    except OSError as exc:
+        return None, f"cannot read {path}: {exc.strerror or exc}"
+    if not stat.S_ISREG(st.st_mode):
+        return None, f"{path} is not a regular file"
+    if st.st_size > _NARROW_MAX_BYTES:
+        return None, f"{path} is larger than {_NARROW_MAX_BYTES} bytes"
+    try:
+        return Envelope.model_validate_json(path.read_bytes()), None
+    except OSError as exc:
+        return None, f"cannot read {path}: {exc.strerror or exc}"
+    except Exception as exc:  # noqa: BLE001 — any parse failure refuses the file
+        first = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+        return None, f"{path} is not an envelope: {first}"
+
+
+def _narrowed(
+    payload: Any,
+    decision: WardenDecision,
+    narrow: Path,
+    *,
+    mode: str,
+    verify_timeout_s: float,
+    fmt: str,
+    root: Path,
+    t0: float,
+) -> WardenDecision:
+    """The decision once the --narrow envelope has had its say. It runs only on
+    a call the first decision let through; a deny of its own replaces that
+    decision, named as the persona's. An operator's edit is what is checked."""
+    from dataclasses import replace
+
+    env, refusal = load_narrow(narrow)
+    if env is None:
+        return _deny(mode, f"{NARROW_PREFIX}{refusal}", t0=t0)
+    if not isinstance(payload, dict):
+        return _deny(mode, f"{NARROW_PREFIX}hook payload is not a JSON object", t0=t0)
+    checked = payload
+    if decision.updated_input is not None:
+        checked = {**payload, "tool_input": decision.updated_input}
+    second = evaluate_call(
+        checked, env, mode=mode, verify_timeout_s=verify_timeout_s, fmt=fmt, root=root
+    )
+    if not second.would_deny:
+        return decision
+    return replace(second, reason=f"{NARROW_PREFIX}{second.reason}")
 
 
 def _warden_and_contract(
@@ -2601,6 +2668,7 @@ def _warden_and_contract(
     checkpoints: bool,
     claude_ask: bool,
     t0: float,
+    narrow: Path | None = None,
 ) -> WardenOutcome:
     try:
         if is_disarmed(root):
@@ -2741,6 +2809,17 @@ def _warden_and_contract(
                     verify_timeout_s=verify_timeout_s,
                     session_id=session_id,
                 )
+        if narrow is not None and not decision.would_deny:
+            decision = _narrowed(
+                payload,
+                decision,
+                narrow,
+                mode=mode,
+                verify_timeout_s=verify_timeout_s,
+                fmt=fmt,
+                root=root,
+                t0=t0,
+            )
         join = join_keys(payload) if isinstance(payload, dict) else {}
         logged = _log_audit(
             root, session_id, decision, payload_session_id=payload_session, join=join
@@ -3084,6 +3163,13 @@ def _build_parser() -> "argparse.ArgumentParser":
         "caller-influenceable input).",
     )
     parser.add_argument(
+        "--narrow",
+        type=Path,
+        default=None,
+        help="A second envelope file, such as a persona's warden-envelope.json. "
+        "A call must be allowed by both envelopes: it can only add denies.",
+    )
+    parser.add_argument(
         "--ask",
         action="store_true",
         help="Enforce mode only: hand a would-deny to a present operator for "
@@ -3224,6 +3310,7 @@ def run_argv(argv: list[str], raw: bytes) -> WardenOutcome:
             ask_timeout_s=args.ask_timeout,
             checkpoints=args.checkpoints,
             claude_ask=args.claude_ask,
+            narrow=args.narrow,
         )
     except SystemExit as exc:
         if exc.code == 0:  # --help, --version, etc.: a real, intentional exit
