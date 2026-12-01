@@ -99,6 +99,12 @@ type Agent struct {
 	// tail of tool results so KV prefix caches remain completely untouched.
 	FreeHand *FreeHandMeter
 
+	// MMFoldAfter enables MM-ContextFold (arXiv:2609.23121): visual turns older
+	// than MMFoldAfter completed assistant turns are folded into compact
+	// deterministic markers in the active prompt view while Agent.History keeps
+	// the original media://sha256:... handles intact. Zero disables folding.
+	MMFoldAfter int
+
 	clarified       bool // whether the current unclear reply has already been nudged
 	contextWarned   bool // whether the 80% context warning has already been emitted
 	contextCeilSent bool // whether the 100% context ceiling event has already been emitted
@@ -250,7 +256,11 @@ func (a *Agent) RunWithParts(task string, parts []ContentPart) (string, error) {
 		if err := a.checkContextCeiling(false); err != nil {
 			return "", err
 		}
-		msg, err := a.Model.Next(a.History)
+		activeHistory := a.History
+		if a.MMFoldAfter > 0 {
+			activeHistory, _ = FoldVisualHistory(a.History, a.MMFoldAfter)
+		}
+		msg, err := a.Model.Next(activeHistory)
 		if err != nil {
 			a.report("failed")
 			return "", err

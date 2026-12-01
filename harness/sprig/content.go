@@ -34,6 +34,33 @@ type ContentPart struct {
 	MIME        string `json:"mime,omitempty"`
 	SHA256      string `json:"sha256,omitempty"`
 	Alt         string `json:"alt,omitempty"`
+	Bytes       int64  `json:"bytes,omitempty"`
+	Width       int    `json:"width,omitempty"`
+	Height      int    `json:"height,omitempty"`
+	DurationMS  int64  `json:"duration_ms,omitempty"`
+	Sensitivity string `json:"sensitivity,omitempty"` // "normal" | "private"
+	FoldedText  string `json:"folded_text,omitempty"`
+}
+
+// MediaMeta mirrors the sidecar <sha256>.meta.json file written by Coppice and Sprig.
+type MediaMeta struct {
+	Handle       string `json:"handle"`
+	MediaURI     string `json:"media_uri"`
+	SHA256       string `json:"sha256"`
+	MIME         string `json:"mime"`
+	Ext          string `json:"ext"`
+	Bytes        int64  `json:"bytes"`
+	Width        int    `json:"width,omitempty"`
+	Height       int    `json:"height,omitempty"`
+	DurationMS   int64  `json:"duration_ms,omitempty"`
+	ThumbExt     string `json:"thumb_ext,omitempty"`
+	ThumbMIME    string `json:"thumb_mime,omitempty"`
+	ThumbURL     string `json:"thumb_url,omitempty"`
+	URL          string `json:"url,omitempty"`
+	ExifStripped bool   `json:"exif_stripped"`
+	Name         string `json:"name,omitempty"`
+	Sensitivity  string `json:"sensitivity,omitempty"`
+	CreatedAt    string `json:"created_at,omitempty"`
 }
 
 // DefaultMediaDir returns <data_home>/media matching Coppice and openDaisugi's
@@ -298,24 +325,36 @@ func StoreMediaBytes(mediaDir string, data []byte, mimeHint, alt string) (Conten
 	}
 	handle := MediaHandlePrefix + hexSum
 	metaPath := filepath.Join(shardDir, hexSum+".meta.json")
+	sensitivity := "normal"
 	if _, err := os.Stat(metaPath); os.IsNotExist(err) {
-		meta := map[string]any{
-			"handle":        handle,
-			"media_uri":     handle,
-			"sha256":        hexSum,
-			"mime":          mimeType,
-			"ext":           ext,
-			"bytes":         len(stored),
-			"width":         width,
-			"height":        height,
-			"thumb_url":     "/api/media/" + hexSum + "?thumb=1",
-			"url":           "/api/media/" + hexSum,
-			"exif_stripped": exifStripped,
-			"name":          alt,
-			"created_at":    time.Now().UTC().Format(time.RFC3339),
+		meta := MediaMeta{
+			Handle:       handle,
+			MediaURI:     handle,
+			SHA256:       hexSum,
+			MIME:         mimeType,
+			Ext:          ext,
+			Bytes:        int64(len(stored)),
+			Width:        width,
+			Height:       height,
+			ThumbURL:     "/api/media/" + hexSum + "?thumb=1",
+			URL:          "/api/media/" + hexSum,
+			ExifStripped: exifStripped,
+			Name:         alt,
+			Sensitivity:  sensitivity,
+			CreatedAt:    time.Now().UTC().Format(time.RFC3339),
 		}
 		if rawMeta, err := json.MarshalIndent(meta, "", "  "); err == nil {
 			_ = writeMediaAtomic(metaPath, append(rawMeta, '\n'))
+		}
+	} else if existing, rerr := ReadMediaMeta(mediaDir, hexSum); rerr == nil {
+		if existing.Sensitivity != "" {
+			sensitivity = existing.Sensitivity
+		}
+		if width == 0 {
+			width = existing.Width
+		}
+		if height == 0 {
+			height = existing.Height
 		}
 	}
 	return ContentPart{
@@ -325,7 +364,61 @@ func StoreMediaBytes(mediaDir string, data []byte, mimeHint, alt string) (Conten
 		MIME:        mimeType,
 		SHA256:      hexSum,
 		Alt:         alt,
+		Bytes:       int64(len(stored)),
+		Width:       width,
+		Height:      height,
+		Sensitivity: sensitivity,
 	}, nil
+}
+
+// ReadMediaMeta reads the sidecar <sha256>.meta.json file for a stored media blob.
+func ReadMediaMeta(mediaDir, hexSum string) (MediaMeta, error) {
+	if !isStrictHex64(hexSum) {
+		return MediaMeta{}, fmt.Errorf("invalid media sha256 %q", hexSum)
+	}
+	if mediaDir == "" {
+		mediaDir = DefaultMediaDir()
+	}
+	metaPath := filepath.Join(mediaDir, hexSum[:2], hexSum+".meta.json")
+	raw, err := os.ReadFile(metaPath)
+	if err != nil {
+		return MediaMeta{}, err
+	}
+	var meta MediaMeta
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return MediaMeta{}, err
+	}
+	return meta, nil
+}
+
+// WriteMediaMeta atomically writes the sidecar <sha256>.meta.json file.
+func WriteMediaMeta(mediaDir string, meta MediaMeta) error {
+	if !isStrictHex64(meta.SHA256) {
+		return fmt.Errorf("invalid media sha256 %q", meta.SHA256)
+	}
+	if mediaDir == "" {
+		mediaDir = DefaultMediaDir()
+	}
+	metaPath := filepath.Join(mediaDir, meta.SHA256[:2], meta.SHA256+".meta.json")
+	raw, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeMediaAtomic(metaPath, append(raw, '\n'))
+}
+
+// SetMediaSensitivity updates sensitivity ("normal" or "private") in a blob's sidecar metadata.
+func SetMediaSensitivity(mediaDir, hexSum, sensitivity string) error {
+	s := strings.ToLower(strings.TrimSpace(sensitivity))
+	if s != "private" {
+		s = "normal"
+	}
+	meta, err := ReadMediaMeta(mediaDir, hexSum)
+	if err != nil {
+		return err
+	}
+	meta.Sensitivity = s
+	return WriteMediaMeta(mediaDir, meta)
 }
 
 // ResolveAttachment resolves either a media://sha256:<hex> handle from mediaDir
@@ -365,25 +458,26 @@ func ResolveAttachment(mediaDir, spec string) (ContentPart, error) {
 
 func loadStoredMediaPart(mediaDir, hexSum string) (ContentPart, error) {
 	shardDir := filepath.Join(mediaDir, hexSum[:2])
-	metaPath := filepath.Join(shardDir, hexSum+".meta.json")
-	if rawMeta, err := os.ReadFile(metaPath); err == nil {
-		var meta struct {
-			MIME string `json:"mime"`
-			Ext  string `json:"ext"`
-			Name string `json:"name"`
-		}
-		if json.Unmarshal(rawMeta, &meta) == nil && meta.Ext != "" {
-			blobPath := filepath.Join(shardDir, hexSum+meta.Ext)
-			if st, serr := os.Stat(blobPath); serr == nil && !st.IsDir() {
-				return ContentPart{
-					Type:        partTypeFromMIME(meta.MIME),
-					MediaHandle: MediaHandlePrefix + hexSum,
-					Path:        blobPath,
-					MIME:        meta.MIME,
-					SHA256:      hexSum,
-					Alt:         meta.Name,
-				}, nil
+	if meta, err := ReadMediaMeta(mediaDir, hexSum); err == nil && meta.Ext != "" {
+		blobPath := filepath.Join(shardDir, hexSum+meta.Ext)
+		if st, serr := os.Stat(blobPath); serr == nil && !st.IsDir() {
+			sz := meta.Bytes
+			if sz == 0 {
+				sz = st.Size()
 			}
+			return ContentPart{
+				Type:        partTypeFromMIME(meta.MIME),
+				MediaHandle: MediaHandlePrefix + hexSum,
+				Path:        blobPath,
+				MIME:        meta.MIME,
+				SHA256:      hexSum,
+				Alt:         meta.Name,
+				Bytes:       sz,
+				Width:       meta.Width,
+				Height:      meta.Height,
+				DurationMS:  meta.DurationMS,
+				Sensitivity: meta.Sensitivity,
+			}, nil
 		}
 	}
 	for _, pair := range []struct {
@@ -409,24 +503,24 @@ func loadStoredMediaPart(mediaDir, hexSum string) (ContentPart, error) {
 				Path:        blobPath,
 				MIME:        pair.mime,
 				SHA256:      hexSum,
+				Bytes:       st.Size(),
 			}, nil
 		}
 	}
 	return ContentPart{}, fmt.Errorf("media blob %s%s not found in %s", MediaHandlePrefix, hexSum, mediaDir)
 }
 
-// LoadPartImageBase64 loads the bytes and MIME type of an image ContentPart and
-// encodes them as standard base64 for Anthropic or OpenAI vision wires.
-func LoadPartImageBase64(part ContentPart, mediaDir string) (mimeType, b64 string, err error) {
-	if part.Type != "image" {
-		return "", "", fmt.Errorf("content part type %q is not an image", part.Type)
+// LoadPartBytes loads raw bytes, MIME type, and resolved path for any media ContentPart.
+func LoadPartBytes(part ContentPart, mediaDir string) (mimeType string, data []byte, blobPath string, err error) {
+	if mediaDir == "" {
+		mediaDir = DefaultMediaDir()
 	}
-	blobPath := strings.TrimSpace(part.Path)
+	blobPath = strings.TrimSpace(part.Path)
 	mimeType = strings.TrimSpace(part.MIME)
 	if blobPath == "" && part.MediaHandle != "" {
 		resolved, rerr := ResolveAttachment(mediaDir, part.MediaHandle)
 		if rerr != nil {
-			return "", "", rerr
+			return "", nil, "", rerr
 		}
 		blobPath = resolved.Path
 		if mimeType == "" {
@@ -436,7 +530,7 @@ func LoadPartImageBase64(part ContentPart, mediaDir string) (mimeType, b64 strin
 	if blobPath == "" && isStrictHex64(part.SHA256) {
 		resolved, rerr := loadStoredMediaPart(mediaDir, part.SHA256)
 		if rerr != nil {
-			return "", "", rerr
+			return "", nil, "", rerr
 		}
 		blobPath = resolved.Path
 		if mimeType == "" {
@@ -444,20 +538,38 @@ func LoadPartImageBase64(part ContentPart, mediaDir string) (mimeType, b64 strin
 		}
 	}
 	if blobPath == "" {
-		return "", "", errors.New("image content part has no resolvable path or media_handle")
+		return "", nil, "", fmt.Errorf("%s content part has no resolvable path or media_handle", part.Type)
 	}
-	data, err := os.ReadFile(blobPath)
+	data, err = os.ReadFile(blobPath)
 	if err != nil {
-		return "", "", err
+		return "", nil, "", err
 	}
 	if mimeType == "" {
 		_, detected, _, ok := sniffMediaType(data, "")
 		if !ok {
-			return "", "", errors.New("could not determine image MIME type")
+			return "", nil, "", errors.New("could not determine media MIME type")
 		}
 		mimeType = detected
 	}
-	return mimeType, base64.StdEncoding.EncodeToString(data), nil
+	return mimeType, data, blobPath, nil
+}
+
+// LoadPartBase64 loads any media ContentPart and encodes its bytes as standard base64.
+func LoadPartBase64(part ContentPart, mediaDir string) (mimeType, b64 string, err error) {
+	mt, data, _, err := LoadPartBytes(part, mediaDir)
+	if err != nil {
+		return "", "", err
+	}
+	return mt, base64.StdEncoding.EncodeToString(data), nil
+}
+
+// LoadPartImageBase64 loads the bytes and MIME type of an image ContentPart and
+// encodes them as standard base64 for Anthropic, OpenAI, or Gemini vision wires.
+func LoadPartImageBase64(part ContentPart, mediaDir string) (mimeType, b64 string, err error) {
+	if part.Type != "image" {
+		return "", "", fmt.Errorf("content part type %q is not an image", part.Type)
+	}
+	return LoadPartBase64(part, mediaDir)
 }
 
 // formatAttachmentHandles returns compact media://sha256:... citations for logs

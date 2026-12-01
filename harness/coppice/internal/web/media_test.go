@@ -11,6 +11,8 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -348,5 +350,72 @@ func TestWillowRoomPostWithMediaAttachmentPersistsHandles(t *testing.T) {
 	atts, _ := view.Events[0].Payload["attachments"].([]any)
 	if len(atts) != 1 || atts[0] != upOut.Handle {
 		t.Fatalf("expected persisted attachment %q, got %#v", upOut.Handle, view.Events[0].Payload["attachments"])
+	}
+}
+
+func TestMediaPrivateQueryParamAndPatchSensitivityToggle(t *testing.T) {
+	_, d := newFakeServer(t, echoOK)
+	mediaDir := t.TempDir()
+	ts, _, tok := newTestServer(t, Options{Dial: d, MediaDir: mediaDir})
+
+	// Upload with ?private=1 sets sensitivity=private in response and sidecar .meta.json.
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/media?private=1", bytes.NewReader(makeTestPNG(t, 40, 30)))
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "image/png")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var up struct {
+		OK          bool   `json:"ok"`
+		SHA256      string `json:"sha256"`
+		Sensitivity string `json:"sensitivity"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&up)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated || !up.OK || up.Sensitivity != "private" {
+		t.Fatalf("POST /api/media?private=1 returned status=%d body=%+v", resp.StatusCode, up)
+	}
+
+	// Verify .meta.json recorded sensitivity=private on disk.
+	metaPath := filepath.Join(mediaDir, up.SHA256[:2], up.SHA256+".meta.json")
+	rawMeta, err := os.ReadFile(metaPath)
+	if err != nil || !strings.Contains(string(rawMeta), `"sensitivity": "private"`) {
+		t.Fatalf("expected sensitivity=private in meta.json, got err=%v raw=%s", err, string(rawMeta))
+	}
+
+	// Toggle back to normal via PATCH /api/media/{sha256}.
+	patchReq, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/media/"+up.SHA256, strings.NewReader(`{"sensitivity":"normal"}`))
+	patchReq.Header.Set("Authorization", "Bearer "+tok)
+	patchReq.Header.Set("Content-Type", "application/json")
+	patchResp, err := http.DefaultClient.Do(patchReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var patched struct {
+		OK          bool   `json:"ok"`
+		Sensitivity string `json:"sensitivity"`
+	}
+	_ = json.NewDecoder(patchResp.Body).Decode(&patched)
+	patchResp.Body.Close()
+	if patchResp.StatusCode != http.StatusOK || !patched.OK || patched.Sensitivity != "normal" {
+		t.Fatalf("PATCH /api/media/%s returned status=%d body=%+v", up.SHA256, patchResp.StatusCode, patched)
+	}
+
+	// Toggle back to private via PATCH.
+	patchReq2, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/media/"+up.SHA256, strings.NewReader(`{"sensitivity":"private"}`))
+	patchReq2.Header.Set("Authorization", "Bearer "+tok)
+	patchReq2.Header.Set("Content-Type", "application/json")
+	patchResp2, err := http.DefaultClient.Do(patchReq2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patchResp2.Body.Close()
+	if patchResp2.StatusCode != http.StatusOK {
+		t.Fatalf("second PATCH returned %d", patchResp2.StatusCode)
+	}
+	rawMeta2, _ := os.ReadFile(metaPath)
+	if !strings.Contains(string(rawMeta2), `"sensitivity": "private"`) {
+		t.Fatalf("expected sensitivity=private after PATCH toggle, got %s", string(rawMeta2))
 	}
 }

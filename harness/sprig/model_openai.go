@@ -2,6 +2,7 @@ package sprig
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -35,6 +36,9 @@ type OpenAIModel struct {
 	// Extra are more tools (from MCP servers) the request offers after the
 	// wall's. With NoTools they are the only tools.
 	Extra []MCPToolDef
+	// MediaGuard enforces fail-closed EXIF, private-media egress, and per-turn
+	// byte/image caps strictly before wire serialization.
+	MediaGuard *MediaGuard
 	// StrictPrefixAssert fails closed with ErrPrefixCacheDrift before sending
 	// an HTTP request if the static (model, system, tools) prefix SHA-256
 	// mutates between turns.
@@ -194,19 +198,39 @@ func buildOpenAIImageParts(parts []ContentPart) []map[string]any {
 	mediaDir := DefaultMediaDir()
 	var out []map[string]any
 	for _, p := range parts {
-		if p.Type != "image" {
-			continue
+		switch p.Type {
+		case "text":
+			if p.Text != "" {
+				out = append(out, map[string]any{"type": "text", "text": p.Text})
+			}
+		case "image":
+			mt, b64, err := LoadPartImageBase64(p, mediaDir)
+			if err != nil {
+				continue
+			}
+			out = append(out, map[string]any{
+				"type": "image_url",
+				"image_url": map[string]any{
+					"url": "data:" + mt + ";base64," + b64,
+				},
+			})
+		case "audio":
+			mt, raw, _, err := LoadPartBytes(p, mediaDir)
+			if err != nil {
+				continue
+			}
+			audioFmt, audioBytes, cerr := ConvertAudioToWAVBytes(mt, raw, "")
+			if cerr != nil {
+				continue
+			}
+			out = append(out, map[string]any{
+				"type": "input_audio",
+				"input_audio": map[string]any{
+					"data":   base64.StdEncoding.EncodeToString(audioBytes),
+					"format": audioFmt,
+				},
+			})
 		}
-		mt, b64, err := LoadPartImageBase64(p, mediaDir)
-		if err != nil {
-			continue
-		}
-		out = append(out, map[string]any{
-			"type": "image_url",
-			"image_url": map[string]any{
-				"url": "data:" + mt + ";base64," + b64,
-			},
-		})
 	}
 	return out
 }
@@ -263,13 +287,27 @@ func (m *OpenAIModel) requestBody(history []Message) []byte {
 	return body
 }
 
+func (m *OpenAIModel) effectiveGuard() MediaGuard {
+	if m.MediaGuard != nil {
+		return *m.MediaGuard
+	}
+	return MediaGuard{}
+}
+
 func (m *OpenAIModel) Next(history []Message) (Message, error) {
+	// Fail-closed MediaGuard check strictly before outbound wire serialization.
+	guard := m.effectiveGuard()
+	checkedHistory, err := guard.CheckHistory("openai", m.BaseURL, history)
+	if err != nil {
+		return Message{}, err
+	}
+
 	wireModel, system, tools := m.prefixParts()
 	prefixHash := ComputePrefixHash(wireModel, system, tools)
 	if err := m.prefix.observe(prefixHash, m.StrictPrefixAssert, m.OnPrefixDrift); err != nil {
 		return Message{}, err
 	}
-	req, err := http.NewRequest(http.MethodPost, m.BaseURL+"/chat/completions", bytes.NewReader(m.requestBody(history)))
+	req, err := http.NewRequest(http.MethodPost, m.BaseURL+"/chat/completions", bytes.NewReader(m.requestBody(checkedHistory)))
 	if err != nil {
 		return Message{}, err
 	}

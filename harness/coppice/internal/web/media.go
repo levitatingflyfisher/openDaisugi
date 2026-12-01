@@ -65,6 +65,7 @@ func (s *Server) mediaRootDir() string {
 func (s *Server) mediaRoutes() {
 	s.mux.HandleFunc("POST /api/media", s.guard(s.handleMediaUpload))
 	s.mux.HandleFunc("GET /api/media/{sha256}", s.guard(s.handleMediaGet))
+	s.mux.HandleFunc("PATCH /api/media/{sha256}", s.guard(s.handleMediaPatch))
 	s.mux.HandleFunc("/api/media/", s.guard(s.handleMediaMalformed))
 }
 
@@ -573,6 +574,10 @@ func (s *Server) handleMediaUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sensitivity := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Media-Sensitivity")))
+	qPriv := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("private")))
+	if qPriv == "1" || qPriv == "true" || qPriv == "yes" {
+		sensitivity = "private"
+	}
 	if sensitivity != "private" {
 		sensitivity = "normal"
 	}
@@ -611,6 +616,102 @@ func (s *Server) handleMediaUpload(w http.ResponseWriter, r *http.Request) {
 		"thumb_url":     rec.ThumbURL,
 		"url":           rec.URL,
 		"exif_stripped": rec.ExifStripped,
+		"sensitivity":   rec.Sensitivity,
+	})
+}
+
+func (s *Server) handleMediaPatch(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if hasRawMediaTraversal(r) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":    false,
+			"code":  "invalid_media_id",
+			"error": "invalid media sha256: path traversal is not allowed",
+		})
+		return
+	}
+	hexSum := strings.TrimSpace(r.PathValue("sha256"))
+	if !isStrictSHA256Hex(hexSum) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":    false,
+			"code":  "invalid_media_id",
+			"error": "invalid media sha256: expected 64 lowercase hex characters",
+		})
+		return
+	}
+	shardDir := filepath.Join(s.mediaRootDir(), hexSum[:2])
+	metaPath := filepath.Join(shardDir, hexSum+".meta.json")
+	rawMeta, err := os.ReadFile(metaPath)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"ok":    false,
+			"code":  "media_not_found",
+			"error": "media metadata not found",
+		})
+		return
+	}
+	var rec MediaRecord
+	if err := json.Unmarshal(rawMeta, &rec); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"ok":    false,
+			"code":  "invalid_metadata",
+			"error": "corrupt media metadata",
+		})
+		return
+	}
+	var body struct {
+		Sensitivity string `json:"sensitivity"`
+		Private     *bool  `json:"private"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body)
+	}
+	next := strings.ToLower(strings.TrimSpace(body.Sensitivity))
+	if body.Private != nil {
+		if *body.Private {
+			next = "private"
+		} else {
+			next = "normal"
+		}
+	}
+	if q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("private"))); q != "" {
+		if q == "1" || q == "true" || q == "yes" {
+			next = "private"
+		} else if q == "0" || q == "false" || q == "no" {
+			next = "normal"
+		}
+	}
+	if next != "private" && next != "normal" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":    false,
+			"code":  "invalid_sensitivity",
+			"error": "sensitivity must be 'private' or 'normal'",
+		})
+		return
+	}
+	rec.Sensitivity = next
+	metaOut, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"ok":    false,
+			"code":  "store_failed",
+			"error": "failed to encode media metadata",
+		})
+		return
+	}
+	if err := writeFileAtomic(metaPath, append(metaOut, '\n'), 0o600); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"ok":    false,
+			"code":  "store_failed",
+			"error": "failed to persist media sensitivity",
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"handle":      rec.Handle,
+		"sha256":      rec.SHA256,
+		"sensitivity": rec.Sensitivity,
 	})
 }
 

@@ -118,7 +118,7 @@ func TestCLIWireFlag(t *testing.T) {
 	}
 	errb.Reset()
 	if code := cli.Run([]string{"--wire", "grpc", "x"}, strings.NewReader(""), &out, &errb); code != 2 ||
-		errb.String() != "sprig: --wire: unknown wire \"grpc\"; the wires are claude-code, anthropic, openai, agy, opencode\n" {
+		errb.String() != "sprig: --wire: unknown wire \"grpc\"; the wires are claude-code, anthropic, openai, gemini, agy, opencode\n" {
 		t.Fatalf("exit %d %q", code, errb.String())
 	}
 	errb.Reset()

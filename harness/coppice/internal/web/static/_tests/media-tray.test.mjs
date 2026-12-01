@@ -6,8 +6,11 @@ import {
   isSupportedUploadFile,
   mediaHandleToFullUrl,
   mediaHandleToThumbUrl,
+  mediaKindBadge,
   parseMediaHandle,
   renderAttachmentStripHtml,
+  updateMediaSensitivity,
+  uploadMediaFile,
 } from '../core/media_tray.js';
 
 const GOOD_HEX = 'a'.repeat(64);
@@ -60,4 +63,59 @@ test('extractMediaFilesFromTransfer accepts pasted PNG files and rejects SVG/HTM
   });
   assert.equal(got.length, 1);
   assert.equal(got[0].name, 'clip.png');
+});
+
+test('mediaKindBadge distinguishes audio, video, pdf, and image attachments', () => {
+  assert.deepEqual(mediaKindBadge('audio/wav', 'note.wav'), { kind: 'audio', label: 'AUDIO' });
+  assert.deepEqual(mediaKindBadge('video/mp4', 'demo.mp4'), { kind: 'video', label: 'VIDEO' });
+  assert.deepEqual(mediaKindBadge('application/pdf', 'tax.pdf'), { kind: 'pdf', label: 'PDF' });
+  assert.deepEqual(mediaKindBadge('image/png', 'shot.png'), { kind: 'image', label: 'IMG' });
+});
+
+test('extractMediaFilesFromTransfer accepts audio and video drops cleanly', () => {
+  const wav = { name: 'voice.wav', type: 'audio/wav', size: 1024 };
+  const mp4 = { name: 'screen.mp4', type: 'video/mp4', size: 4096 };
+  const got = extractMediaFilesFromTransfer({ files: [wav, mp4] });
+  assert.equal(got.length, 2);
+  assert.equal(got[0].name, 'voice.wav');
+  assert.equal(got[1].name, 'screen.mp4');
+});
+
+test('uploadMediaFile supports private=1 query + X-Media-Sensitivity and updateMediaSensitivity sends PATCH', async () => {
+  const calls = [];
+  const fakeFetch = async (url, init) => {
+    calls.push({ url, init });
+    if (init.method === 'POST') {
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({
+          ok: true,
+          handle: GOOD_HANDLE,
+          sha256: GOOD_HEX,
+          mime: 'audio/wav',
+          bytes: 512,
+          sensitivity: 'private',
+        }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, sensitivity: 'normal' }),
+    };
+  };
+
+  const uploaded = await uploadMediaFile(
+    { name: 'private.wav', type: 'audio/wav', size: 512 },
+    { fetch: fakeFetch, private: true },
+  );
+  assert.equal(uploaded.sensitivity, 'private');
+  assert.equal(calls[0].url, '/api/media?private=1');
+  assert.equal(calls[0].init.headers['X-Media-Sensitivity'], 'private');
+
+  const next = await updateMediaSensitivity(GOOD_HEX, 'normal', { fetch: fakeFetch });
+  assert.equal(next, 'normal');
+  assert.equal(calls[1].url, `/api/media/${GOOD_HEX}`);
+  assert.equal(calls[1].init.method, 'PATCH');
 });

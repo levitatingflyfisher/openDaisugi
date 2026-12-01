@@ -94,6 +94,24 @@ export function isSupportedUploadFile(file) {
   return /\.(png|jpe?g|webp|gif|pdf|wav|mp3|webm|mp4)$/.test(name);
 }
 
+export function mediaKindBadge(mime, name = '') {
+  const m = String(mime || '').toLowerCase().trim();
+  const n = String(name || '').toLowerCase().trim();
+  if (m.startsWith('audio/') || /\.(wav|mp3)$/.test(n)) {
+    return { kind: 'audio', label: 'AUDIO' };
+  }
+  if (m.startsWith('video/') || /\.(mp4|webm)$/.test(n)) {
+    return { kind: 'video', label: 'VIDEO' };
+  }
+  if (m === 'application/pdf' || /\.pdf$/.test(n)) {
+    return { kind: 'pdf', label: 'PDF' };
+  }
+  if (m.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/.test(n)) {
+    return { kind: 'image', label: 'IMG' };
+  }
+  return { kind: 'file', label: 'FILE' };
+}
+
 export async function downscaleImageFile(file, maxEdge = MAX_IMAGE_EDGE) {
   const origType = String(file?.type || '').trim() || 'application/octet-stream';
   const origName = String(file?.name || 'pasted-image.png').replace(/[\r\n]/g, '');
@@ -151,13 +169,19 @@ export async function downscaleImageFile(file, maxEdge = MAX_IMAGE_EDGE) {
 export async function uploadMediaFile(file, opts = {}) {
   const fetchFn = opts.fetch || ((...args) => window.fetch(...args));
   const prepared = await downscaleImageFile(file, opts.maxEdge || MAX_IMAGE_EDGE);
-  const res = await fetchFn('/api/media', {
+  const isPrivate = Boolean(opts.private || opts.sensitivity === 'private');
+  const url = isPrivate ? '/api/media?private=1' : '/api/media';
+  const headers = {
+    'Content-Type': prepared.mime || 'application/octet-stream',
+    'X-Media-Name': prepared.name || 'upload',
+  };
+  if (isPrivate) {
+    headers['X-Media-Sensitivity'] = 'private';
+  }
+  const res = await fetchFn(url, {
     method: 'POST',
     credentials: 'same-origin',
-    headers: {
-      'Content-Type': prepared.mime || 'application/octet-stream',
-      'X-Media-Name': prepared.name || 'upload',
-    },
+    headers,
     body: prepared.blob,
   });
   let data = null;
@@ -179,7 +203,33 @@ export async function uploadMediaFile(file, opts = {}) {
     thumb_url: String(data.thumb_url || mediaHandleToThumbUrl(data.handle)),
     url: String(data.url || mediaHandleToFullUrl(data.handle)),
     name: prepared.name,
+    sensitivity: String(data.sensitivity || (isPrivate ? 'private' : 'normal')),
   };
+}
+
+export async function updateMediaSensitivity(sha256, sensitivity, opts = {}) {
+  const clean = String(sha256 || '').trim();
+  if (!/^[0-9a-f]{64}$/.test(clean)) {
+    throw new Error('Invalid media sha256.');
+  }
+  const next = sensitivity === 'private' ? 'private' : 'normal';
+  const fetchFn = opts.fetch || ((...args) => window.fetch(...args));
+  const res = await fetchFn(`/api/media/${clean}`, {
+    method: 'PATCH',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sensitivity: next }),
+  });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch (_) {
+    data = null;
+  }
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `Could not update media privacy (${res.status}).`);
+  }
+  return String(data.sensitivity || next);
 }
 
 export function attachMediaTray({
@@ -238,15 +288,27 @@ export function attachMediaTray({
     traySlotEl.hidden = false;
     const chipsHtml = items
       .map((item) => {
-        const isImg = /^image\//i.test(item.mime || '');
+        const badge = mediaKindBadge(item.mime, item.name);
+        const isImg = badge.kind === 'image';
+        const isPrivate = item.sensitivity === 'private';
         const label = item.name || item.sha256.slice(0, 8);
         return `
-          <div class="mt-chip" data-mt-handle="${escapeHtml(item.handle)}">
+          <div class="mt-chip${isPrivate ? ' is-private' : ''}" data-mt-handle="${escapeHtml(item.handle)}">
             ${
               isImg
                 ? `<img class="mt-chip-img" src="${escapeHtml(item.thumb_url)}" alt="${escapeHtml(label)}">`
-                : `<span class="mt-chip-file">${escapeHtml(label)}</span>`
+                : `<div class="mt-chip-media mt-chip-${escapeHtml(badge.kind)}">
+                     <span class="mt-chip-badge">${escapeHtml(badge.label)}</span>
+                     <span class="mt-chip-file">${escapeHtml(label)}</span>
+                   </div>`
             }
+            <button
+              type="button"
+              class="mt-chip-lock${isPrivate ? ' is-active' : ''}"
+              data-mt-lock="${escapeHtml(item.handle)}"
+              aria-pressed="${isPrivate ? 'true' : 'false'}"
+              title="${isPrivate ? 'Keep Private (Local Only): blocked from cloud models' : 'Click to keep private (Local Only)'}"
+            >${isPrivate ? '&#128274; Local only' : '&#128275; Local only'}</button>
             <button
               type="button"
               class="mt-chip-remove"
@@ -268,6 +330,22 @@ export function attachMediaTray({
         const target = btn.dataset.mtRemove;
         items = items.filter((it) => it.handle !== target);
         emitChange();
+      });
+    }
+    for (const btn of traySlotEl.querySelectorAll('[data-mt-lock]')) {
+      btn.addEventListener('click', async () => {
+        const target = btn.dataset.mtLock;
+        const item = items.find((it) => it.handle === target);
+        if (!item) return;
+        const next = item.sensitivity === 'private' ? 'normal' : 'private';
+        btn.disabled = true;
+        try {
+          item.sensitivity = await updateMediaSensitivity(item.sha256, next, { fetch: fetchFn });
+          emitChange();
+        } catch (err) {
+          btn.disabled = false;
+          reportError(err?.message || 'Could not toggle Local only privacy lock.');
+        }
       });
     }
   }

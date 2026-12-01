@@ -67,10 +67,12 @@ type ModelOptions struct {
 	// AllowRestrictedOriginWeights explicitly unlocks restricted-origin models
 	// under OriginGuard (--allow-restricted-origin-weights).
 	AllowRestrictedOriginWeights bool
+	// MediaGuard carries fail-closed media egress policy for API wires.
+	MediaGuard *MediaGuard
 }
 
 // Wires are the model wires --wire takes, in the order the help names them.
-var Wires = []string{"claude-code", "anthropic", "openai", "agy", "opencode"}
+var Wires = []string{"claude-code", "anthropic", "openai", "gemini", "agy", "opencode"}
 
 // usageKeys are the --json usage keys, the names the Messages API and
 // claude -p give the four token counts.
@@ -272,11 +274,14 @@ func printAdvancedHelp(w io.Writer) {
 	fmt.Fprint(w, `sprig advanced - plumbing flags and environment variables
 
 Routing & API:
-  --wire NAME            Deprecated alias for --route (claude-code, anthropic, openai, agy, opencode)
-  --base-url URL         Override endpoint for anthropic or openai wire
+  --wire NAME            Deprecated alias for --route (claude-code, anthropic, openai, gemini, agy, opencode)
+  --base-url URL         Override endpoint for anthropic, openai, or gemini wire
   --key-fd N             Read provider key from file descriptor N (>=3); ignores env keys
   --system-file PATH     Replace sprig's system prompt with file bytes
-  --attach REF           Attach image/media file path or media://sha256:... handle (repeatable)
+  --attach REF           Attach image/audio/video/PDF path or media://sha256:... handle (repeatable)
+  --private-media        Mark attached media private (local-only; hard-blocked from cloud wires)
+  --raw-video            Send raw video on video-capable wires instead of 3x3 storyboards
+  --mm-fold-after N      Fold visual turns older than N turns (MM-ContextFold, default: 4, 0=off)
   --allow-restricted-origin-weights
                          Explicitly unlock restricted-origin model weights blocked by OriginGuard
                          (also via DAISUGI_ALLOW_RESTRICTED_ORIGIN_MODELS=1)
@@ -456,6 +461,9 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	fs.Var(skillsDirs, "skills-dir", "skill directory to scan for SKILL.md frontmatter (repeatable)")
 	attachRefs := &repeatStringFlag{}
 	fs.Var(attachRefs, "attach", "attach file path or media://sha256:... handle (repeatable)")
+	privateMedia := fs.Bool("private-media", false, "tag attached media private (local-only; hard-blocked from cloud wires)")
+	rawVideo := fs.Bool("raw-video", false, "pass raw video directly on video-capable wires instead of 3x3 storyboards")
+	mmFoldAfter := fs.Int("mm-fold-after", DefaultMMFoldAfter, "fold visual turns older than N turns (MM-ContextFold; 0 disables)")
 	allowRestrictedOrigin := fs.Bool("allow-restricted-origin-weights", false, "unlock restricted-origin model weights blocked by OriginGuard")
 	noAgentsMD := fs.Bool("no-agents-md", false, "disable automatic hierarchical AGENTS.md loading")
 	stepTimeout := fs.Int("step-timeout", stepCapFromEnv(), "bash call timeout in seconds")
@@ -806,7 +814,7 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		resolvedBase = prof.BaseURL
 	}
 	if resolvedBase != "" && usesTextTools(w) {
-		fmt.Fprintln(stderr, "sprig: --base-url needs --wire anthropic or --wire openai")
+		fmt.Fprintln(stderr, "sprig: --base-url needs --wire anthropic, --wire openai, or --wire gemini")
 		return 2
 	}
 	if *keyFd >= 0 && (w == "agy" || w == "opencode") {
@@ -833,8 +841,20 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 				fmt.Fprintf(stderr, "sprig: --attach %q: %v\n", spec, aerr)
 				return 2
 			}
+			if *privateMedia {
+				part.Sensitivity = "private"
+			}
 			attachedParts = append(attachedParts, part)
 		}
+		adapted, aerr := AdaptPartsForWire(w, resolvedModel, attachedParts, MediaAdaptOptions{
+			MediaDir: mediaDir,
+			RawVideo: *rawVideo,
+		})
+		if aerr != nil {
+			fmt.Fprintf(stderr, "sprig: media adapt: %v\n", aerr)
+			return 1
+		}
+		attachedParts = adapted
 	}
 
 	// The run's session id: used by the session tree, the warden, and memory.
@@ -954,9 +974,14 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 			return nil, fmt.Errorf("no model backend configured")
 		}
 	}
+	mediaGuard := &MediaGuard{
+		MediaDir:              DefaultMediaDir(),
+		ForcePrivate:          *privateMedia,
+		AllowRestrictedOrigin: *allowRestrictedOrigin,
+	}
 	opts := ModelOptions{Model: resolvedModel, Tools: wall, Key: key, KeySet: keySet,
 		Wire: w, BaseURL: resolvedBase, NoTools: noTools, System: system, SystemSet: systemSet,
-		AllowRestrictedOriginWeights: *allowRestrictedOrigin}
+		AllowRestrictedOriginWeights: *allowRestrictedOrigin, MediaGuard: mediaGuard}
 	var memDefs []MCPToolDef
 	var memTools map[string]Tool
 	if mem != nil {
@@ -1012,6 +1037,9 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	}
 	if kh, ok := model.(interface{ HeldKey() string }); ok && key == "" {
 		key = kh.HeldKey()
+	}
+	if _, _, configured, _ := mediaGuard.ResolveLocalVLMFallback(); configured {
+		model = &PrivateFallbackModel{Primary: model, Guard: *mediaGuard}
 	}
 	if key != "" {
 		model = redactingModel{Model: model, key: key}
@@ -1119,6 +1147,19 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	if skillCatalog != nil && len(skillCatalog.Entries) > 0 {
 		toolMap[ReadSkillToolName] = ReadSkillTool{Catalog: skillCatalog}
 	}
+	mediaGuard.OnAudit = func(a MediaGuardAudit) {
+		reason := a.Reason
+		if reason == "" {
+			reason = fmt.Sprintf("media %s %s (%s)", a.EgressZone, a.Wire, a.MIME)
+		}
+		id := a.SHA256
+		if len(id) > 8 {
+			id = "mg-" + id[:8]
+		} else if id == "" {
+			id = "mg"
+		}
+		obs.OnVerdict(id, a.Allow, reason, 0)
+	}
 	exec := NewExecutor(toolMap, warden)
 	exec.SessionObserver = obs
 	handoffLogged := false
@@ -1143,9 +1184,10 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 				fmt.Fprintf(stderr, "sprig: %s\n", b)
 			}
 		},
-		NoTools:  noTools,
-		Help:     help,
-		FreeHand: fhMeter,
+		NoTools:     noTools,
+		Help:        help,
+		FreeHand:    fhMeter,
+		MMFoldAfter: max(*mmFoldAfter, 0),
 	}
 	if mem != nil {
 		agent.OnContextHandoff = func(handoff string, tokens, ceiling int) error {

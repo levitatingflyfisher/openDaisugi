@@ -41,6 +41,9 @@ type APIModel struct {
 	// Extra are more tools (from MCP servers) the request offers after the
 	// wall's. With NoTools they are the only tools.
 	Extra []MCPToolDef
+	// MediaGuard enforces fail-closed EXIF, private-media egress, and per-turn
+	// byte/image caps strictly before wire serialization.
+	MediaGuard *MediaGuard
 	// StrictPrefixAssert fails closed with ErrPrefixCacheDrift before sending
 	// an HTTP request if the static (model, system, tools) prefix SHA-256
 	// mutates between turns.
@@ -170,7 +173,21 @@ type apiMessage struct {
 	Content []apiBlock `json:"content"`
 }
 
+func (m *APIModel) effectiveGuard() MediaGuard {
+	if m.MediaGuard != nil {
+		return *m.MediaGuard
+	}
+	return MediaGuard{}
+}
+
 func (m *APIModel) Next(history []Message) (Message, error) {
+	// Fail-closed MediaGuard check strictly before outbound wire serialization.
+	guard := m.effectiveGuard()
+	checkedHistory, err := guard.CheckHistory("anthropic", m.BaseURL, history)
+	if err != nil {
+		return Message{}, err
+	}
+
 	wall := m.Tools
 	if len(wall) == 0 {
 		wall = AllToolNames
@@ -189,7 +206,7 @@ func (m *APIModel) Next(history []Message) (Message, error) {
 		"model":      wireModel,
 		"max_tokens": m.maxTokens(),
 		"system":     system,
-		"messages":   buildMessages(history, m.SystemSet && (!m.NoTools || len(m.Extra) > 0)),
+		"messages":   buildMessages(checkedHistory, m.SystemSet && (!m.NoTools || len(m.Extra) > 0)),
 	}
 	if len(tools) > 0 {
 		reqBody["tools"] = tools
@@ -355,21 +372,38 @@ func buildAnthropicImageBlocks(parts []ContentPart) []apiBlock {
 	mediaDir := DefaultMediaDir()
 	var out []apiBlock
 	for _, p := range parts {
-		if p.Type != "image" {
-			continue
+		switch p.Type {
+		case "text":
+			if p.Text != "" {
+				out = append(out, apiBlock{Type: "text", Text: p.Text})
+			}
+		case "image":
+			mt, b64, err := LoadPartImageBase64(p, mediaDir)
+			if err != nil {
+				continue
+			}
+			out = append(out, apiBlock{
+				Type: "image",
+				Source: &apiImageSource{
+					Type:      "base64",
+					MediaType: mt,
+					Data:      b64,
+				},
+			})
+		case "file":
+			mt, b64, err := LoadPartBase64(p, mediaDir)
+			if err != nil || mt != "application/pdf" {
+				continue
+			}
+			out = append(out, apiBlock{
+				Type: "document",
+				Source: &apiImageSource{
+					Type:      "base64",
+					MediaType: mt,
+					Data:      b64,
+				},
+			})
 		}
-		mt, b64, err := LoadPartImageBase64(p, mediaDir)
-		if err != nil {
-			continue
-		}
-		out = append(out, apiBlock{
-			Type: "image",
-			Source: &apiImageSource{
-				Type:      "base64",
-				MediaType: mt,
-				Data:      b64,
-			},
-		})
 	}
 	return out
 }
@@ -583,6 +617,7 @@ func DefaultNewModel(o ModelOptions) (Model, error) {
 		m.Tools = o.Tools
 		m.NoTools, m.System, m.SystemSet = o.NoTools, o.System, o.SystemSet
 		m.Extra = o.Extra
+		m.MediaGuard = o.MediaGuard
 		return m, nil
 	case "openai":
 		m, err := newOpenAIModelChecked(o.Key, o.KeySet, o.BaseURL, o.Model, o.AllowRestrictedOriginWeights)
@@ -592,6 +627,17 @@ func DefaultNewModel(o ModelOptions) (Model, error) {
 		m.Tools = o.Tools
 		m.NoTools, m.System, m.SystemSet = o.NoTools, o.System, o.SystemSet
 		m.Extra = o.Extra
+		m.MediaGuard = o.MediaGuard
+		return m, nil
+	case "gemini":
+		m, err := newGeminiModelChecked(o.Key, o.KeySet, o.BaseURL, o.Model, o.AllowRestrictedOriginWeights)
+		if err != nil {
+			return nil, err
+		}
+		m.Tools = o.Tools
+		m.NoTools, m.System, m.SystemSet = o.NoTools, o.System, o.SystemSet
+		m.Extra = o.Extra
+		m.MediaGuard = o.MediaGuard
 		return m, nil
 	case "agy":
 		m := NewAgyModel()
