@@ -359,3 +359,44 @@ func TestVLAAGUIToolWithSprigExecutorAndWarden(t *testing.T) {
 		t.Fatalf("expected AllowAll vla_gui click to succeed, got %+v", res2)
 	}
 }
+
+// A key code from the model reaches the device shell, so only a plain
+// KEYCODE_ name passes; anything else fails closed and runs nothing.
+func TestADBPressKeyTakesOnlyAPlainKeyCode(t *testing.T) {
+	pngBytes := makeGradientPNG(t, 108, 240, false)
+	var calls []string
+	drv := &ADBEmulatorDriver{
+		ADBPath: "adb",
+		Serial:  "emulator-5554",
+		CmdRunner: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			cmdLine := name + " " + strings.Join(args, " ")
+			calls = append(calls, cmdLine)
+			if strings.Contains(cmdLine, "wm size") {
+				return []byte("Physical size: 1080x2400\n"), nil
+			}
+			if strings.Contains(cmdLine, "screencap -p") {
+				return pngBytes, nil
+			}
+			return []byte("ok"), nil
+		},
+	}
+	ctx := context.Background()
+	for _, bad := range []string{"KEYCODE_A;reboot", "KEYCODE_A reboot", "KEYCODE_", "KEYCODE_A$(id)", "keycode_a|x", "KEYCODE_A\nreboot"} {
+		calls = nil
+		if _, err := drv.Execute(ctx, GUIAction{Type: GUIActionPressKey, Key: bad}); err == nil || !strings.Contains(err.Error(), "unsupported press_key") {
+			t.Errorf("press_key %q: err %v, want an unsupported press_key refusal", bad, err)
+		}
+		for _, c := range calls {
+			if strings.Contains(c, "keyevent") {
+				t.Errorf("press_key %q ran %q", bad, c)
+			}
+		}
+	}
+	calls = nil
+	if _, err := drv.Execute(ctx, GUIAction{Type: GUIActionPressKey, Key: "keycode_volume_up"}); err != nil {
+		t.Fatalf("a plain key code failed: %v", err)
+	}
+	if !strings.Contains(strings.Join(calls, "\n"), "input keyevent KEYCODE_VOLUME_UP") {
+		t.Fatalf("a plain key code did not run: %v", calls)
+	}
+}

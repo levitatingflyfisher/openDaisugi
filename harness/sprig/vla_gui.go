@@ -251,6 +251,8 @@ type ADBEmulatorDriver struct {
 
 var adbWMSizeRe = regexp.MustCompile(`(\d+)x(\d+)`)
 
+var adbKeycodeRe = regexp.MustCompile(`^KEYCODE_[A-Z0-9_]+$`)
+
 func (d *ADBEmulatorDriver) Name() string { return "adb_emulator" }
 
 func (d *ADBEmulatorDriver) now() time.Time {
@@ -460,7 +462,9 @@ func (d *ADBEmulatorDriver) Execute(ctx context.Context, act GUIAction) (ScreenO
 		k := strings.ToUpper(strings.TrimSpace(act.Key))
 		code, ok := adbKeycodeMap[k]
 		if !ok {
-			if strings.HasPrefix(k, "KEYCODE_") {
+			// The code reaches the device shell as one word, so it must be a
+			// plain Android key name and nothing more.
+			if adbKeycodeRe.MatchString(k) {
 				code = k
 			} else {
 				return ScreenObservation{}, fmt.Errorf("unsupported press_key %q", act.Key)
