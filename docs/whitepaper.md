@@ -285,8 +285,9 @@ A white paper that overclaims is marketing. Honestly, as of December 2026:
   Z3 (5.1.0, built from pinned source, linked statically) and parse shell with the
   same tree-sitter-bash grammar as the oracle ([clients/go/README.md](../clients/go/README.md),
   [clients/rust/README.md](../clients/rust/README.md)). The binaries are compared with
-  the oracle on committed golden cases: **4,274** golden warden cases (expanded from the
-  original 1,310), plus 609 CLI, 243 router, 228 garden, 161 pathway CLI, 181 rank, and
+  the oracle on committed golden cases: **4,443** golden warden cases (Go agrees on all of
+  them; the frozen Rust warden allows 184 that the oracle denies, so it should not guard
+  an agent), plus 609 CLI, 243 router, 228 garden, 161 pathway CLI, 181 rank, and
   252 tree cases (manifests in `clients/fixtures/`), alongside a local verifier corpus
   of 11,450 cases that is never published because it holds real paths. Where a port
   differs from the oracle or a frozen Rust port (`clients/rust`, `harness/sprig-rs`)

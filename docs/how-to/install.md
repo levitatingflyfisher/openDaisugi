@@ -52,14 +52,16 @@ None of these needs Python at run time.
   `--voice`. `INSTALL_DRY=1` prints the plan and builds nothing. A Python `daisugi` script
   already there is kept unless you pass `--replace-daisugi`.
 - **A release tarball**: `scripts/release.sh VERSION` builds it; `--rust` builds a second
-  tarball with the Rust `daisugi`. Unpack with
+  tarball with the Rust `daisugi`, whose warden checks fewer rules and should not guard an
+  agent. Unpack with
   `tar -xzf opendaisugi-VERSION-linux-x86_64.tar.gz --strip-components=1 -C ~/.local/bin`.
 - **Arch and the AUR**: `mise use -g github:levitatingflyfisher/openDaisugi`,
   or the packages in `packaging/aur/`: `opendaisugi` (or `opendaisugi-bin`) puts `daisugi` (the
   Go build), `daisugi-rs`, `daisugi-warden-rs`, `coppice` and `sprig` in `/usr/bin`, and
   `daisugi-py` adds the Python one, so the three can check each other. `daisugi install` writes
   hooks that run the Go `daisugi`; with `DAISUGI_PORT=rust` or `DAISUGI_PORT=python` it hands the
-  install to `daisugi-rs` or `daisugi-py`, whose hooks then run that port directly. Both routes
+  install to `daisugi-rs` or `daisugi-py`, whose hooks then run that port directly. Do not use
+  `rust` for a real agent: its warden allows calls the other two deny. Both routes
   need a published release. **There is no published release yet.**
 
 ## The Python package

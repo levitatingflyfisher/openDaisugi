@@ -46,7 +46,8 @@
 # the pinned Z3 built by zig; the first build is slow, see FIRST_BUILD_HINT)
 # and installs it as daisugi in place of the Go one. The two are checked
 # against the Python oracle and each other case by case (clients/*_compare.py).
-# Go stays the default (DAISUGI_PORT=go or unset).
+# The Rust warden allows calls the other two deny (clients/rust/README.md), so
+# it should not guard an agent. Go stays the default (DAISUGI_PORT=go or unset).
 #
 # After this, a floor of agents is two commands:
 #   daisugi install             # records every call; add --enforce to deny

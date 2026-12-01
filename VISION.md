@@ -141,7 +141,9 @@ Breaking one is a design regression, not a feature.
    above them and run in any harness. ([ADR-0020](docs/adr/0020-layer-floor-loop.md))
 6. **A port is never looser than the oracle.** Go and Rust agree with Python on every case, or
    deny. A slow box may deny more; it may never allow more. Where a port and the oracle must
-   agree, limits are step counts and size caps, not wall-clock budgets.
+   agree, limits are step counts and size caps, not wall-clock budgets. The frozen Rust warden
+   breaks this rule today, so it should not guard an agent
+   ([clients/rust](clients/rust/README.md)).
 7. **Verify actions, not understanding.** An envelope can prove the arm stayed under 5 N. It can
    never prove the model understood you wanted the fork and not the spoon. This gap does not
    close. It gets bounded.
@@ -159,8 +161,8 @@ gospel. Verify a claim before you rely on it. For the latest per-language matrix
   router and the Switchyard router client, the MCP server. Measured on a benchmark-generated
   journal: the symbolic guard runs a sub-4 ms median with a 0% timeout rate.
 - **Standalone checks in Go and Rust.** No Python at run time. Real Z3 5.1.0 linked statically,
-  tree-sitter-bash for shell. 4,274 tri-parity golden warden cases (expanded from the original
-  1,310) with 0 disagreements across the baseline suites. Cold call p50: Go 8.8 ms, Rust 6.1 ms,
+  tree-sitter-bash for shell. Go agrees with Python on all 4,443 golden warden cases. The
+  frozen Rust warden does not: it allows 184 of them that Python denies. Cold call p50: Go 8.8 ms, Rust 6.1 ms,
   Python about 430 ms.
 - **Shell file accesses face the file scopes.** The warden places the operands of a closed
   table of commands (`cp`, `tee`, `sed -i`, `tar`, `cat`, `grep -r`, `find`, `xargs` and

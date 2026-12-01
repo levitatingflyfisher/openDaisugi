@@ -87,8 +87,14 @@ specification bottlenecks, LangSec weird machines, and verifier soundness):
   itself. Mitigations: fail-closed anti-vacuity checks in `envelope_subsumes` (rejecting
   unsatisfiable inner admission constraints instead of returning a vacuous pass), seeded
   differential fuzzing between `envelope_subsumes` and runtime `verify()`
-  (`tests/test_subsumption_fuzz.py`), 4,274 tri-parity golden warden cases cross-checked across
-  Python, Go, and Rust, and the zero-`sorry` Lean 4 core oracle (`clients/lean/DaisugiVerify/`).
+  (`tests/test_subsumption_fuzz.py`), 4,443 golden warden cases checked between Python and
+  Go, and the zero-`sorry` Lean 4 core oracle (`clients/lean/DaisugiVerify/`).
+
+## The Rust warden is behind
+
+The Rust port is frozen. Its warden checks an older set of rules than Python and Go, and allows
+184 of the 4,443 golden warden cases that Python denies. Guard an agent with the Go build (the
+default) or the Python one ([clients/rust](../clients/rust/README.md)).
 
 ## No temporal properties
 

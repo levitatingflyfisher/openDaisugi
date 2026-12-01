@@ -103,7 +103,7 @@ boundary where an unknown or failed answer means **deny**.
 | `daisugi` (Python CLI, package `opendaisugi`) | Python | Everything: the oracle. Also the parts no port has yet: model-written envelopes, the orchestrator, the MCP server, the dashboard, the resident warden, voice, deeds, batch, strata, signing. |
 | `daisugi` | Go | The warden commands and `install`, `pathways`, the garden (`gardener`, `tend`, `hook auto-tend`, `distill-repeats`), the router commands, `status`, `config`, `start --no-ui`, `journal`. No Python at run time. Links only glibc. |
 | `daisugi` | Rust | The same as the Go binary except `status`, `config`, `start` and `journal`. Links libc, libm and libgcc_s. |
-| `daisugi-warden` | Go, Rust | The warden hook alone. About 32 MB in each language. |
+| `daisugi-warden` | Go, Rust | The warden hook alone. About 32 MB in each language. The Rust one is frozen on older rules: do not guard an agent with it. |
 | `conform` | Go, Rust | The verifier conformance client ([conformance.md](../spec/conformance.md)). TypeScript and Lean 4 clients also exist (`clients/ts`, `clients/lean`). |
 | `coppice` | Go | The floor: client and server in one binary, the TUI, the web and phone client. Links libghostty-vt through cgo. |
 | `sprig`, `sprig-hook`, `sprig-mcp`, `weave` | Go, Rust (frozen) | **Sprig Harness** (active native stateless CLI/API loop) and helpers. Checks every tool call with Warden Verifier by default (`--warden=off` / `--warden=false` opts out; refused when narrowed). Go carries Wave 5 native `--wire gemini`, `--dry-run`, multimodal `--attach-b64`, lazy `--skill-dir`, `--hooks-config`, and wire-aware context ceilings; Rust `sprig-rs` is frozen at `7ee916b8` (`SP-R-8`). |
@@ -126,7 +126,7 @@ boundaries.
    `clients/fixtures/<kind>/`: a hook call and every stream, log and file after it; a CLI
    command and the tree after it; a router turn against a fake upstream and the bytes the
    upstream got. Cases use fake paths, so they can be published. Committed golden suites include
-   4,274 warden cases (expanded from the original 1,310), plus 609 CLI, 161 pathway CLI, 24 find,
+   4,443 warden cases, plus 609 CLI, 161 pathway CLI, 24 find,
    577 verify-message, 228 garden, and 243 router cases. The 2026-09-26 security fixes (SEC-3
    session binding, SEC-4 edited-call re-check, hard-deny rules) landed in Go and Rust with 0
    disagreements; post-freeze December 2026 additions carry explicit frozen-Rust rulings in
