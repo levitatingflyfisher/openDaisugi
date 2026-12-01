@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -50,6 +51,13 @@ type HooksRunner struct {
 	FailClosed bool
 	PreTool    []HookSpec
 	PostTool   []HookSpec
+
+	// dir is the folder a hook runs in: the hooks file's own, so that a
+	// relative path in its command names the file shipped beside it. The
+	// folder sprig works in may be a cloned repo, and a hook runs outside
+	// the warden, so a file there must never be one. The call's folder is
+	// "cwd" in the JSON on the hook's stdin.
+	dir string
 }
 
 type hooksFilePayload struct {
@@ -65,27 +73,33 @@ type hooksFilePayload struct {
 }
 
 // LoadHooksConfig loads a --hooks-config JSON file (or inline JSON object) and
-// validates every hook command fail-closed.
+// validates every hook command fail-closed. Its hooks run in the file's own
+// folder; those of inline JSON run in /, so they need absolute paths.
 func LoadHooksConfig(pathOrJSON string) (*HooksRunner, error) {
 	trimmed := strings.TrimSpace(pathOrJSON)
 	if trimmed == "" {
 		return nil, errors.New("--hooks-config path is empty")
 	}
-	var raw []byte
-	var err error
 	if strings.HasPrefix(trimmed, "{") {
-		raw = []byte(trimmed)
-	} else {
-		raw, err = os.ReadFile(trimmed)
-		if err != nil {
-			return nil, fmt.Errorf("cannot read --hooks-config %q: %w", trimmed, err)
-		}
+		return ParseHooksConfig([]byte(trimmed), "/")
 	}
-	return ParseHooksConfig(raw)
+	path, err := filepath.Abs(trimmed)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read --hooks-config %q: %w", trimmed, err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read --hooks-config %q: %w", trimmed, err)
+	}
+	return ParseHooksConfig(raw, filepath.Dir(path))
 }
 
-// ParseHooksConfig parses a hooks.json document into a validated HooksRunner.
-func ParseHooksConfig(raw []byte) (*HooksRunner, error) {
+// ParseHooksConfig parses a hooks.json document into a validated HooksRunner
+// whose hooks run in dir, an absolute folder.
+func ParseHooksConfig(raw []byte, dir string) (*HooksRunner, error) {
+	if !filepath.IsAbs(dir) {
+		return nil, fmt.Errorf("the hooks folder %q is not absolute", dir)
+	}
 	var cfg hooksFilePayload
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return nil, fmt.Errorf("invalid hooks config JSON: %w", err)
@@ -117,6 +131,7 @@ func ParseHooksConfig(raw []byte) (*HooksRunner, error) {
 		FailClosed: failClosed,
 		PreTool:    pre,
 		PostTool:   post,
+		dir:        dir,
 	}, nil
 }
 
@@ -250,6 +265,7 @@ func (r *HooksRunner) execHook(phase string, h HookSpec, call ToolCall, stdinPay
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, h.argv[0], h.argv[1:]...)
+	cmd.Dir = r.dir
 	cmd.Stdin = bytes.NewReader(stdinPayload)
 	cmd.Env = ChildEnv("") // scrub GEMINI_API_KEY and all provider secrets
 	var out, errb bytes.Buffer

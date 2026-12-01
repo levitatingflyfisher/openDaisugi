@@ -119,6 +119,14 @@ def cmd_freeze(args: argparse.Namespace) -> int:
     return 0
 
 
+def enter_call_folder(payload: Any) -> None:
+    """Work in the folder of the tool call. sprig runs a hook in the hooks
+    file's own folder and names the call's folder as "cwd" in the JSON."""
+    cwd = payload.get("cwd") if isinstance(payload, dict) else None
+    if isinstance(cwd, str) and cwd:
+        os.chdir(cwd)
+
+
 def cmd_verify_freeze(args: argparse.Namespace) -> int:
     eval_dir_str = args.eval_dir or os.environ.get("DAISUGI_KAGGLE_EVAL_DIR", "")
     manifest_str = args.manifest or os.environ.get("DAISUGI_KAGGLE_MANIFEST", "")
@@ -133,9 +141,7 @@ def cmd_verify_freeze(args: argparse.Namespace) -> int:
         )
         return 2
 
-    eval_dir = Path(eval_dir_str).resolve()
-    manifest_path = Path(manifest_str).resolve()
-
+    payload: dict[str, Any] = {}
     if args.from_stdin:
         raw = sys.stdin.read().strip()
         if raw:
@@ -144,33 +150,41 @@ def cmd_verify_freeze(args: argparse.Namespace) -> int:
             except json.JSONDecodeError as exc:
                 print(json.dumps({"verdict": "deny", "reason": f"fail-closed: invalid hook JSON ({exc})"}))
                 return 2
-            tool_input = payload.get("input") or payload.get("tool_input") or payload
-            if isinstance(tool_input, dict):
-                for key in ("path", "file_path", "Path"):
-                    val = tool_input.get(key)
-                    if isinstance(val, str) and path_targets_eval(val, eval_dir):
-                        print(
-                            json.dumps(
-                                {
-                                    "verdict": "deny",
-                                    "reason": f"DQ: write targeting frozen eval directory denied ({val})",
-                                }
-                            )
-                        )
-                        return 2
-                cmd_str = str(tool_input.get("command") or tool_input.get("CommandLine") or "")
-                if str(eval_dir) in cmd_str and any(
-                    tok in cmd_str for tok in (">", "rm ", "mv ", "cp ", "sed -i", "chmod ", "tee ")
-                ):
+            if not isinstance(payload, dict):
+                print(json.dumps({"verdict": "deny", "reason": "fail-closed: the hook JSON is not an object"}))
+                return 2
+            enter_call_folder(payload)
+    eval_dir = Path(eval_dir_str).resolve()
+    manifest_path = Path(manifest_str).resolve()
+
+    if payload:
+        tool_input = payload.get("input") or payload.get("tool_input") or payload
+        if isinstance(tool_input, dict):
+            for key in ("path", "file_path", "Path"):
+                val = tool_input.get(key)
+                if isinstance(val, str) and path_targets_eval(val, eval_dir):
                     print(
                         json.dumps(
                             {
                                 "verdict": "deny",
-                                "reason": "DQ: mutating shell command referencing frozen eval directory denied",
+                                "reason": f"DQ: write targeting frozen eval directory denied ({val})",
                             }
                         )
                     )
                     return 2
+            cmd_str = str(tool_input.get("command") or tool_input.get("CommandLine") or "")
+            if str(eval_dir) in cmd_str and any(
+                tok in cmd_str for tok in (">", "rm ", "mv ", "cp ", "sed -i", "chmod ", "tee ")
+            ):
+                print(
+                    json.dumps(
+                        {
+                            "verdict": "deny",
+                            "reason": "DQ: mutating shell command referencing frozen eval directory denied",
+                        }
+                    )
+                )
+                return 2
 
     ok, reason = verify_manifest(eval_dir, manifest_path)
     print(json.dumps({"verdict": "allow" if ok else "deny", "clause": reason}))

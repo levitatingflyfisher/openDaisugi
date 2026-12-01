@@ -9,7 +9,7 @@
         "match_tools": ["write", "edit", "Write", "Edit", "patch", "bash", "Bash"],
         "command": [
           "python3",
-          "skills/daisugi-swarm/scripts/swarm_ctl.py",
+          "scripts/swarm_ctl.py",
           "check-fence",
           "--from-stdin"
         ],
@@ -23,7 +23,7 @@
         "match_tools": ["*"],
         "command": [
           "python3",
-          "skills/daisugi-swarm/scripts/swarm_ctl.py",
+          "scripts/swarm_ctl.py",
           "record-receipt",
           "--from-stdin"
         ],

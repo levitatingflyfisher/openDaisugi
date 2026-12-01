@@ -572,6 +572,14 @@ def evaluate_shell_fence(swarm_dir: Path, worker: str, command: str) -> tuple[bo
     return True, f"allow: read-only bash command permitted for {worker}"
 
 
+def enter_call_folder(payload: Any) -> None:
+    """Work in the folder of the tool call. sprig runs a hook in the hooks
+    file's own folder and names the call's folder as "cwd" in the JSON."""
+    cwd = payload.get("cwd") if isinstance(payload, dict) else None
+    if isinstance(cwd, str) and cwd:
+        os.chdir(cwd)
+
+
 def cmd_check_fence(args: argparse.Namespace) -> int:
     t0 = time.perf_counter()
     swarm_dir_str = args.dir or os.environ.get("DAISUGI_SWARM_DIR", "")
@@ -588,6 +596,7 @@ def cmd_check_fence(args: argparse.Namespace) -> int:
             except json.JSONDecodeError as exc:
                 print(json.dumps({"verdict": "deny", "reason": f"fail-closed: invalid hook JSON ({exc})"}))
                 return 2
+            enter_call_folder(payload)
             tool_name = str(payload.get("tool") or payload.get("tool_name") or "")
             tool_input = payload.get("input") or payload.get("tool_input") or payload
             if isinstance(tool_input, dict):
@@ -644,8 +653,6 @@ def cmd_record_receipt(args: argparse.Namespace) -> int:
     if not swarm_dir_str:
         print(json.dumps({"ok": False, "error": "DAISUGI_SWARM_DIR not set"}))
         return 2
-    swarm_dir = Path(swarm_dir_str).resolve()
-    _, _, receipts_path = state_paths(swarm_dir)
     raw = sys.stdin.read().strip() if args.from_stdin else ""
     body: Any = {}
     if raw:
@@ -653,6 +660,8 @@ def cmd_record_receipt(args: argparse.Namespace) -> int:
             body = json.loads(raw)
         except json.JSONDecodeError:
             body = {"raw": raw[:512]}
+        enter_call_folder(body)
+    _, _, receipts_path = state_paths(Path(swarm_dir_str).resolve())
     receipt = {
         "ts": utc_now(),
         "worker": worker,

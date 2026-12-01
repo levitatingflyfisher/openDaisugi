@@ -54,7 +54,8 @@ Three flags shape one run of `sprig`:
   `description`) into the static prefix and exposes `load_skill` to pull full `SKILL.md` bodies on
   demand.
 - `--hooks-config PATH` runs deterministic `pre_tool` and `post_tool` shell hooks beside the warden;
-  schema errors or hook exit `2` deny fail-closed before tool execution.
+  schema errors or hook exit `2` deny fail-closed before tool execution. A hook runs in the hooks
+  file's own folder, never in the folder sprig works in; that one is `cwd` in the JSON on its stdin.
 - `--attach REF` and `--attach-b64 <mime>:<b64>` (repeatable) attach PNG/JPEG/WebP/audio payloads
   natively (inline `inlineData` on `--wire gemini`) with fail-closed validation.
 

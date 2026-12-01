@@ -1136,7 +1136,10 @@ class CanopyV1Engine:
             ]
             if skills_dir.is_dir():
                 argv.extend(["--skill-dir", str(skills_dir)])
-            if hooks_cfg.is_file():
+            # The swarm's file-ownership hook denies every write when no swarm
+            # is set, so it runs only with one.
+            in_swarm = os.environ.get("DAISUGI_SWARM_DIR") and os.environ.get("DAISUGI_SWARM_WORKER")
+            if in_swarm and hooks_cfg.is_file():
                 argv.extend(["--hooks-config", str(hooks_cfg)])
             for meta, raw in attachments[:4]:
                 ext = ".png" if "png" in meta["mime_type"] else (".wav" if "wav" in meta["mime_type"] else ".bin")

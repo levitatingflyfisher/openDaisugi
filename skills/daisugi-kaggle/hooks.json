@@ -9,7 +9,7 @@
         "match_tools": ["write", "edit", "Write", "Edit", "bash", "Bash", "patch"],
         "command": [
           "python3",
-          "skills/daisugi-kaggle/scripts/kaggle_hook.py",
+          "scripts/kaggle_hook.py",
           "verify-freeze",
           "--from-stdin"
         ],
