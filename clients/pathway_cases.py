@@ -82,6 +82,19 @@ def real_potion_dir() -> Path | None:
     return None
 
 
+def xdg_with_real_model(root: Path) -> Path:
+    """An XDG_CACHE_HOME holding the pinned potion files, copied from the
+    Hugging Face cache. The Python loader and the Go and Rust ports all read
+    the default model from there, so neither side downloads."""
+    src = real_potion_dir()
+    dest = root / "xdg" / "opendaisugi" / "models" / "potion-base-8M"
+    dest.mkdir(parents=True, exist_ok=True)
+    for f in ("config.json", "tokenizer.json", "model.safetensors"):
+        if not (dest / f).exists():
+            shutil.copyfile(src / f, dest / f)
+    return root / "xdg"
+
+
 # ---------------------------------------------------------------------------
 # The tiny potion model
 # ---------------------------------------------------------------------------
@@ -1554,7 +1567,7 @@ def run_find_oracle(case: dict[str, Any], work: Path) -> list[dict[str, Any]]:
     env = base_env(home)
     env.update({k: v.replace("{HOME}", str(home)) for k, v in (case.get("env") or {}).items()})
     if case.get("real_potion"):
-        env["HF_HUB_CACHE"] = str(hf_cache())
+        env["XDG_CACHE_HOME"] = str(xdg_with_real_model(SCRATCH))
     qs = "".join(
         json.dumps({k: v for k, v in q.items() if k != "expect"}) + "\n" for q in case["queries"]
     )

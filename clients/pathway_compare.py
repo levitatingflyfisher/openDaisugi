@@ -71,6 +71,7 @@ from pathway_cases import (  # noqa: E402 - sibling module, run as a script
     row_spec,
     run_cli_case,
     run_find_oracle,
+    xdg_with_real_model,
 )
 
 NOT_YET = "is not in this binary yet."
@@ -260,18 +261,6 @@ def run_cli(args, binary: str) -> tuple[collections.Counter, int]:
 # ---------------------------------------------------------------------------
 
 
-def xdg_with_real_model(root: Path) -> Path:
-    """An XDG_CACHE_HOME holding the pinned potion files, copied from the
-    Hugging Face cache, so the binary loads them without a download."""
-    src = real_potion_dir()
-    dest = root / "xdg" / "opendaisugi" / "models" / "potion-base-8M"
-    dest.mkdir(parents=True, exist_ok=True)
-    for f in ("config.json", "tokenizer.json", "model.safetensors"):
-        if not (dest / f).exists():
-            shutil.copyfile(src / f, dest / f)
-    return root / "xdg"
-
-
 def probe_find(
     probe: str, case: dict[str, Any], home: Path, queries: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -441,6 +430,11 @@ def run_fuzz(args, probe: str) -> int:
         for b in bad[:10]:
             print(f"    {b}")
         total_bad += len(bad)
+        if matched == 0:
+            # Half the queries are near a stored task: no match at all means
+            # the oracle's matcher did not load, not that nothing was close.
+            print(f"    fuzz {name}: the oracle matched nothing; its model did not load")
+            total_bad += 1
     shutil.rmtree(SCRATCH / "fuzz", ignore_errors=True)
     return total_bad
 
