@@ -6826,6 +6826,7 @@ def job_cases(add: Any) -> None:
     )
     add(rich("job runs none", ["job", "runs", d], before=good))
     add(rich("job improve setting off", ["job", "improve", d], before=good))
+    job_profile_cases(add)
     # on_fail: a check after judge that fails on a sum other than 7 sends
     # judge back once with the check's reasons, then runs again.
     checked = job_tree(allow=("scripts/gather.sh", "scripts/publish.sh", "scripts/check.sh"))
@@ -6885,6 +6886,153 @@ def job_cases(add: Any) -> None:
             "job validate bad on_fail",
             ["job", "validate", d],
             before={**checked, f"{JOB}/job.yaml": {"text": bad_on_fail}},
+        )
+    )
+
+
+# Agent profiles for a job's llm step: claude-code, agy and an HTTP wire,
+# tried in order (job/profiles.py). The fake agy answers on its
+# stream-json wire, or fails; the HTTP profile names no base URL, so it
+# reaches the fake server through ANTHROPIC_API_BASE.
+JOB_PROFILES = """agent_profiles:
+  cc:
+    wire: claude-code
+    model: sonnet
+  ag:
+    wire: agy
+    model: gemini-3-flash
+  down:
+    wire: agy
+  oc:
+    wire: opencode
+  api:
+    wire: anthropic
+    model: claude-haiku-4-5
+    key_env: ANTHROPIC_API_KEY
+"""
+AGY_SEVEN = fake_bin(
+    "agy",
+    "cat > /dev/null\n"
+    'echo \'{"event":"result","result":{"status":"SUCCESS","response":"{\\"total\\": 7}"}}\'\n',
+)
+AGY_DOWN = fake_bin("agy", 'cat > /dev/null\necho "quota spent" >&2\nexit 1\n')
+
+
+def job_profile_cases(add: Any) -> None:
+    d = "{HOME}/" + JOB
+    run = ["job", "run", d, "--date", JOB_DAY]
+    seven = [{"claude_raw": '{"total": 7}'}]
+    conf = {RICH_CONFIG: {"text": JOB_PROFILES}}
+    good = {**job_tree(), **conf}
+
+    def on_judge(lines: str, base: dict[str, Any] | None = None) -> dict[str, Any]:
+        steps = _job_steps().replace(
+            "  prompt: prompts/judge.md\n", lines + "  prompt: prompts/judge.md\n"
+        )
+        return {**(base or good), f"{JOB}/job.yaml": {"text": steps}}
+
+    add(rich("job run profile claude-code", run + ["--profile", "cc"], before=good, replies=seven))
+    add(
+        rich(
+            "job run profile agy",
+            run + ["--profile", "ag", "--json"],
+            before={**good, **AGY_SEVEN},
+            env=FAKE_PATH,
+            no_claude=True,
+        )
+    )
+    add(
+        rich(
+            "job run profile falls back",
+            run + ["--profile", "gone", "--fallback-profiles", "down, oc,cc", "--json"],
+            before={**good, **AGY_DOWN},
+            env=FAKE_PATH,
+            replies=seven,
+        )
+    )
+    add(
+        rich(
+            "job run profile every one fails",
+            run + ["--profile", "down", "--fallback-profiles", "oc"],
+            before={**good, **AGY_DOWN},
+            env=FAKE_PATH,
+            no_claude=True,
+        )
+    )
+    add(
+        rich(
+            "job run profile http",
+            run + ["--profile", "api", "--json"],
+            before=good,
+            env={"ANTHROPIC_API_KEY": "sk-test-000000000000000000000000"},
+            replies=[{"http": '{"total": 7}'}],
+        )
+    )
+    add(
+        rich(
+            "job run profile http key not set",
+            run + ["--profile", "api", "--json"],
+            before=good,
+            unset=["ANTHROPIC_API_KEY"],
+            no_claude=True,
+        )
+    )
+    add(
+        rich(
+            "job run step profiles captured",
+            run + ["--json"],
+            before=on_judge("  profiles: [cc, api]\n  captured: true\n"),
+            env={"ANTHROPIC_API_KEY": "sk-test-000000000000000000000000"},
+            no_claude=True,
+        )
+    )
+    add(
+        rich(
+            "job run step profiles search",
+            run + ["--json"],
+            before={**on_judge("  profiles: [ag, cc]\n  tools: [search]\n"), **AGY_SEVEN},
+            env=FAKE_PATH,
+            replies=seven,
+        )
+    )
+    add(
+        rich(
+            "job run step model wins over run profiles",
+            run + ["--profile", "ag"],
+            before=on_judge("  model: claude-haiku-4-5\n"),
+            replies=seven,
+        )
+    )
+    add(rich("job run fallback without profile", run + ["--fallback-profiles", "cc"], before=good))
+    add(rich("job run profile named twice", run + ["--profile", "cc", "--fallback-profiles", "cc"], before=good))
+    add(rich("job run profile bad name", run + ["--profile", "no/slash"], before=good))
+    add(
+        rich(
+            "job validate profiles",
+            ["job", "validate", d],
+            before=on_judge("  model: m\n  profiles: [a, a, 'b c']\n"),
+        )
+    )
+    add(rich("job validate profiles empty", ["job", "validate", d], before=on_judge("  profiles: []\n")))
+    answer = ["job", "answer", d, "0001", "--step", "approve", "--yes"]
+    asks_first = job_tree(human=True)
+    steps = asks_first[f"{JOB}/job.yaml"]["text"]
+    # The human step before the llm one, so the answer runs the llm step.
+    steps = (
+        steps.replace("  depends_on: [judge]\n  question", "  depends_on: [gather]\n  question")
+        .replace('  inputs: ["data/{date}/sum.json"]\n  outputs: ["data/{date}/approved.json"]',
+                 '  outputs: ["data/{date}/approved.json"]')
+        .replace("  depends_on: [gather]\n  prompt", "  depends_on: [approve]\n  prompt")
+        .replace("  depends_on: [approve]\n  run", "  depends_on: [judge]\n  run")
+    )
+    add(
+        rich(
+            "job answer keeps the run's profiles",
+            run + ["--profile", "cc"],
+            before={**asks_first, **conf, f"{JOB}/job.yaml": {"text": steps}},
+            replies=seven,
+            twice=True,
+            argv2=answer + ["--json"],
         )
     )
 

@@ -19,7 +19,8 @@
 
 - Complete running parity & lean-pando dispatches (Pando 4-way, Rust parity + golden `probes.json`/prompt drift fix, Go parity + native Gemini wire + sprig `m.Line` hook) and merge Wave 6B + Wave 7 branches cleanly into `openDaisugi/master`.
 - Implement top 3 token-efficiency fixes: hard 150k context ceiling in `coppice`/`sprig` (warn 130k, force handoff + `/clear` 150k), keep `mcp-lean` (<6 KiB) enforced, and eliminate cold prefix thrash from throwaway neutral subprocess calls (`--strict-mcp-config`, deterministic neutral CWD, and `DAISUGI_PANDO_SKIP=1`).
-- Rename the public robot scene to civilian wording and re-render on master; add native `--profile`/`--fallback-profiles` + `wire: agy` to `daisugi job` (Python + Go parity).
+- Rename the public robot scene to civilian wording and re-render on master.
+- Built (2026-12): `daisugi job run --profile`/`--fallback-profiles` and a step's `profiles`, on the claude-code, agy, anthropic and openai wires, with Python and Go parity cases ([how-to](how-to/jobs.md#profiles-and-fallback)).
 
 ## 3. P1 Next 2 Weeks (2026-11-23 to 2026-12-07)
 
