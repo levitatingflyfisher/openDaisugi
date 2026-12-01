@@ -51,3 +51,14 @@ func TestTurnArgvAppendsAttachFlagsBeforeTask(t *testing.T) {
 		t.Fatalf("expected --attach before -- task, got: %s", joined)
 	}
 }
+
+// A path never reaches sprig's --attach: sprig would read the file itself,
+// outside its warden.
+func TestTurnArgvRefusesAPathAttachment(t *testing.T) {
+	p := &proc{sessionDir: t.TempDir(), sessionID: "sess1"}
+	for _, bad := range []string{"/etc/passwd", "scan.jpg", " media://sha256:" + strings.Repeat("a", 64)} {
+		if argv, err := p.turnArgv("describe", bad); err == nil {
+			t.Fatalf("attachment %q gave argv %v, want an error", bad, argv)
+		}
+	}
+}

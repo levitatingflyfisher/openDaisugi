@@ -599,10 +599,14 @@ func (p *proc) turnArgv(task string, attachments ...string) ([]string, error) {
 	if model != "" {
 		base = append(base, "--model", model)
 	}
+	// Only media handles reach sprig. sprig also takes a file path and reads
+	// it itself, outside its warden; that form stays for an operator typing
+	// sprig at a shell, never for a turn coppice starts.
 	for _, att := range attachments {
-		if trimmed := strings.TrimSpace(att); trimmed != "" {
-			base = append(base, "--attach", trimmed)
+		if !pane.IsMediaHandle(att) {
+			return nil, fmt.Errorf("attachment %q is not a media handle", att)
 		}
+		base = append(base, "--attach", att)
 	}
 	argv := insertAfterSessionDir(base, flag, sessionID)
 	return append(argv, "--", task), nil
