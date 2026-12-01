@@ -10,7 +10,8 @@ Gathers deterministic workshop context in a single short-lived process:
 Synthesizes one structured markdown brief. The default is the deterministic
 offline synthesizer: nothing leaves the machine. Gemini 4 Neon (REST API or
 `agy -p`) runs only when asked for with --backend, and then the prompt holds no
-Pando lines and no repo without a remote. It writes <out-dir>/<YYYY-MM-DD>.md atomically, and optionally pipes the brief into
+Pando lines and only the repos named in the overlay's cloud_repos list (empty
+by default) whose remote is on github.com. It writes <out-dir>/<YYYY-MM-DD>.md atomically, and optionally pipes the brief into
 brief_to_podcast.py when local TTS is available.
 
 Optional personal watchlist/path overrides are loaded at runtime from
@@ -111,6 +112,16 @@ def gather_pando_summaries(store: str = "work", max_lines: int = 24) -> list[str
     return lines[-max_lines:]
 
 
+_GITHUB_REMOTE = re.compile(
+    r"^\S+\s+(https://github\.com/|ssh://git@github\.com/|git@github\.com:)\S+\s+\(fetch\)$"
+)
+
+
+def _has_github_remote(remote_v: str) -> bool:
+    """True if `git remote -v` output names a github.com fetch URL."""
+    return any(_GITHUB_REMOTE.match(line.strip()) for line in remote_v.splitlines())
+
+
 def gather_git_pulse(
     repos_root: Path,
     since_hours: int = 120,
@@ -118,12 +129,14 @@ def gather_git_pulse(
     max_commits_per_repo: int = 5,
     extra_excluded: set[str] | None = None,
     extra_suffixes: tuple[str, ...] = (),
-    require_remote: bool = False,
+    cloud_repos: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Scan active git repositories under repos_root for recent commits.
 
-    With require_remote, a repo with no remote is left out: a private notes
-    repo has none, and its commits must not leave the machine.
+    cloud_repos is set when the prompt leaves the machine. Then a repo is read
+    only if the operator named it there AND one of its remotes is on
+    github.com. Having a remote is not enough: a private repo can have a
+    local rescue-bundle remote.
     """
     if not repos_root.exists() or not repos_root.is_dir():
         return []
@@ -140,15 +153,17 @@ def gather_git_pulse(
         if not entry.is_dir() or not (entry / ".git").exists():
             continue
         try:
-            if require_remote:
+            if cloud_repos is not None:
+                if name not in cloud_repos:
+                    continue
                 remote_proc = subprocess.run(
-                    ["git", "-C", str(entry), "remote"],
+                    ["git", "-C", str(entry), "remote", "-v"],
                     capture_output=True,
                     text=True,
                     timeout=4,
                     check=False,
                 )
-                if remote_proc.returncode != 0 or not remote_proc.stdout.strip():
+                if remote_proc.returncode != 0 or not _has_github_remote(remote_proc.stdout):
                     continue
             branch_proc = subprocess.run(
                 ["git", "-C", str(entry), "rev-parse", "--abbrev-ref", "HEAD"],
@@ -464,7 +479,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="offline",
         help=(
             "Synthesis backend (default: offline, nothing leaves the machine). "
-            "gemini-api and agy send the prompt to Google: only repos with a remote, no Pando lines."
+            "gemini-api and agy send the prompt to Google: only the overlay's cloud_repos on github.com, no Pando lines."
         ),
     )
     p.add_argument(
@@ -501,15 +516,19 @@ def main(argv: list[str] | None = None) -> int:
     extra_excluded = {str(x) for x in (ov.get("excluded_repos") or []) if str(x).strip()}
     extra_suffixes = tuple(str(x) for x in (ov.get("excluded_suffixes") or []) if str(x).strip())
 
-    # A cloud backend gets no Pando lines and no repo without a remote.
+    # A cloud backend gets no Pando lines, and only the repos the operator
+    # named in cloud_repos (none by default) whose remote is on github.com.
     cloud = args.backend in ("gemini-api", "agy")
+    cloud_repos = (
+        {str(x) for x in (ov.get("cloud_repos") or []) if str(x).strip()} if cloud else None
+    )
     pando_lines = [] if cloud else gather_pando_summaries(store=args.store)
     git_pulse = gather_git_pulse(
         repos_root=args.repos_root,
         since_hours=args.since_hours,
         extra_excluded=extra_excluded,
         extra_suffixes=extra_suffixes,
-        require_remote=cloud,
+        cloud_repos=cloud_repos,
     )
     sources = read_sources_rules(args.sources_file)
     prompt = build_prompt(args.date, pando_lines, git_pulse, sources)

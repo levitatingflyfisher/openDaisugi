@@ -134,12 +134,23 @@ class DailyBriefNeonTests(unittest.TestCase):
         self.assertNotIn("key=", seen["url"])
         self.assertEqual(seen["key"], "sekrit")
 
-    def test_a_cloud_prompt_has_no_pando_and_no_repo_without_a_remote(self) -> None:
+    def test_a_cloud_prompt_has_only_named_github_repos_and_no_pando(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._repo(root, "notes-private", None)
-            self._repo(root, "tool-public", "https://example.org/tool.git")
+            self._repo(root, "family-rescued", str(root / "rescue.bundle"))
+            self._repo(root, "named-elsewhere", "https://example.org/x.git")
+            self._repo(root, "tool-public", "https://github.com/example/tool.git")
+            self._repo(root, "tool-unnamed", "git@github.com:example/other.git")
             sent = {}
+            overlay = {
+                "cloud_repos": [
+                    "notes-private",
+                    "family-rescued",
+                    "named-elsewhere",
+                    "tool-public",
+                ]
+            }
 
             def fake_cloud(prompt, model, key, timeout_s=45):
                 sent["prompt"] = prompt
@@ -151,6 +162,7 @@ class DailyBriefNeonTests(unittest.TestCase):
                 mock.patch.object(
                     dbn, "gather_pando_summaries", return_value=["PANDO-PRIVATE-LINE"]
                 ),
+                mock.patch.object(dbn, "load_overlay_watchlist", return_value=overlay),
             ):
                 rc = dbn.main(
                     [
@@ -166,8 +178,16 @@ class DailyBriefNeonTests(unittest.TestCase):
                 )
             self.assertEqual(rc, 0)
             self.assertIn("tool-public", sent["prompt"])
-            self.assertNotIn("notes-private", sent["prompt"])
+            for private in ("notes-private", "family-rescued", "named-elsewhere", "tool-unnamed"):
+                self.assertNotIn(private, sent["prompt"])
             self.assertNotIn("PANDO-PRIVATE-LINE", sent["prompt"])
+
+    def test_a_cloud_prompt_reads_no_repo_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._repo(root, "tool-public", "https://github.com/example/tool.git")
+            pulse = dbn.gather_git_pulse(root, cloud_repos=set())
+            self.assertEqual(pulse, [])
 
     def test_the_offline_brief_still_reads_every_repo(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

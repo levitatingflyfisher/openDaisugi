@@ -7,7 +7,7 @@ A zero-daemon, Hermes-style morning brief runner for `openDaisugi`. It runs once
 1. **Gather Pando summaries:** runs `daisugi pando --store work view` (bounded tail, no background listener).
 2. **Gather active git pulse:** inspects recent commits across active repositories while excluding private/security/finance folders.
 3. **Load sourcing rules:** reads `daily-brief-sources.md` so primary-source, paywall, and privacy rules stay enforced.
-4. **Single-shot synthesis:** the default is the deterministic offline synthesizer, and nothing leaves the machine. A key in the environment does not change that. `--backend gemini-api` (REST, key sent in the `x-goog-api-key` header) or `--backend agy` sends the prompt to Google. A cloud prompt holds no Pando lines and only repos that have a remote, so a private notes repo never leaves the machine.
+4. **Single-shot synthesis:** the default is the deterministic offline synthesizer, and nothing leaves the machine. A key in the environment does not change that. `--backend gemini-api` (REST, key sent in the `x-goog-api-key` header) or `--backend agy` sends the prompt to Google. A cloud prompt holds no Pando lines, and only the repos you name in the overlay's `cloud_repos` list (empty by default) whose remote is on github.com. A remote alone is not enough: a private repo can have a local backup remote.
 5. **Atomic output & podcast handoff:** writes `~/.local/share/opendaisugi/briefs/daily/<YYYY-MM-DD>.md` (or the `out_dir` configured in `~/.opendaisugi/overlay/daily-brief-watchlist.json`) atomically and optionally runs `brief_to_podcast.py` (falling back to `--script-only` if local TTS is absent).
 
 ## Usage
