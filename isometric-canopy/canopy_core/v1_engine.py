@@ -226,7 +226,8 @@ def _plain_text(text: str) -> str:
         for line in (text or "").splitlines()
         if line.strip() and not line.strip().startswith("```")
     )
-    plain = re.sub(r"\[([^\]]+)\]\([^)\s]+\)", r"\1", " ".join(lines))
+    # Neither part may hold its own opening mark, so a run of them is read once.
+    plain = re.sub(r"\[([^\[\]]+)\]\([^()\s]+\)", r"\1", " ".join(lines))
     return plain.replace("**", "").replace("`", "").strip()
 
 

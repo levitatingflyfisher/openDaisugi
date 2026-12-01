@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -43,3 +44,10 @@ def test_a_brief_keeps_numbers_whole_and_drops_markdown(title: str, body: str, w
 def test_a_long_brief_is_cut_once() -> None:
     brief = _make_spoken_brief("", "word " * 100)
     assert len(brief) <= 220 and brief.endswith("...") and not brief.endswith("....")
+
+
+@pytest.mark.parametrize("unit", ["[", "[a](", "[a](b", "](", "**", ". ", "`"])
+def test_a_brief_of_broken_marks_is_made_at_once(unit: str) -> None:
+    start = time.perf_counter()
+    _make_spoken_brief("t", unit * 40_000)
+    assert time.perf_counter() - start < 2
