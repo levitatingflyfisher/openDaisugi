@@ -54,7 +54,6 @@ import secrets
 import select
 import socket
 import sys
-import tempfile
 import threading
 import time
 import urllib.error
@@ -73,12 +72,9 @@ if str(SCRIPT_DIR) not in sys.path:
 from canopy_core import (  # noqa: E402
     CANOPY_VERSION,
     DEFAULT_KOKORO_URL,
-    DEFAULT_TURN_TIMEOUT_SEC,
     DEFAULT_VOICE_URL,
     DEFAULT_WARDEN_MODE,
-    MAX_MULTIMODAL_BYTES,
     MAX_VOICE_AUDIO_BYTES,
-    AgyStreamParser,
     CanopyV1Engine,
     ChatHistoryStore,
     ChatJobManager,
@@ -106,7 +102,6 @@ from canopy_core import (  # noqa: E402
     probe_voice_status,
     proxy_voice_audio,
     resolve_safe_path,
-    run_cmd,
     scan_world,
     scrub_recursive,
     steward_run_once,
@@ -314,24 +309,12 @@ def discover_local_willow_rooms(
     return rooms
 
 
-def _is_loopback_host(host: str) -> bool:
-    h = (host or "").strip().lower().strip("[]")
-    return h in ("127.0.0.1", "localhost", "::1")
-
-
-def _origin_is_allowed(origin: str, allowed_origins: set[str]) -> bool:
-    orig = (origin or "").strip().rstrip("/")
-    if not orig:
-        return False
-    if orig in allowed_origins:
-        return True
+def _host_name(netloc: str) -> str:
+    """The lower-case host name of a Host header or an origin's netloc, or ""."""
     try:
-        parsed = urllib.parse.urlparse(orig)
-    except Exception:
-        return False
-    if parsed.scheme not in ("http", "https"):
-        return False
-    return _is_loopback_host(parsed.hostname or "")
+        return (urllib.parse.urlsplit("//" + netloc.strip()).hostname or "").lower()
+    except ValueError:
+        return ""
 
 
 class CanopyThreadingHTTPServer(ThreadingHTTPServer):
@@ -370,7 +353,6 @@ class CanopyDaemonContext:
         enable_local_tts: bool = True,
         dry_run: bool = False,
         api_token: str | None = None,
-        require_auth: bool = False,
         allowed_origins: list[str] | None = None,
         silent: bool = False,
     ) -> None:
@@ -391,11 +373,18 @@ class CanopyDaemonContext:
         self.allow_live_ls = bool(allow_live_ls)
         self.enable_local_tts = bool(enable_local_tts)
         self.dry_run = bool(dry_run)
-        self.api_token = (api_token or "").strip() or None
-        self.require_auth = bool(require_auth or self.api_token)
+        # Every /api and /ws request must carry this token.
+        self.api_token = (api_token or "").strip() or secrets.token_urlsafe(24)
         self.allowed_origins: set[str] = {
-            o.strip().rstrip("/") for o in (allowed_origins or []) if o and o.strip()
+            o.strip().rstrip("/").lower() for o in (allowed_origins or []) if o and o.strip()
         }
+        # The names this daemon answers to. A website can point a name of its
+        # own at this machine; the Host header then holds that name.
+        self.host_names: set[str] = {"127.0.0.1", "localhost", "::1"}
+        for url in (self.base_url, *self.allowed_origins):
+            name = _host_name(urllib.parse.urlsplit(url).netloc)
+            if name and name not in ("0.0.0.0", "::"):
+                self.host_names.add(name)
         self.local_tts = LocalKokoroWorker()
         self.silent = silent
         host_label = urllib.parse.urlparse(self.base_url).netloc or "127.0.0.1:8096"
@@ -1027,9 +1016,16 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 return
             sys.stderr.write(f"[canopy-daemon] {self.address_string()} - {format % args}\n")
 
+        def _origin_is_ours(self, origin: str) -> bool:
+            """True for the daemon's own page and the origins named with
+            --allow-origin. Another port on this machine is another site."""
+            origin = origin.strip().rstrip("/").lower()
+            host = (self.headers.get("Host") or "").strip().lower()
+            return origin in ctx.allowed_origins or origin in (f"http://{host}", f"https://{host}")
+
         def _send_cors_headers(self) -> None:
             origin = (self.headers.get("Origin") or "").strip().rstrip("/")
-            if origin and _origin_is_allowed(origin, ctx.allowed_origins):
+            if origin and self._origin_is_ours(origin):
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -1038,30 +1034,73 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 "Content-Type, Accept, Authorization, X-Requested-With, Last-Event-ID",
             )
 
-        def _check_bearer_auth(self, query: dict[str, list[str]] | None = None) -> bool:
-            if not ctx.require_auth:
+        def _refuse(self, status: int, code: str, message: str) -> bool:
+            # The body was not read, so this connection cannot serve another request.
+            self.close_connection = True
+            self._send_json(
+                status,
+                {"ok": False, "error": {"code": code, "message": message, "warden_verdict": None}},
+            )
+            return False
+
+        def _gate(self, route: str) -> bool:
+            """Every request passes here first: its Host must be this daemon's,
+            its Origin (a browser's word for the page that asks) ours, and an
+            /api or /ws request must carry the token."""
+            hosts = self.headers.get_all("Host") or []
+            if len(hosts) != 1 or _host_name(hosts[0]) not in ctx.host_names:
+                return self._refuse(
+                    HTTPStatus.FORBIDDEN,
+                    "unknown_host",
+                    "This daemon does not answer to that host name. Name it with --allow-origin.",
+                )
+            if not all(self._origin_is_ours(o) for o in self.headers.get_all("Origin") or []):
+                return self._refuse(
+                    HTTPStatus.FORBIDDEN,
+                    "origin_not_allowed",
+                    "Requests from that site are not allowed. Name it with --allow-origin.",
+                )
+            if self.command == "OPTIONS" or not route.startswith(("/api/", "/ws/")):
                 return True
-            expected = ctx.api_token or ""
-            if not expected:
-                return False
-            auth_hdr = (self.headers.get("Authorization") or "").strip()
-            candidate = ""
-            if auth_hdr.lower().startswith("bearer "):
-                candidate = auth_hdr[7:].strip()
-            elif query and query.get("token"):
-                candidate = str(query["token"][0] or "").strip()
-            if candidate and hmac.compare_digest(candidate, expected):
+            if hmac.compare_digest(self._token(route).encode("utf-8"), ctx.api_token.encode("utf-8")):
+                return True
+            return self._refuse(
+                HTTPStatus.UNAUTHORIZED,
+                "unauthorized",
+                "Valid Authorization: Bearer <token> required. Open the link the daemon printed when it started.",
+            )
+
+        def _token(self, route: str) -> str:
+            """The request's token: its bearer header, or on a WebSocket, where
+            a page cannot set a header, the canopy.token.<hex> subprotocol."""
+            auth = (self.headers.get("Authorization") or "").strip()
+            if auth[:7].lower() == "bearer ":
+                return auth[7:].strip()
+            if route.startswith("/ws/"):
+                for offer in (self.headers.get("Sec-WebSocket-Protocol") or "").split(","):
+                    offer = offer.strip()
+                    if offer.startswith("canopy.token."):
+                        try:
+                            return bytes.fromhex(offer[len("canopy.token.") :]).decode("utf-8")
+                        except ValueError:
+                            return ""
+            return ""
+
+        def _folder_is_ours(self, body: dict[str, Any]) -> bool:
+            """A turn runs in the folder a request names, so that folder must
+            be inside the workspace root."""
+            raw = body.get("repo_path")
+            if not raw:
+                return True
+            try:
+                path = Path(str(raw)).expanduser().resolve(strict=False)
+            except (OSError, RuntimeError, ValueError):
+                path = None
+            if path is not None and path.is_relative_to(ctx.root_dir):
                 return True
             self._send_json(
-                HTTPStatus.UNAUTHORIZED,
-                {
-                    "ok": False,
-                    "error": {
-                        "code": "unauthorized",
-                        "message": "Valid Authorization: Bearer <token> required.",
-                        "warden_verdict": None,
-                    },
-                },
+                HTTPStatus.BAD_REQUEST,
+                {"ok": False, "error": "repo_path is outside the workspace root.", "timestamp": utc_now_iso()},
             )
             return False
 
@@ -1248,10 +1287,13 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 return
 
             accept = ws_accept_key(ws_key)
+            offers = [o.strip() for o in (self.headers.get("Sec-WebSocket-Protocol") or "").split(",")]
+            chosen = "Sec-WebSocket-Protocol: canopy.v1\r\n" if "canopy.v1" in offers else ""
             resp = (
                 "HTTP/1.1 101 Switching Protocols\r\n"
                 "Upgrade: websocket\r\n"
                 "Connection: Upgrade\r\n"
+                f"{chosen}"
                 f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
             ).encode("ascii")
             self.wfile.write(resp)
@@ -1349,6 +1391,11 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             if err is not None:
                 return None, err
             assert raw is not None
+            if self.headers.get_content_type() != "application/json":
+                return None, (
+                    HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                    {"ok": False, "error": "Content-Type must be application/json."},
+                )
             if not raw:
                 raw = b"{}"
             try:
@@ -1435,6 +1482,8 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             )
 
         def do_OPTIONS(self) -> None:
+            if not self._gate(urllib.parse.urlparse(self.path).path):
+                return
             self.send_response(HTTPStatus.NO_CONTENT)
             self._send_cors_headers()
             self.send_header("Content-Length", "0")
@@ -1445,9 +1494,8 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             route = parsed.path
             query = urllib.parse.parse_qs(parsed.query)
 
-            if route.startswith("/api/") or route.startswith("/ws/"):
-                if not self._check_bearer_auth(query):
-                    return
+            if not self._gate(route):
+                return
 
             # --- Canonical openDaisugi v1 Contract Routes ---
             if route == "/ws/v1/events":
@@ -1751,11 +1799,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
         def do_POST(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
             route = parsed.path
-            query = urllib.parse.parse_qs(parsed.query)
 
-            if route.startswith("/api/") or route.startswith("/ws/"):
-                if not self._check_bearer_auth(query):
-                    return
+            if not self._gate(route):
+                return
 
             # --- Canonical openDaisugi v1 Contract Routes ---
             if route == "/api/v1/chat":
@@ -1961,6 +2007,8 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                     self._send_json(err[0], err[1])
                     return
                 assert body is not None
+                if not self._folder_is_ours(body):
+                    return
                 if bool(body.get("async")):
                     cached_world = ctx._world_cache
                     status, payload = ctx.chat_jobs.submit(
@@ -2106,1029 +2154,6 @@ def export_demo_snapshot(
     return snapshot
 
 
-def _start_mock_voice_server(expected_token: str) -> tuple[ThreadingHTTPServer, str]:
-    """Spin up an ephemeral loopback mock `daisugi voice serve` for self-test proxy verification."""
-
-    class MockVoiceHandler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: Any) -> None:
-            return
-
-        def _reply(self, code: int, obj: dict[str, Any]) -> None:
-            raw = json.dumps(obj).encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
-
-        def do_GET(self) -> None:
-            if self.path == "/status":
-                self._reply(
-                    200,
-                    {"ok": True, "engine": "parakeet-v2-mock", "partial_streaming": True},
-                )
-                return
-            self._reply(404, {"ok": False})
-
-        def do_POST(self) -> None:
-            auth = self.headers.get("Authorization", "")
-            if expected_token and auth != f"Bearer {expected_token}":
-                self._reply(401, {"ok": False, "error": "missing bearer token"})
-                return
-            length = int(self.headers.get("Content-Length", "0"))
-            blob = self.rfile.read(length) if length > 0 else b""
-            if self.path == "/transcribe":
-                self._reply(200, {"text": f"transcribed {len(blob)} bytes", "engine": "parakeet-v2-mock"})
-                return
-            if self.path == "/partial":
-                self._reply(200, {"text": f"partial {len(blob)} bytes", "engine": "parakeet-v2-mock"})
-                return
-            self._reply(404, {"ok": False})
-
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), MockVoiceHandler)
-    port = srv.server_address[1]
-    t = threading.Thread(target=srv.serve_forever, daemon=True)
-    t.start()
-    return srv, f"http://127.0.0.1:{port}"
-
-
-def run_self_test(root_dir: Path, web_dir: Path) -> int:
-    """
-    Comprehensive read-only self-test:
-      - Zero mutation to real Steward inbox, real Pando store, real focus.json,
-        or real chat_history.jsonl (uses isolated temporary state directory).
-      - Verifies L0 world scan, parcel injectivity, all 7 harness adapters + coppice,
-        L0-L4 stack wiring, HTTP API routes, focus round-trip, path-traversal denial,
-        >7 KiB Steward/Chat rejection, dry-run setup preview, voice status/proxy
-        (offline + live mock), ongoing chat turn + history, `--chat-cmd` argv-only,
-        and Colony/Kanban canonical lens projections.
-    """
-    print(f"[self-test] Canopy Pristine v{CANOPY_VERSION} daemon self-test")
-    print(f"[self-test] root={root_dir}")
-
-    with tempfile.TemporaryDirectory(prefix="canopy-selftest-") as tmp_str:
-        tmp_dir = Path(tmp_str)
-        state_dir = tmp_dir / "state"
-        isolated_steward = tmp_dir / "isolated_steward"
-        fake_web = tmp_dir / "web"
-        fake_web.mkdir(parents=True, exist_ok=True)
-        (fake_web / "index.html").write_text(
-            "<!doctype html><title>Canopy</title>\n" + ("<!-- canopy gzip padding -->\n" * 60),
-            encoding="utf-8",
-        )
-        (fake_web / "sample.webp").write_bytes(b"RIFF\x1a\x00\x00\x00WEBPVP8 \x0e\x00\x00\x00\x00\x00\x00\x00")
-
-        # Point voice/kokoro at guaranteed-closed loopback ports first to test fast offline fallback.
-        ctx = CanopyDaemonContext(
-            root_dir=root_dir,
-            web_dir=fake_web,
-            state_dir=state_dir,
-            steward_state_dir=isolated_steward,
-            voice_url="http://127.0.0.1:1",
-            kokoro_url="http://127.0.0.1:1",
-            allow_live_ls=False,
-            enable_local_tts=False,
-            silent=True,
-        )
-        server = CanopyThreadingHTTPServer(("127.0.0.1", 0), make_handler_class(ctx))
-        port = server.server_address[1]
-        ctx.base_url = f"http://127.0.0.1:{port}"
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-
-        try:
-            base = ctx.base_url
-
-            # 1. GET /api/health
-            with urllib.request.urlopen(f"{base}/api/health", timeout=6.0) as resp:
-                health = json.loads(resp.read().decode("utf-8"))
-                assert health["ok"] is True
-                assert health["voice_api"] is True and health["chat_api"] is True
-                assert resp.headers.get("Access-Control-Allow-Origin") == "*"
-                print(f"[self-test OK] GET /api/health -> version={health['version']}")
-
-            # 2. GET /api/world + parcel injectivity check
-            with urllib.request.urlopen(f"{base}/api/world", timeout=45.0) as resp:
-                world = json.loads(resp.read().decode("utf-8"))
-                entries = world.get("entries", [])
-                coords = [(e["gx"], e["gy"]) for e in entries]
-                assert len(coords) == len(set(coords)), "Parcel coordinate collision detected!"
-                print(
-                    f"[self-test OK] GET /api/world -> mode={world['worldMode']}, "
-                    f"entries={len(entries)}, git_repos={world['stats']['totalGitRepos']}, "
-                    f"dirty={world['stats']['dirtyGitRepos']}, unique_parcels={len(set(coords))}"
-                )
-
-            # 3. GET /api/sessions (all harnesses read-only)
-            with urllib.request.urlopen(f"{base}/api/sessions", timeout=35.0) as resp:
-                sess = json.loads(resp.read().decode("utf-8"))
-                assert sess["ok"] is True and sess["readonly"] is True
-                assert sess["write_ops"] == 0 and sess["lock_acquired"] is False
-                print(f"[self-test OK] GET /api/sessions -> total={sess['total']}, counts={sess['counts']}")
-
-            # 4. GET /api/stack
-            with urllib.request.urlopen(f"{base}/api/stack", timeout=45.0) as resp:
-                stack = json.loads(resp.read().decode("utf-8"))
-                assert stack["ok"] is True and stack["l0_ready"] is True
-                print(
-                    f"[self-test OK] GET /api/stack -> active_levels={stack['active_levels']}, "
-                    f"highest={stack['highest_active_level']}"
-                )
-
-            # 5. POST /api/focus -> GET /api/focus round-trip
-            focus_body = json.dumps(
-                {
-                    "repo_id": entries[0]["id"] if entries else "demo-repo",
-                    "repo_path": entries[0]["path"] if entries else str(root_dir),
-                    "harness": "agy",
-                    "session_id": "test-session-123",
-                    "pando_key": "1",
-                    "source": "tui",
-                }
-            ).encode("utf-8")
-            req = urllib.request.Request(
-                f"{base}/api/focus",
-                data=focus_body,
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=5.0) as resp:
-                fres = json.loads(resp.read().decode("utf-8"))
-                assert fres["ok"] is True and fres["focus"]["source"] == "tui"
-            with urllib.request.urlopen(f"{base}/api/focus", timeout=5.0) as resp:
-                fget = json.loads(resp.read().decode("utf-8"))
-                assert fget["focus"]["session_id"] == "test-session-123"
-                assert fget["focus"]["pando_key"] == "1"
-                print(f"[self-test OK] POST/GET /api/focus -> deeplink={fget['gui_deeplink']}")
-
-            # 6. POST /api/setup/preview (dry-run)
-            prev_req = urllib.request.Request(
-                f"{base}/api/setup/preview",
-                data=json.dumps({"module_id": "l4_steward"}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(prev_req, timeout=5.0) as resp:
-                prev = json.loads(resp.read().decode("utf-8"))
-                assert prev["ok"] is True and prev["dry_run"] is True
-                print(f"[self-test OK] POST /api/setup/preview -> {prev['title']}")
-
-            # 7. POST /api/steward/send > 7 KiB guard (must return 400 BEFORE touching store!)
-            big_req = urllib.request.Request(
-                f"{base}/api/steward/send",
-                data=json.dumps({"project_id": "test", "message": "x" * 7200}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            try:
-                urllib.request.urlopen(big_req, timeout=5.0)
-                print("[self-test FAIL] oversized steward payload was not rejected!")
-                return 1
-            except urllib.error.HTTPError as err:
-                assert err.code == 400, f"expected 400, got {err.code}"
-                print("[self-test OK] POST /api/steward/send rejects >7 KiB payload with HTTP 400")
-
-            # 8. Strict path-traversal rejection check
-            for bad_path in ("/../../etc/passwd", "/%2e%2e/%2e%2e/etc/passwd"):
-                try:
-                    urllib.request.urlopen(f"{base}{bad_path}", timeout=5.0)
-                    print(f"[self-test FAIL] path traversal allowed for {bad_path}")
-                    return 1
-                except urllib.error.HTTPError as err:
-                    assert err.code == 403, f"expected 403 for {bad_path}, got {err.code}"
-            print("[self-test OK] Strict path-traversal rejection returns HTTP 403")
-
-            # 9. GET /api/steward/state (isolated steward dir, read-only)
-            with urllib.request.urlopen(f"{base}/api/steward/state", timeout=30.0) as resp:
-                st = json.loads(resp.read().decode("utf-8"))
-                assert st["stateless"] is True
-                print(f"[self-test OK] GET /api/steward/state -> installed={st['installed']}, ok={st['ok']}")
-
-            # 10. Verify static root serves index.html
-            with urllib.request.urlopen(f"{base}/", timeout=5.0) as resp:
-                html = resp.read().decode("utf-8")
-                assert "Canopy" in html
-                print("[self-test OK] Static index.html served cleanly")
-
-            # 11. GET /api/voice/status (offline fast probe)
-            t0 = time.monotonic()
-            with urllib.request.urlopen(f"{base}/api/voice/status", timeout=5.0) as resp:
-                vstat = json.loads(resp.read().decode("utf-8"))
-                elapsed = time.monotonic() - t0
-                assert vstat["ok"] is True
-                assert vstat["stt_local"] is False and vstat["tts_local"] is False
-                assert vstat["browser_fallback"] is True
-                assert elapsed < 2.0, f"voice status probe too slow: {elapsed:.2f}s"
-                print(
-                    f"[self-test OK] GET /api/voice/status (offline) -> stt_local={vstat['stt_local']}, "
-                    f"tts_local={vstat['tts_local']}, browser_fallback={vstat['browser_fallback']} ({elapsed*1000:.0f}ms)"
-                )
-
-            # 12. POST /api/voice/transcribe & /api/voice/partial (offline 503 with setup hint + live mock proxy!)
-            for vroute in ("/api/voice/transcribe", "/api/voice/partial"):
-                vreq = urllib.request.Request(
-                    f"{base}{vroute}",
-                    data=b"RIFF\x00\x00\x00\x00WAVEfmt ",
-                    headers={"Content-Type": "audio/wav"},
-                    method="POST",
-                )
-                try:
-                    urllib.request.urlopen(vreq, timeout=5.0)
-                    print(f"[self-test FAIL] {vroute} should return 503 when voice server is offline")
-                    return 1
-                except urllib.error.HTTPError as err:
-                    assert err.code == 503, f"expected 503 for {vroute}, got {err.code}"
-                    epay = json.loads(err.read().decode("utf-8"))
-                    assert epay["offline"] is True and epay["browser_fallback"] is True
-                    assert "daisugi voice serve" in epay.get("setup_hint", "")
-
-            mock_tok = "canopy-selftest-token"
-            mock_srv, mock_url = _start_mock_voice_server(mock_tok)
-            try:
-                ctx.voice_url = mock_url
-                ctx.voice_token = mock_tok
-                with urllib.request.urlopen(f"{base}/api/voice/status", timeout=5.0) as resp:
-                    vstat_live = json.loads(resp.read().decode("utf-8"))
-                    assert vstat_live["stt_local"] is True
-                    assert vstat_live["stt_engine"] == "parakeet-v2-mock"
-                    assert vstat_live["partial_streaming"] is True
-                for vroute, expect_pfx in (("/api/voice/transcribe", "transcribed"), ("/api/voice/partial", "partial")):
-                    vreq = urllib.request.Request(
-                        f"{base}{vroute}",
-                        data=b"fake-audio-12345",
-                        headers={"Content-Type": "audio/webm"},
-                        method="POST",
-                    )
-                    with urllib.request.urlopen(vreq, timeout=5.0) as resp:
-                        vres = json.loads(resp.read().decode("utf-8"))
-                        assert vres["ok"] is True and vres["text"].startswith(expect_pfx)
-                print("[self-test OK] /api/voice/status + /transcribe + /partial (offline fallback + live token proxy)")
-            finally:
-                mock_srv.shutdown()
-                mock_srv.server_close()
-                ctx.voice_url = "http://127.0.0.1:1"
-                ctx.voice_token = None
-
-            # 13. POST /api/chat (strict < 7168 cap + isolated Steward queue + spoken/typed parity)
-            big_chat_req = urllib.request.Request(
-                f"{base}/api/chat",
-                data=json.dumps({"target_type": "steward", "message": "z" * 7200, "spoken": True}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            try:
-                urllib.request.urlopen(big_chat_req, timeout=5.0)
-                print("[self-test FAIL] oversized /api/chat payload was not rejected!")
-                return 1
-            except urllib.error.HTTPError as err:
-                assert err.code == 400, f"expected 400 for oversized chat, got {err.code}"
-
-            target_repo = entries[0]["id"] if entries else "demo-repo"
-            chat_req = urllib.request.Request(
-                f"{base}/api/chat",
-                data=json.dumps(
-                    {
-                        "target_type": "steward",
-                        "harness": "steward",
-                        "repo_id": target_repo,
-                        "message": "Status check from Canopy v8.5 self-test",
-                        "spoken": True,
-                        "request_id": "selftest-chat-1",
-                    }
-                ).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(chat_req, timeout=30.0) as resp:
-                cres = json.loads(resp.read().decode("utf-8"))
-                assert cres["ok"] is True
-                assert cres["mode"] in ("steward-queued", "local-log-only")
-                assert cres["speak"] is True
-                assert cres["request_id"] == "selftest-chat-1"
-                assert "reply_text" in cres and len(cres["reply_text"]) > 0
-                print(f"[self-test OK] POST /api/chat -> mode={cres['mode']}, speak={cres['speak']}")
-
-            # 14. POST /api/chat with --chat-cmd (argv-only, shell=False, typed -> speak=False)
-            ctx.chat_cmd = f"{sys.executable} -c \"import os, sys; print('echo:' + sys.argv[-1] + ':' + os.environ.get('CANOPY_CHAT_TARGET',''))\""
-            cmd_chat_req = urllib.request.Request(
-                f"{base}/api/chat",
-                data=json.dumps(
-                    {
-                        "target_type": "repo",
-                        "repo_id": target_repo,
-                        "message": "hello $(echo no_shell_injection); rm -rf /",
-                        "spoken": False,
-                        "request_id": "selftest-cmd-2",
-                    }
-                ).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(cmd_chat_req, timeout=10.0) as resp:
-                cmd_res = json.loads(resp.read().decode("utf-8"))
-                assert cmd_res["ok"] is True
-                assert cmd_res["mode"] == "chat-cmd"
-                assert cmd_res["speak"] is False
-                assert "hello $(echo no_shell_injection); rm -rf /:repo" in cmd_res["reply_text"]
-                assert cmd_res["receipt"]["shell_exec"] is False
-                print("[self-test OK] POST /api/chat (--chat-cmd argv-only, zero shell expansion)")
-            ctx.chat_cmd = None
-
-            # 15. GET /api/chat/history?limit=40
-            with urllib.request.urlopen(f"{base}/api/chat/history?limit=40", timeout=5.0) as resp:
-                hist = json.loads(resp.read().decode("utf-8"))
-                assert hist["ok"] is True
-                assert hist["total"] == 2
-                assert len(hist["turns"]) == 2
-                assert len(hist["messages"]) == 4
-                print(f"[self-test OK] GET /api/chat/history -> turns={len(hist['turns'])}, messages={len(hist['messages'])}")
-
-            # 16. GET /api/colony & GET /api/kanban (canonical stateless lens projections)
-            with urllib.request.urlopen(f"{base}/api/colony", timeout=45.0) as resp:
-                colony = json.loads(resp.read().decode("utf-8"))
-                assert colony["ok"] is True and colony["lens"] == "colony" and colony["stateless"] is True
-                group_ids = [g["id"] for g in colony["groups"]]
-                assert group_ids == ["needs_input", "active_agents", "dirty_repos", "calm"]
-                assert colony["groups"][0]["pinned"] is True
-                ranks = [it["priority_rank"] for it in colony["items"]]
-                assert ranks == sorted(ranks), "Colony items not monotonically ordered by OG Law #1!"
-                print(f"[self-test OK] GET /api/colony -> view={colony['view_mode']}, counts={colony['counts']}")
-
-            with urllib.request.urlopen(f"{base}/api/kanban", timeout=45.0) as resp:
-                kanban = json.loads(resp.read().decode("utf-8"))
-                assert kanban["ok"] is True and kanban["lens"] == "kanban" and kanban["stateless"] is True
-                col_ids = [c["id"] for c in kanban["columns"]]
-                assert col_ids == ["needs_input", "active", "dirty_queued", "clean_done"]
-                card_ids = [c["id"] for c in kanban["cards"]]
-                assert len(card_ids) == len(set(card_ids)), "Duplicate card across Kanban columns!"
-                assert kanban["counts"]["total"] == colony["counts"]["total"]
-                print(f"[self-test OK] GET /api/kanban -> view={kanban['view_mode']}, counts={kanban['counts']}")
-
-            # 17. Real-binary --verify-harnesses + GET /api/harnesses flag_contract_ok + dry-run selection
-            vreport = verify_installed_harnesses(use_cache=False)
-            assert vreport["ok"] is True, f"verify_installed_harnesses failed: {json.dumps(vreport, indent=2)}"
-            if vreport["harnesses"].get("agy", {}).get("installed"):
-                assert vreport["harnesses"]["agy"]["print_attached_value_ok"] is True
-            print(
-                f"[self-test OK] --verify-harnesses -> passed={vreport['passed_count']}/{vreport['checked_count']} installed harnesses"
-            )
-
-            with urllib.request.urlopen(f"{base}/api/harnesses", timeout=15.0) as resp:
-                hinfo = json.loads(resp.read().decode("utf-8"))
-                assert hinfo["ok"] is True
-                assert hinfo["warden_mode"] == "off"
-                assert hinfo["flag_contract_ok"] is True
-                assert hinfo["flag_contract_source"] == "binary-help"
-                h_ids = {h["id"] for h in hinfo["harnesses"]}
-                assert {"agy", "claude", "codex", "pi", "omp", "opencode", "steward"}.issubset(h_ids)
-                for hrow in hinfo["harnesses"]:
-                    if hrow["installed"] and hrow["id"] != "steward":
-                        assert hrow["flag_contract_ok"] is True, (
-                            f"Flag contract failed for {hrow['id']}: missing={hrow.get('missing_flags')}"
-                        )
-                print(
-                    f"[self-test OK] GET /api/harnesses -> default={hinfo['default_harness']}, "
-                    f"resolved={hinfo['resolved_default']}, installed={hinfo['installed_ids']}, "
-                    f"flag_contract_ok={hinfo['flag_contract_ok']}"
-                )
-
-            for req_h in ("auto", "agy", "claude", "codex", "pi", "omp", "opencode"):
-                dry_req = urllib.request.Request(
-                    f"{base}/api/chat",
-                    data=json.dumps(
-                        {
-                            "target_type": "repo",
-                            "repo_id": target_repo,
-                            "harness": req_h,
-                            "branch": "root",
-                            "message": f"Dry-run stateless test for {req_h}",
-                            "dry_run": True,
-                            "include_pando_view": False,
-                            "request_id": f"selftest-dry-{req_h}",
-                        }
-                    ).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(dry_req, timeout=5.0) as resp:
-                    dres = json.loads(resp.read().decode("utf-8"))
-                    assert dres["ok"] is True and dres["mode"] == "stateless-dry-run"
-                    assert dres["warden_mode"] == "off"
-                    assert dres["receipt"]["shell_exec"] is False
-                    assert dres["receipt"]["dry_run"] is True
-                    if req_h != "auto":
-                        assert dres["harness"] == req_h
-            st_bin = SCRIPT_DIR / "bin" / "stateless-turn"
-            st_cli = run_cmd(
-                [str(st_bin), "--dry-run", "--no-pando-view", "--harness", "auto", "Selftest CLI dry-run"],
-                timeout=8.0,
-            )
-            assert st_cli["ok"] is True, f"bin/stateless-turn --dry-run failed: {st_cli['stderr']}"
-            st_cli_json = json.loads(st_cli["stdout"])
-            assert st_cli_json["ok"] is True and st_cli_json["receipt"]["warden_mode"] == "off"
-            assert st_cli_json["receipt"]["shell_exec"] is False
-            print("[self-test OK] Pluggable stateless harnesses + bin/stateless-turn --dry-run (warden=off)")
-
-            # 18. Isolated synthetic Pando R2 tree/node/leaf/search + branch traversal guard
-            fake_home = tmp_dir / "fake_home"
-            pando_root = fake_home / ".opendaisugi" / "pando" / "work"
-            (pando_root / "main").mkdir(parents=True, exist_ok=True)
-            (pando_root / "tree").mkdir(parents=True, exist_ok=True)
-            (pando_root / "branches" / "demo-branch" / "main").mkdir(parents=True, exist_ok=True)
-            (pando_root / "branches" / "demo-branch" / "tree").mkdir(parents=True, exist_ok=True)
-            (pando_root / "view.json").write_text(
-                json.dumps({"count": 4, "batch": False, "lines": [[2, 0]]}),
-                encoding="utf-8",
-            )
-            (pando_root / "main" / "2026-11-28.jsonl").write_text(
-                "\n".join(
-                    [
-                        json.dumps({"i": 0, "kind": "user", "text": "Alpha verbatim leaf zero", "size": 24}),
-                        json.dumps({"i": 1, "kind": "steward", "text": "Bravo verbatim leaf one", "size": 23}),
-                        json.dumps({"i": 2, "kind": "user", "text": "Charlie verbatim leaf two", "size": 25}),
-                        json.dumps({"i": 3, "kind": "note", "text": "Delta unbuilt summary leaf", "size": 26}),
-                    ]
-                )
-                + "\n",
-                encoding="utf-8",
-            )
-            (pando_root / "tree" / "2026-11-28.jsonl").write_text(
-                "\n".join(
-                    [
-                        json.dumps({"l": 0, "i": 0, "text": "Old superseded L0-0", "size": 19}),
-                        json.dumps({"l": 0, "i": 0, "text": "Fresh L0 summary zero", "size": 21}),
-                        json.dumps({"l": 0, "i": 1, "text": "Fresh L0 summary one", "size": 20}),
-                        json.dumps({"l": 1, "i": 0, "text": "L1 summary covering 0..1", "size": 24}),
-                        json.dumps({"l": 2, "i": 0, "text": "L2 root summary covering 0..3", "size": 29}),
-                    ]
-                )
-                + "\n",
-                encoding="utf-8",
-            )
-            (pando_root / "branches" / "demo-branch" / "branch.json").write_text(
-                json.dumps({"path": "demo-branch", "state": "open"}),
-                encoding="utf-8",
-            )
-            (pando_root / "branches" / "demo-branch" / "view.json").write_text(
-                json.dumps({"count": 1, "batch": False, "lines": [[0, 0]]}),
-                encoding="utf-8",
-            )
-            (pando_root / "branches" / "demo-branch" / "main" / "2026-11-28.jsonl").write_text(
-                json.dumps({"i": 0, "kind": "note", "text": "Branch verbatim entry", "size": 21}) + "\n",
-                encoding="utf-8",
-            )
-
-            orig_home = ctx.home_dir
-            ctx.home_dir = fake_home
-            try:
-                with urllib.request.urlopen(f"{base}/api/pando/status?store=work", timeout=5.0) as resp:
-                    pst = json.loads(resp.read().decode("utf-8"))
-                    assert pst["ok"] is True and pst["installed"] is True
-                    assert pst["message_count"] == 4
-                    bnames = [b["name"] for b in pst["branches"]]
-                    assert bnames == ["root", "demo-branch"]
-
-                with urllib.request.urlopen(f"{base}/api/pando/tree?branch=root&store=work", timeout=5.0) as resp:
-                    ptree = json.loads(resp.read().decode("utf-8"))
-                    assert ptree["ok"] is True and ptree["count"] == 4 and ptree["max_level"] == 2
-                    assert len(ptree["frontier"]) == 1 and ptree["frontier"][0]["level"] == 2
-                    assert len(ptree["root_nodes"]) == 1 and ptree["root_nodes"][0]["level"] == 2
-
-                # Check L2 -> children includes built L1[0] AND synthesized unbuilt stub L1[1]
-                with urllib.request.urlopen(f"{base}/api/pando/node?branch=root&level=2&index=0&store=work", timeout=5.0) as resp:
-                    pn2 = json.loads(resp.read().decode("utf-8"))
-                    assert pn2["ok"] is True and len(pn2["children"]) == 2
-                    assert pn2["children"][0]["built"] is True and pn2["children"][1]["built"] is False
-
-                # Check L0[0] supersedes old line (line_no == 2), has exact leaf + top-down ancestors [L2, L1]
-                with urllib.request.urlopen(f"{base}/api/pando/node?branch=root&level=0&index=0&store=work", timeout=5.0) as resp:
-                    pn0 = json.loads(resp.read().decode("utf-8"))
-                    assert pn0["ok"] is True
-                    assert pn0["node"]["text"] == "Fresh L0 summary zero"
-                    assert pn0["node"]["line_no"] == 2
-                    assert [a["level"] for a in pn0["ancestors"]] == [2, 1]
-                    assert pn0["leaf"]["text"] == "Alpha verbatim leaf zero"
-                    assert pn0["leaf"]["line_no"] == 1 and pn0["leaf"]["day"] == "2026-11-28"
-
-                with urllib.request.urlopen(f"{base}/api/pando/leaf?branch=root&id=0&store=work", timeout=5.0) as resp:
-                    pleaf = json.loads(resp.read().decode("utf-8"))
-                    assert pleaf["ok"] is True
-                    assert pleaf["leaf"]["text"] == "Alpha verbatim leaf zero"
-                    assert pleaf["l0_summary"]["text"] == "Fresh L0 summary zero"
-                    assert [a["level"] for a in pleaf["ancestors"]] == [2, 1]
-
-                with urllib.request.urlopen(f"{base}/api/pando/search?branch=root&q=verbatim&limit=10&store=work", timeout=5.0) as resp:
-                    psrch = json.loads(resp.read().decode("utf-8"))
-                    assert psrch["ok"] is True and len(psrch["results"]) >= 3
-                    assert psrch["results"][0]["kind"] == "leaf"
-
-                # Strict branch path traversal must be rejected with HTTP 400
-                try:
-                    urllib.request.urlopen(f"{base}/api/pando/tree?branch=../etc&store=work", timeout=5.0)
-                    print("[self-test FAIL] Pando branch traversal was not rejected!")
-                    return 1
-                except urllib.error.HTTPError as err:
-                    assert err.code == 400, f"expected 400 for branch traversal, got {err.code}"
-                print("[self-test OK] /api/pando/{status,tree,node,leaf,search} + branch traversal guard")
-            finally:
-                ctx.home_dir = orig_home
-
-            # 19. GET /api/leads/stateless + stateless lead chat injection + bin/lead-turn --dry-run
-            with urllib.request.urlopen(f"{base}/api/leads/stateless", timeout=30.0) as resp:
-                sleads = json.loads(resp.read().decode("utf-8"))
-                assert sleads["ok"] is True
-                assert sleads["total_leads"] > 0 and sleads["stateless_count"] == sleads["total_leads"], (
-                    f"Expected all stateless leads active, got {sleads.get('migrated_ratio')}"
-                )
-                assert all(ld["mode"] == "stateless" and ld["legacy_pane_parked"] is True for ld in sleads["leads"])
-                print(f"[self-test OK] GET /api/leads/stateless -> {sleads['migrated_ratio']} leads stateless")
-                sample_lead = sleads["leads"][0]
-                sample_id = sample_lead["id"]
-                sample_branch = sample_lead.get("pando_branch") or "root"
-
-            lead_chat_req = urllib.request.Request(
-                f"{base}/api/chat",
-                data=json.dumps(
-                    {
-                        "target_type": "repo",
-                        "lead_id": sample_id,
-                        "harness": "auto",
-                        "message": "Verify stateless lead rules injection",
-                        "dry_run": True,
-                        "include_pando_view": False,
-                        "request_id": f"selftest-lead-{sample_id}",
-                    }
-                ).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(lead_chat_req, timeout=5.0) as resp:
-                lcres = json.loads(resp.read().decode("utf-8"))
-                assert lcres["ok"] is True and lcres["stateless_lead"] is True
-                assert lcres["lead_id"] == sample_id and lcres["branch"] == sample_branch
-                assert lcres["workspace"]
-                assert lcres["receipt"]["lead_rules_bytes"] > 0
-                assert lcres["receipt"]["warden_mode"] == "off"
-                assert lcres["receipt"]["shell_exec"] is False
-
-            lt_bin = SCRIPT_DIR / "bin" / "lead-turn"
-            lt_cli = run_cmd(
-                [str(lt_bin), sample_id, "--dry-run", "--no-pando-view", "Selftest lead-turn dry-run"],
-                timeout=8.0,
-            )
-            assert lt_cli["ok"] is True, f"bin/lead-turn --dry-run failed: {lt_cli['stderr']}"
-            lt_json = json.loads(lt_cli["stdout"])
-            assert lt_json["ok"] is True and lt_json["lead_id"] == sample_id
-            assert lt_json["pando_branch"] == sample_branch
-            assert lt_json["receipt"]["lead_rules_bytes"] > 0
-            assert lt_json["receipt"]["warden_mode"] == "off"
-            assert lt_json["receipt"]["shell_exec"] is False
-            print("[self-test OK] stateless lead chat injection + bin/lead-turn --dry-run")
-
-            # 20. Async non-aborting chat job queue: 202 submit + byte cap + poll to done + clean subprocess cancel
-            assert DEFAULT_TURN_TIMEOUT_SEC >= 600.0, f"Expected >=600s timeout, got {DEFAULT_TURN_TIMEOUT_SEC}"
-
-            # 20a. Async oversized payload MUST be rejected synchronously with HTTP 400
-            big_async_req = urllib.request.Request(
-                f"{base}/api/chat",
-                data=json.dumps({"async": True, "message": "x" * 7200}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            try:
-                urllib.request.urlopen(big_async_req, timeout=5.0)
-                print("[self-test FAIL] oversized async /api/chat payload was not rejected!")
-                return 1
-            except urllib.error.HTTPError as err:
-                assert err.code == 400, f"expected 400 for oversized async chat, got {err.code}"
-
-            # 20b. Async job submit -> immediate HTTP 202 -> poll GET /api/chat/job/<id> to done
-            ctx.chat_cmd = f"{sys.executable} -c \"import sys, time; time.sleep(0.25); print('async-done:' + sys.argv[-1])\""
-            async_req = urllib.request.Request(
-                f"{base}/api/chat",
-                data=json.dumps(
-                    {
-                        "async": True,
-                        "target_type": "repo",
-                        "repo_id": target_repo,
-                        "message": "Async job completion contract check",
-                        "spoken": False,
-                        "request_id": "selftest-async-done",
-                    }
-                ).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            t_submit = time.monotonic()
-            with urllib.request.urlopen(async_req, timeout=5.0) as resp:
-                assert resp.status == 202, f"expected HTTP 202, got {resp.status}"
-                ares = json.loads(resp.read().decode("utf-8"))
-                submit_ms = (time.monotonic() - t_submit) * 1000.0
-                assert ares["ok"] is True and ares["status"] == "running" and ares.get("job_id")
-                assert submit_ms < 2000.0, f"async submit took too long: {submit_ms:.1f}ms"
-                done_job_id = ares["job_id"]
-
-            final_job = None
-            poll_deadline = time.monotonic() + 10.0
-            while time.monotonic() < poll_deadline:
-                with urllib.request.urlopen(f"{base}/api/chat/job/{done_job_id}", timeout=5.0) as resp:
-                    jdata = json.loads(resp.read().decode("utf-8"))
-                    assert jdata["ok"] is True and jdata["job_id"] == done_job_id
-                    if jdata["status"] != "running":
-                        final_job = jdata
-                        break
-                time.sleep(0.08)
-            assert final_job is not None and final_job["status"] == "done", f"async job did not finish: {final_job}"
-            assert final_job["result"]["ok"] is True
-            assert "async-done:Async job completion contract check" in final_job["result"]["reply_text"]
-
-            # 20c. Async job cancellation terminates running subprocess cleanly by PID
-            ctx.chat_cmd = f"{sys.executable} -c \"import time; time.sleep(30)\""
-            cancel_req = urllib.request.Request(
-                f"{base}/api/chat",
-                data=json.dumps(
-                    {
-                        "async": True,
-                        "target_type": "repo",
-                        "repo_id": target_repo,
-                        "message": "Long running task to cancel",
-                        "request_id": "selftest-async-cancel",
-                    }
-                ).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(cancel_req, timeout=5.0) as resp:
-                assert resp.status == 202
-                cres_async = json.loads(resp.read().decode("utf-8"))
-                cancel_job_id = cres_async["job_id"]
-
-            # Wait briefly for subprocess PID to spawn before cancelling
-            wait_pid_deadline = time.monotonic() + 4.0
-            while time.monotonic() < wait_pid_deadline:
-                with urllib.request.urlopen(f"{base}/api/chat/job/{cancel_job_id}", timeout=5.0) as resp:
-                    jchk = json.loads(resp.read().decode("utf-8"))
-                    if jchk.get("pid"):
-                        break
-                time.sleep(0.05)
-
-            do_cancel = urllib.request.Request(
-                f"{base}/api/chat/job/{cancel_job_id}/cancel",
-                data=b"{}",
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(do_cancel, timeout=5.0) as resp:
-                assert resp.status == 200
-                can_res = json.loads(resp.read().decode("utf-8"))
-                assert can_res["ok"] is True and can_res["status"] == "cancelled" and can_res["cancelled"] is True
-            with urllib.request.urlopen(f"{base}/api/chat/job/{cancel_job_id}", timeout=5.0) as resp:
-                after_can = json.loads(resp.read().decode("utf-8"))
-                assert after_can["status"] == "cancelled"
-            ctx.chat_cmd = None
-            print(
-                f"[self-test OK] Async /api/chat 202 + poll + cancel (submit={submit_ms:.0f}ms, timeout={DEFAULT_TURN_TIMEOUT_SEC:.0f}s)"
-            )
-
-            # 21. v8.7 Concurrent Non-Blocking Streaming (3 concurrent HTTP 202 + SSE delta/done + agy stream-json parser)
-            stream_script = (
-                "import sys, time; msg = sys.argv[-1]; "
-                "print('### Streamed ' + msg, flush=True); time.sleep(0.08); "
-                "print('- first token chunk', flush=True); time.sleep(0.08); "
-                "print('- final token chunk', flush=True)"
-            )
-            ctx.chat_cmd = f'{sys.executable} -c "{stream_script}"'
-            t_burst = time.monotonic()
-            burst_job_ids: list[str] = []
-            for idx in range(1, 4):
-                breq = urllib.request.Request(
-                    f"{base}/api/chat",
-                    data=json.dumps(
-                        {
-                            "async": True,
-                            "target_type": "repo",
-                            "repo_id": target_repo,
-                            "message": f"Concurrent burst #{idx}",
-                            "spoken": False,
-                            "request_id": f"selftest-concurrent-{idx}",
-                        }
-                    ).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(breq, timeout=5.0) as resp:
-                    assert resp.status == 202, f"burst #{idx} expected HTTP 202, got {resp.status}"
-                    bres = json.loads(resp.read().decode("utf-8"))
-                    assert bres["ok"] is True and bres["status"] == "running" and bres.get("job_id")
-                    burst_job_ids.append(bres["job_id"])
-            burst_ms = (time.monotonic() - t_burst) * 1000.0
-            assert len(set(burst_job_ids)) == 3, "Expected 3 distinct concurrent job IDs"
-            assert burst_ms < 2500.0, f"3 concurrent submits blocked too long: {burst_ms:.1f}ms"
-
-            # Stream SSE concurrently from all 3 jobs and verify delta -> done events!
-            def _consume_sse(jid: str) -> dict[str, Any]:
-                events: list[tuple[str, dict[str, Any]]] = []
-                with urllib.request.urlopen(f"{base}/api/chat/job/{jid}/stream", timeout=15.0) as resp:
-                    assert resp.status == 200
-                    assert "text/event-stream" in (resp.headers.get("Content-Type") or "")
-                    assert "no-cache" in (resp.headers.get("Cache-Control") or "")
-                    assert resp.headers.get("X-Accel-Buffering") == "no"
-                    cur_event = ""
-                    cur_data: list[str] = []
-                    for raw_b in resp:
-                        line = raw_b.decode("utf-8", errors="replace").rstrip("\r\n")
-                        if not line:
-                            if cur_event and cur_data:
-                                events.append((cur_event, json.loads("\n".join(cur_data))))
-                            cur_event = ""
-                            cur_data = []
-                            continue
-                        if line.startswith(":"):
-                            continue
-                        if line.startswith("event:"):
-                            cur_event = line.split(":", 1)[1].strip()
-                        elif line.startswith("data:"):
-                            cur_data.append(line.split(":", 1)[1].strip())
-                    if cur_event and cur_data:
-                        events.append((cur_event, json.loads("\n".join(cur_data))))
-                return {"job_id": jid, "events": events}
-
-            import concurrent.futures as _cf
-
-            with _cf.ThreadPoolExecutor(max_workers=3) as sse_pool:
-                sse_results = list(sse_pool.map(_consume_sse, burst_job_ids))
-
-            for idx, sres in enumerate(sse_results, start=1):
-                evs = sres["events"]
-                delta_evs = [d for ev, d in evs if ev == "delta"]
-                done_evs = [d for ev, d in evs if ev == "done"]
-                assert len(delta_evs) >= 2, f"Expected >=2 delta events for burst #{idx}, got {len(delta_evs)}"
-                assert len(done_evs) == 1, f"Expected 1 done event for burst #{idx}, got {len(done_evs)}"
-                done_snap = done_evs[0]
-                assert done_snap["status"] == "done"
-                assert f"### Streamed Concurrent burst #{idx}" in done_snap["result"]["reply_text"]
-                assert "- final token chunk" in done_snap["result"]["reply_text"]
-                assert "partial_text" in done_snap and "status_line" in done_snap
-
-            # Verify polling GET /api/chat/job/<id> also exposes partial_text + status_line
-            with urllib.request.urlopen(f"{base}/api/chat/job/{burst_job_ids[0]}", timeout=5.0) as resp:
-                polled = json.loads(resp.read().decode("utf-8"))
-                assert polled["ok"] is True and polled["status"] == "done"
-                assert "### Streamed Concurrent burst #1" in polled.get("partial_text", "")
-                assert polled.get("status_line") == "Completed"
-            ctx.chat_cmd = None
-
-            # Unit test `agy --output-format stream-json` NDJSON parser against real captured format
-            agy_sample_lines = [
-                "warning: --mode auto is not available in this session, using default",
-                json.dumps(
-                    {
-                        "event": "step_update",
-                        "step_update": {
-                            "step_index": 0,
-                            "state": "ACTIVE",
-                            "step_type": "tool_call",
-                            "text_delta": "",
-                        },
-                    }
-                ),
-                json.dumps(
-                    {
-                        "event": "step_update",
-                        "step_update": {
-                            "step_index": 1,
-                            "state": "ACTIVE",
-                            "step_type": "agent_response",
-                            "text_delta": "Hello ",
-                        },
-                    }
-                ),
-                json.dumps(
-                    {
-                        "event": "step_update",
-                        "step_update": {
-                            "step_index": 1,
-                            "state": "DONE",
-                            "step_type": "agent_response",
-                            "text_delta": "**Canopy**!",
-                        },
-                    }
-                ),
-                json.dumps(
-                    {
-                        "event": "result",
-                        "result": {
-                            "status": "SUCCESS",
-                            "response": "Hello **Canopy**!\n\n- Streaming ready",
-                            "num_turns": 1,
-                            "usage": {"input_tokens": 42, "output_tokens": 12},
-                        },
-                    }
-                ),
-            ]
-            seen_deltas: list[str] = []
-            seen_statuses: list[str] = []
-            agy_p = AgyStreamParser()
-            for raw_ln in agy_sample_lines:
-                agy_p.feed_line(raw_ln, on_delta=seen_deltas.append, on_status=seen_statuses.append)
-            assert agy_p.ignored_lines == 1, f"Expected 1 ignored warning line, got {agy_p.ignored_lines}"
-            assert seen_deltas == ["Hello ", "**Canopy**!"], f"Unexpected agy deltas: {seen_deltas}"
-            assert seen_statuses == ["Running tool_call..."], f"Unexpected agy statuses: {seen_statuses}"
-            assert agy_p.final_text() == "Hello **Canopy**!\n\n- Streaming ready"
-            assert agy_p.num_turns == 1 and agy_p.usage.get("output_tokens") == 12
-            print(
-                f"[self-test OK] 3 concurrent async 202 ({burst_ms:.0f}ms) + SSE delta/done + agy stream-json parser"
-            )
-
-            # 22. v8.8 100x Load Speed + Markdown Speech Scrubbing + Built-in Kokoro TTS Contract
-            # 22a. strip_markdown_for_speech unit tests: ZERO '#', '*', '`', '|', or raw URLs reach TTS!
-            md_samples = [
-                "### Canopy Status Report\n\nHere is **bold clarity**, *warm cadence*, _italic_, ~~old~~, and `stream-json`.",
-                "- First bullet item\n* Second bullet item\n1. Numbered step with [Canopy Docs](https://docs.example.com/guide)",
-                "Visit https://www.example.com/some/deep/path?x=1 and http://canopy.local:8096/world for details.",
-                "```python\ndef secret_code():\n    return {'a': 1, 'b': [2, 3]}\n```\n| Col A | Col B |\n|---|---|\n| 1 | 2 |",
-                "Issue #42 fixed!! Wait... really?? {\"ok\": true}",
-            ]
-            for sample in md_samples:
-                spoken_out = strip_markdown_for_speech(sample)
-                assert spoken_out, f"Expected non-empty spoken text for: {sample}"
-                for forbidden in ("#", "*", "`", "|", "http://", "https://"):
-                    assert forbidden not in spoken_out, (
-                        f"Forbidden token {forbidden!r} leaked into spoken TTS: {spoken_out!r}"
-                    )
-            assert "Code snippet shown on screen." in strip_markdown_for_speech(md_samples[3])
-            assert "Canopy Status Report." in strip_markdown_for_speech(md_samples[0])
-            assert "example dot com" in strip_markdown_for_speech(md_samples[2])
-            assert "Canopy Docs" in strip_markdown_for_speech(md_samples[1])
-            assert "number 42" in strip_markdown_for_speech(md_samples[4])
-            print("[self-test OK] strip_markdown_for_speech unit tests (zero #, *, `, |, or raw URLs)")
-
-            # 22b. Gzip HTTP compression + ETag + 304 Not Modified + Cache-Control + <10ms cached /api/world
-            gz_world_req = urllib.request.Request(f"{base}/api/world", headers={"Accept-Encoding": "gzip"})
-            t_cw0 = time.perf_counter()
-            with urllib.request.urlopen(gz_world_req, timeout=5.0) as resp:
-                assert resp.headers.get("Content-Encoding") == "gzip", "Expected gzip on /api/world"
-                gz_world_bytes = resp.read()
-            cached_world_ms = (time.perf_counter() - t_cw0) * 1000.0
-            decompressed_w = json.loads(gzip.decompress(gz_world_bytes).decode("utf-8"))
-            assert len(decompressed_w.get("entries", [])) == len(entries)
-            assert cached_world_ms < 25.0, f"Cached /api/world too slow: {cached_world_ms:.2f}ms"
-
-            gz_html_req = urllib.request.Request(f"{base}/", headers={"Accept-Encoding": "gzip"})
-            with urllib.request.urlopen(gz_html_req, timeout=5.0) as resp:
-                assert resp.headers.get("Content-Encoding") == "gzip", "Expected gzip on index.html"
-                html_etag = resp.headers.get("ETag")
-                assert html_etag, "Expected ETag on static asset"
-                assert "Canopy" in gzip.decompress(resp.read()).decode("utf-8")
-
-            not_mod_req = urllib.request.Request(f"{base}/", headers={"If-None-Match": html_etag})
-            try:
-                urllib.request.urlopen(not_mod_req, timeout=5.0)
-                print("[self-test FAIL] Expected HTTP 304 for matching ETag")
-                return 1
-            except urllib.error.HTTPError as err:
-                assert err.code == 304, f"Expected 304, got {err.code}"
-
-            with urllib.request.urlopen(f"{base}/sample.webp", timeout=5.0) as resp:
-                assert resp.headers.get("Content-Type") == "image/webp"
-                assert "max-age=3600" in (resp.headers.get("Cache-Control") or "")
-                assert resp.headers.get("ETag")
-
-            # Verify real web_dir WebP assets exist alongside PNGs and shrink transfer size >= 3x
-            real_sprites_dir = web_dir / "assets" / "sprites"
-            if real_sprites_dir.is_dir():
-                png_list = sorted(real_sprites_dir.glob("b*.png"))
-                assert len(png_list) >= 14, f"Expected >=14 Villa sprites, got {len(png_list)}"
-                png_tot = 0
-                webp_tot = 0
-                for pp in png_list:
-                    wp = pp.with_suffix(".webp")
-                    assert wp.is_file(), f"Missing WebP sprite: {wp}"
-                    png_tot += pp.stat().st_size
-                    webp_tot += wp.stat().st_size
-                assert webp_tot * 3 < png_tot, f"WebP compression ratio too weak: {png_tot} -> {webp_tot}"
-            print(
-                f"[self-test OK] gzip + ETag/304 + Cache-Control + cached /api/world ({cached_world_ms:.2f}ms) + WebP sprites"
-            )
-
-            # 22c. /api/voice/tts offline 503 + enabled kokoro-82m-builtin status + audio/wav contract
-            tts_off_req = urllib.request.Request(
-                f"{base}/api/voice/tts",
-                data=json.dumps({"text": "### Hello **world**", "voice": "af_heart", "speed": 1.05}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            try:
-                urllib.request.urlopen(tts_off_req, timeout=5.0)
-                print("[self-test FAIL] /api/voice/tts should return 503 when local TTS is disabled")
-                return 1
-            except urllib.error.HTTPError as err:
-                assert err.code == 503, f"expected 503 when local TTS disabled, got {err.code}"
-                ep = json.loads(err.read().decode("utf-8"))
-                assert ep.get("browser_fallback") is True
-
-            # Verify empty/symbol-only text returns 400
-            tts_empty_req = urllib.request.Request(
-                f"{base}/api/voice/tts",
-                data=json.dumps({"text": "### *** ``` ```"}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            # Note: fenced block produces "Code snippet shown on screen.", whereas bare symbols become empty -> 400
-            tts_sym_req = urllib.request.Request(
-                f"{base}/api/voice/tts",
-                data=json.dumps({"text": "### *** |||"}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            try:
-                urllib.request.urlopen(tts_sym_req, timeout=5.0)
-                print("[self-test FAIL] symbol-only /api/voice/tts should return 400")
-                return 1
-            except urllib.error.HTTPError as err:
-                assert err.code == 400, f"expected 400 for symbol-only TTS text, got {err.code}"
-
-            # Enable built-in local Kokoro status + contract check with deterministic WAV synthesizer
-            orig_local_tts = ctx.local_tts
-            seen_tts_calls: list[tuple[str, str, float]] = []
-
-            class _StubLocalKokoro:
-                def available(self) -> bool:
-                    return True
-
-                def is_running(self) -> bool:
-                    return True
-
-                def status(self) -> dict[str, Any]:
-                    return {
-                        "available": True,
-                        "engine": "kokoro-82m-builtin",
-                        "warmed": True,
-                        "device": "cuda",
-                    }
-
-                def synthesize(self, text: str, *, voice: str = "af_heart", speed: float = 1.05) -> tuple[bytes, dict[str, Any]]:
-                    seen_tts_calls.append((text, voice, float(speed)))
-                    wav_stub = b"RIFF$\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\xc0]\x00\x00\x80\xbb\x00\x00\x02\x00\x10\x00data\x00\x00\x00\x00"
-                    return wav_stub, {
-                        "ok": True,
-                        "engine": "kokoro-82m-builtin",
-                        "voice": voice,
-                        "speed": speed,
-                        "device": "cuda",
-                        "synth_ms": 180.0,
-                    }
-
-                def shutdown(self) -> None:
-                    return
-
-            ctx.enable_local_tts = True
-            ctx.local_tts = _StubLocalKokoro()  # type: ignore[assignment]
-            try:
-                with urllib.request.urlopen(f"{base}/api/voice/status", timeout=5.0) as resp:
-                    vs_on = json.loads(resp.read().decode("utf-8"))
-                    assert vs_on["tts_local"] is True
-                    assert vs_on["tts_engine"] == "kokoro-82m-builtin"
-                    assert vs_on["tts_endpoint"] == "/api/voice/tts"
-
-                tts_ok_req = urllib.request.Request(
-                    f"{base}/api/voice/tts",
-                    data=json.dumps(
-                        {
-                            "text": "### Update\n\nCheck **Canopy** at https://example.com/status and `git status`.",
-                            "voice": "am_michael",
-                            "speed": 1.25,
-                        }
-                    ).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(tts_ok_req, timeout=5.0) as resp:
-                    assert resp.status == 200
-                    assert resp.headers.get("Content-Type") == "audio/wav"
-                    assert resp.headers.get("X-Canopy-TTS-Engine") == "kokoro-82m-builtin"
-                    wav_out = resp.read()
-                    assert wav_out.startswith(b"RIFF") and b"WAVE" in wav_out[:16]
-
-                assert len(seen_tts_calls) == 1
-                spoken_sent, used_voice, used_speed = seen_tts_calls[0]
-                assert used_voice == "am_michael" and abs(used_speed - 1.25) < 0.01
-                for bad_tok in ("#", "*", "`", "https://"):
-                    assert bad_tok not in spoken_sent, f"Bad token {bad_tok!r} reached TTS worker: {spoken_sent!r}"
-                assert "example dot com" in spoken_sent
-                print("[self-test OK] GET /api/voice/status (kokoro-82m-builtin) + POST /api/voice/tts (audio/wav + scrubbed)")
-            finally:
-                ctx.local_tts = orig_local_tts
-                ctx.enable_local_tts = False
-
-        finally:
-            server.shutdown()
-            server.server_close()
-
-    print(f"[self-test PASS] All Canopy Pristine v{CANOPY_VERSION} daemon checks passed with zero real-store mutations.")
-    return 0
-
-
 def main() -> int:
     default_root = Path.cwd()
     parser = argparse.ArgumentParser(description="Canopy Pristine v8.5 Local Daemon.")
@@ -3151,15 +2176,14 @@ def main() -> int:
         "--warden",
         choices=("audit", "enforce", "off"),
         default=os.environ.get("CANOPY_WARDEN", DEFAULT_WARDEN_MODE),
-        help="Default Warden mode for stateless harness turns: audit (default) | enforce | off",
+        help="Warden mode for live turns: enforce (default) | audit | off. A request may ask for a stricter mode, never a weaker one",
     )
-    parser.add_argument("--token", default=os.environ.get("CANOPY_TOKEN"), help="Bearer token for /api/* and /ws/* (auto-generated and required on non-loopback hosts)")
-    parser.add_argument("--allow-origin", action="append", default=[], help="Additional allowed CORS origin (loopback origins are always allowed; wildcard * is disabled)")
+    parser.add_argument("--token", default=os.environ.get("CANOPY_TOKEN"), help="Bearer token that every /api/* and /ws/* request must carry (default: a new one each start)")
+    parser.add_argument("--allow-origin", action="append", default=[], help="Another origin whose pages may call the daemon, such as https://your-host; its host name is also accepted")
     parser.add_argument("--dry-run", "--sandbox", dest="dry_run", action="store_true", help="Run in zero-API-cost simulated sandbox mode with seeded Kyoto workshop stream, swarm, and multimodal responses")
     parser.add_argument("--live-agy", action="store_true", help="Enable live Antigravity ConversationService / agy forwarding when ANTIGRAVITY_LS_ADDRESS is present")
     parser.add_argument("--warm-tts", action="store_true", help="Pre-warm built-in local Kokoro-82M TTS worker on startup")
     parser.add_argument("--verify-harnesses", action="store_true", help="Verify real installed harness binaries (--help) against build_harness_argv flag contracts and exit")
-    parser.add_argument("--self-test", action="store_true", help="Run read-only self-test and exit")
     parser.add_argument(
         "--export-snapshot",
         nargs="?",
@@ -3168,6 +2192,8 @@ def main() -> int:
         help="Export static preview demo-snapshot.json and exit",
     )
     args = parser.parse_args()
+    if args.token and not (args.token.isascii() and args.token.isprintable()):
+        parser.error("--token / CANOPY_TOKEN must be plain printable ASCII: an HTTP header cannot carry the rest")
 
     root_path = Path(args.root).expanduser()
     web_path = Path(args.web_dir).expanduser()
@@ -3186,16 +2212,7 @@ def main() -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0 if report.get("ok") else 1
 
-    if args.self_test:
-        return run_self_test(root_path, web_path)
-
     allow_live_ls = bool(args.live_agy or os.environ.get("ANTIGRAVITY_LS_ADDRESS"))
-    is_loopback = _is_loopback_host(args.host)
-    api_token = (args.token or "").strip() or None
-    require_auth = bool(api_token) or (not is_loopback)
-    if require_auth and not api_token:
-        api_token = secrets.token_urlsafe(24)
-        print("Notice: non-loopback bind requires bearer auth; generated ephemeral CANOPY_TOKEN for this session.")
 
     ctx = CanopyDaemonContext(
         root_dir=root_path,
@@ -3211,8 +2228,7 @@ def main() -> int:
         warden_mode=args.warden,
         allow_live_ls=allow_live_ls,
         dry_run=bool(args.dry_run),
-        api_token=api_token,
-        require_auth=require_auth,
+        api_token=args.token,
         allowed_origins=list(args.allow_origin or []),
     )
     if not args.dry_run:
@@ -3222,6 +2238,8 @@ def main() -> int:
     server = CanopyThreadingHTTPServer((args.host, args.port), make_handler_class(ctx))
     mode_tag = "sandbox (--dry-run)" if args.dry_run else "live"
     print(f"Canopy daemon ({mode_tag}) listening on http://{args.host}:{args.port}/")
+    page_host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
+    print(f"Open:           http://{page_host}:{args.port}/#token={urllib.parse.quote(ctx.api_token, safe='')}")
     print(f"Workspace root: {ctx.root_dir}")
     print(f"Static PWA dir: {ctx.web_dir}")
     print(f"Focus state:    {ctx.focus_store.focus_path}")

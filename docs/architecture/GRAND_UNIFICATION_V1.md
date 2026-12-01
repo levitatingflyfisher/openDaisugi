@@ -217,7 +217,7 @@ Built strictly to `ergonomic-ux` principles:
 ### 7.1 Transport, Auth, and Error Envelope
 - **Default Base URL:** `http://127.0.0.1:8096` (or `https://<tailscale-host>:8096` off-loopback).
 - **Content-Type:** `application/json; charset=utf-8` (except raw media reads on `GET /api/v1/multimodal/<id>` and SSE streams).
-- **Authentication:** Optional `Authorization: Bearer <token>` on `127.0.0.1` loopback and `--dry-run` mode; **required** on all non-loopback LAN/Tailscale bindings.
+- **Authentication:** `Authorization: Bearer <token>` on every request, loopback and `--dry-run` included. A browser's WebSocket sends it as the subprotocol `canopy.token.<token in hex>` beside `canopy.v1`.
 - **Standard Error Envelope (4xx / 5xx):**
   ```json
   {

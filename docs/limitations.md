@@ -426,10 +426,13 @@ cooperative, and these are its limits:
 ## Canopy daemon and skill hook boundaries
 
 - **`isometric-canopy/canopy_daemon.py` HTTP/WebSocket surface.** The Canopy v1 daemon serves
-  `/api/v1/*` and `/ws/v1/events` for the browser UI and Flutter companion. Non-loopback bindings
-  must use bearer authentication (`--token` / `CANOPY_TOKEN`) behind TLS (Tailscale or a reverse
-  proxy), and loopback CORS should stay restricted rather than wildcard `*`. On loopback without a
-  token, any local process running as the same user can reach the daemon. In `--dry-run` mode,
+  `/api/v1/*` and `/ws/v1/events` for the browser UI and Flutter companion. Any website open in a
+  browser on the same machine can send requests to a local port, so every request needs a bearer
+  token (`CANOPY_TOKEN`, or a new one each start) and a known `Host` and `Origin`. The start link
+  holds the token: a local process of the same user that can read the terminal or the browser's
+  storage can still reach the daemon. Off this machine, use TLS (Tailscale or a reverse proxy). Live
+  turns run with the warden enforcing unless the operator starts the daemon with `--warden audit` or
+  `off`. In `--dry-run` mode,
   simulated proofs are explicitly marked `mode: "dryrun"` and perform no real Z3 verification; in
   live mode, triage `approve`/`deny` actions require a real `coppice` operator socket or
   `daisugi warden` ask record rather than an in-memory dictionary update.

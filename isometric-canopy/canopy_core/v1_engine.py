@@ -240,14 +240,18 @@ class CanopyV1Engine:
         root_dir: Path,
         host_label: str = "127.0.0.1:8096",
         dry_run: bool = False,
-        warden_mode: str = "audit",
+        warden_mode: str = "enforce",
         default_model: str = "gemini-4-neon",
         world_provider: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self.root_dir = root_dir
         self.host_label = host_label
         self.dry_run = bool(dry_run)
-        self.warden_mode = "dryrun" if dry_run else (warden_mode or "audit")
+        # What the operator started. A request may switch demo mode on, and may
+        # switch it off again only in a daemon that was started live.
+        self.started_dry = self.dry_run
+        self.live_warden = warden_mode if warden_mode in ("enforce", "audit", "off") else "enforce"
+        self.warden_mode = "dryrun" if dry_run else self.live_warden
         self.default_model = default_model or "gemini-4-neon"
         self.wire = "dryrun" if dry_run else "gemini"
         self._world_provider = world_provider
@@ -1061,8 +1065,9 @@ class CanopyV1Engine:
             return hit["raw"], str(hit["meta"]["mime_type"])
 
     def _resolve_repo_cwd(self, repo: str) -> Path:
-        cand_direct = (self.root_dir / repo).resolve(strict=False)
-        if cand_direct.is_dir():
+        root = self.root_dir.resolve(strict=False)
+        cand_direct = (root / repo).resolve(strict=False)
+        if cand_direct.is_relative_to(root) and cand_direct.is_dir():
             return cand_direct
         for r in self._live_repos_unlocked():
             if str(r.get("id") or "").lower() == repo.lower():
@@ -1129,7 +1134,7 @@ class CanopyV1Engine:
                 "--thinking-level",
                 thinking_level,
                 "--warden",
-                self.warden_mode if self.warden_mode in ("enforce", "audit", "off") else "audit",
+                self.live_warden,
                 "--pando-store",
                 pando_store or "work",
                 "--json",
@@ -1149,7 +1154,7 @@ class CanopyV1Engine:
                 tp = Path(tf.name)
                 tmp_paths.append(tp)
                 argv.extend(["--attach", str(tp)])
-            argv.append(prompt)
+            argv.extend(["--", prompt])
 
             proc = subprocess.run(
                 argv,
@@ -1245,8 +1250,7 @@ class CanopyV1Engine:
         if thinking_level not in ("low", "medium", "high", "xhigh"):
             thinking_level = "high"
         pando_store = str(body.get("pando_store") or "work").strip() or "work"
-        req_dry = body.get("dry_run")
-        use_dry = self.dry_run if req_dry is None else bool(req_dry)
+        use_dry = self.dry_run or bool(body.get("dry_run"))
         if wire_req == "dryrun":
             use_dry = True
 
@@ -1727,12 +1731,19 @@ class CanopyV1Engine:
         emitted_seq = self._seq
         with self._lock:
             if action == "toggle":
-                if "enabled" in body and body["enabled"] is not None:
-                    self.dry_run = bool(body["enabled"])
-                else:
-                    self.dry_run = not self.dry_run
+                want = bool(body["enabled"]) if body.get("enabled") is not None else not self.dry_run
+                if self.started_dry and not want:
+                    return 409, {
+                        "ok": False,
+                        "error": {
+                            "code": "started_in_sandbox",
+                            "message": "This daemon was started with --dry-run. Start it without --dry-run for live turns.",
+                            "warden_verdict": None,
+                        },
+                    }
+                self.dry_run = want
                 self.wire = "dryrun" if self.dry_run else "gemini"
-                self.warden_mode = "dryrun" if self.dry_run else "audit"
+                self.warden_mode = "dryrun" if self.dry_run else self.live_warden
                 if self.dry_run and not self._items:
                     self._seed_initial_state()
             elif action in ("reset", "seed_demo"):

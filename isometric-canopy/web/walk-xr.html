@@ -969,6 +969,7 @@ body.is-touch .controls-pill { display: none; }
   </div>
 </aside>
 
+<script src="./canopy-auth.js"></script>
 <script>
 (() => {
 "use strict";
@@ -3148,7 +3149,7 @@ async function fetchJsonTimeout(url, ms = 2200) {
   const ctrl = new AbortController();
   const tid = setTimeout(() => ctrl.abort(), ms);
   try {
-    const res = await fetch(url, { signal: ctrl.signal, cache: "no-cache" });
+    const res = await window.canopyAuth.fetch(url, { signal: ctrl.signal, cache: "no-cache" });
     if (!res.ok) return null;
     return await res.json();
   } catch (_) {
@@ -3201,23 +3202,13 @@ function normalizeEstateList(rawList, sessByKey) {
 }
 
 async function loadCanopyWorldData() {
-  const params = new URLSearchParams(location.search);
-  const explicitApi = (params.get("api") || params.get("bridge") || "").replace(/\/$/, "");
-
   let world = null;
   let sessions = [];
   let isLive = false;
   let liveBase = null;
 
-  if (explicitApi) {
-    const health = await fetchJsonTimeout(`${explicitApi}/api/health`, 1400);
-    if (health && health.ok && health.service === "canopy-daemon") {
-      liveBase = explicitApi;
-    }
-  }
-
   let snap = null;
-  if (!liveBase && location.protocol.startsWith("http")) {
+  if (location.protocol.startsWith("http")) {
     try {
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), 2800);
@@ -4031,7 +4022,7 @@ async function boot() {
         const bodyObj = currentTalkMode === "omnibar"
           ? { message: msg, repo_id: p.id, project_name: p.name, path: p.path }
           : { project_id: p.id, project_name: p.name, path: p.path, message: msg, request_id: reqId };
-        const res = await fetch(endpoint, {
+        const res = await window.canopyAuth.fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(bodyObj)

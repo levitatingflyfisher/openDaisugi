@@ -11,8 +11,8 @@ Zero hardcoded single harness! Supports:
       * opencode (OpenCode:           `opencode run`)
   - Custom harness definitions loaded read-only from `~/.config/canopy/harnesses.json`
     (argv list templates, `shell=False` strictly enforced).
-  - Explicit `warden_mode: "off" | "enforce"` (DEFAULT `"off"` so Warden never
-    blocks self-implementation work unless explicitly opted in).
+  - `warden_mode: "enforce" | "audit" | "off"` (default `"enforce"`). A turn that
+    asks for `enforce` and cannot have it does not run.
   - Context assembly combining live Pando R2 frozen view (capped to ~24 KiB) +
     optional last 4 turns from Canopy chat history.
   - Full `--dry-run` support for zero-token test verification.
@@ -35,8 +35,8 @@ from typing import Any, Callable
 from .hygiene import parse_json_safe, run_cmd, scrub_markdown, scrub_stream_delta, scrub_text, utc_now_iso
 from .pando_tree import pando_tree, validate_branch, validate_store
 
-DEFAULT_WARDEN_MODE = "audit"
-VALID_WARDEN_MODES = ("audit", "enforce", "off")
+DEFAULT_WARDEN_MODE = "enforce"
+VALID_WARDEN_MODES = ("off", "audit", "enforce")  # weakest first
 DEFAULT_PANDO_VIEW_CAP_BYTES = 24 * 1024  # ~24 KiB crisp stateless context
 DEFAULT_TURN_TIMEOUT_SEC = 600.0
 # agy is switched off in every canopy turn, as the binary's pando.AgyHeld: no
@@ -360,6 +360,17 @@ class ClaudeStreamParser:
 def normalize_warden_mode(raw: str | None) -> str:
     val = str(raw or DEFAULT_WARDEN_MODE).strip().lower()
     return val if val in VALID_WARDEN_MODES else DEFAULT_WARDEN_MODE
+
+
+def request_warden_mode(body: dict[str, Any], configured: str) -> str:
+    """The mode for one request: what it asks for in "warden" or "warden_mode",
+    but never weaker than the mode the daemon was started with."""
+    floor = normalize_warden_mode(configured)
+    raw = body.get("warden") if "warden" in body else body.get("warden_mode")
+    if raw is None or raw == "":
+        return floor
+    asked = ("enforce" if raw else "off") if isinstance(raw, bool) else normalize_warden_mode(str(raw))
+    return max(floor, asked, key=VALID_WARDEN_MODES.index)
 
 
 def _which_binary(name: str, *, env: dict[str, str] | None = None) -> str | None:
@@ -933,11 +944,8 @@ def build_harness_argv(
         extra_flags.extend([str(spec["model_flag"]), chosen_model])
 
     if spec.get("supports_sprig_warden"):
-        if wmode == "enforce":
-            extra_flags.append("-warden=true")
-            warden_meta["enforced"] = True
-        else:
-            extra_flags.append("-warden=false")
+        extra_flags.append(f"-warden={wmode}")
+        warden_meta["enforced"] = wmode == "enforce"
         if spec.get("id") == "sprig-openai":
             src_env = env if env is not None else os.environ
             oai_url = str(src_env.get("OPENAI_BASE_URL") or src_env.get("SPRIG_LOCAL_BASE_URL") or "").strip()
@@ -952,7 +960,7 @@ def build_harness_argv(
                 extra_flags.extend(["--settings", sres["stdout"].strip()])
                 warden_meta["enforced"] = True
             else:
-                warden_meta["note"] = "warden settings unavailable; proceeding with CANOPY_WARDEN_MODE=enforce"
+                warden_meta["note"] = "daisugi gave no warden settings"
         else:
             warden_meta["note"] = "daisugi binary not installed; cannot generate warden settings"
 
@@ -1300,6 +1308,14 @@ def run_stateless_turn(
         err = f"Harness '{resolved_id}' binary ('{spec['binary']}') is not installed on PATH."
         receipt["error"] = "binary_unavailable"
         return False, err, receipt
+
+    if wmode == "enforce" and not warden_meta["enforced"]:
+        receipt["error"] = "warden_not_enforced"
+        why = warden_meta.get("note") or f"canopy cannot put '{resolved_id}' under the warden"
+        return False, (
+            f"The turn did not run: the warden must enforce, and {why}. "
+            "Use sprig or claude, or start the daemon with --warden audit."
+        ), receipt
 
     run_env = dict(env if env is not None else os.environ)
     run_env.update(

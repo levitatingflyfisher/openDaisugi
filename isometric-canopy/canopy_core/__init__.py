@@ -1,5 +1,45 @@
 """Canopy Pristine v8.5 core package (zero external dependencies)."""
 
+from .adapters import (
+    HARNESS_NAMES,
+    discover_all_sessions,
+    discover_sessions_for_repo,
+    pando_zoom,
+    probe_pando,
+    probe_steward_state,
+    probe_warden,
+    steward_run_once,
+    steward_send,
+)
+from .focus import (
+    CANONICAL_FOCUS_VERSION,
+    FocusStore,
+    build_gui_deeplink,
+    decode_focus,
+    encode_focus,
+    normalize_focus,
+    parse_gui_query,
+)
+from .harnesses import (
+    BUILTIN_HARNESSES,
+    DEFAULT_TURN_TIMEOUT_SEC,
+    DEFAULT_WARDEN_MODE,
+    VALID_WARDEN_MODES,
+    AgyStreamParser,
+    ClaudeStreamParser,
+    assemble_stateless_prompt,
+    build_harness_argv,
+    fetch_pando_view,
+    get_harness_registry,
+    list_harnesses,
+    normalize_warden_mode,
+    request_warden_mode,
+    resolve_harness,
+    run_stateless_turn,
+    summarize_harnesses,
+    verify_installed_harnesses,
+    verify_single_harness,
+)
 from .hygiene import (
     CANOPY_VERSION,
     HARD_STEWARD_CAP_BYTES,
@@ -15,30 +55,17 @@ from .hygiene import (
     terminate_process_cleanly,
     utc_now_iso,
 )
-from .focus import (
-    CANONICAL_FOCUS_VERSION,
-    FocusStore,
-    build_gui_deeplink,
-    decode_focus,
-    encode_focus,
-    normalize_focus,
-    parse_gui_query,
+from .lenses import (
+    build_colony_projection,
+    build_kanban_projection,
 )
-from .world import (
-    SPRITES_CATALOG,
-    assign_parcels,
-    scan_world,
-)
-from .adapters import (
-    HARNESS_NAMES,
-    discover_all_sessions,
-    discover_sessions_for_repo,
-    pando_zoom,
-    probe_pando,
-    probe_steward_state,
-    probe_warden,
-    steward_run_once,
-    steward_send,
+from .local_tts import (
+    BUILTIN_VOICES,
+    DEFAULT_VOICE_ID,
+    LocalKokoroWorker,
+    is_local_kokoro_available,
+    normalize_speed,
+    normalize_voice_id,
 )
 from .pando_tree import (
     clear_pando_cache,
@@ -51,52 +78,9 @@ from .pando_tree import (
     validate_branch,
     validate_store,
 )
-from .harnesses import (
-    BUILTIN_HARNESSES,
-    DEFAULT_TURN_TIMEOUT_SEC,
-    DEFAULT_WARDEN_MODE,
-    VALID_WARDEN_MODES,
-    AgyStreamParser,
-    ClaudeStreamParser,
-    assemble_stateless_prompt,
-    build_harness_argv,
-    fetch_pando_view,
-    get_harness_registry,
-    list_harnesses,
-    normalize_warden_mode,
-    resolve_harness,
-    run_stateless_turn,
-    summarize_harnesses,
-    verify_installed_harnesses,
-    verify_single_harness,
-)
 from .setup_wizard import (
     build_stack_wiring,
     preview_setup_action,
-)
-from .local_tts import (
-    BUILTIN_VOICES,
-    DEFAULT_VOICE_ID,
-    LocalKokoroWorker,
-    is_local_kokoro_available,
-    normalize_speed,
-    normalize_voice_id,
-)
-from .voice_chat import (
-    DEFAULT_KOKORO_URL,
-    DEFAULT_VOICE_URL,
-    MAX_VOICE_AUDIO_BYTES,
-    ChatHistoryStore,
-    ChatJobManager,
-    handle_chat_turn,
-    probe_voice_status,
-    proxy_voice_audio,
-    strip_markdown_for_speech,
-    validate_chat_request,
-)
-from .lenses import (
-    build_colony_projection,
-    build_kanban_projection,
 )
 from .stateless_leads import (
     load_stateless_registry,
@@ -112,6 +96,23 @@ from .v1_engine import (
     ws_accept_key,
     ws_encode_frame,
     ws_read_client_frame,
+)
+from .voice_chat import (
+    DEFAULT_KOKORO_URL,
+    DEFAULT_VOICE_URL,
+    MAX_VOICE_AUDIO_BYTES,
+    ChatHistoryStore,
+    ChatJobManager,
+    handle_chat_turn,
+    probe_voice_status,
+    proxy_voice_audio,
+    strip_markdown_for_speech,
+    validate_chat_request,
+)
+from .world import (
+    SPRITES_CATALOG,
+    assign_parcels,
+    scan_world,
 )
 
 __all__ = [
@@ -162,6 +163,7 @@ __all__ = [
     "normalize_speed",
     "normalize_voice_id",
     "normalize_warden_mode",
+    "request_warden_mode",
     "pando_is_available",
     "pando_leaf",
     "pando_node",

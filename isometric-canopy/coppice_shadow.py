@@ -926,6 +926,9 @@ def _standalone_probe_stack(root_dir: Path, sessions: list[dict[str, Any]]) -> d
 def _http_json(url: str, *, method: str = "GET", body: dict[str, Any] | None = None, timeout: float = 2.0) -> tuple[bool, Any]:
     data = None
     headers = {"Accept": "application/json"}
+    token = os.environ.get("CANOPY_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     if body is not None:
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"
@@ -2277,7 +2280,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"canopy-tui / coppice_shadow {VERSION}")
     parser.add_argument("--root", type=str, default=None, help="Workspace folder to scan (any plain folder of repos).")
     parser.add_argument("--state-dir", type=str, default=None, help="Isolated state directory for focus.json.")
-    parser.add_argument("--daemon", type=str, default=None, help="Running canopy_daemon.py URL (e.g. http://127.0.0.1:8096).")
+    parser.add_argument("--daemon", type=str, default=None, help="Running canopy_daemon.py URL (e.g. http://127.0.0.1:8096). Set CANOPY_TOKEN to the daemon's token.")
     parser.add_argument("--gui-url", type=str, default=None, help="Base GUI URL for deep-links (default http://127.0.0.1:8096).")
     parser.add_argument("--offline", action="store_true", help="Do not probe HTTP daemon; use direct canopy_core / standalone mode.")
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON on stdout.")

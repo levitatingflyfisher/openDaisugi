@@ -117,13 +117,14 @@
   }
 
   async function apiGet(path) {
-    const res = await fetch(path, { headers: { Accept: 'application/json' } });
+    const res = await window.canopyAuth.fetch(path, { headers: { Accept: 'application/json' } });
+    if (res.status === 401) throw new Error(window.canopyAuth.unauthorized);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
   }
 
   async function apiPost(path, body) {
-    const res = await fetch(path, {
+    const res = await window.canopyAuth.fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(body || {}),
@@ -183,7 +184,7 @@
     if (stopBtn) stopBtn.hidden = false;
 
     try {
-      const res = await fetch('/api/voice/tts', {
+      const res = await window.canopyAuth.fetch('/api/voice/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: spoken }),
@@ -543,7 +544,7 @@
           .filter((a) => String(a.mime_type || '').startsWith('image/'))
           .map(
             (a) =>
-              `<img class="row-thumb" src="${escapeHtml(a.preview_url || `/api/v1/multimodal/${a.id}`)}" alt="${escapeHtml(a.filename)}">`
+              `<img class="row-thumb" data-media="${escapeHtml(a.preview_url || `/api/v1/multimodal/${a.id}`)}" alt="${escapeHtml(a.filename)}">`
           )
           .join('');
         const isAsk = it.kind === 'warden_ask' && it.status !== 'approved' && it.status !== 'denied';
@@ -576,6 +577,7 @@
         `;
       })
       .join('');
+    window.canopyAuth.loadMedia(listEl);
   }
 
   function renderFocus() {
@@ -622,12 +624,12 @@
         if (String(a.mime_type || '').startsWith('image/')) {
           return `
             <figure class="focus-media">
-              <img src="${escapeHtml(url)}" alt="${escapeHtml(a.filename)}">
+              <img data-media="${escapeHtml(url)}" alt="${escapeHtml(a.filename)}">
               <figcaption>${escapeHtml(a.filename)}${a.caption ? ': ' + escapeHtml(a.caption) : ''}</figcaption>
             </figure>
           `;
         }
-        return `<p><a href="${escapeHtml(url)}">${escapeHtml(a.filename)}</a> (${escapeHtml(a.mime_type)})</p>`;
+        return `<p><a data-media="${escapeHtml(url)}" download="${escapeHtml(a.filename)}">${escapeHtml(a.filename)}</a> (${escapeHtml(a.mime_type)})</p>`;
       })
       .join('');
 
@@ -672,6 +674,7 @@
         </div>
       </div>
     `;
+    window.canopyAuth.loadMedia(el);
   }
 
   function renderPinboardSafe() {
@@ -918,7 +921,7 @@
     const wsUrl = `${proto}//${location.host}/ws/v1/events`;
 
     try {
-      const ws = new WebSocket(wsUrl);
+      const ws = new WebSocket(wsUrl, window.canopyAuth.wsProtocols());
       state.ws = ws;
       ws.onopen = () => {
         if (badge) badge.textContent = 'Live WS';
@@ -943,25 +946,33 @@
     }
   }
 
-  function connectSSEFallback() {
+  async function connectSSEFallback() {
     const badge = $('#live-conn-status');
     if (state.es) return;
-    try {
-      const es = new EventSource(`/api/v1/stream?sse=1&since=${state.headSeq}`);
-      state.es = es;
-      es.onopen = () => {
-        if (badge) badge.textContent = 'Live SSE';
-      };
-      ['stream_item', 'warden_ask', 'triage_update', 'state_delta', 'swarm_update', 'kaggle_update'].forEach((t) => {
-        es.addEventListener(t, (ev) => {
-          try {
-            const parsed = JSON.parse(ev.data);
-            handleLiveEvent(parsed.type ? parsed : { type: t, payload: parsed });
-          } catch (_) {}
-        });
-      });
-    } catch (_) {
-      if (badge) badge.textContent = 'Offline';
+    state.es = true;
+    for (;;) {
+      try {
+        await window.canopyAuth.stream(
+          `/api/v1/stream?sse=1&since=${state.headSeq}`,
+          () => {
+            if (badge) badge.textContent = 'Live SSE';
+          },
+          (type, data) => {
+            try {
+              const parsed = JSON.parse(data);
+              handleLiveEvent(parsed.type ? parsed : { type, payload: parsed });
+            } catch (_) {}
+          }
+        );
+      } catch (err) {
+        if (badge) badge.textContent = 'Offline';
+        if (err.status === 401) {
+          state.es = null;
+          showToast(window.canopyAuth.unauthorized);
+          return;
+        }
+      }
+      await new Promise((r) => setTimeout(r, 5000));
     }
   }
 

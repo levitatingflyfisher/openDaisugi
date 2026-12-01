@@ -44,12 +44,12 @@ from .adapters import (
     steward_send,
 )
 from .harnesses import (
+    AGY_HELD,
+    AGY_HELD_REASON,
     DEFAULT_TURN_TIMEOUT_SEC,
     DEFAULT_WARDEN_MODE,
     AgyStreamParser,
-    normalize_warden_mode,
-    AGY_HELD,
-    AGY_HELD_REASON,
+    request_warden_mode,
     resolve_harness,
     run_stateless_turn,
 )
@@ -1018,11 +1018,7 @@ def handle_chat_turn(
     session_id = str(body.get("session_id") or "").replace("\x00", "").strip()[:128]
     raw_harness = str(body.get("harness") or "").replace("\x00", "").strip().lower()[:32]
     effective_harness = raw_harness or str(default_harness or "auto").strip().lower() or "auto"
-    raw_warden = body.get("warden") if "warden" in body else body.get("warden_mode")
-    if isinstance(raw_warden, bool):
-        warden_mode = "enforce" if raw_warden else "off"
-    else:
-        warden_mode = normalize_warden_mode(raw_warden or default_warden)
+    warden_mode = request_warden_mode(body, default_warden)
     raw_branch = body.get("branch")
     clean_branch = validate_branch(str(raw_branch) if raw_branch is not None else "root")
     if clean_branch is None:
@@ -1500,11 +1496,7 @@ def validate_chat_request(
     session_id = str(body.get("session_id") or "").replace("\x00", "").strip()[:128]
     raw_harness = str(body.get("harness") or "").replace("\x00", "").strip().lower()[:32]
     effective_harness = raw_harness or str(default_harness or "auto").strip().lower() or "auto"
-    raw_warden = body.get("warden") if "warden" in body else body.get("warden_mode")
-    if isinstance(raw_warden, bool):
-        warden_mode = "enforce" if raw_warden else "off"
-    else:
-        warden_mode = normalize_warden_mode(raw_warden or default_warden)
+    warden_mode = request_warden_mode(body, default_warden)
 
     req_id = sanitize_request_id(body.get("request_id"), repo_id or target_type)
     steward_req_body = {

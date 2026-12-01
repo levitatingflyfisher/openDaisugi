@@ -12,18 +12,22 @@ Run in offline sandbox mode (zero API keys, zero network calls):
 python3 isometric-canopy/canopy_daemon.py --dry-run --port 8096
 ```
 
-Run against a live local workspace (`--warden` defaults to `audit`):
+Run against a live local workspace (live turns run with the warden enforcing):
 
 ```bash
-python3 isometric-canopy/canopy_daemon.py --root ~/workspace --port 8096 --warden enforce
+python3 isometric-canopy/canopy_daemon.py --root ~/workspace --port 8096
 ```
 
-Open `http://127.0.0.1:8096/` in a desktop or mobile browser.
+The daemon prints a link that ends in `#token=…`. Open that link in a browser; the page keeps the token for later visits.
 
 ## Security and remote access
 
-- Loopback origins (`127.0.0.1`, `localhost`, `::1`) are allowed by default; wildcard `CORS *` is disabled. Pass `--allow-origin https://your-host` to allow an additional origin.
-- Binding to any non-loopback `--host` automatically requires `Authorization: Bearer <token>` on `/api/*` and `/ws/v1/events` (set via `--token` or `CANOPY_TOKEN`, or auto-generated ephemerally when omitted).
+- Every `/api/*` and `/ws/*` request needs the token: `Authorization: Bearer <token>`, or on a browser's WebSocket the subprotocol `canopy.token.<token in hex>`. Set a fixed one with `CANOPY_TOKEN` (or `--token`); otherwise each start makes a new one. The terminal shadow reads `CANOPY_TOKEN` too.
+- Only the daemon's own page may call it, under the name it listens on or a loopback name. Pass `--allow-origin https://your-host` to add another. A page on another port of the same machine counts as another site.
+- JSON requests must say `Content-Type: application/json`.
+- Live turns run with the warden enforcing. A request may ask for a stricter mode than the daemon's `--warden`, never a weaker one. A harness that canopy cannot put under the warden (`codex`, `pi`, `omp`, `opencode`) runs only with `--warden audit` or `off`.
+- A turn runs inside `--root`. A daemon started with `--dry-run` never runs a live turn.
+- Off this machine, put the daemon behind TLS (Tailscale or a reverse proxy).
 - Live `/api/v1/chat` fails closed if `sprig` is missing, `GEMINI_API_KEY` is unset, or Warden denies execution (never silently falling back to a canned allow response).
 - Live `/api/v1/triage` `approve` and `deny` actions fail closed unless backed by a verified Warden ask record.
 - Live workspace status carries explicit provenance (`warden-hook`, `pane-poll`, `dryrun`, or `unknown`).
