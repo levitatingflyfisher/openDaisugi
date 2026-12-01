@@ -6,6 +6,7 @@
 use crate::agent::{Message, Model};
 use crate::warden::ToolCall;
 use crate::json::{jmap, jmap_any, Map, Node, J, V};
+use crate::provider_key::provider_key;
 use crate::session::Usage;
 use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
@@ -39,7 +40,8 @@ fn env(k: &str) -> Vec<u8> {
 }
 
 /// The OpenAI-wire backend. With key_set, key is the key and no key is
-/// read from the environment; else OPENAI_API_KEY is read. A key is
+/// read from the environment; else OPENAI_API_KEY is read for OpenAI's own
+/// host (provider_key). A key is
 /// required only for the default base.
 pub fn new_openai_model(
     key: &[u8],
@@ -47,20 +49,18 @@ pub fn new_openai_model(
     base: &str,
     model: &str,
 ) -> Result<OpenAiModel, Vec<u8>> {
+    let named = !base.is_empty();
+    let base = if named { base } else { DEFAULT_OPENAI_BASE };
     let key = if key_set {
         key.to_vec()
     } else {
-        env("OPENAI_API_KEY")
+        provider_key(base, DEFAULT_OPENAI_BASE, "OPENAI_API_KEY")
     };
-    let mut base = base.to_string();
-    if base.is_empty() {
-        base = DEFAULT_OPENAI_BASE.to_string();
-        if key.is_empty() {
-            return Err(format!(
-                "the openai wire needs a key for {DEFAULT_OPENAI_BASE}: pass --key-fd, or set --base-url to a server that needs none"
-            )
-            .into_bytes());
-        }
+    if key.is_empty() && !named {
+        return Err(format!(
+            "the openai wire needs a key for {DEFAULT_OPENAI_BASE}: pass --key-fd, or set --base-url to a server that needs none"
+        )
+        .into_bytes());
     }
     let mut model = model.to_string();
     if model.is_empty() {
