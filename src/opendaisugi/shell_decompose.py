@@ -1856,7 +1856,12 @@ def find_dangerous_env_assignments(command: str) -> list[str]:
     parser = _load_parser()
     if parser is None:
         return _default_assigns(command, _fallback_dangerous_env(command))
-    src = command.encode("utf-8")
+    try:
+        src = command.encode("utf-8")
+    except UnicodeEncodeError:
+        # A lone surrogate: the parser cannot read the line, so the
+        # fallback reads it, as for a parse error.
+        return _default_assigns(command, _fallback_dangerous_env(command))
     root = parser.parse(src).root_node
     if root.has_error:
         return _default_assigns(command, _fallback_dangerous_env(command))
