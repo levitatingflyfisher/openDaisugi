@@ -251,12 +251,24 @@ type agySession struct {
 	closeOnce sync.Once
 }
 
+func stripAgySessionEnv(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, "ANTIGRAVITY_") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
 func startAgySession(binary, model string) (*agySession, error) {
 	workDir := stableNeutralDir()
 	args := agyArgs(binary, model)
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = workDir
-	cmd.Env = withEnv(ChildEnv(cmd.Dir), pandoSkip)
+	cmd.Env = withEnv(stripAgySessionEnv(ChildEnv(cmd.Dir)), pandoSkip)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

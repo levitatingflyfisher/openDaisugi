@@ -10,9 +10,11 @@ import {
   buildCanopyLayout,
   canopyStateFingerprint,
   isoToScreen,
+  resolveInitialCanopyInspector,
   resolveInitialCanopySkin,
   resolveInitialVRComfort,
   resolveShowMotionGrid,
+  routeCanopyHit,
   subscribeCanopyBus,
 } from '../views/canopy.js';
 import {
@@ -461,4 +463,41 @@ test('canopy resolveShowMotionGrid enables debug grid only when ?grid=1 or ?grid
   assert.equal(resolveShowMotionGrid('?grid=0'), false);
   assert.equal(resolveShowMotionGrid('?grid=1'), true);
   assert.equal(resolveShowMotionGrid('?skin=roman-villa&grid=true'), true);
+});
+
+test('canopy Selection Inspector defaults closed and routes room, approval, workspace, and resident hits', () => {
+  assert.deepEqual(resolveInitialCanopyInspector(''), { open: false, mode: null, targetId: '' });
+  assert.deepEqual(resolveInitialCanopyInspector('?drawer=1'), { open: true, mode: 'residents', targetId: '' });
+  assert.deepEqual(resolveInitialCanopyInspector('?panel=room&room=garden-tea'), {
+    open: true,
+    mode: 'room',
+    targetId: 'garden-tea',
+  });
+  assert.deepEqual(resolveInitialCanopyInspector('?panel=approval&approval=ask-7'), {
+    open: true,
+    mode: 'approval',
+    targetId: 'ask-7',
+  });
+
+  const sampleState = {
+    conversations: [{ id: 'w1:p1', workspace: 'coppice', agent: 'claude', state: 'working' }],
+  };
+  assert.equal(routeCanopyHit({ kind: 'room', name: 'release-qa' }, sampleState, CANOPY_RESIDENTS_FALLBACK).mode, 'room');
+  assert.equal(routeCanopyHit({ kind: 'room', name: 'release-qa' }, sampleState, CANOPY_RESIDENTS_FALLBACK).targetId, 'release-qa');
+
+  const apRoute = routeCanopyHit({ kind: 'approval', approvalId: 'ask-1', workspaceId: 'coppice' }, sampleState, CANOPY_RESIDENTS_FALLBACK);
+  assert.equal(apRoute.mode, 'approval');
+  assert.equal(apRoute.targetId, 'ask-1');
+
+  const wsRoute = routeCanopyHit({ kind: 'workspace', id: 'coppice', name: 'coppice', data: { primaryConversationId: 'w1:p1' } }, sampleState, CANOPY_RESIDENTS_FALLBACK);
+  assert.equal(wsRoute.mode, 'workspace');
+  assert.equal(wsRoute.focusConversationId, 'w1:p1');
+
+  const liveFigRoute = routeCanopyHit({ kind: 'conversation', id: 'w1:p1', name: 'auth-fix' }, sampleState, CANOPY_RESIDENTS_FALLBACK);
+  assert.equal(liveFigRoute.mode, 'workspace');
+  assert.equal(liveFigRoute.focusConversationId, 'w1:p1');
+
+  const residentFigRoute = routeCanopyHit({ kind: 'conversation', id: 'sample-planner', name: 'Planner', data: { agent: 'Planner' } }, sampleState, CANOPY_RESIDENTS_FALLBACK);
+  assert.equal(residentFigRoute.mode, 'residents');
+  assert.equal(residentFigRoute.residentId, 'planner');
 });

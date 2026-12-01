@@ -1932,6 +1932,7 @@ export function composeKyotoWorld(rawInput = DEFAULT_SAMPLE_INPUT, options = {})
       { gx: d.gx, gy: d.gy - 1 },
       { gx: d.gx, gy: d.gy + 1 },
     ];
+    const hasAppr = Array.isArray(pav.approvals) && pav.approvals.length > 0;
     for (const ls of lanternSpots) {
       if (canPlaceProp(ls.gx, ls.gy, pav.isHero)) {
         addProp({
@@ -1943,6 +1944,10 @@ export function composeKyotoWorld(rawInput = DEFAULT_SAMPLE_INPUT, options = {})
           scale: pav.isHero ? 1.04 : 0.9,
           flipX: rng() > 0.5,
           emitsLight: true,
+          isApprovalLantern: hasAppr,
+          pavilionId: pav.id,
+          workspaceName: pav.name,
+          approvals: hasAppr ? pav.approvals : [],
         });
         break;
       }
@@ -4709,7 +4714,37 @@ export class KyotoGardenRenderer {
             this._drawProceduralBambooFence(ctx, c.x, c.y, p.axis || 'x', p.scale || 1, pal);
           }
         }
-        if (p.emitsLight || (roman && p.kind === 'wooden_bench')) {
+        if (p.isApprovalLantern && p.approvals && p.approvals.length > 0) {
+          const apItem = {
+            id: p.approvals[0]?.id || p.id,
+            kind: 'approval',
+            approvalId: p.approvals[0]?.id || '',
+            workspaceId: p.pavilionId || '',
+            workspace: p.workspaceName || '',
+            approvals: p.approvals,
+            name: p.workspaceName || 'Approval',
+            gx: p.gx,
+            gy: p.gy,
+          };
+          const pulse = this.reducedMotion ? 1 : 0.85 + Math.sin(timeSec * 3.8) * 0.15;
+          ctx.save();
+          ctx.strokeStyle = `rgba(217, 122, 38, ${(0.72 * pulse).toFixed(2)})`;
+          ctx.fillStyle = `rgba(248, 178, 76, ${(0.22 * pulse).toFixed(2)})`;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.ellipse(c.x, c.y - 16, 15, 11, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+          this.hitTargets.push({
+            x: c.x - 22,
+            y: c.y - 48,
+            w: 44,
+            h: 54,
+            item: apItem,
+          });
+          lanternPositions.push({ x: c.x, y: c.y - 22, r: 84 });
+        } else if (p.emitsLight || (roman && p.kind === 'wooden_bench')) {
           lanternPositions.push({ x: c.x + (roman ? 6 : 0), y: c.y - 22, r: 68 });
         }
       } else if (d.type === 'tree') {
@@ -4973,6 +5008,21 @@ export class KyotoGardenRenderer {
         ctx.textAlign = 'center';
         ctx.fillText(String(pav.approvals.length), bx, by + 0.5);
         ctx.textAlign = 'left';
+        this.labelHitTargets.push({
+          x: bx - 11,
+          y: by - 11,
+          w: 22,
+          h: 22,
+          item: {
+            id: pav.approvals[0]?.id || pav.id,
+            kind: 'approval',
+            approvalId: pav.approvals[0]?.id || '',
+            workspaceId: pav.id,
+            workspace: pav.name,
+            approvals: pav.approvals,
+            name: pav.name,
+          },
+        });
       } else if (isBranched) {
         const headsCount = Number(pav.data?.headsCount || pav.data?.heads?.length || 2);
         const bx = x + pillW - 11;
