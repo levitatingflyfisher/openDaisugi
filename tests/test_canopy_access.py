@@ -397,3 +397,22 @@ def test_a_v1_turn_never_follows_a_scanned_repo_out_of_the_root(tmp_path):
     engine._live_repos_unlocked = lambda: [{"id": "far", "path": str(outside)}]
     for repo in ("link", "far", "..", "unknown"):
         assert engine._resolve_repo_cwd(repo) == root, repo
+
+
+def test_demo_mode_answers_no_route_that_starts_a_program():
+    """Demo mode starts no program. The voice routes start the local voice
+    worker, so demo mode refuses them, under both names."""
+    import canopy_daemon as cd
+
+    for route in (
+        "/api/voice/tts",
+        "/api/voice/tts/stream",
+        "/api/voice/tts/unload",
+        "/api/voice/transcribe",
+        "/api/voice/partial",
+        "/api/v1/voice/tts",
+        "/api/v1/voice/tts/stream",
+        "/api/v1/voice/transcribe",
+    ):
+        assert not cd._demo_answers(route), route
+    assert cd._demo_answers("/api/v1/chat")

@@ -326,7 +326,8 @@ def _host_name(netloc: str) -> str:
 
 # The POST routes a daemon in demo mode answers. None of them starts a program:
 # the v1 chat answers from the demo engine. Every other POST is refused there,
-# so a new route stays shut in demo mode until it is named here.
+# so a new route stays shut in demo mode until it is named here. The voice
+# routes start the local voice worker, so they stay out.
 _DEMO_POSTS = frozenset(
     {
         "/api/v1/chat",
@@ -338,16 +339,6 @@ _DEMO_POSTS = frozenset(
         "/api/willow/room",
         "/api/focus",
         "/api/setup/preview",
-        "/api/voice/tts",
-        "/api/voice/tts/stream",
-        "/api/voice/tts/unload",
-        "/api/voice/transcribe",
-        "/api/voice/partial",
-        "/api/v1/voice/tts",
-        "/api/v1/voice/tts/stream",
-        "/api/v1/voice/tts/unload",
-        "/api/v1/voice/transcribe",
-        "/api/v1/voice/partial",
         "/api/chat/clear",
     }
 )
