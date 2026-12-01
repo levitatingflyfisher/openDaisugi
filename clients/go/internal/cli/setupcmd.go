@@ -354,7 +354,7 @@ func (e *Env) tiersSetup(args []string) error {
 		q.passed = q.attempts > 0 && q.rate >= threshold
 		qual = q
 		if q.passed && p.flag("--wire") {
-			if err := os.MkdirAll(dataDir, 0o700); err != nil {
+			if err := os.MkdirAll(dataDir, 0o755); err != nil {
 				return e.failPy(cmd, err)
 			}
 			body := pyjson.DumpsIndent(pyjson.NewObject().Set("model", model).Set("base_url", endpoint).Set("host_kind", hostKind), 2, true) + "\n"

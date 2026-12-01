@@ -377,8 +377,15 @@ func EnvelopeSubsumes(z3c *Z3Client, outer, inner Envelope, timeoutMs int, stric
 	for _, n := range innerC.soft {
 		asserts = append(asserts, fmt.Sprintf("(assert (= %s true))", n))
 	}
-	innerAdmits := fmt.Sprintf("(and %s %s)", innerShell, innerInv)
-	outerAdmits := fmt.Sprintf("(and %s %s)", outerShell, outerInv)
+	checkShell := inner.Permissions.Shell && len(inner.Permissions.ShellAllowlist) > 0
+	var innerAdmits, outerAdmits string
+	if checkShell {
+		innerAdmits = fmt.Sprintf("(and %s %s)", innerShell, innerInv)
+		outerAdmits = fmt.Sprintf("(and %s %s)", outerShell, outerInv)
+	} else {
+		innerAdmits = innerInv
+		outerAdmits = outerInv
+	}
 	asserts = append(asserts, fmt.Sprintf("(assert %s)", innerAdmits))
 	asserts = append(asserts, fmt.Sprintf("(assert (not %s))", outerAdmits))
 
@@ -389,6 +396,35 @@ func EnvelopeSubsumes(z3c *Z3Client, outer, inner Envelope, timeoutMs int, stric
 	}
 	switch result {
 	case "unsat":
+		// Anti-vacuity guard (matching subsumption.py): when inner carries active
+		// shell or invariant constraints, verify SAT(innerAdmits) before accepting
+		// UNSAT of (innerAdmits AND NOT outerAdmits). Soft nodes remain unconstrained
+		// here so negated soft predicates do not read falsely UNSAT.
+		if checkShell || innerInv != "true" {
+			var innerDecls []string
+			innerDecls = append(innerDecls, fmt.Sprintf("(declare-const %s String)", cmdVar))
+			seenInner := map[string]bool{cmdVar: true}
+			for _, d := range innerC.decls {
+				if seenInner[d] {
+					continue
+				}
+				seenInner[d] = true
+				innerDecls = append(innerDecls, d)
+			}
+			satSMT := strings.Join(innerDecls, "\n") + "\n" + fmt.Sprintf("(assert %s)", innerAdmits)
+			satRes, satErr := z3c.CheckSat(satSMT, timeoutMs)
+			if satErr != nil {
+				return false, satErr
+			}
+			switch satRes {
+			case "sat":
+				return true, nil
+			case "unsat":
+				return false, nil
+			default:
+				return false, &SubsumptionTimeout{fmt.Sprintf("Z3 inner-satisfiability check exceeded %dms", timeoutMs)}
+			}
+		}
 		return true, nil
 	case "sat":
 		return false, nil

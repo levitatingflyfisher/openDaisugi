@@ -119,7 +119,7 @@ func (e *Env) routerServe(args []string) error {
 	}
 	host := p.str("--host", "127.0.0.1")
 	upstream := p.str("--upstream", "https://api.anthropic.com")
-	cheap := p.str("--cheap-model", "claude-haiku-4-5")
+	cheap := p.str("--cheap-model", router.DefaultCheapModel)
 	dataDir := wardenroot.PathStr(p.str("--data-dir", e.dataHome()))
 	capture := p.flag("--capture-answers")
 	localFlag := p.str("--local-model", "")

@@ -251,7 +251,7 @@ func TestKnnRouterRoutesBooksAndLabels(t *testing.T) {
 	dir := t.TempDir()
 	store := &OutcomeStore{Path: filepath.Join(dir, "router", "routing.db")}
 	for i := 0; i < 4; i++ {
-		store.Add("old", 0, "s", "fake", []float32{1, 0}, "claude-haiku-4-5", 0, nil, KnnGood, SourceAuto)
+		store.Add("old", 0, "s", "fake", []float32{1, 0}, DefaultCheapModel, 0, nil, KnnGood, SourceAuto)
 	}
 	store.Add("old", 0, "s", "fake", []float32{1, 0}, "claude-opus-4-8", 0, nil, KnnGood, SourceAuto)
 	knn := &Knn{Store: store, Threshold: 0.25, Embed: fakeEmbed(map[string][]float32{
@@ -264,10 +264,10 @@ func TestKnnRouterRoutesBooksAndLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Decision.Model != "claude-haiku-4-5" || !p.Decision.Downgraded {
+	if p.Decision.Model != DefaultCheapModel || !p.Decision.Downgraded {
 		t.Fatalf("decision %+v", p.Decision)
 	}
-	if want := "knn: claude-haiku-4-5; 5 neighbours, 5 known; scores "; p.Decision.Reason[:len(want)] != want {
+	if want := "knn: " + DefaultCheapModel + "; 5 neighbours, 5 known; scores "; p.Decision.Reason[:len(want)] != want {
 		t.Fatalf("reason %q", p.Decision.Reason)
 	}
 	usage := pyjson.NewObject().Set("input_tokens", pyjson.Int{Text: "1000"}).Set("output_tokens", pyjson.Int{Text: "100"})

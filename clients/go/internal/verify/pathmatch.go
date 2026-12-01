@@ -1,6 +1,12 @@
 package verify
 
-import "strings"
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+)
 
 // posixSplitRoot ports posixpath.splitroot (Python 3.12): returns the root
 // ("" / "/" / "//" — POSIX gives exactly-two-leading-slashes special
@@ -142,14 +148,124 @@ func matchGlobSteps(norm, glob string, limit int) (steps int, matched bool) {
 	return steps, matched
 }
 
-// PathMatchesAny is verify._path_matches_any: normalize the path once, then
-// try every glob. A glob past the step limit panics with GlobTooComplex.
-func PathMatchesAny(path string, globs []string) bool {
-	normalized := posixNormpath(path)
+// resolveSymlinkTarget ports verify._resolve_symlink_target: resolve symlinks
+// on disk (including dangling targets, like Python os.path.realpath(strict=False))
+// and flag symlink loops (ELOOP).
+func resolveSymlinkTarget(p string) (string, bool) {
+	if p == "" || p[0] != '/' {
+		return p, false
+	}
+	if _, err := os.Stat(p); err != nil && errors.Is(err, syscall.ELOOP) {
+		return "", true
+	}
+	// Resolve component-by-component so dangling symlinks still resolve their target.
+	const maxLinks = 40
+	links := 0
+	cur := "/"
+	rest := strings.Split(strings.TrimPrefix(posixNormpath(p), "/"), "/")
+	for i := 0; i < len(rest); i++ {
+		comp := rest[i]
+		if comp == "" || comp == "." {
+			continue
+		}
+		if comp == ".." {
+			cur = posixNormpath(cur + "/..")
+			continue
+		}
+		next := cur + "/" + comp
+		if cur == "/" {
+			next = "/" + comp
+		}
+		fi, err := os.Lstat(next)
+		if err != nil {
+			// Missing or unreadable component: keep remaining path literally (strict=False).
+			cur = next
+			for j := i + 1; j < len(rest); j++ {
+				if rest[j] != "" {
+					cur = cur + "/" + rest[j]
+				}
+			}
+			return posixNormpath(cur), false
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			links++
+			if links > maxLinks {
+				return "", true
+			}
+			target, err := os.Readlink(next)
+			if err != nil {
+				return "", true
+			}
+			if !filepath.IsAbs(target) {
+				target = cur + "/" + target
+			}
+			tail := ""
+			if i+1 < len(rest) {
+				tail = "/" + strings.Join(rest[i+1:], "/")
+			}
+			combined := posixNormpath(target + tail)
+			cur = "/"
+			rest = strings.Split(strings.TrimPrefix(combined, "/"), "/")
+			i = -1
+			continue
+		}
+		cur = next
+	}
+	return posixNormpath(cur), false
+}
+
+func resolvedScopeGlobs(globs []string) []string {
+	var extra []string
 	for _, g := range globs {
-		if matchGlob(normalized, g) {
-			return true
+		if strings.HasSuffix(g, "/**") && strings.HasPrefix(g, "/") {
+			prefix := strings.TrimSuffix(g, "/**")
+			if prefix != "" {
+				realPrefix, loop := resolveSymlinkTarget(prefix)
+				if !loop && realPrefix != "" && realPrefix != posixNormpath(prefix) {
+					extra = append(extra, realPrefix+"/**")
+				}
+			}
 		}
 	}
-	return false
+	if len(extra) == 0 {
+		return globs
+	}
+	out := make([]string, 0, len(globs)+len(extra))
+	out = append(out, globs...)
+	out = append(out, extra...)
+	return out
+}
+
+// PathMatchesAny is verify._path_matches_any: normalize the path once, then
+// try every glob, and verify any symlink target on disk stays inside scope.
+// A glob past the step limit panics with GlobTooComplex.
+func PathMatchesAny(path string, globs []string) bool {
+	normalized := posixNormpath(path)
+	matched := false
+	for _, g := range globs {
+		if matchGlob(normalized, g) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return false
+	}
+	if CoversEverything(globs) {
+		return true
+	}
+	real, loop := resolveSymlinkTarget(normalized)
+	if loop {
+		return false
+	}
+	if real != normalized {
+		expanded := resolvedScopeGlobs(globs)
+		for _, g := range expanded {
+			if matchGlob(real, g) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
 }
