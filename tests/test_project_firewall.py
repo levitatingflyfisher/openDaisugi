@@ -32,10 +32,14 @@ def _terms_path() -> pathlib.Path:
     env = os.environ.get("OPENDAISUGI_FIREWALL_TERMS")
     if env:
         return pathlib.Path(env)
-    return pathlib.Path.home() / ".config" / "opendaisugi" / "firewall-terms.txt"
+    # conftest points HOME at a scratch folder and keeps the real one here.
+    home = os.environ.get("DAISUGI_TEST_REAL_HOME") or str(pathlib.Path.home())
+    return pathlib.Path(home) / ".config" / "opendaisugi" / "firewall-terms.txt"
 
 
-def _load_terms(path: pathlib.Path) -> tuple[list[str], list[str], list[tuple[str, str, re.Pattern[str]]]]:
+def _load_terms(
+    path: pathlib.Path,
+) -> tuple[list[str], list[str], list[tuple[str, str, re.Pattern[str]]]]:
     words: list[str] = []
     literals: list[str] = []
     allows: list[tuple[str, str, re.Pattern[str]]] = []
@@ -70,8 +74,14 @@ def test_project_firewall_zero_leaks() -> None:
     if not words and not literals:
         pytest.skip("the firewall terms file is empty")
 
-    word_re = re.compile(r"\b(?:" + "|".join(re.escape(t) for t in words) + r")\b", re.IGNORECASE) if words else None
-    literal_re = re.compile("|".join(re.escape(t) for t in literals), re.IGNORECASE) if literals else None
+    word_re = (
+        re.compile(r"\b(?:" + "|".join(re.escape(t) for t in words) + r")\b", re.IGNORECASE)
+        if words
+        else None
+    )
+    literal_re = (
+        re.compile("|".join(re.escape(t) for t in literals), re.IGNORECASE) if literals else None
+    )
     needles = tuple(t.lower() for t in (*words, *literals))
 
     def allowed(rel: str, line: str, token: str) -> bool:
@@ -102,6 +112,14 @@ def test_project_firewall_zero_leaks() -> None:
                     if not allowed(rel, line, m.group(0)):
                         violations.append(f"{rel}:{lineno}: term {m.group(0)!r}")
 
-    assert not violations, (
-        f"Project firewall found {len(violations)} violation(s):\n" + "\n".join(violations[:60])
+    assert not violations, f"Project firewall found {len(violations)} violation(s):\n" + "\n".join(
+        violations[:60]
     )
+
+
+def test_terms_path_reads_the_real_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    """conftest points HOME at a scratch folder, so the default terms file
+    must be looked up under the real home, or the firewall always skips."""
+    monkeypatch.delenv("OPENDAISUGI_FIREWALL_TERMS", raising=False)
+    monkeypatch.setenv("DAISUGI_TEST_REAL_HOME", "/real/home")
+    assert _terms_path() == pathlib.Path("/real/home/.config/opendaisugi/firewall-terms.txt")
