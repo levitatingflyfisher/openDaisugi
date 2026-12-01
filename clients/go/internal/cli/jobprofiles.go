@@ -23,6 +23,7 @@ import (
 	"daisugi-verify/internal/job"
 	"daisugi-verify/internal/llm"
 	"daisugi-verify/internal/pandoskip"
+	"daisugi-verify/pando"
 )
 
 // jobClaudeDefaultModel is the model a claude-code profile that names
@@ -106,24 +107,15 @@ func (e *Env) jobTarget(name string, p *agentprof.Profile, dataDir string, clien
 }
 
 // jobAgyCall is profiles.agy_call: one answer from Antigravity CLI over
-// stream-json, in a private empty folder with hooks off and every
-// permission denied.
+// stream-json, in a private empty folder with every action of its own
+// tools denied (pando.AgyArgs).
 func (e *Env) jobAgyCall(model, prompt string, timeout float64) (string, error) {
 	fail := func(class, msg string) (string, error) { return "", &job.CallError{Class: class, Msg: msg} }
 	bin, err := lookPath("agy", e.env["PATH"])
 	if err != nil {
 		return fail("RuntimeError", "agy is not on PATH")
 	}
-	args := []string{
-		"--mode", "plan",
-		"--disable-slash-commands",
-		"--settings=" + pandoAgySettings,
-		"--input-format", "stream-json",
-		"--output-format", "stream-json",
-	}
-	if model != "" {
-		args = append(args, "--model="+model)
-	}
+	args := pando.AgyArgs(model)
 	line, err := json.Marshal(map[string]any{"event": "user", "message": map[string]any{"role": "user", "content": prompt}})
 	if err != nil {
 		return fail("RuntimeError", err.Error())

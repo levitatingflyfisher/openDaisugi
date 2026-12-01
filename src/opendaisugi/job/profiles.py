@@ -22,7 +22,7 @@ Wires:
   none), the prompt on stdin under a ``[user]`` line, as the configured
   claude-code client sends it. ``search`` allows Claude Code's web search.
 - agy: Antigravity CLI over its stream-json wire in a private empty
-  folder, hooks off and every permission denied; any tool event fails the
+  folder, every action of its own tools denied; any tool event fails the
   call closed.
 - anthropic, openai: one HTTP call with the profile's base URL and key.
 """
@@ -46,7 +46,15 @@ SEARCH_WIRE = "claude-code"
 # A wire with no job-step call.
 NO_JOB_WIRES = ("opencode",)
 # What agy may do on a job step: nothing but answer.
-AGY_SETTINGS = '{"disableAllHooks":true,"permissions":{"deny":["*"]}}'
+# The binary's pando.AgyLockedSettings, pinned by
+# clients/fixtures/agy_stream/argv.json: each action of agy's own tools is
+# denied, in the documented action(target) form (agy ignores a rule it
+# cannot parse, so a bare "*" is not a seal), and no other key (agy exits
+# on a setting it does not know).
+AGY_SETTINGS = (
+    '{"permissions":{"deny":["read_file(*)","write_file(*)","read_url(*)",'
+    '"execute_url(*)","command(*)","mcp(*)"]}}'
+)
 AGY_MAX_LINE = 16 << 20
 # The model a claude-code profile that names none runs on.
 CLAUDE_DEFAULT_MODEL = "haiku"
@@ -170,18 +178,9 @@ def claude_call(model: str, prompt: str, tools: list[str], timeout: float) -> st
     )
 
 
-def agy_call(model: str, prompt: str, timeout: float, env: Mapping[str, str]) -> str:
-    """One answer from Antigravity CLI over stream-json, in a private
-    empty folder with hooks off and every permission denied."""
-    from opendaisugi.claude_code_llm import _skip_env
-
-    binary = shutil.which("agy", path=env.get("PATH"))
-    if binary is None:
-        raise RuntimeError("agy is not on PATH")
+def agy_args(model: str) -> list[str]:
+    """The argv after the binary, as the binary's pando.AgyArgs gives it."""
     args = [
-        binary,
-        "--mode",
-        "plan",
         "--disable-slash-commands",
         f"--settings={AGY_SETTINGS}",
         "--input-format",
@@ -191,6 +190,18 @@ def agy_call(model: str, prompt: str, timeout: float, env: Mapping[str, str]) ->
     ]
     if model:
         args.append(f"--model={model}")
+    return args
+
+
+def agy_call(model: str, prompt: str, timeout: float, env: Mapping[str, str]) -> str:
+    """One answer from Antigravity CLI over stream-json, in a private
+    empty folder with every action of its own tools denied."""
+    from opendaisugi.claude_code_llm import _skip_env
+
+    binary = shutil.which("agy", path=env.get("PATH"))
+    if binary is None:
+        raise RuntimeError("agy is not on PATH")
+    args = [binary, *agy_args(model)]
     line = json.dumps({"event": "user", "message": {"role": "user", "content": prompt}})
     with tempfile.TemporaryDirectory(prefix="daisugi-job-agy-") as cwd:
         proc = subprocess.Popen(
@@ -229,47 +240,31 @@ def read_agy_stream(out: str) -> tuple[str, str | None]:
             return "", "agy stream-json gave invalid JSON"
         if not isinstance(ev, dict):
             return "", "agy stream-json gave invalid JSON"
-        kind = ev.get("event")
+        kind, refusal = check_agy_event(ev)
         if kind is None:
-            kind = ""
-        if not isinstance(kind, str):
-            # The binary reads the event as text; anything else does not parse.
             return "", "agy stream-json gave invalid JSON"
+        if refusal:
+            return "", f"agy emitted {refusal}"
         if kind == "error":
             err = ev.get("error")
             raw = "" if err is None else json.dumps(err, ensure_ascii=False, separators=(",", ":"))
             return "", f"agy stream error: {raw}"
-        if kind in ("tool_call", "tool_use", "tool_result", "action", "denied_action"):
-            return "", f"agy emitted disallowed event {json.dumps(kind)}"
-        if kind == "step_update":
-            raw_type = str(ev.get("step_type") or "")
-            # agy 1.1 nests a step's type and tool under step_update.
-            nested = ev.get("step_update")
-            if nested is not None and not (
-                isinstance(nested, dict)
-                and all(isinstance(nested.get(k, ""), str) for k in ("step_type", "tool_name"))
-            ):
-                return "", "agy stream-json gave invalid JSON"
-            if isinstance(nested, dict):
-                if nested.get("tool_name"):
-                    return "", f"agy emitted a step with tool {json.dumps(nested['tool_name'])}"
-                if nested.get("step_type"):
-                    raw_type = nested["step_type"]
-            st = raw_type.lower()
-            if "tool" in st or "command" in st or "action" in st:
-                return "", f"agy emitted disallowed step_type {json.dumps(raw_type)}"
-            continue
-        if kind in ("user", "assistant"):
-            # The prompt echoed back, and the reply's text: read as nothing.
-            continue
-        if kind != "result":
-            # Only the kinds above are known to carry no action. A new kind
-            # may be a new tool event, so it fails the call closed.
-            return "", f"agy emitted unknown event {json.dumps(kind)}"
         if kind == "result":
             res = ev.get("result")
-            if not isinstance(res, dict):
+            if res is None:
                 return "", "agy stream-json result event held no result"
+            if (
+                not isinstance(res, dict)
+                or not all(
+                    res.get(k) is None or isinstance(res.get(k), str)
+                    for k in ("status", "response", "error", "finished_reason")
+                )
+                or not (
+                    res.get("denied_actions") is None or isinstance(res["denied_actions"], list)
+                )
+            ):
+                # The binary reads these as text; anything else does not parse.
+                return "", "agy stream-json gave invalid JSON"
             if res.get("denied_actions"):
                 return "", "agy attempted a disabled built-in tool"
             if res.get("finished_reason"):
@@ -278,3 +273,86 @@ def read_agy_stream(out: str) -> tuple[str, str | None]:
                 return "", f"agy reported {res.get('status') or ''}: {res.get('error') or ''}"
             return str(res.get("response") or "").strip(), None
     return "", "agy exited before returning a result"
+
+
+# The one policy every agy stream reader applies to a line: this port, and
+# the binary's pando and sprig readers (pando.AgyEventCheck). The shared
+# table clients/fixtures/agy_stream/cases.json pins all three. Only kinds
+# known to carry no action pass; a new kind may be a new tool event, so it
+# fails closed. A tool block anywhere in a passing line fails it too.
+AGY_QUIET_KINDS = frozenset({"init", "user", "assistant"})
+# The step types a turn with no tool shows (recorded from agy 1.5.30). Any
+# other fails closed: a step of one of agy's tools need not say "tool".
+AGY_QUIET_STEP_TYPES = frozenset({"", "user_input", "agent_response"})
+AGY_TOOL_EVENT_KINDS = frozenset(
+    {"tool_call", "tool_use", "tool_result", "action", "denied_action"}
+)
+AGY_TOOL_KEYS = frozenset(
+    {"tool_use", "tool_call", "tool_calls", "tool_result", "tool_name", "function_call"}
+)
+AGY_TOOL_TYPES = frozenset(
+    {"tool_use", "tool_call", "tool_result", "function_call", "server_tool_use"}
+)
+
+
+def _text_or_none(v: object) -> bool:
+    return v is None or isinstance(v, str)
+
+
+def agy_step_type_is_action(step_type: str) -> bool:
+    s = step_type.lower()
+    return "tool" in s or "command" in s or "action" in s
+
+
+def _holds_tool_block(v: object) -> bool:
+    if isinstance(v, dict):
+        for k, child in v.items():
+            if k in AGY_TOOL_KEYS:
+                return True
+            if k == "type" and isinstance(child, str) and child in AGY_TOOL_TYPES:
+                return True
+            if _holds_tool_block(child):
+                return True
+    elif isinstance(v, list):
+        return any(_holds_tool_block(child) for child in v)
+    return False
+
+
+def check_agy_event(ev: object) -> tuple[str | None, str]:
+    """A line's kind, and a refusal that follows "agy emitted " when the
+    line must fail the turn. The kind is None when the line is not of the
+    shape the binary parses (it reads as invalid JSON)."""
+    if not isinstance(ev, dict):
+        return None, ""
+    kind, flat = ev.get("event"), ev.get("step_type")
+    nested = ev.get("step_update")
+    if not (_text_or_none(kind) and _text_or_none(flat)):
+        return None, ""
+    if nested is not None and not (
+        isinstance(nested, dict)
+        and _text_or_none(nested.get("step_type"))
+        and _text_or_none(nested.get("tool_name"))
+    ):
+        return None, ""
+    kind = kind or ""
+    if kind in ("result", "error"):
+        return kind, ""
+    if kind in AGY_TOOL_EVENT_KINDS:
+        return kind, f"disallowed event {json.dumps(kind)}"
+    if kind == "step_update":
+        nested = nested or {}
+        if nested.get("tool_name"):
+            return kind, f"a step with tool {json.dumps(nested['tool_name'])}"
+        # The flat type and the nested one are both read; neither hides the other.
+        types = (flat or "", nested.get("step_type") or "")
+        for st in types:
+            if agy_step_type_is_action(st):
+                return kind, f"disallowed step_type {json.dumps(st)}"
+        for st in types:
+            if st not in AGY_QUIET_STEP_TYPES:
+                return kind, f"unknown step_type {json.dumps(st)}"
+    elif kind not in AGY_QUIET_KINDS:
+        return kind, f"unknown event {json.dumps(kind)}"
+    if _holds_tool_block(ev):
+        return kind, f"a tool block in a {json.dumps(kind)} event"
+    return kind, ""

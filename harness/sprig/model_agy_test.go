@@ -276,8 +276,8 @@ for raw in sys.stdin:
 	m4 := NewAgyModel()
 	m4.Binary = filepath.Join(dir4, "agy")
 	defer m4.Close()
-	if _, err := m4.Next([]Message{{Role: "user", Text: "hello"}}); err == nil || !strings.Contains(err.Error(), "disallowed") {
-		t.Fatalf("want disallowed step error, got %v", err)
+	if _, err := m4.Next([]Message{{Role: "user", Text: "hello"}}); err == nil || !strings.Contains(err.Error(), `a step with tool "read_file"`) {
+		t.Fatalf("want a tool step error, got %v", err)
 	}
 }
 

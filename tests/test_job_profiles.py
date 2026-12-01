@@ -248,7 +248,7 @@ def test_the_configured_table_resolves_wires_and_locality(tmp_path):
 
 
 def test_agy_runs_locked_down_and_its_stream_is_read(tmp_path):
-    from opendaisugi.job.profiles import agy_call
+    from opendaisugi.job.profiles import agy_args, agy_call
 
     bindir = tmp_path / "bin"
     seen = tmp_path / "argv"
@@ -264,8 +264,7 @@ def test_agy_runs_locked_down_and_its_stream_is_read(tmp_path):
     text = agy_call("gemini-x", "add", 10, {"PATH": str(bindir)})
     assert text == '{"total": 7}'
     argv = seen.read_text().splitlines()
-    assert "--settings=" + '{"disableAllHooks":true,"permissions":{"deny":["*"]}}' in argv
-    assert "--model=gemini-x" in argv and "plan" in argv
+    assert argv[:-1] == agy_args("gemini-x"), "the shared argv, and nothing else"
     assert "daisugi-job-agy-" in argv[-1], "agy runs in a private empty folder"
 
 
@@ -298,3 +297,19 @@ def test_the_agy_stream_fails_closed():
     assert read_agy_stream("")[1] == "agy exited before returning a result"
     bad = '{"event":"result","result":{"status":"ERROR"}}'
     assert read_agy_stream(bad)[1] == "agy reported ERROR: "
+
+
+def test_the_agy_argv_is_the_binary_argv():
+    """Every agy caller passes one argv: the binary's pando.AgyArgs, which
+    its own test pins to the same file."""
+    from pathlib import Path
+
+    from opendaisugi.job.profiles import agy_args
+
+    want = json.loads(
+        (
+            Path(__file__).resolve().parent.parent / "clients/fixtures/agy_stream/argv.json"
+        ).read_text()
+    )
+    assert agy_args(want["model"]) == want["argv"]
+    assert agy_args("") == want["argv_no_model"]

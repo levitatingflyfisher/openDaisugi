@@ -174,8 +174,9 @@ The profiles are tried in order:
 The wires:
 
 - **claude-code:** `claude -p --model=<model>` (haiku when the profile names none).
-- **agy:** Antigravity CLI over its stream-json wire, in a private empty folder, with hooks off
-  and every permission denied. Any tool event fails the call.
+- **agy:** Antigravity CLI over its stream-json wire, in a private empty folder, with every
+  action of its own tools denied. Only stream events known to carry no action pass; any tool
+  event, tool block or unknown event fails the call.
 - **anthropic, openai:** one HTTP call to the profile's base URL with its key.
 
 The step's entry in `run.json` records three things:

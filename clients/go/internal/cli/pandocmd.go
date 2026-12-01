@@ -260,13 +260,12 @@ func (e *Env) claudeCall(ctx context.Context, model, system, prompt string, time
 	return strings.TrimSpace(out.String()), pando.CallUsage{}, nil
 }
 
-const pandoAgySettings = `{"disableAllHooks":true,"permissions":{"deny":["*"]}}`
-
 const pandoAgyMaxLineBytes = 16 << 20
 
 // agyCall asks Antigravity CLI (`agy`) for one summary answer over its
-// stream-json wire in a private empty directory with hooks and tools locked
-// down. Any built-in tool event or denied action fails closed.
+// stream-json wire in a private empty directory with every action of its
+// own tools denied (pando.AgyArgs). The stream is read under
+// pando.AgyEventCheck; any tool event or denied action fails closed.
 func (e *Env) agyCall(ctx context.Context, model, system, prompt string, timeout time.Duration) (string, pando.CallUsage, error) {
 	bin, err := lookPath("agy", e.env["PATH"])
 	if err != nil {
@@ -282,16 +281,7 @@ func (e *Env) agyCall(ctx context.Context, model, system, prompt string, timeout
 	}
 	cctx, cancel := context.WithTimeout(ctx, 2*timeout)
 	defer cancel()
-	args := []string{
-		"--mode", "plan",
-		"--disable-slash-commands",
-		"--settings=" + pandoAgySettings,
-		"--input-format", "stream-json",
-		"--output-format", "stream-json",
-	}
-	if model != "" {
-		args = append(args, "--model="+model)
-	}
+	args := pando.AgyArgs(model)
 	content := prompt
 	if strings.TrimSpace(system) != "" {
 		content = system + "\n\n" + prompt
@@ -368,15 +358,14 @@ func readPandoAgyStream(r io.Reader) (string, pando.CallUsage, error) {
 		line, rerr := readBoundedLine(br, pandoAgyMaxLineBytes)
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) > 0 {
+			kind, refusal, ok := pando.AgyEventCheck(trimmed)
+			if !ok {
+				return "", pando.CallUsage{}, errors.New("agy stream-json gave invalid JSON")
+			}
+			if refusal != "" {
+				return "", pando.CallUsage{}, errors.New("agy emitted " + refusal)
+			}
 			var ev struct {
-				Event    string `json:"event"`
-				StepType string `json:"step_type"`
-				// agy 1.1 nests a step's type and tool under step_update:
-				// {"event":"step_update","step_update":{"step_type":"tool",...}}.
-				StepUpdate *struct {
-					StepType string `json:"step_type"`
-					ToolName string `json:"tool_name"`
-				} `json:"step_update"`
 				Error  json.RawMessage `json:"error"`
 				Result *struct {
 					Status         string `json:"status"`
@@ -393,32 +382,11 @@ func readPandoAgyStream(r io.Reader) (string, pando.CallUsage, error) {
 			if err := json.Unmarshal(trimmed, &ev); err != nil {
 				return "", pando.CallUsage{}, errors.New("agy stream-json gave invalid JSON")
 			}
-			switch ev.Event {
+			// pando.AgyEventCheck passed the line: a quiet kind is read as
+			// nothing; error and result are read here.
+			switch kind {
 			case "error":
 				return "", pando.CallUsage{}, fmt.Errorf("agy stream error: %s", strings.TrimSpace(string(ev.Error)))
-			case "tool_call", "tool_use", "tool_result", "action", "denied_action":
-				return "", pando.CallUsage{}, fmt.Errorf("agy emitted disallowed event %q", ev.Event)
-			case "step_update":
-				stepType := ev.StepType
-				if ev.StepUpdate != nil {
-					if ev.StepUpdate.ToolName != "" {
-						return "", pando.CallUsage{}, fmt.Errorf("agy emitted a step with tool %q", ev.StepUpdate.ToolName)
-					}
-					if ev.StepUpdate.StepType != "" {
-						stepType = ev.StepUpdate.StepType
-					}
-				}
-				st := strings.ToLower(stepType)
-				if strings.Contains(st, "tool") || strings.Contains(st, "command") || strings.Contains(st, "action") {
-					return "", pando.CallUsage{}, fmt.Errorf("agy emitted disallowed step_type %q", stepType)
-				}
-			case "user", "assistant":
-				// The prompt echoed back, and the reply's text: read as
-				// nothing, as before.
-			default:
-				// Only the kinds above are known to carry no action. A new
-				// kind may be a new tool event, so it fails the call closed.
-				return "", pando.CallUsage{}, fmt.Errorf("agy emitted unknown event %q", ev.Event)
 			case "result":
 				if ev.Result == nil {
 					return "", pando.CallUsage{}, errors.New("agy stream-json result event held no result")
