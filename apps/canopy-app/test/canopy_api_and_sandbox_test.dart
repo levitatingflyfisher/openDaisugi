@@ -73,10 +73,12 @@ void main() {
   group('HttpCanopyClient (/api/v1/* wire contract)', () {
     late HttpServer server;
     final seenPaths = <String>[];
+    final chatBodies = <Map<String, dynamic>>[];
     String? seenAuth;
 
     setUp(() async {
       seenPaths.clear();
+      chatBodies.clear();
       seenAuth = null;
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((HttpRequest req) async {
@@ -86,6 +88,9 @@ void main() {
         final bodyJson = bodyText.isNotEmpty
             ? jsonDecode(bodyText) as Map<String, dynamic>
             : <String, dynamic>{};
+        if (req.uri.path == '/api/v1/chat') {
+          chatBodies.add(bodyJson);
+        }
 
         req.response.headers.contentType = ContentType.json;
         if (req.uri.path == '/api/v1/state') {
@@ -171,6 +176,8 @@ void main() {
             'answer': 'Echo: ${bodyJson['prompt']}',
             'spoken_brief': 'Echo ready.',
             'pando_hash': 'pando:def456',
+            'echo_has_wire': bodyJson.containsKey('wire'),
+            'echo_wire': bodyJson['wire'],
           }));
         } else if (req.uri.path == '/api/v1/triage') {
           req.response.write(jsonEncode({
@@ -259,6 +266,17 @@ void main() {
         attachmentIds: [up.attachment.id],
       );
       expect(chat.answer, 'Echo: Hello Neon');
+
+      final chatPi = await client.sendChat(
+        prompt: 'Hello Pi',
+        room: '#main',
+        repo: 'openDaisugi',
+        wire: 'pi',
+      );
+      expect(chatPi.answer, 'Echo: Hello Pi');
+      expect(chatBodies.length, 2);
+      expect(chatBodies[0].containsKey('wire'), isFalse);
+      expect(chatBodies[1]['wire'], 'pi');
 
       final tri = await client.triage(itemId: 'evt_12', action: 'snooze');
       expect(tri.item.status, 'snoozed');

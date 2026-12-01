@@ -24,6 +24,8 @@ class SandboxCanopyEngine implements CanopyBackend {
   final List<StreamItem> _items = [];
   final List<SwarmWorker> _workers = [];
   final List<KaggleCandidate> _leaderboard = [];
+  final List<ChatSession> _sandboxSessions = [];
+  final Map<String, List<SessionTurn>> _sandboxTranscripts = {};
   int _seq = 40;
   bool _dryRun = true;
   int _pandoNodes = 42;
@@ -325,7 +327,7 @@ class SandboxCanopyEngine implements CanopyBackend {
     required String prompt,
     required String room,
     required String repo,
-    String wire = 'gemini',
+    String? wire,
     String model = 'gemini-4-neon',
     String thinkingLevel = 'high',
     List<MediaAttachment> attachments = const [],
@@ -439,6 +441,76 @@ class SandboxCanopyEngine implements CanopyBackend {
       warden: proof,
       usage: usage,
       pandoHash: _pandoHash,
+    );
+  }
+
+  @override
+  Future<List<ChatSession>> fetchSessions({bool refresh = false}) async {
+    return List.unmodifiable(_sandboxSessions);
+  }
+
+  @override
+  Future<SessionTranscript> fetchSessionTranscript({
+    required String sessionId,
+    String harness = 'agy',
+    int limit = 40,
+  }) async {
+    final turns = _sandboxTranscripts[sessionId] ?? const <SessionTurn>[];
+    final match = _sandboxSessions.where((s) => s.sessionId == sessionId).toList();
+    return SessionTranscript(
+      harness: harness,
+      sessionId: sessionId,
+      conversationId: sessionId,
+      openInTerminal: match.isNotEmpty && match.first.openInTerminal,
+      displayTitle: match.isNotEmpty ? match.first.title : null,
+      turns: turns.length > limit ? turns.sublist(turns.length - limit) : List.unmodifiable(turns),
+    );
+  }
+
+  @override
+  Future<SessionChatResponse> sendSessionChat({
+    required String message,
+    String sessionId = '',
+    String harness = 'agy',
+    String? repoId,
+    bool spoken = false,
+    void Function(String delta)? onDelta,
+    void Function(String status)? onStatus,
+  }) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    final sid = sessionId.trim().isNotEmpty
+        ? sessionId.trim()
+        : 'sandbox-chat-${++_seq}';
+    final cleanMsg = message.trim();
+    final reply = '[Sandbox · agy] Received: $cleanMsg';
+    onStatus?.call('Sandbox agy reply…');
+    onDelta?.call(reply);
+
+    final turns = _sandboxTranscripts.putIfAbsent(sid, () => []);
+    turns.add(SessionTurn(role: 'user', text: cleanMsg, timestamp: now));
+    turns.add(SessionTurn(role: 'assistant', text: reply, timestamp: now));
+
+    if (!_sandboxSessions.any((s) => s.sessionId == sid)) {
+      final title = cleanMsg.length > 40 ? '${cleanMsg.substring(0, 40)}…' : cleanMsg;
+      _sandboxSessions.insert(
+        0,
+        ChatSession(
+          harness: 'agy',
+          sessionId: sid,
+          title: title.isNotEmpty ? title : 'Sandbox chat',
+          preview: cleanMsg,
+          updatedAt: now,
+          openInTerminal: false,
+        ),
+      );
+    }
+
+    return SessionChatResponse(
+      replyText: reply,
+      sessionId: sid,
+      harness: harness,
+      jobId: 'job_sandbox_$_seq',
+      mode: 'sandbox-agy',
     );
   }
 

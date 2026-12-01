@@ -42,7 +42,7 @@ abstract class CanopyBackend {
     required String prompt,
     required String room,
     required String repo,
-    String wire = 'gemini',
+    String? wire,
     String model = 'gemini-4-neon',
     String thinkingLevel = 'high',
     List<MediaAttachment> attachments = const [],
@@ -50,6 +50,24 @@ abstract class CanopyBackend {
     bool talkBack = false,
     bool? dryRun,
     String pandoBranch = 'root',
+  });
+
+  Future<List<ChatSession>> fetchSessions({bool refresh = false});
+
+  Future<SessionTranscript> fetchSessionTranscript({
+    required String sessionId,
+    String harness = 'agy',
+    int limit = 40,
+  });
+
+  Future<SessionChatResponse> sendSessionChat({
+    required String message,
+    String sessionId = '',
+    String harness = 'agy',
+    String? repoId,
+    bool spoken = false,
+    void Function(String delta)? onDelta,
+    void Function(String status)? onStatus,
   });
 
   Future<MultimodalUploadResult> uploadMultimodal({
@@ -328,7 +346,7 @@ class HttpCanopyClient implements CanopyBackend {
     required String prompt,
     required String room,
     required String repo,
-    String wire = 'gemini',
+    String? wire,
     String model = 'gemini-4-neon',
     String thinkingLevel = 'high',
     List<MediaAttachment> attachments = const [],
@@ -337,6 +355,7 @@ class HttpCanopyClient implements CanopyBackend {
     bool? dryRun,
     String pandoBranch = 'root',
   }) async {
+    final trimmedWire = wire?.trim();
     final data = await _request(
       'POST',
       '/api/v1/chat',
@@ -345,7 +364,7 @@ class HttpCanopyClient implements CanopyBackend {
         'prompt': prompt,
         'room': room,
         'repo': repo,
-        'wire': wire,
+        if (trimmedWire != null && trimmedWire.isNotEmpty) 'wire': trimmedWire,
         'model': model,
         'thinking_level': thinkingLevel,
         'attachments': attachments.map((a) => a.toJson()).toList(),
@@ -357,6 +376,230 @@ class HttpCanopyClient implements CanopyBackend {
       },
     );
     return ChatResponse.fromJson(data);
+  }
+
+  @override
+  Future<List<ChatSession>> fetchSessions({bool refresh = false}) async {
+    final data = await _request(
+      'GET',
+      '/api/sessions',
+      query: refresh ? const {'refresh': '1'} : null,
+    );
+    final raw = data['sessions'];
+    if (raw is! List) return const [];
+    return ChatSession.parseAndSortList(raw);
+  }
+
+  @override
+  Future<SessionTranscript> fetchSessionTranscript({
+    required String sessionId,
+    String harness = 'agy',
+    int limit = 40,
+  }) async {
+    final data = await _request(
+      'GET',
+      '/api/sessions/transcript',
+      query: {
+        'harness': harness.isNotEmpty ? harness : 'agy',
+        'session_id': sessionId,
+        'limit': '$limit',
+      },
+    );
+    return SessionTranscript.fromJson(data);
+  }
+
+  @override
+  Future<SessionChatResponse> sendSessionChat({
+    required String message,
+    String sessionId = '',
+    String harness = 'agy',
+    String? repoId,
+    bool spoken = false,
+    void Function(String delta)? onDelta,
+    void Function(String status)? onStatus,
+  }) async {
+    final effectiveHarness = harness.trim().isNotEmpty ? harness.trim() : 'agy';
+    final submitted = await _request(
+      'POST',
+      '/api/chat',
+      responseTimeout: const Duration(seconds: 120),
+      body: {
+        'message': message,
+        'target_type': 'session',
+        'harness': effectiveHarness,
+        'session_id': sessionId,
+        'async': true,
+        if (repoId != null && repoId.trim().isNotEmpty) 'repo_id': repoId.trim(),
+        if (spoken) 'spoken': true,
+      },
+    );
+
+    final jobId = (submitted['job_id'] ?? '').toString().trim();
+    if (jobId.isEmpty) {
+      final replyText = (submitted['reply_text'] ?? '').toString().trim();
+      final outSid = (submitted['session_id'] ?? sessionId).toString().trim();
+      return SessionChatResponse(
+        replyText: replyText,
+        sessionId: outSid,
+        harness: (submitted['harness'] ?? effectiveHarness).toString(),
+        mode: (submitted['mode'] ?? '').toString(),
+      );
+    }
+
+    final streamed = StringBuffer();
+    Map<String, dynamic>? finalPayload = await _streamChatJob(
+      jobId,
+      streamed: streamed,
+      onDelta: onDelta,
+      onStatus: onStatus,
+    );
+
+    finalPayload ??= await _pollChatJob(jobId);
+
+    final jobStatus = (finalPayload['status'] ?? '').toString().toLowerCase();
+    final rawResult = finalPayload['result'];
+    final result = rawResult is Map
+        ? Map<String, dynamic>.from(rawResult)
+        : finalPayload;
+
+    final failed = jobStatus == 'error' ||
+        jobStatus == 'cancelled' ||
+        finalPayload['ok'] == false ||
+        result['ok'] == false;
+    if (failed) {
+      final errText = (result['reply_text'] ??
+              result['error'] ??
+              finalPayload['error'] ??
+              'agy turn failed.')
+          .toString()
+          .trim();
+      throw CanopyApiException(
+        errText.isNotEmpty ? errText : 'agy turn failed.',
+        code: (result['error'] ?? jobStatus).toString(),
+      );
+    }
+
+    final replyText = (result['reply_text'] ?? '').toString().trim();
+    final effectiveReply =
+        replyText.isNotEmpty ? replyText : streamed.toString().trim();
+    final receipt = result['receipt'] is Map
+        ? Map<String, dynamic>.from(result['receipt'] as Map)
+        : null;
+    final resolvedSid = (result['session_id'] ??
+            receipt?['conversation_id'] ??
+            sessionId)
+        .toString()
+        .trim();
+
+    return SessionChatResponse(
+      replyText: effectiveReply,
+      sessionId: resolvedSid,
+      harness: (result['harness'] ?? effectiveHarness).toString(),
+      jobId: jobId,
+      mode: (result['mode'] ?? '').toString(),
+    );
+  }
+
+  Future<Map<String, dynamic>?> _streamChatJob(
+    String jobId, {
+    required StringBuffer streamed,
+    void Function(String delta)? onDelta,
+    void Function(String status)? onStatus,
+  }) async {
+    final encodedId = Uri.encodeComponent(jobId);
+    final uri = _uri('/api/chat/job/$encodedId/stream');
+    try {
+      final req = await _http
+          .openUrl('GET', uri)
+          .timeout(const Duration(seconds: 12));
+      _headers.forEach(req.headers.set);
+      req.headers.set('Accept', 'text/event-stream');
+      final resp = await req.close().timeout(const Duration(seconds: 240));
+      if (resp.statusCode >= 400) {
+        await resp.drain<void>();
+        return null;
+      }
+
+      var curEvent = 'message';
+      final dataLines = <String>[];
+      Map<String, dynamic>? finalPayload;
+
+      void flushFrame() {
+        if (dataLines.isEmpty) {
+          curEvent = 'message';
+          return;
+        }
+        final rawData = dataLines.join('\n');
+        dataLines.clear();
+        final evName = curEvent;
+        curEvent = 'message';
+        final dynamic decoded;
+        try {
+          decoded = jsonDecode(rawData);
+        } catch (_) {
+          return;
+        }
+        if (decoded is! Map<String, dynamic>) return;
+        if (evName == 'status') {
+          final statusLine =
+              (decoded['status_line'] ?? decoded['text'] ?? '').toString().trim();
+          if (statusLine.isNotEmpty) onStatus?.call(statusLine);
+        } else if (evName == 'delta') {
+          final text = (decoded['text'] ?? '').toString();
+          if (text.isNotEmpty) {
+            streamed.write(text);
+            onDelta?.call(text);
+          }
+        } else if (evName == 'done' || evName == 'error') {
+          finalPayload = decoded;
+        }
+      }
+
+      await for (final line
+          in resp.transform(utf8.decoder).transform(const LineSplitter())) {
+        if (line.isEmpty) {
+          flushFrame();
+          if (finalPayload != null) break;
+          continue;
+        }
+        if (line.startsWith(':')) continue;
+        if (line.startsWith('event:')) {
+          curEvent = line.substring(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.add(line.substring(5).trimLeft());
+        }
+      }
+      if (finalPayload == null && dataLines.isNotEmpty) {
+        flushFrame();
+      }
+      return finalPayload;
+    } on TimeoutException {
+      throw const CanopyApiException(
+        'Chat turn timed out waiting for reply.',
+        code: 'timeout',
+      );
+    } on SocketException catch (e) {
+      throw _classifySocketException(e);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>> _pollChatJob(String jobId) async {
+    final encodedId = Uri.encodeComponent(jobId);
+    final deadline = DateTime.now().add(const Duration(seconds: 240));
+    while (true) {
+      final snap = await _request('GET', '/api/chat/job/$encodedId');
+      final status = (snap['status'] ?? '').toString().toLowerCase();
+      if (status != 'running') return snap;
+      if (DateTime.now().isAfter(deadline)) {
+        throw const CanopyApiException(
+          'Chat turn timed out waiting for reply.',
+          code: 'timeout',
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+    }
   }
 
   @override

@@ -270,7 +270,7 @@ class _FailingChatBackend extends SandboxCanopyEngine {
     required String prompt,
     required String room,
     required String repo,
-    String wire = 'gemini',
+    String? wire,
     String model = 'gemini-4-neon',
     String thinkingLevel = 'high',
     List<MediaAttachment> attachments = const [],

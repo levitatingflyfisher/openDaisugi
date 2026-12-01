@@ -420,7 +420,7 @@ class CanopyState {
       version: (json['version'] ?? 'v1').toString(),
       dryRun: json['dry_run'] == true,
       mode: (json['mode'] ?? 'dryrun').toString(),
-      wire: (json['wire'] ?? 'gemini').toString(),
+      wire: (json['wire'] ?? 'pi').toString(),
       defaultModel: (json['default_model'] ?? 'gemini-4-neon').toString(),
       wardenMode: (json['warden_mode'] ?? 'enforce').toString(),
       host: (json['host'] ?? '127.0.0.1:8096').toString(),
@@ -1049,4 +1049,239 @@ class TtsAudioChunk {
   final double synthMs;
   final String engine;
   final int sampleRate;
+}
+
+class ChatSession {
+  const ChatSession({
+    required this.harness,
+    required this.sessionId,
+    required this.title,
+    this.preview = '',
+    this.repoPath = '',
+    this.updatedAt = '',
+    this.openInTerminal = false,
+  });
+
+  final String harness;
+  final String sessionId;
+  final String title;
+  final String preview;
+  final String repoPath;
+  final String updatedAt;
+  final bool openInTerminal;
+
+  bool get isNew => sessionId.trim().isEmpty;
+
+  String get shortRepoPath {
+    final clean = repoPath.trim().replaceFirst(RegExp(r'/+$'), '');
+    if (clean.isEmpty) return '';
+    final parts = clean.split('/').where((p) => p.isNotEmpty).toList();
+    if (parts.length <= 2) return clean;
+    return parts.sublist(parts.length - 2).join('/');
+  }
+
+  String get subtitle {
+    if (isNew) return 'Start a fresh chat';
+    if (openInTerminal) {
+      final shortPath = shortRepoPath;
+      return shortPath.isNotEmpty
+          ? 'Open in terminal · $shortPath'
+          : 'Open in terminal';
+    }
+    if (preview.trim().isNotEmpty) return preview.trim();
+    return sessionId.length > 8 ? sessionId.substring(0, 8) : sessionId;
+  }
+
+  factory ChatSession.newAgy() => const ChatSession(
+        harness: 'agy',
+        sessionId: '',
+        title: 'New agy chat',
+        preview: '',
+        repoPath: '',
+        updatedAt: '',
+        openInTerminal: false,
+      );
+
+  ChatSession copyWith({
+    String? harness,
+    String? sessionId,
+    String? title,
+    String? preview,
+    String? repoPath,
+    String? updatedAt,
+    bool? openInTerminal,
+  }) {
+    return ChatSession(
+      harness: harness ?? this.harness,
+      sessionId: sessionId ?? this.sessionId,
+      title: title ?? this.title,
+      preview: preview ?? this.preview,
+      repoPath: repoPath ?? this.repoPath,
+      updatedAt: updatedAt ?? this.updatedAt,
+      openInTerminal: openInTerminal ?? this.openInTerminal,
+    );
+  }
+
+  static List<ChatSession> parseAndSortList(List<dynamic> raw) {
+    final liveByCid = <String>{};
+    final filtered = <Map<String, dynamic>>[];
+
+    for (final entry in raw) {
+      if (entry is! Map) continue;
+      final map = Map<String, dynamic>.from(entry);
+      final harness = (map['harness'] ?? '').toString().trim().toLowerCase();
+      final meta = map['meta'] is Map
+          ? Map<String, dynamic>.from(map['meta'] as Map)
+          : const <String, dynamic>{};
+
+      if (harness == 'agy') {
+        final sid = (map['session_id'] ?? '').toString().trim();
+        if (map['live_in_tmux'] == true && sid.isNotEmpty) {
+          liveByCid.add(sid);
+        }
+        filtered.add(map);
+      } else if (harness == 'tmux' && meta['agy_running'] == true) {
+        filtered.add(map);
+      }
+    }
+
+    final parsed = <ChatSession>[];
+    for (final map in filtered) {
+      final harness = (map['harness'] ?? 'agy').toString().trim().toLowerCase();
+      final meta = map['meta'] is Map
+          ? Map<String, dynamic>.from(map['meta'] as Map)
+          : const <String, dynamic>{};
+
+      if (harness == 'tmux') {
+        final cid = (meta['agy_conversation_id'] ?? '').toString().trim();
+        if (cid.isNotEmpty && liveByCid.contains(cid)) {
+          continue;
+        }
+      }
+
+      final liveTmux = meta['live_tmux'] is Map
+          ? Map<String, dynamic>.from(meta['live_tmux'] as Map)
+          : null;
+      final sid = (map['session_id'] ?? '').toString().trim();
+      final isOpen = map['live_in_tmux'] == true ||
+          (harness == 'tmux' && meta['agy_running'] == true);
+
+      String pickTitle() {
+        final candidates = [
+          liveTmux?['display_title'],
+          meta['display_title'],
+          map['title'],
+        ];
+        for (final c in candidates) {
+          final s = (c ?? '').toString().trim();
+          if (s.isNotEmpty) return s;
+        }
+        if (sid.isNotEmpty) {
+          return 'agy ${sid.length > 8 ? sid.substring(0, 8) : sid}';
+        }
+        return 'agy chat';
+      }
+
+      final rawRepo = (map['repo_path'] ?? '').toString().trim();
+      final liveCwd = (liveTmux?['cwd'] ?? '').toString().trim();
+
+      parsed.add(
+        ChatSession(
+          harness: harness == 'tmux' ? 'tmux' : 'agy',
+          sessionId: sid,
+          title: pickTitle(),
+          preview: (map['preview'] ?? '').toString().trim(),
+          repoPath: rawRepo.isNotEmpty ? rawRepo : liveCwd,
+          updatedAt: (map['updated_at'] ?? '').toString().trim(),
+          openInTerminal: isOpen,
+        ),
+      );
+    }
+
+    parsed.sort((a, b) {
+      if (a.openInTerminal != b.openInTerminal) {
+        return a.openInTerminal ? -1 : 1;
+      }
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
+    return parsed;
+  }
+}
+
+class SessionTurn {
+  const SessionTurn({
+    required this.role,
+    required this.text,
+    this.timestamp = '',
+  });
+
+  final String role; // user | assistant
+  final String text;
+  final String timestamp;
+
+  factory SessionTurn.fromJson(Map<String, dynamic> json) {
+    return SessionTurn(
+      role: (json['role'] ?? 'assistant').toString().trim().toLowerCase(),
+      text: (json['text'] ?? '').toString(),
+      timestamp: (json['timestamp'] ?? '').toString(),
+    );
+  }
+}
+
+class SessionTranscript {
+  const SessionTranscript({
+    required this.harness,
+    required this.sessionId,
+    required this.conversationId,
+    required this.openInTerminal,
+    this.displayTitle,
+    this.turns = const [],
+  });
+
+  final String harness;
+  final String sessionId;
+  final String conversationId;
+  final bool openInTerminal;
+  final String? displayTitle;
+  final List<SessionTurn> turns;
+
+  factory SessionTranscript.fromJson(Map<String, dynamic> json) {
+    final liveTmux = json['live_tmux'] is Map
+        ? Map<String, dynamic>.from(json['live_tmux'] as Map)
+        : null;
+    final rawTitle = (liveTmux?['display_title'] ?? '').toString().trim();
+    final rawTurns = json['turns'];
+    final turns = rawTurns is List
+        ? rawTurns
+            .whereType<Map>()
+            .map((e) => SessionTurn.fromJson(Map<String, dynamic>.from(e)))
+            .where((t) => t.text.trim().isNotEmpty)
+            .toList()
+        : const <SessionTurn>[];
+
+    return SessionTranscript(
+      harness: (json['harness'] ?? 'agy').toString(),
+      sessionId: (json['session_id'] ?? '').toString(),
+      conversationId: (json['conversation_id'] ?? '').toString(),
+      openInTerminal: liveTmux != null,
+      displayTitle: rawTitle.isNotEmpty ? rawTitle : null,
+      turns: turns,
+    );
+  }
+}
+
+class SessionChatResponse {
+  const SessionChatResponse({
+    required this.replyText,
+    required this.sessionId,
+    required this.harness,
+    this.jobId = '',
+    this.mode = '',
+  });
+
+  final String replyText;
+  final String sessionId;
+  final String harness;
+  final String jobId;
+  final String mode;
 }

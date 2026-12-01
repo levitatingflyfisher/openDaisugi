@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -175,6 +176,186 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
     );
   }
 
+  void _openTargetPickerSheet() {
+    unawaited(widget.controller.refreshSessions(forceRefresh: true));
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: context.canopy.paper,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) {
+        return ConstrainedBox(
+          key: const Key('chat-target-picker-sheet'),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.78,
+          ),
+          child: ListenableBuilder(
+            listenable: widget.controller,
+            builder: (context, _) {
+              final c = widget.controller;
+              final colors = context.canopy;
+              final openChats = c.openTerminalSessions;
+              final olderChats = c.olderSessions;
+              final active = c.activeSession;
+
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 8),
+                  Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: colors.hairline,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 8, 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Talk to',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        IconButton(
+                          key: const Key('refresh-sessions-btn'),
+                          tooltip: 'Refresh chats',
+                          constraints: const BoxConstraints(
+                            minWidth: 56,
+                            minHeight: 56,
+                          ),
+                          icon: Icon(Icons.refresh_rounded, color: colors.muted),
+                          onPressed: () => c.refreshSessions(forceRefresh: true),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          key: const Key('close-target-picker-btn'),
+                          tooltip: 'Close chat list',
+                          constraints: const BoxConstraints(
+                            minWidth: 56,
+                            minHeight: 56,
+                          ),
+                          icon: Icon(Icons.close, color: colors.ink),
+                          onPressed: () => Navigator.of(sheetCtx).pop(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 20),
+                      children: [
+                        // 1. Open in terminal chats first
+                        for (final sess in openChats)
+                          _TargetPickerRow(
+                            key: Key('session-row-${sess.sessionId}'),
+                            title: sess.title,
+                            subtitle: sess.subtitle,
+                            selected: active != null &&
+                                !active.isNew &&
+                                active.sessionId == sess.sessionId,
+                            liveIndicator: true,
+                            onTap: () {
+                              Navigator.of(sheetCtx).pop();
+                              unawaited(c.selectSession(sess));
+                            },
+                          ),
+
+                        // 2. Steward (default)
+                        _TargetPickerRow(
+                          key: const Key('target-steward-row'),
+                          title: 'Steward',
+                          subtitle: c.focusedRepo.isEmpty
+                              ? 'Workshop · Default'
+                              : 'Workshop / ${c.focusedRepo}',
+                          selected: active == null,
+                          leadingIcon: Icons.home_outlined,
+                          onTap: () {
+                            Navigator.of(sheetCtx).pop();
+                            unawaited(c.selectSteward());
+                          },
+                        ),
+
+                        // 3. New agy chat
+                        _TargetPickerRow(
+                          key: const Key('target-new-agy-row'),
+                          title: 'New agy chat',
+                          subtitle: 'Start a fresh chat',
+                          selected: active != null && active.isNew,
+                          leadingIcon: Icons.add_comment_outlined,
+                          onTap: () {
+                            Navigator.of(sheetCtx).pop();
+                            unawaited(c.selectNewAgyChat());
+                          },
+                        ),
+
+                        if (c.sessionsLoading && c.sessions.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                            child: Text(
+                              'Checking open chats…',
+                              style: TextStyle(
+                                color: colors.muted,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+
+                        // 4. Older chats below, out of the way
+                        if (olderChats.isNotEmpty) ...[
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: Divider(),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+                            child: Text(
+                              'Older chats',
+                              style: TextStyle(
+                                color: colors.muted,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ),
+                          for (final sess in olderChats.take(20))
+                            _TargetPickerRow(
+                              key: Key('session-row-${sess.sessionId}'),
+                              title: sess.title,
+                              subtitle: sess.subtitle,
+                              selected: active != null &&
+                                  !active.isNew &&
+                                  active.sessionId == sess.sessionId,
+                              onTap: () {
+                                Navigator.of(sheetCtx).pop();
+                                unawaited(c.selectSession(sess));
+                              },
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
   void _openSettingsSheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -264,11 +445,11 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
       builder: (context, constraints) {
         final totalH = constraints.maxHeight;
         final textScale = MediaQuery.textScalerOf(context).scale(14) / 14.0;
-        final minPeekH = textScale > 1.25 ? 210.0 : 156.0;
-        final minHalfH = textScale > 1.25 ? 360.0 : 280.0;
+        final minPeekH = textScale > 1.25 ? 228.0 : 186.0;
+        final minHalfH = textScale > 1.25 ? 360.0 : 300.0;
         final sheetH = switch (_detent) {
           SheetDetent.peek => (totalH * 0.30).clamp(minPeekH, totalH * 0.50),
-          SheetDetent.half => (totalH * 0.56).clamp(minHalfH, totalH * 0.72),
+          SheetDetent.half => (totalH * 0.60).clamp(minHalfH, totalH * 0.74),
           SheetDetent.full => (totalH * 0.88).clamp(320.0, totalH - 48.0),
         };
         final mapH = (totalH - sheetH + 22).clamp(140.0, totalH);
@@ -327,10 +508,10 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
                           borderRadius: BorderRadius.circular(999),
                           onTap: _openSettingsSheet,
                           child: Container(
-                            constraints: const BoxConstraints(minHeight: 40),
+                            constraints: const BoxConstraints(minHeight: 56),
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
+                              horizontal: 14,
+                              vertical: 10,
                             ),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(999),
@@ -384,7 +565,7 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
                           tooltip: 'Drive Mode',
                           onTap: _openDriveMode,
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 10),
                         _FloatingCircleIcon(
                           key: const Key('open-settings-btn'),
                           icon: Icons.settings_outlined,
@@ -494,7 +675,7 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Container(
             width: 36,
             height: 4,
@@ -504,7 +685,7 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 4, 8, 6),
+            padding: const EdgeInsets.fromLTRB(12, 2, 6, 4),
             child: Row(
               children: [
                 Expanded(
@@ -514,26 +695,58 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       InkWell(
-                        key: const Key('scope-root-btn'),
-                        borderRadius: BorderRadius.circular(6),
-                        onTap: c.clearFocusedRepo,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 4,
+                        key: const Key('chat-target-header-btn'),
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: _openTargetPickerSheet,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: 56,
+                            minHeight: 56,
                           ),
-                          child: Text(
-                            'Workshop',
-                            style: TextStyle(
-                              color: colors.ink,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              fontFamily: 'serif',
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 10,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (c.activeSession?.openInTerminal == true) ...[
+                                  Container(
+                                    width: 9,
+                                    height: 9,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: colors.p2,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                Flexible(
+                                  child: Text(
+                                    c.activeSession?.title ?? 'Workshop',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: colors.ink,
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w700,
+                                      fontFamily: 'serif',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 22,
+                                  color: colors.muted,
+                                ),
+                              ],
                             ),
                           ),
                         ),
                       ),
-                      if (c.focusedRepo.isNotEmpty) ...[
+                      if (c.activeSession == null && c.focusedRepo.isNotEmpty) ...[
                         Text('/', style: TextStyle(color: colors.muted)),
                         Container(
                           padding: const EdgeInsets.only(
@@ -586,12 +799,12 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
                   tooltip: c.config.autoTalkBack
                       ? 'Voice replies on'
                       : 'Voice replies off',
-                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
                   icon: Icon(
                     c.config.autoTalkBack
                         ? Icons.volume_up_rounded
                         : Icons.volume_off_outlined,
-                    size: 20,
+                    size: 22,
                     color: c.config.autoTalkBack ? colors.p2 : colors.muted,
                   ),
                   onPressed: () => c.toggleAutoTalkBack(!c.config.autoTalkBack),
@@ -600,11 +813,12 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
                   key: const Key('sheet-detent-toggle'),
                   tooltip:
                       _detent == SheetDetent.full ? 'Lower sheet' : 'Expand sheet',
-                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
                   icon: Icon(
                     _detent == SheetDetent.full
                         ? Icons.keyboard_arrow_down_rounded
                         : Icons.keyboard_arrow_up_rounded,
+                    size: 24,
                     color: colors.muted,
                   ),
                   onPressed: _cycleDetent,
@@ -622,6 +836,11 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
     CanopyController c,
     CanopyColors colors,
   ) {
+    final activeSess = c.activeSession;
+    if (activeSess != null) {
+      return _buildSessionSheetBody(context, c, colors, activeSess);
+    }
+
     final waiting = c.waitingTriageItems;
     final messages = c.unifiedStreamItems;
 
@@ -913,6 +1132,169 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
     );
   }
 
+  Widget _buildSessionSheetBody(
+    BuildContext context,
+    CanopyController c,
+    CanopyColors colors,
+    ChatSession sess,
+  ) {
+    final turns = c.activeSessionTurns;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (sess.openInTerminal || sess.isNew)
+          Container(
+            color: colors.surfaceTint,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            child: Text(
+              sess.openInTerminal
+                  ? 'Open in terminal · Messages go straight into the live terminal.'
+                  : 'New agy chat · First message starts the conversation.',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.muted,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        if (c.statusNotice != null)
+          Container(
+            color: colors.surfaceTint,
+            padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    c.statusNotice!,
+                    style: TextStyle(color: colors.ink, fontSize: 13),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Dismiss notice',
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: c.clearNotice,
+                ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: (turns.isEmpty && !c.sendingChat)
+              ? SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+                  child: c.loadingTranscript
+                      ? Text(
+                          'Loading conversation…',
+                          style: TextStyle(color: colors.muted, fontSize: 14),
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              sess.title,
+                              style: TextStyle(
+                                color: colors.ink,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              sess.openInTerminal
+                                  ? 'Connected to ${sess.title}. Write or speak below to send directly to the open terminal.'
+                                  : (sess.isNew
+                                      ? 'Ready to start a new agy chat. Write or speak below.'
+                                      : 'Continuing ${sess.title}. Write or speak below.'),
+                              style: TextStyle(
+                                color: colors.ink,
+                                fontFamily: 'serif',
+                                fontSize: 15.5,
+                                height: 1.52,
+                              ),
+                            ),
+                          ],
+                        ),
+                )
+              : CustomScrollView(
+                  reverse: true,
+                  slivers: [
+                    const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                    if (c.sendingChat)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                c.streamingStatus.isNotEmpty
+                                    ? c.streamingStatus
+                                    : 'You · Sending…',
+                                key: const Key('chat-sending-indicator'),
+                                style: TextStyle(
+                                  color: colors.accent,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              if (c.sendingPrompt.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  c.sendingPrompt,
+                                  style: TextStyle(
+                                    color: colors.muted,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                              if (c.streamingText.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  c.streamingText,
+                                  style: TextStyle(
+                                    color: colors.ink,
+                                    fontFamily: 'serif',
+                                    fontSize: 15.5,
+                                    height: 1.5,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    SliverList.separated(
+                      itemCount: turns.length,
+                      separatorBuilder: (_, _) => const Divider(),
+                      itemBuilder: (context, revIndex) {
+                        final index = turns.length - 1 - revIndex;
+                        final turn = turns[index];
+                        final turnId = 'session-turn-$index';
+                        return _SessionTurnRow(
+                          turn: turn,
+                          speakerLabel: sess.isNew ? 'agy' : sess.title,
+                          speaking: c.speakingItemId == turnId,
+                          onReadAloud: () => c.toggleReadAloudText(
+                            turn.text,
+                            itemId: turnId,
+                          ),
+                        );
+                      },
+                    ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildComposer(
     BuildContext context,
     CanopyController c,
@@ -1079,9 +1461,13 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => _send(),
               decoration: InputDecoration(
-                hintText: c.focusedRepo.isEmpty
-                    ? 'Talk to Steward…'
-                    : 'Ask Steward about ${c.focusedRepo}…',
+                hintText: c.activeSession != null
+                    ? (c.activeSession!.isNew
+                        ? 'Start a new agy chat…'
+                        : 'Message ${c.activeSession!.title}…')
+                    : (c.focusedRepo.isEmpty
+                        ? 'Talk to Steward…'
+                        : 'Ask Steward about ${c.focusedRepo}…'),
               ),
             ),
             const SizedBox(height: 8),
@@ -1100,17 +1486,18 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
                         key: const Key('paste-image-btn'),
                         tooltip: 'Paste',
                         constraints:
-                            const BoxConstraints(minWidth: 48, minHeight: 48),
+                            const BoxConstraints(minWidth: 56, minHeight: 56),
                         onPressed: c.sendingChat ? null : c.pasteFromClipboard,
-                        icon: const Icon(Icons.content_paste_outlined),
+                        icon: const Icon(Icons.content_paste_outlined, size: 24),
                       ),
+                      const SizedBox(width: 6),
                       IconButton(
                         key: const Key('gallery-pick-btn'),
                         tooltip: 'Gallery',
                         constraints:
-                            const BoxConstraints(minWidth: 48, minHeight: 48),
+                            const BoxConstraints(minWidth: 56, minHeight: 56),
                         onPressed: c.sendingChat ? null : c.pickImageFromGallery,
-                        icon: const Icon(Icons.photo_library_outlined),
+                        icon: const Icon(Icons.photo_library_outlined, size: 24),
                       ),
                     ],
                   ),
@@ -1142,14 +1529,14 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
                                 customBorder: const CircleBorder(),
                                 onTap: c.sendingChat ? null : _voiceInput,
                                 child: SizedBox(
-                                  width: 56,
-                                  height: 56,
+                                  width: 64,
+                                  height: 64,
                                   child: Center(
                                     child: Icon(
                                       c.listeningVoice
                                           ? Icons.stop_rounded
                                           : Icons.mic_rounded,
-                                      size: 28,
+                                      size: 30,
                                       color: c.sendingChat
                                           ? colors.muted
                                           : Colors.white,
@@ -1161,14 +1548,14 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 12),
                       FilledButton(
                         key: const Key('chat-send-btn'),
                         style: FilledButton.styleFrom(
                           backgroundColor: colors.ink,
                           foregroundColor: colors.paper,
-                          minimumSize: const Size(64, 48),
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          minimumSize: const Size(76, 56),
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
                         ),
                         onPressed: c.sendingChat ? null : _send,
                         child: c.sendingChat
@@ -1187,6 +1574,201 @@ class _UnifiedCanopyScreenState extends State<UnifiedCanopyScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _TargetPickerRow extends StatelessWidget {
+  const _TargetPickerRow({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+    this.liveIndicator = false,
+    this.leadingIcon,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+  final bool liveIndicator;
+  final IconData? leadingIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.canopy;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Material(
+        color: selected ? colors.accent.withValues(alpha: 0.10) : Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 24,
+                    child: Center(
+                      child: liveIndicator
+                          ? Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: colors.p2,
+                              ),
+                            )
+                          : Icon(
+                              leadingIcon ?? Icons.chat_bubble_outline_rounded,
+                              size: 19,
+                              color: selected ? colors.accent : colors.muted,
+                            ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.ink,
+                            fontSize: 15,
+                            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                          ),
+                        ),
+                        if (subtitle.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: liveIndicator ? colors.p2 : colors.muted,
+                              fontSize: 12.5,
+                              fontWeight:
+                                  liveIndicator ? FontWeight.w600 : FontWeight.w400,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (selected) ...[
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.check_rounded,
+                      size: 20,
+                      color: colors.accent,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SessionTurnRow extends StatelessWidget {
+  const _SessionTurnRow({
+    required this.turn,
+    required this.speakerLabel,
+    required this.speaking,
+    required this.onReadAloud,
+  });
+
+  final SessionTurn turn;
+  final String speakerLabel;
+  final bool speaking;
+  final VoidCallback onReadAloud;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.canopy;
+    if (turn.role == 'user') {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(32, 10, 14, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: colors.surfaceTint,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(16),
+                  topRight: Radius.circular(16),
+                  bottomLeft: Radius.circular(16),
+                  bottomRight: Radius.circular(4),
+                ),
+                border: Border.all(color: colors.hairline),
+              ),
+              child: Text(
+                turn.text,
+                style: TextStyle(color: colors.ink, fontSize: 15, height: 1.45),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'You',
+              style: TextStyle(color: colors.muted, fontSize: 11.5),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            speakerLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: colors.ink,
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            turn.text,
+            style: TextStyle(
+              color: colors.ink,
+              fontFamily: 'serif',
+              fontSize: 15.5,
+              height: 1.5,
+            ),
+          ),
+          TextButton(
+            onPressed: onReadAloud,
+            style: TextButton.styleFrom(
+              foregroundColor: colors.muted,
+              minimumSize: const Size(48, 36),
+              padding: EdgeInsets.zero,
+            ),
+            child: Text(speaking ? 'Stop' : 'Listen'),
+          ),
+        ],
       ),
     );
   }
@@ -1220,9 +1802,9 @@ class _FloatingCircleIcon extends StatelessWidget {
             customBorder: const CircleBorder(),
             onTap: onTap,
             child: SizedBox(
-              width: 48,
-              height: 48,
-              child: Icon(icon, size: 22, color: colors.ink),
+              width: 56,
+              height: 56,
+              child: Icon(icon, size: 24, color: colors.ink),
             ),
           ),
         ),

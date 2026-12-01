@@ -67,10 +67,12 @@ class _DriveModeScreenState extends State<DriveModeScreen> {
         DrivePhase.idle => 'Tap anywhere to talk',
       };
 
-  String _hintFor(DrivePhase phase) => switch (phase) {
+  String _hintFor(DrivePhase phase, CanopyController c) => switch (phase) {
         DrivePhase.listening => 'Pause to send, or tap anywhere',
         DrivePhase.transcribing => 'Refining your words',
-        DrivePhase.thinking => 'Waiting for Steward reply',
+        DrivePhase.thinking => c.activeSession != null
+            ? 'Waiting for ${c.activeSession!.title}'
+            : 'Waiting for Steward reply',
         DrivePhase.speaking => 'Tap anywhere to interrupt',
         DrivePhase.error => 'Stopped on error. Tap anywhere to try again.',
         DrivePhase.idle => 'Hands-free road-trip voice',
@@ -113,9 +115,8 @@ class _DriveModeScreenState extends State<DriveModeScreen> {
                               ),
                             ),
                             Text(
-                              c.config.sandboxDemoMode
-                                  ? 'Sandbox Voice'
-                                  : '${c.config.activeRepo} · ${c.config.activeRoom}',
+                              c.driveSubtitle,
+                              key: const Key('drive-target-subtitle'),
                               style: const TextStyle(
                                 color: _muted,
                                 fontSize: 13,
@@ -131,7 +132,11 @@ class _DriveModeScreenState extends State<DriveModeScreen> {
                         onPressed: () => Navigator.of(context).maybePop(),
                         style: TextButton.styleFrom(
                           foregroundColor: _ink,
-                          minimumSize: const Size(64, 48),
+                          minimumSize: const Size(76, 56),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
                         ),
                         child: const Text(
                           'Exit',
@@ -147,7 +152,7 @@ class _DriveModeScreenState extends State<DriveModeScreen> {
                 Expanded(
                   child: Semantics(
                     button: true,
-                    label: '${_headlineFor(phase)}. ${_hintFor(phase)}',
+                    label: '${_headlineFor(phase)}. ${_hintFor(phase, c)}',
                     child: InkWell(
                       key: const Key('drive-tap-surface'),
                       onTap: c.tapDriveSurface,
@@ -198,7 +203,7 @@ class _DriveModeScreenState extends State<DriveModeScreen> {
                             Text(
                               (phase == DrivePhase.idle && c.driveNotice != null)
                                   ? c.driveNotice!
-                                  : _hintFor(phase),
+                                  : _hintFor(phase, c),
                               key: (phase == DrivePhase.idle && c.driveNotice != null)
                                   ? const Key('drive-notice-text')
                                   : null,
@@ -313,9 +318,13 @@ class _DriveModeScreenState extends State<DriveModeScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text(
-                                      'CANOPY',
-                                      style: TextStyle(
+                                    Text(
+                                      c.activeSession != null
+                                          ? c.activeSession!.title.toUpperCase()
+                                          : 'CANOPY',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
                                         color: _speakAccent,
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
@@ -346,27 +355,43 @@ class _DriveModeScreenState extends State<DriveModeScreen> {
 
                 // Minimal bottom thumb bar: Auto-Listen toggle only
                 const Divider(color: Color(0xFF252D29), height: 1),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Auto-listen after reply',
-                          style: const TextStyle(
-                            color: _ink,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
+                InkWell(
+                  key: const Key('drive-auto-listen-row'),
+                  onTap: () => c.toggleDriveAutoListen(!c.driveAutoListen),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 64),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Auto-listen after reply',
+                              style: TextStyle(
+                                color: _ink,
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
                           ),
-                        ),
+                          SizedBox(
+                            width: 64,
+                            height: 56,
+                            child: Center(
+                              child: Switch(
+                                key: const Key('drive-auto-listen-switch'),
+                                value: c.driveAutoListen,
+                                activeThumbColor: _speakAccent,
+                                onChanged: c.toggleDriveAutoListen,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      Switch(
-                        key: const Key('drive-auto-listen-switch'),
-                        value: c.driveAutoListen,
-                        activeThumbColor: _speakAccent,
-                        onChanged: c.toggleDriveAutoListen,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ],

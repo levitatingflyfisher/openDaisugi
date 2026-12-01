@@ -35,6 +35,7 @@ class CanopyController extends ChangeNotifier {
   String? _statusNotice;
   PlainHttpNeedsConsent? _plainHttpQuestion;
   bool _loading = false;
+  bool _disposed = false;
   bool _sendingChat = false;
   String _sendingPrompt = '';
   bool _listeningVoice = false;
@@ -69,6 +70,13 @@ class CanopyController extends ChangeNotifier {
   CanopyState? _state;
   List<StreamItem> _items = const [];
   SwarmSnapshot? _swarm;
+  List<ChatSession> _sessions = const [];
+  bool _sessionsLoading = false;
+  ChatSession? _activeSession;
+  List<SessionTurn> _activeSessionTurns = const [];
+  bool _loadingTranscript = false;
+  String _streamingText = '';
+  String _streamingStatus = '';
   final List<MediaAttachment> _pendingAttachments = [];
   String _draftChatText = '';
 
@@ -103,9 +111,32 @@ class CanopyController extends ChangeNotifier {
   CanopyState? get state => _state;
   List<StreamItem> get items => _items;
   SwarmSnapshot? get swarm => _swarm;
+  List<ChatSession> get sessions => _sessions;
+  List<ChatSession> get openTerminalSessions =>
+      _sessions.where((s) => s.openInTerminal).toList();
+  List<ChatSession> get olderSessions =>
+      _sessions.where((s) => !s.openInTerminal).toList();
+  bool get sessionsLoading => _sessionsLoading;
+  ChatSession? get activeSession => _activeSession;
+  List<SessionTurn> get activeSessionTurns => _activeSessionTurns;
+  bool get loadingTranscript => _loadingTranscript;
+  String get streamingText => _streamingText;
+  String get streamingStatus => _streamingStatus;
   List<MediaAttachment> get pendingAttachments =>
       List.unmodifiable(_pendingAttachments);
   String get draftChatText => _draftChatText;
+
+  String get driveSubtitle {
+    final sess = _activeSession;
+    if (sess != null) {
+      if (sess.isNew) return 'New agy chat';
+      if (sess.openInTerminal) return '${sess.title} · Open in terminal';
+      return '${sess.title} · agy';
+    }
+    return _config.sandboxDemoMode
+        ? 'Sandbox Voice'
+        : '${_config.activeRepo} · ${_config.activeRoom}';
+  }
 
   // Drive Mode getters
   bool get driveActive => _driveActive;
@@ -262,6 +293,16 @@ class CanopyController extends ChangeNotifier {
   }
 
   List<String> _recentPriorTurns() {
+    if (_activeSession != null && _activeSessionTurns.isNotEmpty) {
+      final start = _activeSessionTurns.length > 6
+          ? _activeSessionTurns.length - 6
+          : 0;
+      return _activeSessionTurns
+          .sublist(start)
+          .map((t) => t.text.trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+    }
     final recent = chatItems;
     final start = recent.length > 6 ? recent.length - 6 : 0;
     return recent
@@ -408,6 +449,7 @@ class CanopyController extends ChangeNotifier {
           ? ConnectionHealth.sandbox
           : ConnectionHealth.connected;
       _subscribeEvents();
+      unawaited(refreshSessions());
     } catch (e) {
       if (!identical(backend, _backend)) return;
       if (e is PlainHttpNeedsConsent) {
@@ -619,12 +661,116 @@ class CanopyController extends ChangeNotifier {
     }
   }
 
+  Future<void> refreshSessions({bool forceRefresh = false}) async {
+    final backend = _backend;
+    _sessionsLoading = true;
+    notifyListeners();
+    try {
+      final list = await backend.fetchSessions(refresh: forceRefresh);
+      if (!identical(backend, _backend)) return;
+      _sessions = list;
+      final active = _activeSession;
+      if (active != null && !active.isNew) {
+        final matched = list
+            .where((s) => s.sessionId == active.sessionId)
+            .toList();
+        if (matched.isNotEmpty) {
+          _activeSession = matched.first;
+        }
+      }
+    } catch (_) {
+      // Keep previous list if daemon doesn't expose /api/sessions or is briefly offline.
+    } finally {
+      if (identical(backend, _backend)) {
+        _sessionsLoading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> selectSteward() async {
+    _activeSession = null;
+    _activeSessionTurns = const [];
+    _loadingTranscript = false;
+    _streamingText = '';
+    _streamingStatus = '';
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+  Future<void> selectNewAgyChat() async {
+    _activeSession = ChatSession.newAgy();
+    _activeSessionTurns = const [];
+    _loadingTranscript = false;
+    _streamingText = '';
+    _streamingStatus = '';
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+  Future<void> selectSession(ChatSession session) async {
+    _activeSession = session;
+    _activeSessionTurns = const [];
+    _streamingText = '';
+    _streamingStatus = '';
+    _errorMessage = null;
+    if (session.isNew) {
+      _loadingTranscript = false;
+      notifyListeners();
+      return;
+    }
+
+    final backend = _backend;
+    _loadingTranscript = true;
+    notifyListeners();
+
+    try {
+      final tr = await backend.fetchSessionTranscript(
+        sessionId: session.sessionId,
+        harness: session.harness,
+        limit: 40,
+      );
+      if (!identical(backend, _backend) ||
+          _activeSession?.sessionId != session.sessionId) {
+        return;
+      }
+      _activeSessionTurns = List<SessionTurn>.from(tr.turns);
+      if (tr.openInTerminal || (tr.displayTitle?.isNotEmpty ?? false)) {
+        _activeSession = session.copyWith(
+          openInTerminal: tr.openInTerminal || session.openInTerminal,
+          title: (tr.displayTitle?.isNotEmpty ?? false)
+              ? tr.displayTitle
+              : session.title,
+        );
+      }
+    } catch (_) {
+      // Transcript load is best-effort; user can still send messages to the session.
+    } finally {
+      if (identical(backend, _backend) &&
+          _activeSession?.sessionId == session.sessionId) {
+        _loadingTranscript = false;
+        notifyListeners();
+      }
+    }
+  }
+
   Future<void> toggleReadAloud(StreamItem item) async {
     if (_speakingItemId == item.id) {
       await stopReadAloud();
       return;
     }
     await _speakTextStreaming(item.textForSpeech, itemId: item.id);
+  }
+
+  Future<void> toggleReadAloudText(
+    String text, {
+    required String itemId,
+  }) async {
+    if (_speakingItemId == itemId) {
+      await stopReadAloud();
+      return;
+    }
+    await _speakTextStreaming(text, itemId: itemId);
   }
 
   Future<void> stopReadAloud() async {
@@ -1023,10 +1169,57 @@ class CanopyController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final activeSess = _activeSession;
+      if (activeSess != null) {
+        final resp = await _backend.sendSessionChat(
+          message: prompt,
+          sessionId: activeSess.sessionId,
+          harness: activeSess.harness,
+          repoId: _focusedRepo.isNotEmpty ? _focusedRepo : null,
+          spoken: true,
+        );
+        if (!_driveActive || epoch != _driveTurnEpoch) return;
+
+        final replyText = resp.replyText.trim();
+        _driveReply = replyText;
+        final stillSameSession = _activeSession?.sessionId == activeSess.sessionId &&
+            _activeSession?.harness == activeSess.harness;
+        if (stillSameSession) {
+          if (activeSess.isNew && resp.sessionId.isNotEmpty) {
+            final derivedTitle = prompt.length > 48
+                ? '${prompt.substring(0, 48)}…'
+                : prompt;
+            _activeSession = activeSess.copyWith(
+              sessionId: resp.sessionId,
+              title: derivedTitle.isNotEmpty ? derivedTitle : 'agy chat',
+            );
+          }
+          final now = DateTime.now().toUtc().toIso8601String();
+          _activeSessionTurns = [
+            ..._activeSessionTurns,
+            SessionTurn(role: 'user', text: prompt, timestamp: now),
+            if (replyText.isNotEmpty)
+              SessionTurn(role: 'assistant', text: replyText, timestamp: now),
+          ];
+        }
+        await _speakTextStreaming(
+          replyText,
+          itemId: 'session-turn-${_activeSessionTurns.length - 1}',
+          forDrive: true,
+        );
+        return;
+      }
+
+      final liveWire = (_state != null &&
+              _state!.wire.isNotEmpty &&
+              _state!.wire != 'dryrun')
+          ? _state!.wire
+          : null;
       final resp = await _backend.sendChat(
         prompt: prompt,
         room: _config.activeRoom,
         repo: _config.activeRepo,
+        wire: liveWire,
         thinkingLevel: _config.thinkingLevel,
         talkBack: true,
         dryRun: _config.sandboxDemoMode ? true : null,
@@ -1058,10 +1251,64 @@ class CanopyController extends ChangeNotifier {
 
     _sendingChat = true;
     _sendingPrompt = trimmed.isNotEmpty ? trimmed : 'Analyze attached media.';
+    _streamingText = '';
+    _streamingStatus = '';
     _errorMessage = null;
     notifyListeners();
 
     try {
+      final activeSess = _activeSession;
+      if (activeSess != null) {
+        final resp = await _backend.sendSessionChat(
+          message: _sendingPrompt,
+          sessionId: activeSess.sessionId,
+          harness: activeSess.harness,
+          repoId: _focusedRepo.isNotEmpty ? _focusedRepo : null,
+          spoken: _config.autoTalkBack,
+          onStatus: (statusLine) {
+            _streamingStatus = statusLine;
+            notifyListeners();
+          },
+          onDelta: (delta) {
+            _streamingText += delta;
+            notifyListeners();
+          },
+        );
+
+        final replyText = resp.replyText.trim();
+        final stillSameSession =
+            _activeSession?.sessionId == activeSess.sessionId &&
+                _activeSession?.harness == activeSess.harness;
+        if (stillSameSession) {
+          if (activeSess.isNew && resp.sessionId.isNotEmpty) {
+            final derivedTitle = trimmed.length > 48
+                ? '${trimmed.substring(0, 48)}…'
+                : trimmed;
+            _activeSession = activeSess.copyWith(
+              sessionId: resp.sessionId,
+              title: derivedTitle.isNotEmpty ? derivedTitle : 'agy chat',
+            );
+          }
+          final now = DateTime.now().toUtc().toIso8601String();
+          _activeSessionTurns = [
+            ..._activeSessionTurns,
+            SessionTurn(role: 'user', text: _sendingPrompt, timestamp: now),
+            if (replyText.isNotEmpty)
+              SessionTurn(role: 'assistant', text: replyText, timestamp: now),
+          ];
+        }
+        _pendingAttachments.clear();
+        _draftChatText = '';
+
+        if (_config.autoTalkBack && replyText.isNotEmpty) {
+          await _speakTextStreaming(
+            replyText,
+            itemId: 'session-turn-${_activeSessionTurns.length - 1}',
+          );
+        }
+        return;
+      }
+
       final uploadedIds = <String>[];
       final uploadedAttachments = <MediaAttachment>[];
 
@@ -1080,10 +1327,16 @@ class CanopyController extends ChangeNotifier {
         }
       }
 
+      final liveWire = (_state != null &&
+              _state!.wire.isNotEmpty &&
+              _state!.wire != 'dryrun')
+          ? _state!.wire
+          : null;
       final resp = await _backend.sendChat(
         prompt: _sendingPrompt,
         room: _config.activeRoom,
         repo: _config.activeRepo,
+        wire: liveWire,
         thinkingLevel: _config.thinkingLevel,
         attachments: uploadedAttachments,
         attachmentIds: uploadedIds,
@@ -1103,6 +1356,8 @@ class CanopyController extends ChangeNotifier {
     } finally {
       _sendingChat = false;
       _sendingPrompt = '';
+      _streamingText = '';
+      _streamingStatus = '';
       notifyListeners();
     }
   }
@@ -1156,6 +1411,9 @@ class CanopyController extends ChangeNotifier {
       _state = null;
       _items = const [];
       _swarm = null;
+      _sessions = const [];
+      _activeSession = null;
+      _activeSessionTurns = const [];
     }
     _config = next;
     await platform.saveConfig(_config);
@@ -1186,7 +1444,14 @@ class CanopyController extends ChangeNotifier {
   }
 
   @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
+  }
+
+  @override
   void dispose() {
+    _disposed = true;
     _autoRelistenTimer?.cancel();
     _undoTimer?.cancel();
     _ttsSub?.cancel();
