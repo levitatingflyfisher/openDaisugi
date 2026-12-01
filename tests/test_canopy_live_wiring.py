@@ -296,7 +296,11 @@ def test_an_import_goes_through_daisugi_pando(serve_live, tmp_path: Path) -> Non
     ]
     code, _ = _import(port, **{"from": "claude", "dir": "."})
     assert code == 200
-    assert json.loads(log.read_text().splitlines()[1])["argv"][6:] == ["--from", "claude", "--dir", str(ws)]
+    argv = json.loads(log.read_text().splitlines()[1])["argv"]
+    assert argv[6:9] == ["--from", "claude", "--dir"]
+    # The importer gets a private copy, under the folder's own name.
+    assert Path(argv[9]).name == ws.name and not Path(argv[9]).is_relative_to(ws)
+    assert not Path(argv[9]).exists()
 
 
 def test_an_import_that_fails_leaves_the_store_alone_and_says_so(serve_live, tmp_path: Path, monkeypatch) -> None:
@@ -337,11 +341,39 @@ def test_an_import_reads_only_inside_the_workspace(serve_live, tmp_path: Path) -
         for path in (str(outside), "~/chats", "../home/chats", "link", "none", "/"):
             code, res = _import(port, **{"from": source, "dir": path})
             assert (code, res["error"]["code"]) == (400, "path_outside_root"), (source, path)
-    code, res = _import(port, **{"from": "jsonl", "dir": "held"})
-    assert (code, res["error"]["code"]) == (400, "empty_import")
-    code, res = _import(port, **{"from": "claude", "dir": "held"})
-    assert (code, res["error"]["code"]) == (400, "path_outside_root")
+    (ws / "held" / "sub").symlink_to(outside)
+    for source in ("jsonl", "claude"):
+        code, res = _import(port, **{"from": source, "dir": "held"})
+        assert (code, res["error"]["code"]) == (400, "empty_import"), source
     assert not log.exists()
+
+
+def test_a_path_that_turns_into_a_link_is_not_followed(tmp_path: Path) -> None:
+    from canopy_core.hygiene import read_jsonl_in_root
+
+    root, outside = tmp_path / "root", tmp_path / "outside"
+    for base in (root / "a" / "b", outside / "b"):
+        base.mkdir(parents=True)
+        (base / "c.jsonl").write_text(base.parts[-2])
+    (root / "a" / "b" / "deep" / "er").mkdir(parents=True)
+    (root / "a" / "b" / "deep" / "er" / "d.jsonl").write_text("deep")
+    os.mkfifo(root / "a" / "b" / "pipe.jsonl")
+
+    def names(target: Path, depth: int = 9) -> list[str]:
+        return [str(p) for p, _ in read_jsonl_in_root(root, target, max_depth=depth, max_bytes=99)]
+
+    assert names(root / "a" / "b") == ["c.jsonl", "deep/er/d.jsonl"]
+    assert names(root / "a" / "b", 1) == ["c.jsonl"]
+    assert names(root / "a" / "b" / "c.jsonl") == ["c.jsonl"]
+    with pytest.raises(OSError, match="too large"):
+        read_jsonl_in_root(root, root / "a", max_depth=9, max_bytes=3)
+    # The checked folder is swapped for a link before the read.
+    (root / "a").rename(root / "was-a")
+    (root / "a").symlink_to(outside)
+    for target in (root / "a", root / "a" / "b", root / "a" / "b" / "c.jsonl"):
+        with pytest.raises(OSError):
+            read_jsonl_in_root(root, target, max_depth=9, max_bytes=99)
+    assert names(root) == ["was-a/b/c.jsonl", "was-a/b/deep/er/d.jsonl"]
 
 
 @pytest.mark.skipif(not REAL_DAISUGI.is_file(), reason="daisugi is not built at clients/go/daisugi")
@@ -360,6 +392,23 @@ def test_the_real_daisugi_takes_the_import_once(serve_live, tmp_path: Path) -> N
     code, res = _import(port, **body, branch="notes")
     assert code == 200, res
     assert "notes" in res["pando"]["branches"]
+    chats = tmp_path / "workspace" / "chats" / "proj"
+    chats.mkdir(parents=True)
+    (chats / "s1.jsonl").write_text(
+        json.dumps(
+            {
+                "type": "user",
+                "uuid": "u1",
+                "sessionId": "s1",
+                "timestamp": "2026-12-01T00:00:01Z",
+                "message": {"role": "user", "content": "a chat in a folder"},
+            }
+        )
+        + "\n"
+    )
+    for want in (1, 0):
+        code, res = _import(port, **{"from": "claude", "dir": "chats"})
+        assert (code, res.get("imported")) == (200, want), res
 
 
 def test_pando_import_blocked_in_demo_mode(serve_live, tmp_path: Path) -> None:
@@ -923,6 +972,9 @@ def test_a_worker_gets_a_short_environment_and_a_known_address(serve_live, tmp_p
     _all_keys(monkeypatch)
     for key in ("GITHUB_TOKEN", "OPENROUTER_API_KEY", "AWS_SECRET_ACCESS_KEY", "CANOPY_TOKEN"):
         monkeypatch.setenv(key, "CANARY")
+    for_the_warden = {"DAISUGI_FENCED": "landlock", "OPENDAISUGI_LLM_BACKEND": "b", "OPENDAISUGI_LLM_CHECK_MODEL": "m"}
+    for key, value in for_the_warden.items():
+        monkeypatch.setenv(key, value)
     monkeypatch.setenv("OPENAI_BASE_URL", "https://models.example/v1")
     exe, log = _recording_sprig(tmp_path)
     _, port = serve_live(sprig_bin=str(exe))
@@ -937,8 +989,24 @@ def test_a_worker_gets_a_short_environment_and_a_known_address(serve_live, tmp_p
     assert len(calls) == 2
     for call in calls:
         assert "CANARY" not in json.dumps(call)
+        assert for_the_warden.items() <= call["env"].items()
         assert call["env"]["OPENAI_API_KEY"] == "fake-key"
         assert "GEMINI_API_KEY" not in call["env"] and "ANTHROPIC_API_KEY" not in call["env"]
+
+
+@pytest.mark.parametrize("switch", [{"action": "toggle", "enabled": True}, {"action": "reset"}, {"action": "seed_demo"}])
+def test_the_switch_to_sandbox_mode_stops_live_workers(serve_live, tmp_path: Path, monkeypatch, switch) -> None:
+    _all_keys(monkeypatch)
+    exe, _ = _recording_sprig(tmp_path, "time.sleep(60)")
+    _, port = serve_live(sprig_bin=str(exe))
+    pids = [_swarm(port, name=f"w{i}")[1]["worker"]["pid"] for i in range(2)]
+    code, _ = _req(port, "POST", "/api/v1/dryrun", switch)
+    assert code == 200
+    for pid in pids:
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+    workers = _req(port, "GET", "/api/v1/swarm")[1]["workers"]
+    assert not {w["name"] for w in workers} & {"w0", "w1"}
 
 
 def test_simulated_rounds_and_events_need_sandbox_mode(serve_live, tmp_path: Path) -> None:

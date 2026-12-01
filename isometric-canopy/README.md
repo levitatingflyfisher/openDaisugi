@@ -29,6 +29,8 @@ python3 isometric-canopy/canopy_daemon.py \
   --port 8096
 ```
 
+`--pando-dir` names the whole data home, so a worker's warden uses the rules in that folder too. In a folder with no rules, the warden denies every tool call.
+
 The daemon prints a link that ends in `#token=…`. Open that link in a browser; the page keeps the token for later visits. That lasts until the daemon restarts, unless you set `CANOPY_TOKEN`.
 
 ## Security and remote access
@@ -44,7 +46,7 @@ The daemon prints a link that ends in `#token=…`. Open that link in a browser;
 - Live `/api/v1/swarm` spawns real background `sprig` worker subprocesses across wires (`gemini`, `anthropic`, `openai`, `claude-code`, or `local` Ollama). Missing API keys, missing CLI binaries, non-zero exits, or Warden denials (`exit 3`) transition the worker immediately to `error` or `denied` and emit a `P0` stream alert with the exact error code (`missing_api_key`, `binary_not_found`, `warden_denied`, `quota_exceeded`), never failing silently.
 - At most 4 workers run at once, and each is stopped after 15 minutes. A worker gets a short list of environment variables and the key of its own wire. A request cannot name a hooks file, or a `base_url` outside this machine that the daemon was not started with. Only `gemini` has a dry run; the other wires refuse one.
 - An item shows the warden's verdict only when the warden checked something. Otherwise it says `unknown`.
-- Simulated rounds and events run in sandbox mode only.
+- Simulated rounds and events run in sandbox mode only. The switch to sandbox mode stops every live worker.
 - Live `/api/v1/triage` `approve` and `deny` actions fail closed unless backed by a verified Warden ask record.
 - Live workspace and Pando status carry explicit provenance (`warden-hook`, `pane-poll`, `canopy-worker`, `pando-store`, `git`, `dryrun`, or `unknown`), never serving demo nodes in live mode.
 
@@ -53,7 +55,7 @@ The daemon prints a link that ends in `#token=…`. Open that link in a browser;
 - `GET /api/v1/state`: Workspace mode, rooms, real scanned git repos with provenance, live Pando tree and Willow rooms, router ceiling, and triage counts.
 - `GET /api/v1/stream`: Unified stream items (JSON, or SSE when `sse=1` or `Accept: text/event-stream`).
 - `POST /api/v1/chat`: Dispatches prompts and attachments to `sprig --wire <wire>` (live) or the deterministic `--dry-run` engine.
-- `POST /api/v1/pando/import`: Imports a `jsonl` transcript or a folder of `claude` chats with `daisugi pando import`, and returns the count. The path must be inside `--root`; a `jsonl` transcript can also come in the request.
+- `POST /api/v1/pando/import`: Imports a `jsonl` transcript or a folder of `claude` chats with `daisugi pando import`, and returns the count. The path must be inside `--root`, and links below it are not followed; a `jsonl` transcript can also come in the request.
 - `POST /api/v1/multimodal` and `GET /api/v1/multimodal/<id>`: Base64 image/audio attachment upload and raw media preview.
 - `POST /api/v1/triage`: Reprioritize, read, snooze, archive, approve, or deny stream items.
 - `GET` / `POST /api/v1/swarm`: Live multi-wire worker spawning (`spawn`, `switch_wire`, `retry`, `kill` via process-group termination), blind evaluation leaderboard, and `#swarm` posts.

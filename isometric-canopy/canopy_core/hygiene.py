@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import errno
 import json
 import os
 import re
 import signal
+import stat
 import subprocess
 import threading
 import time
@@ -142,6 +144,50 @@ def resolve_safe_path(root: Path, raw_rel_path: str) -> Path | None:
         return resolved
     except Exception:
         return None
+
+
+def read_jsonl_in_root(root: Path, target: Path, *, max_depth: int, max_bytes: int) -> list[tuple[Path, bytes]]:
+    """The .jsonl files at or under target, as (path below target, bytes).
+
+    Every step below root is opened from the folder before it and no link is
+    followed, so a name that changes meanwhile cannot lead outside. target is
+    a resolved path under root. Raises OSError, with EFBIG past max_bytes.
+    """
+    out: list[tuple[Path, bytes]] = []
+    left = max_bytes
+
+    def read(name: str, dir_fd: int, rel: Path) -> None:
+        nonlocal left
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dir_fd)
+        with os.fdopen(fd, "rb") as fh:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return
+            data = fh.read(left + 1)
+        if len(data) > left:
+            raise OSError(errno.EFBIG, os.strerror(errno.EFBIG))
+        left -= len(data)
+        out.append((rel, data))
+
+    folder = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
+    fd = os.open(root, folder)
+    try:
+        parts = target.relative_to(root).parts
+        for i, part in enumerate(parts):
+            if i == len(parts) - 1 and not stat.S_ISDIR(os.stat(part, dir_fd=fd, follow_symlinks=False).st_mode):
+                read(part, fd, Path(part))
+                return out
+            step = os.open(part, folder | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = step
+        for here, dirs, names, here_fd in os.fwalk(".", dir_fd=fd, follow_symlinks=False):
+            rel = Path(here)
+            dirs[:] = sorted(dirs) if len(rel.parts) < max_depth else []
+            for name in sorted(names):
+                if name.endswith(".jsonl") and not stat.S_ISLNK(os.stat(name, dir_fd=here_fd, follow_symlinks=False).st_mode):
+                    read(name, here_fd, rel / name)
+        return out
+    finally:
+        os.close(fd)
 
 
 def terminate_process_cleanly(proc: subprocess.Popen[Any] | None, *, grace_sec: float = 0.8) -> bool:

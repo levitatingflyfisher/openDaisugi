@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
+import errno
 import hashlib
 import json
 import os
@@ -36,7 +37,7 @@ import zlib
 from pathlib import Path
 from typing import Any, Callable
 
-from .hygiene import folder_in_root, scrub_recursive, terminate_process_cleanly, utc_now_iso
+from .hygiene import folder_in_root, read_jsonl_in_root, scrub_recursive, terminate_process_cleanly, utc_now_iso
 from .pando_tree import validate_branch, validate_store
 from .world import scan_world
 
@@ -62,6 +63,7 @@ VALID_PROVENANCES = frozenset(
 SUPPORTED_WIRES = ("gemini", "anthropic", "openai", "claude-code")
 # A worker runs with nobody at a pane, and on most wires it costs money.
 MAX_LIVE_WORKERS = 4
+MAX_IMPORT_BYTES = 256 * 1024 * 1024
 WORKER_TIMEOUT_SEC = 15 * 60.0
 # What a worker gets from the daemon's environment, besides its wire's own key.
 WORKER_ENV = frozenset(
@@ -71,6 +73,8 @@ WORKER_ENV = frozenset(
         "SSL_CERT_FILE", "SSL_CERT_DIR",
         "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
         "OPENDAISUGI_HOME", "DAISUGI_SWARM_DIR", "DAISUGI_SWARM_WORKER",
+        # The warden reads these: whether it is in a fence, and the model it asks.
+        "DAISUGI_FENCED", "OPENDAISUGI_LLM_BACKEND", "OPENDAISUGI_LLM_CHECK_MODEL", "OPENDAISUGI_LLM_TIMEOUT",
     }
 )
 WIRE_ENV: dict[str, tuple[str, ...]] = {
@@ -1452,8 +1456,6 @@ class CanopyV1Engine:
             return 400, _error("missing_import_source", "Provide a path in the workspace, or the transcript's text.")
         if source == "claude" and (target is None or not target.is_dir()):
             return 400, _error("invalid_path", "A claude import needs a folder of Claude Code chats in the workspace.")
-        if source == "claude" and any(self._import_path(str(p)) is None for p in target.rglob("*")):
-            return 400, _error("path_outside_root", "The folder holds a link that leaves the workspace.")
         if source == "claude" and branch != "root":
             return 400, _error("invalid_branch", "Only a jsonl import can go to a branch.")
 
@@ -1464,23 +1466,38 @@ class CanopyV1Engine:
             )
         data_dir, _, _ = self._resolve_pando_locations(store)
         argv = [daisugi, "pando", "--data-dir", str(data_dir), "--store", store, "import"]
+        files: list[tuple[Path, bytes]] = []
+        if target is not None:
+            try:
+                files = read_jsonl_in_root(
+                    self.root_dir.resolve(strict=True),
+                    target,
+                    # Claude Code keeps a chat at most one folder down.
+                    max_depth=1 if source == "claude" else 32,
+                    max_bytes=MAX_IMPORT_BYTES,
+                )
+            except OSError as exc:
+                if exc.errno == errno.EFBIG:
+                    limit = MAX_IMPORT_BYTES // (1024 * 1024)
+                    return 413, _error("import_too_large", f"The transcripts are over {limit} MiB. Import a smaller folder.")
+                return 400, _error("unreadable_path", f"Cannot read the transcript: {exc.strerror}")
+        # The folder is private to this user. The importer reads only what is in it.
         with tempfile.TemporaryDirectory(prefix="canopy-import-") as tmp:
             if source == "claude":
-                argv += ["--from", "claude", "--dir", str(target)]
+                if not files:
+                    return 400, _error("empty_import", "No chats were found in the folder.")
+                # A chat that names no project takes its folder's name.
+                copy = Path(tmp) / (target.name or "chats")
+                for rel, data in files:
+                    (copy / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (copy / rel).write_bytes(data)
+                argv += ["--from", "claude", "--dir", str(copy)]
             else:
                 pieces = self._pieces_from(lines, "inline")
-                files = [target] if target is not None else []
-                if target is not None and target.is_dir():
-                    files = [p for p in sorted(target.rglob("*.jsonl")) if self._import_path(str(p)) is not None]
-                try:
-                    for path in files:
-                        text = path.read_text(encoding="utf-8", errors="replace")
-                        pieces += self._pieces_from(text.splitlines(), path.name)
-                except OSError as exc:
-                    return 400, _error("unreadable_path", f"Cannot read the transcript: {exc.strerror}")
+                for rel, data in files:
+                    pieces += self._pieces_from(data.decode("utf-8", errors="replace").splitlines(), rel.name)
                 if not pieces:
                     return 400, _error("empty_import", "No messages were found in the transcript.")
-                # The folder is private to this user.
                 pieces_file = Path(tmp) / "pieces.jsonl"
                 pieces_file.write_text("".join(json.dumps(p) + "\n" for p in pieces), encoding="utf-8")
                 argv += ["--pieces", str(pieces_file)]
@@ -2448,6 +2465,13 @@ class CanopyV1Engine:
         stopped = terminate_process_cleanly(proc, grace_sec=0.4)
         return stopped, int(pid) if pid is not None else None
 
+    def _stop_workers_unlocked(self) -> None:
+        """Stop every live worker and take it off the list: sandbox mode runs none."""
+        names = set(self._worker_procs)
+        for name in names:
+            self._kill_worker_proc_unlocked(name)
+        self._workers = [w for w in self._workers if w["name"] not in names]
+
     def _record_worker_error_unlocked(
         self,
         *,
@@ -3214,6 +3238,8 @@ class CanopyV1Engine:
                             "warden_verdict": None,
                         },
                     }
+                if want:
+                    self._stop_workers_unlocked()
                 self.dry_run = want
                 self.wire = "dryrun" if self.dry_run else "gemini"
                 self.warden_mode = "dryrun" if self.dry_run else self.live_warden
@@ -3222,6 +3248,7 @@ class CanopyV1Engine:
                 elif not self.dry_run:
                     self._workers = [w for w in self._workers if w.get("wire") != "dryrun"]
             elif action in ("reset", "seed_demo"):
+                self._stop_workers_unlocked()
                 self.dry_run = True
                 self.wire = "dryrun"
                 self.warden_mode = "dryrun"
