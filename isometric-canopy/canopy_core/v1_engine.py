@@ -978,14 +978,62 @@ class CanopyV1Engine:
             return self._home_dir.resolve(strict=False)
         return Path.home().resolve(strict=False)
 
+    @staticmethod
+    def _is_python_typer_daisugi(path: Path) -> bool:
+        """True when ``path`` is the read-only Python Typer CLI wrapper, which lacks ``pando --data-dir ... import``."""
+        try:
+            with path.open("rb") as fh:
+                head = fh.read(512)
+        except OSError:
+            return False
+        if not head.startswith(b"#!"):
+            return False
+        return b"opendaisugi.cli" in head or (b"opendaisugi" in head and b"console_scripts" in head)
+
+    def _iter_executable_candidates(self, name: str) -> list[str]:
+        candidates: list[str] = []
+        seen: set[str] = set()
+        for raw_dir in os.environ.get("PATH", "").split(os.pathsep):
+            if not raw_dir:
+                continue
+            cand = Path(raw_dir) / name
+            if cand.is_file() and os.access(cand, os.X_OK):
+                key = str(cand.resolve(strict=False))
+                if key not in seen:
+                    seen.add(key)
+                    candidates.append(str(cand))
+        local_cand = self._effective_home() / ".local" / "bin" / name
+        if local_cand.is_file() and os.access(local_cand, os.X_OK):
+            key = str(local_cand.resolve(strict=False))
+            if key not in seen:
+                seen.add(key)
+                candidates.append(str(local_cand))
+        return candidates
+
     def _discover_daisugi_bin(self) -> str | None:
         if self._explicit_daisugi_bin:
-            return shutil.which(str(Path(self._explicit_daisugi_bin).expanduser()))
-        found = shutil.which("daisugi")
-        if found:
-            return found
-        cand = self._effective_home() / ".local" / "bin" / "daisugi"
-        return str(cand) if cand.is_file() and os.access(cand, os.X_OK) else None
+            resolved = shutil.which(str(Path(self._explicit_daisugi_bin).expanduser()))
+            if not resolved:
+                return None
+            if not self._is_python_typer_daisugi(Path(resolved)):
+                return resolved
+            for cand in self._iter_executable_candidates("daisugi"):
+                if not self._is_python_typer_daisugi(Path(cand)):
+                    return cand
+            return None
+        for cand in self._iter_executable_candidates("daisugi"):
+            if not self._is_python_typer_daisugi(Path(cand)):
+                return cand
+        return None
+
+    def _discover_pando_import_prefix(self) -> list[str] | None:
+        daisugi = self._discover_daisugi_bin()
+        if daisugi:
+            return [daisugi, "pando"]
+        for cand in self._iter_executable_candidates("pando"):
+            if not self._is_python_typer_daisugi(Path(cand)):
+                return [cand]
+        return None
 
     @staticmethod
     def _dir_has_pando_store(path: Path) -> bool:
@@ -1472,13 +1520,14 @@ class CanopyV1Engine:
         if source == "claude" and branch != "root":
             return 400, _error("invalid_branch", "Only a jsonl import can go to a branch.")
 
-        daisugi = self._discover_daisugi_bin()
-        if not daisugi:
+        cmd_prefix = self._discover_pando_import_prefix()
+        if not cmd_prefix:
             return 503, _error(
-                "pando_unavailable", "The daisugi program was not found. Install it, or start Canopy with --daisugi-bin."
+                "pando_unavailable",
+                "The compiled daisugi or pando binary was not found (Python .venv/bin/daisugi cannot run pando import). Install the Go binary, or start Canopy with --daisugi-bin.",
             )
         data_dir, _, _ = self._resolve_pando_locations(store)
-        argv = [daisugi, "pando", "--data-dir", str(data_dir), "--store", store, "import"]
+        argv = [*cmd_prefix, "--data-dir", str(data_dir), "--store", store, "import"]
         files: list[tuple[Path, bytes]] = []
         if target is not None:
             try:

@@ -8,7 +8,7 @@ was unconditionally denied with no way to opt in short of editing the JSON.
 
 from __future__ import annotations
 
-from opendaisugi.warden import starter_envelope
+from opendaisugi.warden import dev_ceiling_envelope, starter_envelope
 
 
 def test_starter_envelope_still_defaults_to_no_decomposition(tmp_path):
@@ -29,3 +29,19 @@ def test_opting_in_changes_nothing_else(tmp_path):
     plain.pop("shell_allow_decomposition")
     opted.pop("shell_allow_decomposition")
     assert plain == opted
+
+
+def test_dev_ceiling_envelope_enables_decomposition_and_stays_conservative(tmp_path):
+    env = dev_ceiling_envelope(tmp_path)
+    assert env.permissions.shell_allow_decomposition is True
+    assert env.permissions.network is False
+    assert "sed" in env.permissions.shell_allowlist
+    assert "go" in env.permissions.shell_allowlist
+    assert "uv" in env.permissions.shell_allowlist
+    assert "*" not in env.permissions.shell_allowlist
+    assert "bash" not in env.permissions.shell_allowlist
+    assert "sh" not in env.permissions.shell_allowlist
+    assert "/tmp/**" in env.permissions.file_read
+    assert "/tmp/**" in env.permissions.file_write
+    strict = dev_ceiling_envelope(tmp_path, allow_tmp=False)
+    assert "/tmp/**" not in strict.permissions.file_read

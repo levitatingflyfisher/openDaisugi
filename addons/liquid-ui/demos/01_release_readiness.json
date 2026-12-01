@@ -1,0 +1,139 @@
+{
+  "schema_version": "liquid.v1",
+  "surface_id": "release-readiness-triage",
+  "title": "Release Readiness and Warden Audit Triage",
+  "problem_statement": "Decide whether build v1.4.2 passes Z3 verifier checks, inspect the one changed envelope rule, and approve or block the release tag.",
+  "provenance": {
+    "source": "warden-audit-log",
+    "generated_by": "openDaisugi Liquid Compiler",
+    "mode": "dryrun",
+    "updated_label": "Build v1.4.2-rc3"
+  },
+  "warden_envelopes": [
+    {
+      "capability": "release:tag-promote",
+      "allowed_tools": ["release.promote_tag", "release.hold_tag"],
+      "clause": "tests_failed == 0 && warden_denies == 0 && target == 'v1.4.2'",
+      "mode": "dryrun",
+      "max_calls": 2
+    }
+  ],
+  "actions": [
+    {
+      "action_id": "promote_release_v142",
+      "label": "Approve v1.4.2 tag",
+      "tool": "release.promote_tag",
+      "warden_envelope": "release:tag-promote",
+      "risk": "high",
+      "reversible": false,
+      "args_schema": {
+        "type": "object",
+        "required": ["tag", "commit_sha"],
+        "properties": {
+          "tag": { "type": "string", "minLength": 2, "maxLength": 32 },
+          "commit_sha": { "type": "string", "minLength": 7, "maxLength": 40 }
+        }
+      }
+    }
+  ],
+  "blocks": [
+    {
+      "type": "masthead",
+      "kicker": "Release Triage",
+      "headline": "Ship build v1.4.2 after one envelope check",
+      "summary": "All 148 automated tests passed and median Z3 check time stayed at 3.2 ms. One tightened write-fence rule awaits your sign-off before tagging.",
+      "meta_line": "Commit 9a4f2c1"
+    },
+    {
+      "type": "kpi_strip",
+      "items": [
+        { "label": "Suite Status", "value": "148 / 148", "delta": "0 failures", "tone": "good" },
+        { "label": "Warden p50", "value": "3.2 ms", "delta": "10 ms budget", "tone": "good" },
+        { "label": "Blocked Calls", "value": "0", "delta": "412 checked", "tone": "neutral" },
+        { "label": "Pending Gates", "value": "1", "delta": "Tag sign-off", "tone": "warn" }
+      ]
+    },
+    {
+      "type": "approval_gate",
+      "heading": "Sign off release tag v1.4.2",
+      "action_id": "promote_release_v142",
+      "reason": "Tagging promotes the verified binary to the local release channel. The Z3 clause requires zero test failures and zero unexpected denials.",
+      "approve_label": "Approve tag v1.4.2",
+      "deny_label": "Hold release",
+      "default_args": {
+        "tag": "v1.4.2",
+        "commit_sha": "9a4f2c1"
+      }
+    },
+    {
+      "type": "diff_view",
+      "heading": "Changed Warden Policy Rule",
+      "file_label": "policy/release_fence.rules",
+      "summary": "Restricts release scripts from writing outside the build output directory.",
+      "lines": [
+        { "op": "hunk", "line_no": "@@", "text": "@@ -14,6 +14,7 @@ rule release_artifacts" },
+        { "op": "ctx", "line_no": "14", "text": "allow tool == 'release.promote_tag' when:" },
+        { "op": "ctx", "line_no": "15", "text": "  tests_failed == 0" },
+        { "op": "del", "line_no": "16", "text": "  write_path.starts_with('build/')" },
+        { "op": "add", "line_no": "16", "text": "  write_path.starts_with('build/release/')" },
+        { "op": "add", "line_no": "17", "text": "  not write_path.contains('..')" },
+        { "op": "ctx", "line_no": "18", "text": "  warden_denies == 0" }
+      ]
+    },
+    {
+      "type": "dual_chart",
+      "heading": "Verifier Latency Across Recent Builds",
+      "caption": "Left: p50 Z3 check time over seven runs. Right: p95 latency by verifier check family.",
+      "left_chart": {
+        "kind": "sparkline",
+        "title": "Median check latency",
+        "unit": "ms",
+        "points": [
+          { "label": "rc1", "value": 4.1 },
+          { "label": "rc2", "value": 3.8 },
+          { "label": "b21", "value": 3.6 },
+          { "label": "b22", "value": 3.5 },
+          { "label": "b23", "value": 3.3 },
+          { "label": "b24", "value": 3.4 },
+          { "label": "rc3", "value": 3.2, "highlight": true }
+        ]
+      },
+      "right_chart": {
+        "kind": "bar",
+        "title": "p95 by check family",
+        "unit": "ms",
+        "points": [
+          { "label": "Path fence", "value": 2.4 },
+          { "label": "Arg schema", "value": 1.8 },
+          { "label": "Envelope Z3", "value": 6.1, "highlight": true },
+          { "label": "Hash receipt", "value": 0.9 }
+        ]
+      }
+    },
+    {
+      "type": "ledger_table",
+      "heading": "Audit Check Ledger",
+      "caption": "Sort any column or filter by check name or status.",
+      "filter_placeholder": "Filter checks...",
+      "columns": [
+        { "key": "check", "label": "Check", "align": "left", "numeric": false },
+        { "key": "scope", "label": "Scope", "align": "left", "numeric": false },
+        { "key": "latency_ms", "label": "Latency (ms)", "align": "right", "numeric": true },
+        { "key": "verdict", "label": "Verdict", "align": "left", "numeric": false }
+      ],
+      "rows": [
+        { "check": "Unit test suite", "scope": "Core verifier", "latency_ms": 1420, "verdict": "Pass" },
+        { "check": "Z3 envelope subsumption", "scope": "Release policy", "latency_ms": 6.1, "verdict": "Allow" },
+        { "check": "Secret redaction scan", "scope": "Logs and diff", "latency_ms": 18.4, "verdict": "Clean" },
+        { "check": "Offline asset audit", "scope": "UI bundle", "latency_ms": 4.2, "verdict": "Pass" },
+        { "check": "Deterministic build hash", "scope": "Binary artifact", "latency_ms": 310, "verdict": "Match" }
+      ]
+    },
+    {
+      "type": "callout_note",
+      "tone": "proof",
+      "label": "Fail-closed guarantee",
+      "body": "Approving here emits a signed local receipt only for commit 9a4f2c1. If a new commit lands before tagging, the envelope rejects execution."
+    }
+  ]
+}

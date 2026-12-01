@@ -2042,6 +2042,59 @@ def starter_envelope(
     )
 
 
+_DEV_CEILING_EXTRA_SHELL_ALLOWLIST: tuple[str, ...] = (
+    "awk",
+    "cp",
+    "cut",
+    "dart",
+    "diff",
+    "flutter",
+    "go",
+    "jq",
+    "mkdir",
+    "mv",
+    "node",
+    "npx",
+    "rm",
+    "ruff",
+    "sed",
+    "touch",
+    "tr",
+    "uv",
+)
+
+
+def dev_ceiling_envelope(
+    workspace: Path, *, stakes: str = "medium", allow_tmp: bool = True
+) -> Envelope:
+    """Developer ceiling preset with ADR-0010 bash decomposition enabled.
+
+    Keeps ``starter_envelope`` unchanged for strict backward compatibility while
+    providing a lower-friction developer ceiling for real daily sessions:
+    ``shell_allow_decomposition=True``, standard text/build/test CLI heads
+    (still omitting ``*``, ``bash``, ``sh``, and network access), and optional
+    ``/tmp/**`` scratch access.
+    """
+    ws = str(Path(workspace).resolve())
+    scopes = [f"{ws}/**", "/tmp/**"] if allow_tmp else [f"{ws}/**"]
+    allowlist = sorted(set(_STARTER_SHELL_ALLOWLIST) | set(_DEV_CEILING_EXTRA_SHELL_ALLOWLIST))
+    return Envelope(
+        generated_by="opendaisugi.warden.dev_ceiling_envelope",
+        task=f"dev session in {ws}",
+        permissions=Permission(
+            file_read=list(scopes),
+            file_write=list(scopes),
+            shell=True,
+            shell_allowlist=allowlist,
+            shell_allow_decomposition=True,
+            network=False,
+            max_execution_time_s=60,
+            max_output_size_mb=20,
+        ),
+        stakes=stakes,
+    )
+
+
 def register_envelope(
     envelope: Envelope, *, session_id: str | None = None, root: Path = DEFAULT_WARDEN_ROOT
 ) -> Path:

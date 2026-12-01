@@ -1,0 +1,148 @@
+{
+  "schema_version": "liquid.v1",
+  "surface_id": "weekly-priority-brief",
+  "title": "Weekly Household and Project Priority Brief",
+  "problem_statement": "Review the week's three non-negotiable milestones, clear five open errands, and export a 45-second spoken morning digest.",
+  "provenance": {
+    "source": "weekly-planner-sync",
+    "generated_by": "openDaisugi Liquid Compiler",
+    "mode": "dryrun",
+    "updated_label": "Week of Dec 21"
+  },
+  "warden_envelopes": [
+    {
+      "capability": "brief:schedule-digest",
+      "allowed_tools": ["digest.schedule_audio"],
+      "clause": "channel == 'local-speaker' && quiet_hours == false",
+      "mode": "dryrun",
+      "max_calls": 2
+    }
+  ],
+  "actions": [
+    {
+      "action_id": "schedule_morning_digest",
+      "label": "Schedule 07:30 spoken brief",
+      "tool": "digest.schedule_audio",
+      "warden_envelope": "brief:schedule-digest",
+      "risk": "low",
+      "reversible": true,
+      "args_schema": {
+        "type": "object",
+        "required": ["time_local", "channel"],
+        "properties": {
+          "time_local": { "type": "string", "minLength": 4, "maxLength": 10 },
+          "channel": { "type": "string", "enum": ["local-speaker", "phone-note"] }
+        }
+      }
+    }
+  ],
+  "blocks": [
+    {
+      "type": "masthead",
+      "kicker": "Weekly Brief",
+      "headline": "Three anchors for the week of December 21",
+      "summary": "Protect Tuesday morning for the hardware bench test and Thursday afternoon for family travel prep. Everything else can wait until January.",
+      "meta_line": "5 open actions"
+    },
+    {
+      "type": "kpi_strip",
+      "items": [
+        { "label": "Deep Work Blocks", "value": "4", "delta": "12 hrs reserved", "tone": "good" },
+        { "label": "Open Decisions", "value": "3", "delta": "2 due Wed", "tone": "warn" },
+        { "label": "Errands Cleared", "value": "2 / 5", "delta": "3 remaining", "tone": "neutral" },
+        { "label": "Digest Length", "value": "42 sec", "delta": "Ready for TTS", "tone": "good" }
+      ]
+    },
+    {
+      "type": "timeline",
+      "heading": "Week Schedule Anchors",
+      "events": [
+        {
+          "when": "Mon 09:00",
+          "title": "Approve release tag and archive build logs",
+          "detail": "Complete final sign-off before shifting to hardware prep.",
+          "actor": "Engineering",
+          "status": "done"
+        },
+        {
+          "when": "Tue 08:30",
+          "title": "Sensor enclosure thermal bench test",
+          "detail": "Run 90-minute steady-state load check on rev B enclosure.",
+          "actor": "Workshop",
+          "status": "active"
+        },
+        {
+          "when": "Wed 14:00",
+          "title": "Confirm pediatrician follow-up and pharmacy pickup",
+          "detail": "Combine with hardware store stop on the east loop.",
+          "actor": "Household",
+          "status": "pending"
+        },
+        {
+          "when": "Thu 15:00",
+          "title": "Pack winter travel kit and check tire pressure",
+          "detail": "Leave Friday morning clear for an early departure.",
+          "actor": "Household",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "type": "checklist",
+      "heading": "Top Five Decisions and Errands",
+      "items": [
+        { "id": "wk-1", "label": "Approve DigiKey parts draft before 16:00 cutoff", "owner": "Workshop", "checked": true },
+        { "id": "wk-2", "label": "Back up quarterly accounting folder to offline drive", "owner": "Household", "checked": true },
+        { "id": "wk-3", "label": "Pick up furnace air filters (16x25x4 MERV 11)", "owner": "Household", "checked": false },
+        { "id": "wk-4", "label": "Send updated travel arrival time to parents", "owner": "Family", "checked": false },
+        { "id": "wk-5", "label": "Charge backup battery pack for Thursday drive", "owner": "Household", "checked": false }
+      ]
+    },
+    {
+      "type": "split_compare",
+      "heading": "Thursday Afternoon Trade-Off",
+      "recommendation": "Packing Thursday afternoon saves 75 minutes of morning rush and avoids Friday freeway traffic.",
+      "options": [
+        {
+          "name": "Leave Friday 07:00",
+          "headline_metric": "2h 15m drive",
+          "recommended": true,
+          "facts": [
+            { "label": "Packing window", "value": "Thu 15:00 to 17:00" },
+            { "label": "Traffic delay", "value": "Low (+5 min)" },
+            { "label": "Arrival", "value": "Before 09:30" }
+          ]
+        },
+        {
+          "name": "Leave Friday 11:00",
+          "headline_metric": "3h 10m drive",
+          "recommended": false,
+          "facts": [
+            { "label": "Packing window", "value": "Fri morning" },
+            { "label": "Traffic delay", "value": "Heavy (+55 min)" },
+            { "label": "Arrival", "value": "After 14:15" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "artifact_preview",
+      "heading": "Spoken Morning Digest (TTS Ready)",
+      "filename": "weekly_brief_spoken.txt",
+      "format": "spoken_digest",
+      "content": "Morning brief for the week of December 21. Tuesday at eight thirty holds the ninety minute sensor bench test. Wednesday afternoon combines pharmacy pickup and furnace filters on one east loop. Pack the winter travel kit Thursday afternoon so Friday departure leaves at seven sharp. Two of five errands are done."
+    },
+    {
+      "type": "approval_gate",
+      "heading": "Queue Morning Spoken Brief",
+      "action_id": "schedule_morning_digest",
+      "reason": "Schedules the 42-second audio summary on the kitchen speaker for tomorrow at 07:30 local time.",
+      "approve_label": "Schedule 07:30 brief",
+      "deny_label": "Skip audio brief",
+      "default_args": {
+        "time_local": "07:30",
+        "channel": "local-speaker"
+      }
+    }
+  ]
+}

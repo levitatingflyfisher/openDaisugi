@@ -418,6 +418,63 @@ def test_pando_import_blocked_in_demo_mode(serve_live, tmp_path: Path) -> None:
     assert res["error"]["code"] == "demo_mode"
 
 
+def test_pando_import_skips_python_venv_daisugi_wrapper_and_uses_real_binary(
+    serve_live, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    venv_bin = tmp_path / "venv" / "bin"
+    _write_exe(
+        venv_bin,
+        "daisugi",
+        "import sys\nfrom opendaisugi.cli_entry import main\nsys.exit(2)\n",
+    )
+    local_bin = tmp_path / "home" / ".local" / "bin"
+    log = tmp_path / "go-daisugi-calls.jsonl"
+    _write_exe(
+        local_bin,
+        "daisugi",
+        f"""
+import json, sys
+open({str(log)!r}, "a").write(json.dumps(sys.argv[1:]) + "\\n")
+sys.stdout.write("logged: 1 message in store work\\n")
+""",
+    )
+    # .venv/bin shadows ~/.local/bin on PATH (exact bug seen under uv run / activated venvs).
+    monkeypatch.setenv("PATH", f"{venv_bin}{os.pathsep}{local_bin}")
+    data = tmp_path / "data"
+    _, port = serve_live(pando_dir=data)
+    code, res = _import(port, content='{"role":"user","text":"hello"}\n')
+    assert code == 200, res
+    assert res["imported"] == 1
+    argv = json.loads(log.read_text().strip())
+    assert argv[:6] == ["pando", "--data-dir", str(data), "--store", "work", "import"]
+
+    # Standalone pando binary fallback when only the Python daisugi wrapper is present.
+    pando_bin_dir = tmp_path / "pando-bin"
+    pando_log = tmp_path / "standalone-pando-calls.jsonl"
+    _write_exe(
+        pando_bin_dir,
+        "pando",
+        f"""
+import json, sys
+open({str(pando_log)!r}, "a").write(json.dumps(sys.argv[1:]) + "\\n")
+sys.stdout.write("logged: 1 message in store work\\n")
+""",
+    )
+    (local_bin / "daisugi").unlink()
+    monkeypatch.setenv("PATH", f"{venv_bin}{os.pathsep}{pando_bin_dir}")
+    _, port2 = serve_live(pando_dir=data)
+    code2, res2 = _import(port2, content='{"role":"user","text":"hello standalone"}\n')
+    assert code2 == 200, res2
+    pando_argv = json.loads(pando_log.read_text().strip())
+    assert pando_argv[:5] == ["--data-dir", str(data), "--store", "work", "import"]
+
+    # When ONLY the Python wrapper exists (no Go daisugi and no pando), fail with 503 pando_unavailable.
+    monkeypatch.setenv("PATH", str(venv_bin))
+    _, port3 = serve_live(pando_dir=data)
+    code3, res3 = _import(port3, content='{"role":"user","text":"no binary"}\n')
+    assert (code3, res3["error"]["code"]) == (503, "pando_unavailable")
+
+
 # ---------------------------------------------------------------------------
 # 3. Real Live Multi-Wire Swarm Spawner (Fail-Closed & Recovery)
 # ---------------------------------------------------------------------------

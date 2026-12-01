@@ -1,0 +1,169 @@
+{
+  "schema_version": "liquid.v1",
+  "surface_id": "vendor-part-sourcing",
+  "title": "Multi-Vendor Part Sourcing and Cost Comparison",
+  "problem_statement": "Compare three suppliers for a 25-unit sensor enclosure batch, verify pre-order checks, and lock the purchase draft within a $450 budget.",
+  "provenance": {
+    "source": "bom-quotes-table",
+    "generated_by": "openDaisugi Liquid Compiler",
+    "mode": "dryrun",
+    "updated_label": "Batch #25-B"
+  },
+  "warden_envelopes": [
+    {
+      "capability": "procurement:draft-po",
+      "allowed_tools": ["purchasing.update_draft", "purchasing.queue_order"],
+      "clause": "total_usd <= 450 && quantity >= 10 && quantity <= 50",
+      "mode": "dryrun",
+      "max_calls": 5
+    }
+  ],
+  "actions": [
+    {
+      "action_id": "lock_batch_terms",
+      "label": "Update order draft",
+      "tool": "purchasing.update_draft",
+      "warden_envelope": "procurement:draft-po",
+      "risk": "low",
+      "reversible": true,
+      "args_schema": {
+        "type": "object",
+        "required": ["supplier", "quantity", "shipping"],
+        "properties": {
+          "supplier": { "type": "string", "enum": ["Mouser", "DigiKey", "LCSC"] },
+          "quantity": { "type": "integer", "minimum": 10, "maximum": 50 },
+          "shipping": { "type": "string", "enum": ["Ground", "Two-Day"] }
+        }
+      }
+    },
+    {
+      "action_id": "queue_purchase_order",
+      "label": "Queue purchase draft",
+      "tool": "purchasing.queue_order",
+      "warden_envelope": "procurement:draft-po",
+      "risk": "medium",
+      "reversible": true,
+      "args_schema": {
+        "type": "object",
+        "required": ["supplier", "total_usd", "batch_ref"],
+        "properties": {
+          "supplier": { "type": "string", "enum": ["Mouser", "DigiKey", "LCSC"] },
+          "total_usd": { "type": "number", "minimum": 1, "maximum": 450 },
+          "batch_ref": { "type": "string", "minLength": 2, "maxLength": 32 }
+        }
+      }
+    }
+  ],
+  "blocks": [
+    {
+      "type": "masthead",
+      "kicker": "Hardware Sourcing",
+      "headline": "Pick one supplier for the 25-unit sensor batch",
+      "summary": "All three quotes cover the exact same 14-line bill of materials. DigiKey clears the Friday bench deadline while staying $62 under the $450 cap.",
+      "meta_line": "Budget cap: $450.00"
+    },
+    {
+      "type": "kpi_strip",
+      "items": [
+        { "label": "Best Landed Cost", "value": "$388.40", "delta": "DigiKey Ground", "tone": "good" },
+        { "label": "Budget Margin", "value": "$61.60", "delta": "Under $450 cap", "tone": "good" },
+        { "label": "Lead Time", "value": "3 days", "delta": "Arrives Thu", "tone": "neutral" },
+        { "label": "Backordered Lines", "value": "0 / 14", "delta": "All in stock", "tone": "good" }
+      ]
+    },
+    {
+      "type": "split_compare",
+      "heading": "Supplier Quote Comparison (25 Units)",
+      "recommendation": "DigiKey avoids split-shipment freight and delivers two days earlier than LCSC.",
+      "options": [
+        {
+          "name": "DigiKey",
+          "headline_metric": "$388.40",
+          "recommended": true,
+          "facts": [
+            { "label": "Parts subtotal", "value": "$376.40" },
+            { "label": "Freight", "value": "$12.00 Ground" },
+            { "label": "In stock", "value": "14 of 14 lines" },
+            { "label": "Arrival", "value": "3 business days" },
+            { "label": "Reel cut fee", "value": "Included" }
+          ]
+        },
+        {
+          "name": "Mouser",
+          "headline_metric": "$409.15",
+          "recommended": false,
+          "facts": [
+            { "label": "Parts subtotal", "value": "$394.15" },
+            { "label": "Freight", "value": "$15.00 Ground" },
+            { "label": "In stock", "value": "14 of 14 lines" },
+            { "label": "Arrival", "value": "4 business days" },
+            { "label": "Reel cut fee", "value": "Included" }
+          ]
+        },
+        {
+          "name": "LCSC",
+          "headline_metric": "$346.80",
+          "recommended": false,
+          "facts": [
+            { "label": "Parts subtotal", "value": "$298.80" },
+            { "label": "Freight", "value": "$48.00 Express" },
+            { "label": "In stock", "value": "13 of 14 lines" },
+            { "label": "Arrival", "value": "7 business days" },
+            { "label": "Risk", "value": "1 regulator substitute" }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "checklist",
+      "heading": "Pre-Order Verification Gates",
+      "items": [
+        { "id": "chk-volt", "label": "Confirm 25V rating on all 10uF ceramic capacitors", "owner": "Hardware", "checked": true },
+        { "id": "chk-foot", "label": "Verify QFN-24 footprint matches rev B board", "owner": "Hardware", "checked": true },
+        { "id": "chk-spares", "label": "Include 10 percent attrition spares for passives", "owner": "Assembly", "checked": true },
+        { "id": "chk-ship", "label": "Confirm workshop delivery address on draft", "owner": "Ops", "checked": false }
+      ]
+    },
+    {
+      "type": "form_bar",
+      "heading": "Adjust Quantity and Shipping Tier",
+      "action_id": "lock_batch_terms",
+      "submit_label": "Recalculate draft",
+      "fields": [
+        {
+          "name": "supplier",
+          "label": "Supplier",
+          "input_type": "select",
+          "default": "DigiKey",
+          "options": ["DigiKey", "Mouser", "LCSC"]
+        },
+        {
+          "name": "quantity",
+          "label": "Units (10 to 50)",
+          "input_type": "number",
+          "default": 25
+        },
+        {
+          "name": "shipping",
+          "label": "Shipping",
+          "input_type": "select",
+          "default": "Ground",
+          "options": ["Ground", "Two-Day"]
+        }
+      ]
+    },
+    {
+      "type": "approval_gate",
+      "heading": "Queue Purchase Order Draft",
+      "action_id": "queue_purchase_order",
+      "reason": "Creates a local draft purchase order for checkout review. No card charge occurs until final vendor confirmation.",
+      "approve_label": "Queue DigiKey draft",
+      "deny_label": "Cancel draft",
+      "default_args": {
+        "supplier": "DigiKey",
+        "total_usd": 388.4,
+        "batch_ref": "BATCH-25B"
+      }
+    }
+  ]
+}
