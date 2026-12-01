@@ -112,9 +112,52 @@ def _parse_md_summary(slug: str, text: str) -> tuple[str, str, str, str]:
     return name, title, quote or "Ready inside the active Warden envelope.", domain
 
 
+PERSONA_WARDEN_LINE = (
+    "Every tool call is checked against the warden envelope this run is under, "
+    "narrowed by this persona's warden-envelope.json when the folder has one; "
+    "a persona can narrow it, never widen it."
+)
+
+
+def check_persona_envelope(env: dict[str, Any]) -> None:
+    """Refuse a persona envelope that is not an Envelope: sprig hands the file
+    to ``warden check --narrow``, which denies every call of a file it cannot
+    read as one."""
+    from opendaisugi.models import Envelope
+
+    try:
+        Envelope.model_validate(env)
+    except Exception as exc:  # noqa: BLE001 — any validation failure refuses it
+        first = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+        raise ValueError(f"the warden envelope is not an envelope: {first}") from None
+
+
+def _envelope_in(pdir: Path) -> dict[str, Any] | None:
+    """pdir's warden-envelope.json, None when there is none; an error when it
+    is not an envelope."""
+    f = pdir / "warden-envelope.json"
+    if not f.exists():
+        return None
+    try:
+        env = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ValueError(f"{f}: the warden envelope is not an envelope") from None
+    if not isinstance(env, dict):
+        raise ValueError(f"{f}: the warden envelope is not an envelope")
+    try:
+        check_persona_envelope(env)
+    except ValueError as exc:
+        raise ValueError(f"{f}: {exc}") from None
+    return env
+
+
 def _write_persona(
     dest: Path, spec: dict[str, Any], soul_md: str, warden_envelope: dict[str, Any] | None = None
 ) -> Path:
+    if warden_envelope is not None:
+        check_persona_envelope(warden_envelope)
+    # The envelope lives in its own file, the one sprig enforces.
+    spec = {k: v for k, v in spec.items() if k != "warden_envelope"}
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "SOUL.md").write_text(soul_md.rstrip() + "\n", encoding="utf-8")
     (dest / "soul.json").write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
@@ -126,7 +169,7 @@ def _write_persona(
         f"- Sprig profile: `{spec.get('sprig_profile', 'default')}`\n"
     )
     (dest / "AGENTS.md").write_text(agents_md, encoding="utf-8")
-    if warden_envelope:
+    if warden_envelope is not None:
         (dest / "warden-envelope.json").write_text(
             json.dumps(warden_envelope, indent=2) + "\n", encoding="utf-8"
         )
@@ -172,7 +215,7 @@ def create_persona(
         raise ValueError(f"Invalid persona slug: {slug!r}")
     if profile not in ("default", "freehand"):
         raise ValueError(f"Invalid sprig profile: {profile!r}")
-    env = warden_envelope or {"mode": "enforce", "allow_outbound_without_approval": False}
+    env = warden_envelope
     portrait_ref = (
         f"portraits/packs/{avatar}.webp"
         if "/" in avatar and not avatar.startswith("portraits/")
@@ -199,7 +242,6 @@ def create_persona(
         "portrait": portrait_ref,
         "portrait_128": portrait_128,
         "pando_store": pando_store,
-        "warden_envelope": env,
         "willow_handle": willow_handle or f"@{clean_slug}",
         "sprig_profile": profile,
         "priority": 10,
@@ -213,7 +255,7 @@ def create_persona(
         f"- **Domain:** {role}\n\n"
         f"## Voice\n\n> {quote}\n\n"
         "## Boundaries\n\n"
-        "- Operate inside the active fail-closed openDaisugi Warden envelope.\n"
+        f"- {PERSONA_WARDEN_LINE}\n"
         "- Require explicit human approval before outbound sends or irreversible actions.\n"
     )
     return _write_persona(personas_dir / clean_slug, spec, soul_md, env)
@@ -319,7 +361,6 @@ def import_persona(
             "portrait": "portraits/packs/software-factory/warden-auditor.webp",
             "portrait_128": "portraits/packs/software-factory/warden-auditor-128.webp",
             "pando_store": clean_slug,
-            "warden_envelope": warden_env,
             "willow_handle": f"@{clean_slug}",
             "sprig_profile": "default",
             "priority": 20,
@@ -365,14 +406,13 @@ def import_persona(
             "portrait": "portraits/packs/software-factory/planner.webp",
             "portrait_128": "portraits/packs/software-factory/planner-128.webp",
             "pando_store": "work",
-            "warden_envelope": {"mode": "enforce", "allow_outbound_without_approval": False},
             "willow_handle": f"@{clean_slug}",
             "sprig_profile": "default",
             "priority": 25,
             "tags": ["hermes", "imported"],
             "source_format": "hermes",
         }
-        dest = _write_persona(personas_dir / clean_slug, spec, soul_md, spec["warden_envelope"])
+        dest = _write_persona(personas_dir / clean_slug, spec, soul_md)
         return clean_slug, dest
 
     # soulspec or muse
@@ -418,7 +458,7 @@ def import_persona(
     spec["source_format"] = resolved_fmt
     if not soul_md:
         soul_md = f"# {spec['name']} ({spec['title']})\n\n> {spec['quote']}\n"
-    dest = _write_persona(personas_dir / clean_slug, spec, soul_md, spec.get("warden_envelope"))
+    dest = _write_persona(personas_dir / clean_slug, spec, soul_md, _envelope_in(pdir))
     for fn in ("portrait.webp", "portrait-128.webp", "portrait.png"):
         if (pdir / fn).exists():
             shutil.copy2(pdir / fn, dest / fn)
@@ -443,7 +483,7 @@ def export_persona(slug: str, personas_dir: Path, fmt: str, out_dir: Path) -> Pa
 
     fmt_low = fmt.lower()
     if fmt_low == "soulspec":
-        _write_persona(out_dir, spec, soul_md, spec.get("warden_envelope"))
+        _write_persona(out_dir, spec, soul_md, _envelope_in(pdir))
         for fn in ("portrait.webp", "portrait-128.webp", "portrait.png"):
             if (pdir / fn).exists():
                 shutil.copy2(pdir / fn, out_dir / fn)
@@ -481,9 +521,10 @@ def export_persona(slug: str, personas_dir: Path, fmt: str, out_dir: Path) -> Pa
         (out_dir / f"{slug}.grokbot.yaml").write_text(
             yaml.safe_dump(gb, sort_keys=False), encoding="utf-8"
         )
-        if spec.get("warden_envelope"):
+        env = _envelope_in(pdir)
+        if env is not None:
             (out_dir / "warden-envelope.json").write_text(
-                json.dumps(spec["warden_envelope"], indent=2) + "\n", encoding="utf-8"
+                json.dumps(env, indent=2) + "\n", encoding="utf-8"
             )
     else:
         raise ValueError(f"Unsupported export format: {fmt}")

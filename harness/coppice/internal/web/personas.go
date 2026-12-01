@@ -82,29 +82,28 @@ type overlayMeta struct {
 }
 
 type soulJSONFile struct {
-	SchemaVersion  int            `json:"schema_version,omitempty"`
-	Spec           string         `json:"spec,omitempty"`
-	ID             string         `json:"id,omitempty"`
-	Slug           string         `json:"slug,omitempty"`
-	Pack           string         `json:"pack,omitempty"`
-	Name           string         `json:"name,omitempty"`
-	Title          string         `json:"title,omitempty"`
-	Role           string         `json:"role,omitempty"`
-	Archetype      string         `json:"archetype,omitempty"`
-	Badge          string         `json:"badge,omitempty"`
-	Accent         string         `json:"accent,omitempty"`
-	Domain         string         `json:"domain,omitempty"`
-	Quote          string         `json:"quote,omitempty"`
-	Command        string         `json:"command,omitempty"`
-	Portrait       string         `json:"portrait,omitempty"`
-	Portrait128    string         `json:"portrait_128,omitempty"`
-	PandoStore     string         `json:"pando_store,omitempty"`
-	WardenEnvelope map[string]any `json:"warden_envelope,omitempty"`
-	WillowHandle   string         `json:"willow_handle,omitempty"`
-	SprigProfile   string         `json:"sprig_profile,omitempty"`
-	Priority       int            `json:"priority,omitempty"`
-	Aliases        []string       `json:"aliases,omitempty"`
-	Tags           []string       `json:"tags,omitempty"`
+	SchemaVersion int      `json:"schema_version,omitempty"`
+	Spec          string   `json:"spec,omitempty"`
+	ID            string   `json:"id,omitempty"`
+	Slug          string   `json:"slug,omitempty"`
+	Pack          string   `json:"pack,omitempty"`
+	Name          string   `json:"name,omitempty"`
+	Title         string   `json:"title,omitempty"`
+	Role          string   `json:"role,omitempty"`
+	Archetype     string   `json:"archetype,omitempty"`
+	Badge         string   `json:"badge,omitempty"`
+	Accent        string   `json:"accent,omitempty"`
+	Domain        string   `json:"domain,omitempty"`
+	Quote         string   `json:"quote,omitempty"`
+	Command       string   `json:"command,omitempty"`
+	Portrait      string   `json:"portrait,omitempty"`
+	Portrait128   string   `json:"portrait_128,omitempty"`
+	PandoStore    string   `json:"pando_store,omitempty"`
+	WillowHandle  string   `json:"willow_handle,omitempty"`
+	SprigProfile  string   `json:"sprig_profile,omitempty"`
+	Priority      int      `json:"priority,omitempty"`
+	Aliases       []string `json:"aliases,omitempty"`
+	Tags          []string `json:"tags,omitempty"`
 }
 
 func (s *Server) personasDir() string {
@@ -517,7 +516,7 @@ func (s *Server) handlePersonasCreate(w http.ResponseWriter, r *http.Request) {
 	soulText := strings.TrimSpace(body.SoulMD)
 	if soulText == "" {
 		soulText = fmt.Sprintf(
-			"# %s (%s)\n\n- **Slug:** `%s`\n- **Role:** %s\n- **Domain:** %s\n\n## Voice\n\n> %s\n\n## Operating Principles\n\n- Read primary files and verify facts before proposing edits.\n- Respect the fail-closed openDaisugi Warden boundary on every tool call.\n- Keep answers concise, concrete, and free of filler.\n",
+			"# %s (%s)\n\n- **Slug:** `%s`\n- **Role:** %s\n- **Domain:** %s\n\n## Voice\n\n> %s\n\n## Operating Principles\n\n- Read primary files and verify facts before proposing edits.\n- Every tool call is checked against the warden envelope this run is under, narrowed by this persona's warden-envelope.json when the folder has one; a persona can narrow it, never widen it.\n- Keep answers concise, concrete, and free of filler.\n",
 			name, title, slug, role, domain, quote,
 		)
 	}
@@ -542,14 +541,10 @@ func (s *Server) handlePersonasCreate(w http.ResponseWriter, r *http.Request) {
 		Portrait:      "portrait.webp",
 		Portrait128:   "portrait-128.webp",
 		PandoStore:    pandoStore,
-		WardenEnvelope: map[string]any{
-			"mode":                            "enforce",
-			"allow_outbound_without_approval": false,
-		},
-		WillowHandle: willowHandle,
-		SprigProfile: profile,
-		Priority:     5,
-		Tags:         []string{"custom", profile},
+		WillowHandle:  willowHandle,
+		SprigProfile:  profile,
+		Priority:      5,
+		Tags:          []string{"custom", profile},
 	}
 	if !fileExists(filepath.Join(pdir, "portrait.webp")) {
 		sf.Portrait = portraitRel

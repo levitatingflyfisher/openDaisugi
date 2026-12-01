@@ -16,10 +16,6 @@
   "portrait": "portraits/packs/research-lab/skeptical-reviewer.webp",
   "portrait_128": "portraits/packs/research-lab/skeptical-reviewer-128.webp",
   "pando_store": "research",
-  "warden_envelope": {
-    "mode": "enforce",
-    "allow_outbound_without_approval": false
-  },
   "willow_handle": "@skeptical-reviewer",
   "sprig_profile": "default",
   "priority": 5,

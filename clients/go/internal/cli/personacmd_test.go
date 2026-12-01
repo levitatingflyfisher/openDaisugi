@@ -115,3 +115,50 @@ approval_rules:
 		t.Fatalf("expected outbound quarantine invariant in warden-envelope.json, got: %s", envText)
 	}
 }
+
+// A persona's warden-envelope.json is enforced (sprig passes it to warden
+// check --narrow), so the writers make one only when asked, and only when it
+// is a real envelope; the default persona has none and runs under its
+// pane's envelope alone.
+func TestPersonaEnvelopeIsWrittenOnlyWhenItIsAnEnvelope(t *testing.T) {
+	home := t.TempDir()
+	pdir := filepath.Join(home, ".opendaisugi", "personas")
+	if code, _, errText := run(t, home, "", "persona", "init", "--pack", "software-factory"); code != 0 {
+		t.Fatalf("persona init: %q", errText)
+	}
+	if code, _, errText := run(t, home, "", "persona", "new", "plain", "--name", "Plain", "--role", "Clerk"); code != 0 {
+		t.Fatalf("persona new: %q", errText)
+	}
+	for _, slug := range []string{"planner", "plain"} {
+		if _, err := os.Stat(filepath.Join(pdir, slug, "warden-envelope.json")); !os.IsNotExist(err) {
+			t.Errorf("%s: a default persona got an envelope file (err=%v)", slug, err)
+		}
+		soul, _ := os.ReadFile(filepath.Join(pdir, slug, "SOUL.md"))
+		if !strings.Contains(string(soul), personaWardenLine) {
+			t.Errorf("%s: SOUL.md lacks the warden line", slug)
+		}
+		raw, _ := os.ReadFile(filepath.Join(pdir, slug, "soul.json"))
+		if strings.Contains(string(raw), "warden_envelope") {
+			t.Errorf("%s: soul.json still carries an envelope", slug)
+		}
+	}
+
+	for _, bad := range []string{`{"mode":"enforce","allow_outbound_without_approval":false}`, `{"permissions":"x"}`} {
+		code, _, errText := run(t, home, "", "persona", "new", "bad", "--name", "Bad", "--role", "Clerk", "--warden-envelope", bad)
+		if code == 0 || !strings.Contains(errText, "not an envelope") {
+			t.Fatalf("%s: code=%d err=%q, want a refusal", bad, code, errText)
+		}
+		if _, err := os.Stat(filepath.Join(pdir, "bad")); !os.IsNotExist(err) {
+			t.Fatalf("%s: a refused persona left a folder behind", bad)
+		}
+	}
+
+	good := `{"generated_by":"t","task":"t","permissions":{"file_read":["/w/docs/**"]}}`
+	if code, _, errText := run(t, home, "", "persona", "new", "docs", "--name", "Docs", "--role", "Clerk", "--warden-envelope", good); code != 0 {
+		t.Fatalf("a real envelope was refused: %q", errText)
+	}
+	raw, err := os.ReadFile(filepath.Join(pdir, "docs", "warden-envelope.json"))
+	if err != nil || !strings.Contains(string(raw), "/w/docs/**") {
+		t.Fatalf("the envelope was not written: %v %s", err, raw)
+	}
+}

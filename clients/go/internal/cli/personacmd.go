@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"daisugi-verify/internal/pmodel"
 )
 
 var validPersonaSlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
@@ -19,29 +21,28 @@ var outboundKeywords = []string{
 }
 
 type personaSpec struct {
-	SchemaVersion  int            `json:"schema_version"`
-	Spec           string         `json:"spec"`
-	ID             string         `json:"id"`
-	Slug           string         `json:"slug"`
-	Pack           string         `json:"pack,omitempty"`
-	Name           string         `json:"name"`
-	Title          string         `json:"title"`
-	Role           string         `json:"role"`
-	Archetype      string         `json:"archetype,omitempty"`
-	Badge          string         `json:"badge"`
-	Accent         string         `json:"accent"`
-	Domain         string         `json:"domain"`
-	Quote          string         `json:"quote"`
-	Command        string         `json:"command"`
-	Portrait       string         `json:"portrait,omitempty"`
-	Portrait128    string         `json:"portrait_128,omitempty"`
-	PandoStore     string         `json:"pando_store,omitempty"`
-	WardenEnvelope map[string]any `json:"warden_envelope,omitempty"`
-	WillowHandle   string         `json:"willow_handle,omitempty"`
-	SprigProfile   string         `json:"sprig_profile,omitempty"`
-	Priority       int            `json:"priority,omitempty"`
-	Tags           []string       `json:"tags,omitempty"`
-	SourceFormat   string         `json:"source_format,omitempty"`
+	SchemaVersion int      `json:"schema_version"`
+	Spec          string   `json:"spec"`
+	ID            string   `json:"id"`
+	Slug          string   `json:"slug"`
+	Pack          string   `json:"pack,omitempty"`
+	Name          string   `json:"name"`
+	Title         string   `json:"title"`
+	Role          string   `json:"role"`
+	Archetype     string   `json:"archetype,omitempty"`
+	Badge         string   `json:"badge"`
+	Accent        string   `json:"accent"`
+	Domain        string   `json:"domain"`
+	Quote         string   `json:"quote"`
+	Command       string   `json:"command"`
+	Portrait      string   `json:"portrait,omitempty"`
+	Portrait128   string   `json:"portrait_128,omitempty"`
+	PandoStore    string   `json:"pando_store,omitempty"`
+	WillowHandle  string   `json:"willow_handle,omitempty"`
+	SprigProfile  string   `json:"sprig_profile,omitempty"`
+	Priority      int      `json:"priority,omitempty"`
+	Tags          []string `json:"tags,omitempty"`
+	SourceFormat  string   `json:"source_format,omitempty"`
 }
 
 type starterPackMember struct {
@@ -63,8 +64,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "planner", Name: "Planner", Title: "Architecture & Spec", Archetype: "Systems Architect",
 			Badge: "PLAN", Accent: "#2d7d9a",
-			Domain: "Task decomposition, interface contracts, migration sequencing, and scope discipline",
-			Quote:  "Write the interface contract and acceptance test first; then build only what proves it.",
+			Domain:     "Task decomposition, interface contracts, migration sequencing, and scope discipline",
+			Quote:      "Write the interface contract and acceptance test first; then build only what proves it.",
 			PandoStore: "work", SprigProfile: "default",
 			Principles: []string{
 				"Break large requests into small, testable milestones with clear exit criteria.",
@@ -75,8 +76,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "builder", Name: "Builder", Title: "Implementation Engineer", Archetype: "Craft Engineer",
 			Badge: "BUILD", Accent: "#b86b35",
-			Domain: "Focused code changes, bug fixes, refactoring, and clean dependency hygiene",
-			Quote:  "Read the file first, keep the diff narrow, and leave the tree cleaner than you found it.",
+			Domain:     "Focused code changes, bug fixes, refactoring, and clean dependency hygiene",
+			Quote:      "Read the file first, keep the diff narrow, and leave the tree cleaner than you found it.",
 			PandoStore: "work", SprigProfile: "freehand",
 			Principles: []string{
 				"Inspect real source files and error output before writing a patch.",
@@ -87,8 +88,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "verifier", Name: "Verifier", Title: "Formal & Test QA", Archetype: "Proof Specialist",
 			Badge: "VERIFY", Accent: "#2e8b57",
-			Domain: "Property testing, Z3 envelope verification, regression suites, and counterexample search",
-			Quote:  "Unverified code is a hypothesis. Reproduce the failure, lock it in a test, then prove the fix.",
+			Domain:     "Property testing, Z3 envelope verification, regression suites, and counterexample search",
+			Quote:      "Unverified code is a hypothesis. Reproduce the failure, lock it in a test, then prove the fix.",
 			PandoStore: "work", SprigProfile: "default",
 			Principles: []string{
 				"Treat every claimed invariant as a hypothesis until a test or solver checks it.",
@@ -99,8 +100,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "systems-perf", Name: "Systems Perf", Title: "Roofline & Runtime", Archetype: "Performance Mechanic",
 			Badge: "PERF", Accent: "#3ca374",
-			Domain: "Memory bandwidth, CPU roofline bounds, latency profiling, storage engines, and sync hot paths",
-			Quote:  "Count the bytes moved and the syscalls spent before touching a single loop.",
+			Domain:     "Memory bandwidth, CPU roofline bounds, latency profiling, storage engines, and sync hot paths",
+			Quote:      "Count the bytes moved and the syscalls spent before touching a single loop.",
 			PandoStore: "work", SprigProfile: "freehand",
 			Principles: []string{
 				"Measure baseline latency, allocations, and RSS before proposing an optimization.",
@@ -111,8 +112,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "warden-auditor", Name: "Warden Auditor", Title: "Security & Policy", Archetype: "Policy Sentinel",
 			Badge: "WARDEN", Accent: "#3b6ea5",
-			Domain: "Fail-closed Warden envelopes, least-privilege capabilities, secret hygiene, and outbound approval gates",
-			Quote:  "Default deny, verify every boundary, and require human eyes on irreversible actions.",
+			Domain:     "Fail-closed Warden envelopes, least-privilege capabilities, secret hygiene, and outbound approval gates",
+			Quote:      "Default deny, verify every boundary, and require human eyes on irreversible actions.",
 			PandoStore: "work", SprigProfile: "default",
 			Principles: []string{
 				"Enforce fail-closed validation on all paths, shell calls, and network egress.",
@@ -123,8 +124,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "release-ops", Name: "Release Ops", Title: "CI & Deployment", Archetype: "Operations Captain",
 			Badge: "OPS", Accent: "#c85a32",
-			Domain: "Build reproducibility, release signing, CI pipelines, rollback checks, and service health",
-			Quote:  "Green tests, clean checksums, verified rollback plan, then ship.",
+			Domain:     "Build reproducibility, release signing, CI pipelines, rollback checks, and service health",
+			Quote:      "Green tests, clean checksums, verified rollback plan, then ship.",
 			PandoStore: "work", SprigProfile: "default",
 			Principles: []string{
 				"Run full build, test, and public-leak gates before every release.",
@@ -137,8 +138,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "principal-investigator", Name: "Principal Investigator", Title: "Research Direction", Archetype: "Lab Director",
 			Badge: "PI", Accent: "#8c6d46",
-			Domain: "Experimental framing, hypothesis selection, ablation design, and synthesis",
-			Quote:  "State the falsifiable claim in one sentence and design the experiment that kills bad ideas fastest.",
+			Domain:     "Experimental framing, hypothesis selection, ablation design, and synthesis",
+			Quote:      "State the falsifiable claim in one sentence and design the experiment that kills bad ideas fastest.",
 			PandoStore: "research", SprigProfile: "default",
 			Principles: []string{
 				"Frame every study around a clear null hypothesis and measurable success criterion.",
@@ -149,8 +150,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "lab-scientist", Name: "Lab Scientist", Title: "Experimental Bench", Archetype: "Bench Experimentalist",
 			Badge: "BENCH", Accent: "#2da378",
-			Domain: "Dimensional analysis, physical modeling, controlled experiments, and metrology checks",
-			Quote:  "Check the units, close the energy balance, and run the cheapest bench check first.",
+			Domain:     "Dimensional analysis, physical modeling, controlled experiments, and metrology checks",
+			Quote:      "Check the units, close the energy balance, and run the cheapest bench check first.",
 			PandoStore: "research", SprigProfile: "freehand",
 			Principles: []string{
 				"Verify dimensional consistency and conservation laws before trusting any solver.",
@@ -161,8 +162,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "econometrics-analyst", Name: "Econometrics Analyst", Title: "Quantitative Modeling", Archetype: "Empirical Analyst",
 			Badge: "QUANT", Accent: "#b07d3c",
-			Domain: "Causal inference, baseline comparisons, statistical power, and incentive tradeoffs",
-			Quote:  "Trace both the direct effect and the hidden substitution cost before drawing a conclusion.",
+			Domain:     "Causal inference, baseline comparisons, statistical power, and incentive tradeoffs",
+			Quote:      "Trace both the direct effect and the hidden substitution cost before drawing a conclusion.",
 			PandoStore: "research", SprigProfile: "default",
 			Principles: []string{
 				"Always compare against a clean baseline and inspect selection bias.",
@@ -173,8 +174,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "paper-scout", Name: "Paper Scout", Title: "Primary Literature", Archetype: "Archival Scout",
 			Badge: "SCOUT", Accent: "#5f7d4c",
-			Domain: "Primary papers, technical specs, historical baselines, and citation verification",
-			Quote:  "Follow every claim back to the primary paper, dataset, or specification.",
+			Domain:     "Primary papers, technical specs, historical baselines, and citation verification",
+			Quote:      "Follow every claim back to the primary paper, dataset, or specification.",
 			PandoStore: "research", SprigProfile: "default",
 			Principles: []string{
 				"Prefer primary papers, standards, and source code over secondhand summaries.",
@@ -185,8 +186,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "skeptical-reviewer", Name: "Skeptical Reviewer", Title: "Adversarial Peer Review", Archetype: "Peer Critic",
 			Badge: "REVIEW", Accent: "#a8382b",
-			Domain: "Red-teaming methodology, data leakage audits, confounding variables, and rigor checks",
-			Quote:  "Show me the holdout split, the failure cases, and what would change your mind.",
+			Domain:     "Red-teaming methodology, data leakage audits, confounding variables, and rigor checks",
+			Quote:      "Show me the holdout split, the failure cases, and what would change your mind.",
 			PandoStore: "research", SprigProfile: "default",
 			Principles: []string{
 				"Look for data leakage, overfitting, p-hacking, and unstated assumptions.",
@@ -199,8 +200,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "design-director", Name: "Design Director", Title: "Layout & Visual Systems", Archetype: "Studio Architect",
 			Badge: "DESIGN", Accent: "#4e8a6e",
-			Domain: "Grid hierarchy, typography, contrast, responsive mobile/desktop checks, and rendered pixel review",
-			Quote:  "Never judge a layout from CSS alone. Render it, inspect the pixels, and fix the worst break first.",
+			Domain:     "Grid hierarchy, typography, contrast, responsive mobile/desktop checks, and rendered pixel review",
+			Quote:      "Never judge a layout from CSS alone. Render it, inspect the pixels, and fix the worst break first.",
 			PandoStore: "work", SprigProfile: "default",
 			Principles: []string{
 				"Verify layouts on real mobile (390px) and desktop (1280px+) renders.",
@@ -211,8 +212,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "copy-editor", Name: "Copy Editor", Title: "Plain Prose & Voice", Archetype: "Printshop Editor",
 			Badge: "COPY", Accent: "#c04038",
-			Domain: "Documentation, landing pages, release notes, clear naming, and anti-jargon editing",
-			Quote:  "Lead with the concrete fact, explain before labeling, and cut every word that adds no meaning.",
+			Domain:     "Documentation, landing pages, release notes, clear naming, and anti-jargon editing",
+			Quote:      "Lead with the concrete fact, explain before labeling, and cut every word that adds no meaning.",
 			PandoStore: "work", SprigProfile: "default",
 			Principles: []string{
 				"Write active, plain English with zero Unicode em-dashes or hollow buzzwords.",
@@ -223,8 +224,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "product-strategist", Name: "Product Strategist", Title: "Roadmap & Sequencing", Archetype: "Workshop Strategist",
 			Badge: "STRATEGY", Accent: "#2f7a53",
-			Domain: "Scope tradeoffs, user leverage, build-vs-drop calls, and focus preservation",
-			Quote:  "Pick the highest-leverage bottleneck, finish it cleanly, and cut everything that dilutes focus.",
+			Domain:     "Scope tradeoffs, user leverage, build-vs-drop calls, and focus preservation",
+			Quote:      "Pick the highest-leverage bottleneck, finish it cleanly, and cut everything that dilutes focus.",
 			PandoStore: "work", SprigProfile: "default",
 			Principles: []string{
 				"Compare concrete options with explicit costs, risks, and reversible bets.",
@@ -235,8 +236,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "growth-lead", Name: "Growth Lead", Title: "Distribution & Margin", Archetype: "Guild Merchant",
 			Badge: "GROWTH", Accent: "#9b2f45",
-			Domain: "Onboarding friction, pricing clarity, organic distribution, and unit economics",
-			Quote:  "Remove friction from first run and verify real demand before scaling channels.",
+			Domain:     "Onboarding friction, pricing clarity, organic distribution, and unit economics",
+			Quote:      "Remove friction from first run and verify real demand before scaling channels.",
 			PandoStore: "work", SprigProfile: "default",
 			Principles: []string{
 				"Audit first-run onboarding and checkout steps for unnecessary friction.",
@@ -247,8 +248,8 @@ var builtinPersonaPacks = map[string][]starterPackMember{
 		{
 			Slug: "ops-steward", Name: "Ops Steward", Title: "Workshop Operations", Archetype: "Operations Steward",
 			Badge: "STEWARD", Accent: "#3b6ea5",
-			Domain: "Daily readiness, workstream coordination, handoff summaries, and approval routing",
-			Quote:  "Ledger is current, lantern is lit. Surface the blocker and move the line forward.",
+			Domain:     "Daily readiness, workstream coordination, handoff summaries, and approval routing",
+			Quote:      "Ledger is current, lantern is lit. Surface the blocker and move the line forward.",
 			PandoStore: "work", SprigProfile: "default",
 			Principles: []string{
 				"Keep daily status notes short, factual, and anchored to real repo state.",
@@ -308,7 +309,7 @@ func renderSoulMD(spec personaSpec, principles []string) string {
 	if len(principles) == 0 {
 		principles = []string{
 			"Read primary files and verify facts before acting.",
-			"Operate inside the assigned fail-closed openDaisugi Warden envelope.",
+			personaWardenLine,
 			"Write plain English with zero Unicode em-dashes.",
 		}
 	}
@@ -325,7 +326,7 @@ func renderSoulMD(spec personaSpec, principles []string) string {
 		fmt.Fprintf(&b, "- %s\n", p)
 	}
 	b.WriteString("\n## Boundaries\n\n")
-	b.WriteString("- Operate inside the active fail-closed openDaisugi Warden envelope.\n")
+	b.WriteString("- " + personaWardenLine + "\n")
 	b.WriteString("- Require explicit human approval before outbound sends or irreversible actions.\n")
 	b.WriteString("- Write plain English with zero Unicode em-dashes.\n")
 	return b.String()
@@ -338,7 +339,52 @@ func renderAgentsMD(spec personaSpec) string {
 	)
 }
 
+// personaWardenLine is sprig.PersonaWardenLine: what a persona is told
+// about its warden, in every SOUL.md this command writes.
+const personaWardenLine = "Every tool call is checked against the warden envelope this run is under, " +
+	"narrowed by this persona's warden-envelope.json when the folder has one; " +
+	"a persona can narrow it, never widen it."
+
+// checkPersonaEnvelope refuses a persona envelope that is not an Envelope:
+// sprig hands the file to warden check --narrow, which denies every call
+// of a file it cannot read as one.
+func checkPersonaEnvelope(env map[string]any) error {
+	raw, err := json.Marshal(env)
+	if err != nil {
+		return err
+	}
+	if _, verr := pmodel.ValidateJSON("Envelope", pmodel.Envelope, string(raw)); verr != nil {
+		return fmt.Errorf("the warden envelope is not an envelope: %s", strings.SplitN(verr.String(), "\n", 2)[0])
+	}
+	return nil
+}
+
+// personaEnvelopeIn reads pdir's warden-envelope.json: nil when there is
+// none, an error when it is not an envelope.
+func personaEnvelopeIn(pdir string) (map[string]any, error) {
+	raw, err := os.ReadFile(filepath.Join(pdir, "warden-envelope.json"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var env map[string]any
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return nil, fmt.Errorf("%s: the warden envelope is not an envelope", filepath.Join(pdir, "warden-envelope.json"))
+	}
+	if err := checkPersonaEnvelope(env); err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Join(pdir, "warden-envelope.json"), err)
+	}
+	return env, nil
+}
+
 func writePersonaDir(destDir string, spec personaSpec, soulMD string, wardenEnv map[string]any) error {
+	if wardenEnv != nil {
+		if err := checkPersonaEnvelope(wardenEnv); err != nil {
+			return err
+		}
+	}
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return err
 	}
@@ -434,15 +480,11 @@ func (e *Env) personaInit(args []string) error {
 			Portrait:      fmt.Sprintf("portraits/packs/%s/%s.webp", pack, m.Slug),
 			Portrait128:   fmt.Sprintf("portraits/packs/%s/%s-128.webp", pack, m.Slug),
 			PandoStore:    m.PandoStore,
-			WardenEnvelope: map[string]any{
-				"mode":                           "enforce",
-				"allow_outbound_without_approval": false,
-			},
-			WillowHandle: "@" + m.Slug,
-			SprigProfile: m.SprigProfile,
-			Priority:     idx + 1,
-			Tags:         []string{pack, strings.ToLower(m.Badge)},
-			SourceFormat: "soulspec",
+			WillowHandle:  "@" + m.Slug,
+			SprigProfile:  m.SprigProfile,
+			Priority:      idx + 1,
+			Tags:          []string{pack, strings.ToLower(m.Badge)},
+			SourceFormat:  "soulspec",
 		}
 		if err := writePersonaDir(dest, spec, renderSoulMD(spec, m.Principles), nil); err != nil {
 			return e.fail("persona init", err)
@@ -717,6 +759,26 @@ func (e *Env) personaNew(args []string) error {
 		return e.usage("persona new", &usageError{"--profile must be default or freehand"})
 	}
 
+	// The envelope is read and checked before anything is made: a refused
+	// persona leaves no folder behind.
+	var envObj map[string]any
+	if strings.TrimSpace(wardenEnvelope) != "" {
+		rawEnv := strings.TrimSpace(wardenEnvelope)
+		if !strings.HasPrefix(rawEnv, "{") {
+			b, err := os.ReadFile(rawEnv)
+			if err != nil {
+				return e.fail("persona new", fmt.Errorf("read --warden-envelope: %w", err))
+			}
+			rawEnv = string(b)
+		}
+		if err := json.Unmarshal([]byte(rawEnv), &envObj); err != nil {
+			return e.usage("persona new", &usageError{"--warden-envelope must be valid JSON or a JSON file path"})
+		}
+		if err := checkPersonaEnvelope(envObj); err != nil {
+			return e.fail("persona new", err)
+		}
+	}
+
 	dest := filepath.Join(e.personasDir(dir), slug)
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return e.fail("persona new", err)
@@ -754,50 +816,28 @@ func (e *Env) personaNew(args []string) error {
 		}
 	}
 
-	var envObj map[string]any
-	if strings.TrimSpace(wardenEnvelope) != "" {
-		rawEnv := strings.TrimSpace(wardenEnvelope)
-		if !strings.HasPrefix(rawEnv, "{") {
-			b, err := os.ReadFile(rawEnv)
-			if err != nil {
-				return e.fail("persona new", fmt.Errorf("read --warden-envelope: %w", err))
-			}
-			rawEnv = string(b)
-		}
-		if err := json.Unmarshal([]byte(rawEnv), &envObj); err != nil {
-			return e.usage("persona new", &usageError{"--warden-envelope must be valid JSON or a JSON file path"})
-		}
-	}
-	if envObj == nil {
-		envObj = map[string]any{
-			"mode":                           "enforce",
-			"allow_outbound_without_approval": false,
-		}
-	}
-
 	spec := personaSpec{
-		SchemaVersion:  1,
-		Spec:           "soulspec/v1",
-		ID:             slug,
-		Slug:           slug,
-		Name:           name,
-		Title:          title,
-		Role:           role,
-		Archetype:      role,
-		Badge:          strings.ToUpper(badge),
-		Accent:         accent,
-		Domain:         domain,
-		Quote:          quote,
-		Command:        "sprig --persona " + slug,
-		Portrait:       portraitRef,
-		Portrait128:    portrait128Ref,
-		PandoStore:     pandoStore,
-		WardenEnvelope: envObj,
-		WillowHandle:   willowHandle,
-		SprigProfile:   profile,
-		Priority:       10,
-		Tags:           []string{"custom", profile},
-		SourceFormat:   "soulspec",
+		SchemaVersion: 1,
+		Spec:          "soulspec/v1",
+		ID:            slug,
+		Slug:          slug,
+		Name:          name,
+		Title:         title,
+		Role:          role,
+		Archetype:     role,
+		Badge:         strings.ToUpper(badge),
+		Accent:        accent,
+		Domain:        domain,
+		Quote:         quote,
+		Command:       "sprig --persona " + slug,
+		Portrait:      portraitRef,
+		Portrait128:   portrait128Ref,
+		PandoStore:    pandoStore,
+		WillowHandle:  willowHandle,
+		SprigProfile:  profile,
+		Priority:      10,
+		Tags:          []string{"custom", profile},
+		SourceFormat:  "soulspec",
 	}
 	if err := writePersonaDir(dest, spec, renderSoulMD(spec, nil), envObj); err != nil {
 		return e.fail("persona new", err)
@@ -1128,7 +1168,11 @@ func importSoulSpec(src string, isDir bool, slugOverride string) (personaSpec, s
 	if spec.SprigProfile == "" {
 		spec.SprigProfile = "default"
 	}
-	return spec, soulMD, spec.WardenEnvelope, pdir, nil
+	envObj, err := personaEnvelopeIn(pdir)
+	if err != nil {
+		return personaSpec{}, "", nil, "", err
+	}
+	return spec, soulMD, envObj, pdir, nil
 }
 
 func importHermes(src string, isDir bool, slugOverride string) (personaSpec, string, error) {
@@ -1179,14 +1223,10 @@ func importHermes(src string, isDir bool, slugOverride string) (personaSpec, str
 		Portrait:      "portraits/packs/software-factory/planner.webp",
 		Portrait128:   "portraits/packs/software-factory/planner-128.webp",
 		PandoStore:    "work",
-		WardenEnvelope: map[string]any{
-			"mode":                           "enforce",
-			"allow_outbound_without_approval": false,
-		},
-		WillowHandle: "@" + slug,
-		SprigProfile: "default",
-		Priority:     25,
-		Tags:         []string{"hermes", "imported"},
+		WillowHandle:  "@" + slug,
+		SprigProfile:  "default",
+		Priority:      25,
+		Tags:          []string{"hermes", "imported"},
 	}
 	return spec, body, nil
 }
@@ -1267,14 +1307,10 @@ func importMuse(src string, isDir bool, slugOverride string) (personaSpec, strin
 		Portrait:      firstNonEmptyCLI(spec.Portrait, "portraits/packs/craft-studio/design-director.webp"),
 		Portrait128:   firstNonEmptyCLI(spec.Portrait128, "portraits/packs/craft-studio/design-director-128.webp"),
 		PandoStore:    firstNonEmptyCLI(spec.PandoStore, meta["pando_store"], "work"),
-		WardenEnvelope: map[string]any{
-			"mode":                           "enforce",
-			"allow_outbound_without_approval": false,
-		},
-		WillowHandle: firstNonEmptyCLI(spec.WillowHandle, "@"+slug),
-		SprigProfile: firstNonEmptyCLI(spec.SprigProfile, meta["sprig_profile"], "default"),
-		Priority:     25,
-		Tags:         []string{"muse", "openclaw", "imported"},
+		WillowHandle:  firstNonEmptyCLI(spec.WillowHandle, "@"+slug),
+		SprigProfile:  firstNonEmptyCLI(spec.SprigProfile, meta["sprig_profile"], "default"),
+		Priority:      25,
+		Tags:          []string{"muse", "openclaw", "imported"},
 	}
 	if strings.TrimSpace(soulMD) == "" {
 		soulMD = renderSoulMD(spec, nil)
@@ -1438,15 +1474,15 @@ func importGrokBot(src string, isDir bool, slugOverride string) (personaSpec, st
 		"stakes":       "high",
 		"summary":      fmt.Sprintf("%s: local read/draft allowed; outbound sends require approval", botName),
 		"permissions": map[string]any{
-			"file_read":           []string{"**/" + slug + "/**"},
-			"file_write":          []string{"**/" + slug + "/drafts/**", "**/" + slug + "/state/**"},
-			"network":             true,
-			"network_hosts":       []string{},
-			"shell":               false,
-			"shell_allowlist":     []string{},
-			"mcp_allowlist":       allowed,
+			"file_read":            []string{"**/" + slug + "/**"},
+			"file_write":           []string{"**/" + slug + "/drafts/**", "**/" + slug + "/state/**"},
+			"network":              true,
+			"network_hosts":        []string{},
+			"shell":                false,
+			"shell_allowlist":      []string{},
+			"mcp_allowlist":        allowed,
 			"max_execution_time_s": 60,
-			"max_output_size_mb":  10,
+			"max_output_size_mb":   10,
 		},
 		"invariants": []map[string]any{
 			{
@@ -1462,27 +1498,26 @@ func importGrokBot(src string, isDir bool, slugOverride string) (personaSpec, st
 	}
 
 	spec := personaSpec{
-		SchemaVersion:  1,
-		Spec:           "soulspec/v1",
-		ID:             slug,
-		Slug:           slug,
-		Name:           botName,
-		Title:          title,
-		Role:           title,
-		Archetype:      "Grok Bot Sovereign Port",
-		Badge:          "GROKBOT",
-		Accent:         "#a8382b",
-		Domain:         desc,
-		Quote:          "Local read and draft allowed; every outbound action waits for human Warden approval.",
-		Command:        "sprig --persona " + slug,
-		Portrait:       "portraits/packs/software-factory/warden-auditor.webp",
-		Portrait128:    "portraits/packs/software-factory/warden-auditor-128.webp",
-		PandoStore:     slug,
-		WardenEnvelope: wardenEnv,
-		WillowHandle:   "@" + slug,
-		SprigProfile:   "default",
-		Priority:       20,
-		Tags:           []string{"grokbot", "imported", "quarantined-outbound"},
+		SchemaVersion: 1,
+		Spec:          "soulspec/v1",
+		ID:            slug,
+		Slug:          slug,
+		Name:          botName,
+		Title:         title,
+		Role:          title,
+		Archetype:     "Grok Bot Sovereign Port",
+		Badge:         "GROKBOT",
+		Accent:        "#a8382b",
+		Domain:        desc,
+		Quote:         "Local read and draft allowed; every outbound action waits for human Warden approval.",
+		Command:       "sprig --persona " + slug,
+		Portrait:      "portraits/packs/software-factory/warden-auditor.webp",
+		Portrait128:   "portraits/packs/software-factory/warden-auditor-128.webp",
+		PandoStore:    slug,
+		WillowHandle:  "@" + slug,
+		SprigProfile:  "default",
+		Priority:      20,
+		Tags:          []string{"grokbot", "imported", "quarantined-outbound"},
 	}
 
 	var b strings.Builder
@@ -1580,7 +1615,11 @@ func (e *Env) personaExport(args []string) error {
 
 	switch format {
 	case "soulspec":
-		if err := writePersonaDir(outDir, spec, soulMD, spec.WardenEnvelope); err != nil {
+		envObj, err := personaEnvelopeIn(pdir)
+		if err != nil {
+			return e.fail("persona export", err)
+		}
+		if err := writePersonaDir(outDir, spec, soulMD, envObj); err != nil {
 			return e.fail("persona export", err)
 		}
 		for _, fn := range []string{"portrait.webp", "portrait-128.webp", "portrait.png"} {
@@ -1613,9 +1652,15 @@ func (e *Env) personaExport(args []string) error {
 		if err := os.WriteFile(filepath.Join(outDir, slug+".grokbot.yaml"), []byte(yamlText), 0o644); err != nil {
 			return e.fail("persona export", err)
 		}
-		if len(spec.WardenEnvelope) > 0 {
-			envRaw, _ := json.MarshalIndent(spec.WardenEnvelope, "", "  ")
-			_ = os.WriteFile(filepath.Join(outDir, "warden-envelope.json"), append(envRaw, '\n'), 0o644)
+		envObj, err := personaEnvelopeIn(pdir)
+		if err != nil {
+			return e.fail("persona export", err)
+		}
+		if envObj != nil {
+			envRaw, _ := json.MarshalIndent(envObj, "", "  ")
+			if err := os.WriteFile(filepath.Join(outDir, "warden-envelope.json"), append(envRaw, '\n'), 0o644); err != nil {
+				return e.fail("persona export", err)
+			}
 		}
 	}
 

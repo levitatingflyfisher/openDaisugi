@@ -98,3 +98,31 @@ def test_grokbot_import_quarantines_outbound_tools(tmp_path: Path) -> None:
     assert env["invariants"][0]["type"] == "no_autonomous_outbound_send"
     blocked = {item["value"] for item in env["invariants"][0]["expr"]["pred"]["items"]}
     assert {"send_email", "submit_foia", "post_comment"} <= blocked
+
+
+def test_a_persona_envelope_is_written_only_when_it_is_an_envelope(tmp_path: Path) -> None:
+    """sprig enforces warden-envelope.json (warden check --narrow), so the
+    writers make one only when asked, and only a real envelope. The Go twin
+    is TestPersonaEnvelopeIsWrittenOnlyWhenItIsAnEnvelope."""
+    import pytest
+
+    from opendaisugi.persona import PERSONA_WARDEN_LINE
+
+    dest = create_persona("plain", tmp_path, name="Plain", role="Clerk")
+    assert not (dest / "warden-envelope.json").exists()
+    assert "warden_envelope" not in json.loads((dest / "soul.json").read_text())
+    assert PERSONA_WARDEN_LINE in (dest / "SOUL.md").read_text()
+
+    for bad in (
+        {"mode": "enforce", "allow_outbound_without_approval": False},
+        {"permissions": "x"},
+    ):
+        with pytest.raises(ValueError, match="not an envelope"):
+            create_persona("bad", tmp_path, name="Bad", role="Clerk", warden_envelope=bad)
+        assert not (tmp_path / "bad").exists()
+
+    good = {"generated_by": "t", "task": "t", "permissions": {"file_read": ["/w/docs/**"]}}
+    dest = create_persona("docs", tmp_path, name="Docs", role="Clerk", warden_envelope=good)
+    assert json.loads((dest / "warden-envelope.json").read_text())["permissions"]["file_read"] == [
+        "/w/docs/**"
+    ]

@@ -16,10 +16,6 @@
   "portrait": "portraits/packs/research-lab/lab-scientist.webp",
   "portrait_128": "portraits/packs/research-lab/lab-scientist-128.webp",
   "pando_store": "research",
-  "warden_envelope": {
-    "mode": "enforce",
-    "allow_outbound_without_approval": false
-  },
   "willow_handle": "@lab-scientist",
   "sprig_profile": "freehand",
   "priority": 2,
