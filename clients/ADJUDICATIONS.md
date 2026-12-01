@@ -16512,3 +16512,14 @@ The cases: `tests/test_install_sh.py`, `tests/test_aur_packages.py`,
 in Go.
 
 Status: in force.
+
+## December 2026: multi-harness `--agent` list in Go (WV-R-12)
+
+**WV-R-12 (ruling, Go): Go `weave`/`run`/`orchestrate` accept pluggable
+harnesses (`supervise.SupportedHarnesses`), while Python accepts `claude`
+and `sprig`.** Both reject unknown agent names (`--agent bogus`) with exit 2
+and zero tree changes. The `weave agent flag bad value` case tests `bogus`,
+and `k2_cases.normalize` normalizes the `choose from [...]` list in that
+error line so both ports agree on the refusal.
+
+Status: in force.

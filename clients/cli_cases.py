@@ -55,8 +55,10 @@ import garden_cases  # noqa: E402 - sibling module, run as a script
 from fixture_paths import fixed_root  # noqa: E402 - sibling module, run as a script
 
 # Cases that stamp "about now" (the journal ones): up to 90 s after the case
-# starts reads as +0, so a loaded box cannot move a minute bucket.
-garden_cases.NOW_SNAP_S = 90.0
+# starts reads as +0, so a loaded box cannot move a minute bucket. Set in
+# main() and cli_compare.main(), not at import time, so importing as_daisugi
+# from another suite does not shift that suite's timeout buckets.
+CLI_SNAP_S = 90.0
 
 import sysbin  # noqa: E402 - beside this file
 
@@ -7163,6 +7165,7 @@ def main() -> int:
         help="reuse the answers a run cut short saved; run only the rest",
     )
     args = ap.parse_args()
+    garden_cases.NOW_SNAP_S = CLI_SNAP_S
     cases = marked(build_cases() + build_rich_cases())
     names = [c["name"] for c in cases]
     dup = {n for n in names if names.count(n) > 1}

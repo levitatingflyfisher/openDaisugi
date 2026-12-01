@@ -1,13 +1,13 @@
 {
  "cases.jsonl": {
   "count": 188,
-  "sha256": "5c7164cec56e0c8490d49228e6322276ce76db2c5368f2bbe0cea3ba2cc09985"
+  "sha256": "de08b1ce2addb23504948319f8676140e02fe058a28bf2869e8d919326e3c9c6"
  },
  "find.jsonl": {
-  "count": 25,
-  "sha256": "0aeb486e514db3fe03d2afaed5475debb0e1dce34cb312d13cc66c932de67a84"
+  "count": 23,
+  "sha256": "2247d1f594e2775dbd1144c3dfe4a3e89afd088216fdf7bd0a27ffb116af7056"
  },
- "real_potion_cases": true,
+ "real_potion_cases": false,
  "units.json": {
   "sha256": "befc964d0c90291b0fdb44b72238d7b1a6179f0120706643d0b3d3f1874099dc"
  },

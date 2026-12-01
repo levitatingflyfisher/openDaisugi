@@ -106,6 +106,10 @@ def _warnings(stderr: list[str]) -> list[str]:
     return out
 
 
+_AGENTIC_TMP = re.compile(r"[^\s'\"\\]+/tmp/daisugi-agentic-[A-Za-z0-9_]+")
+_AGENT_LIST = re.compile(r"(Invalid --agent '[^']+'; choose from )\[[^\]]+\]\.")
+
+
 def normalize(result: dict[str, Any], home: str, t0: float) -> dict[str, Any]:
     _receipts(result)
     if isinstance(result.get("stderr"), list):
@@ -115,6 +119,8 @@ def normalize(result: dict[str, Any], home: str, t0: float) -> dict[str, Any]:
     text = json.dumps(out, ensure_ascii=True)
     text = _JSON_MS.sub(r"\1{MS}", text)
     text = _TOTAL_MS.sub(r"\1{MS}\2", text)
+    text = _AGENTIC_TMP.sub("{AGENTIC_TMP}", text)
+    text = _AGENT_LIST.sub(r"\1{AGENTS}.", text)
     return json.loads(text)
 
 
@@ -124,14 +130,28 @@ _generic_lay_out = garden_cases.lay_out
 
 
 def lay_out(tree: dict[str, Any], home: Path, t0: float) -> None:
-    """garden_cases.lay_out, and a "link" entry: a symlink to a path under
-    {HOME}, made after everything else."""
-    _generic_lay_out({k: v for k, v in tree.items() if "link" not in v}, home, t0)
+    """garden_cases.lay_out, plus "link" (symlink under {HOME}) and "sql"
+    (SQLite statements run on a database once everything else is laid out)."""
+    _generic_lay_out(
+        {k: v for k, v in tree.items() if "link" not in v and "sql" not in v}, home, t0
+    )
     for rel, spec in sorted(tree.items()):
         if "link" in spec:
             p = home / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             os.symlink(spec["link"].replace("{HOME}", str(home)), p)
+    if any("sql" in spec for spec in tree.values()):
+        import sqlite3
+
+        for rel, spec in sorted(tree.items()):
+            if "sql" in spec:
+                p = home / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                con = sqlite3.connect(p)
+                for stmt in spec["sql"]:
+                    con.execute(garden_cases.fill_text(stmt, str(home), t0))
+                con.commit()
+                con.close()
 
 
 garden_cases.lay_out = lay_out
@@ -1532,6 +1552,20 @@ def build_orchestrate_cases() -> list[dict[str, Any]]:
     T = "Run the tests and read the output"
     from opendaisugi.models import ActionPlan, ShellStep
 
+    def with_local_db(*pws: Any) -> dict[str, Any]:
+        from opendaisugi.pathway_local import _without_task_text
+
+        stmts = [
+            "CREATE TABLE IF NOT EXISTS pathway_local (id TEXT PRIMARY KEY, body TEXT NOT NULL)"
+        ]
+        for p in pws:
+            body = _without_task_text(p).model_dump_json().replace("'", "''")
+            stmts.append(f"INSERT INTO pathway_local (id, body) VALUES ('{p.id}', '{body}')")
+        return {
+            ".opendaisugi/pathways.db": {"db": {"rows": [row_spec(put_row(p)) for p in pws]}},
+            ".opendaisugi/pathways_local.db": {"sql": stmts},
+        }
+
     pw_plan = ActionPlan(
         id="plan_00000007",
         source="distiller",
@@ -1539,7 +1573,7 @@ def build_orchestrate_cases() -> list[dict[str, Any]]:
         steps=[ShellStep(id="s1", command="echo reused")],
     )
     pw = pathway(7, T, lexical(T), pl=pw_plan)
-    store = {".opendaisugi/pathways.db": {"db": {"rows": [row_spec(put_row(pw))]}}}
+    store = with_local_db(pw)
     add(
         orch(
             "orch tier0 reuse no model",
@@ -1574,9 +1608,7 @@ def build_orchestrate_cases() -> list[dict[str, Any]]:
         steps=[AgenticStep(id="g1", prompt="fix the parser", workspace=W, tools=["Read"])],
     )
     g_store = {
-        ".opendaisugi/pathways.db": {
-            "db": {"rows": [row_spec(put_row(pathway(9, TG, lexical(TG), pl=g_plan)))]}
-        },
+        **with_local_db(pathway(9, TG, lexical(TG), pl=g_plan)),
         "w/a.txt": {"text": "a\n"},
     }
     g_read = {"tool_name": "Read", "tool_input": {"file_path": f"{W}/a.txt"}}
@@ -1628,11 +1660,7 @@ def build_orchestrate_cases() -> list[dict[str, Any]]:
                 T,
                 envelope=env_doc(shell=True, shell_allowlist=["echo"]),
                 flags=("--deterministic-synthesis",),
-                before={
-                    ".opendaisugi/pathways.db": {
-                        "db": {"rows": [row_spec(put_row(pw)), row_spec(put_row(stale))]}
-                    }
-                },
+                before=with_local_db(pw, stale),
                 env=env,
                 replies=[
                     {"http": decomposed({"id": "a", "type": "task", "prompt": "a"})},

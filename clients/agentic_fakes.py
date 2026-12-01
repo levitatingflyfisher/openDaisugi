@@ -51,7 +51,7 @@ if "--settings" in argv:
     command = hook["command"]
     words = shlex.split(command[command.index(" --mode ") :])
     root = words[words.index("--root") + 1]
-    norm = lambda s: s.replace(root, "{WARDENROOT}")
+    norm = lambda s: re.sub(r"cmd-[0-9a-f]{16}", "cmd-{CMD}", s.replace(root, "{WARDENROOT}"))
     shown = json.loads(json.dumps(settings))
     h = shown["hooks"]["PreToolUse"][0]["hooks"][0]
     h["command"] = "<WARDEN>" + norm(command[command.index(" --mode ") :])
@@ -156,6 +156,7 @@ def norm(s):
         s = re.sub(r"(?<![0-9])" + p + r"(?![0-9])", k, s)
     if os.environ.get("HOME"):
         s = s.replace(os.environ["HOME"], "{HOME}")
+    s = re.sub(r"cmd-[0-9a-f]{16}", "cmd-{CMD}", s)
     return s
 shown = [norm(a) for a in shown]
 entry["argv"] = shown

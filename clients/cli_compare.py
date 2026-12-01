@@ -53,7 +53,9 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import garden_cases  # noqa: E402 - sibling module, run as a script
 from cli_cases import (  # noqa: E402 - sibling module, run as a script
+    CLI_SNAP_S,
     FIXTURE_DIR,
     SCRATCH,
     as_daisugi,
@@ -521,6 +523,7 @@ def main() -> int:
         "--skip", help="leave out cases whose name contains any of these comma-separated texts"
     )
     args = ap.parse_args()
+    garden_cases.NOW_SNAP_S = CLI_SNAP_S
     binary = as_daisugi(args.binary)
     cases = [
         json.loads(line)

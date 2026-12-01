@@ -424,7 +424,31 @@ def _norm_text(s: str, root: str, srv: str) -> str:
     return s.replace(srv, "{SRV}")
 
 
+def _cut_fix(v: Any, root: str) -> Any:
+    """State rows truncate detail and verdict.clause at DETAIL_MAX (200 chars),
+    so whether the '(fix: ...)' tail fits or where it cuts depends on len(root).
+    Verdict rows stay uncut and still assert the full '(fix: ...)' wording."""
+    if isinstance(v, list):
+        return [_cut_fix(x, root) for x in v]
+    if isinstance(v, dict):
+        if v.get("type") == "state":
+            out = dict(v)
+            for k in ("detail",):
+                s = out.get(k)
+                if isinstance(s, str) and root and root in s and " (fix: " in s:
+                    out[k] = s[: s.index(" (fix: ")] + " (fix: {FIX-CUT}"
+            vd = out.get("verdict")
+            if isinstance(vd, dict) and isinstance(vd.get("clause"), str):
+                s = vd["clause"]
+                if root and root in s and " (fix: " in s:
+                    out["verdict"] = {**vd, "clause": s[: s.index(" (fix: ")] + " (fix: {FIX-CUT}"}
+            return out
+        return {k: _cut_fix(x, root) for k, x in v.items()}
+    return v
+
+
 def _norm_all(v: Any, root: str, srv: str) -> Any:
+    v = _cut_fix(v, root)
     v = _norm_value(v, root)
     return _norm_value_srv(v, srv)
 
