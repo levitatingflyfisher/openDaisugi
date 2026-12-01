@@ -123,15 +123,141 @@
     return res.json();
   }
 
-  async function apiPost(path, body) {
+  async function apiPostRaw(path, body) {
     const res = await window.canopyAuth.fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(body || {}),
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error((data.error && data.error.message) || data.error || `HTTP ${res.status}`);
+    let data = {};
+    try {
+      data = await res.json();
+    } catch (_) {}
+    return { ok: res.ok, status: res.status, data };
+  }
+
+  async function apiPost(path, body) {
+    const { ok, status, data } = await apiPostRaw(path, body);
+    if (!ok) throw new Error((data.error && data.error.message) || data.error || `HTTP ${status}`);
     return data;
+  }
+
+  const WIRE_DEFAULTS = {
+    gemini: { model: 'gemini-4-neon', baseUrl: '' },
+    anthropic: { model: 'claude-sonnet', baseUrl: '' },
+    openai: { model: 'gpt-5-codex', baseUrl: '' },
+    local: { model: 'gemma4:e4b', baseUrl: 'http://127.0.0.1:11434/v1' },
+    'claude-code': { model: 'claude-sonnet', baseUrl: '' },
+  };
+
+  function ensurePandoImportControls() {
+    const pandoEl = $('#pando-tree-list');
+    if (!pandoEl || $('#pando-import-wrap')) return;
+    const wrap = document.createElement('div');
+    wrap.id = 'pando-import-wrap';
+    wrap.className = 'sandbox-action-row';
+    wrap.innerHTML = `
+      <button type="button" id="btn-pando-import-toggle" class="text-action">+ Import Transcript</button>
+      <form id="pando-import-form" class="swarm-post-form" hidden>
+        <select id="pando-import-source" class="inline-select" aria-label="Import source format">
+          <option value="jsonl">jsonl</option>
+          <option value="claude">claude</option>
+        </select>
+        <input id="pando-import-path" type="text" placeholder="File or folder in the workspace" autocomplete="off">
+        <button type="submit" class="secondary-btn">Import</button>
+      </form>
+    `;
+    pandoEl.insertAdjacentElement('afterend', wrap);
+
+    const toggleBtn = $('#btn-pando-import-toggle');
+    const form = $('#pando-import-form');
+    if (toggleBtn && form) {
+      toggleBtn.addEventListener('click', () => {
+        form.hidden = !form.hidden;
+        if (!form.hidden) {
+          const inp = $('#pando-import-path');
+          if (inp) inp.focus();
+        }
+      });
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const src = ($('#pando-import-source') && $('#pando-import-source').value) || 'jsonl';
+        const pathVal = (($('#pando-import-path') && $('#pando-import-path').value) || '').trim();
+        if (!pathVal) {
+          showToast('Enter a transcript file or directory path to import.');
+          return;
+        }
+        try {
+          const res = await apiPost('/api/v1/pando/import', { from: src, dir: pathVal });
+          form.hidden = true;
+          if ($('#pando-import-path')) $('#pando-import-path').value = '';
+          await refreshAll();
+          showToast(`Imported ${res.imported || 0} messages`);
+        } catch (err) {
+          showToast(`Pando import failed: ${err.message}`);
+        }
+      });
+    }
+  }
+
+  function ensureSwarmSpawnControls() {
+    const tbl = $('#workers-table');
+    if (!tbl || $('#swarm-spawn-form')) return;
+    const form = document.createElement('form');
+    form.id = 'swarm-spawn-form';
+    form.className = 'swarm-post-form';
+    form.innerHTML = `
+      <input id="swarm-spawn-name" type="text" placeholder="worker name" autocomplete="off">
+      <select id="swarm-spawn-wire" class="inline-select" aria-label="Worker wire">
+        <option value="gemini">gemini (Neon)</option>
+        <option value="anthropic">anthropic (Claude)</option>
+        <option value="openai">openai (Codex)</option>
+        <option value="local">local (Ollama)</option>
+        <option value="claude-code">claude-code</option>
+      </select>
+      <input id="swarm-spawn-model" type="text" value="gemini-4-neon" placeholder="model" autocomplete="off">
+      <input id="swarm-spawn-brief" type="text" placeholder="Worker brief..." autocomplete="off">
+      <button type="submit" class="primary-btn">Spawn</button>
+    `;
+    tbl.insertAdjacentElement('beforebegin', form);
+
+    const wireSel = $('#swarm-spawn-wire');
+    const modelInp = $('#swarm-spawn-model');
+    if (wireSel && modelInp) {
+      wireSel.addEventListener('change', () => {
+        const preset = WIRE_DEFAULTS[wireSel.value];
+        if (preset) modelInp.value = preset.model;
+      });
+    }
+
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const nameVal = (($('#swarm-spawn-name') && $('#swarm-spawn-name').value) || '').trim() || `worker-${Date.now() % 1000}`;
+      const wireVal = (wireSel && wireSel.value) || 'gemini';
+      const preset = WIRE_DEFAULTS[wireVal] || { model: 'gemini-4-neon', baseUrl: '' };
+      const modelVal = (modelInp && modelInp.value.trim()) || preset.model;
+      const briefVal = (($('#swarm-spawn-brief') && $('#swarm-spawn-brief').value) || '').trim() || 'Inspect workspace status and report back.';
+      const payload = {
+        action: 'spawn',
+        name: nameVal,
+        wire: wireVal,
+        model: modelVal,
+        base_url: preset.baseUrl,
+        repo: activeRepoForComposer(),
+        brief: briefVal,
+      };
+      const { ok, data } = await apiPostRaw('/api/v1/swarm', payload);
+      if (data && data.swarm) state.swarm = data.swarm;
+      if ($('#swarm-spawn-brief')) $('#swarm-spawn-brief').value = '';
+      await refreshAll();
+      if (!ok) {
+        const code = (data.error && data.error.code) || 'spawn_error';
+        const msg = (data.error && data.error.message) || 'Worker spawn failed.';
+        showToast(`[${code}] ${msg}`);
+      } else {
+        showToast(`Spawned ${nameVal} on ${wireVal} (${modelVal})`);
+      }
+    });
   }
 
   /* ---------- Theme & Lighting ---------- */
@@ -456,31 +582,48 @@
     }
 
     // Pando Memory Tree
-    if (meta.router && $('#pando-cache-stat')) {
-      $('#pando-cache-stat').textContent = `${Number(meta.router.cache_hit_pct || 87.6).toFixed(1)}% hit`;
+    ensurePandoImportControls();
+    if ($('#pando-cache-stat')) {
+      if (meta.dry_run) {
+        $('#pando-cache-stat').textContent = `${Number((meta.router && meta.router.cache_hit_pct) || 87.6).toFixed(1)}% hit`;
+      } else if (meta.pando && meta.pando.initialized) {
+        $('#pando-cache-stat').textContent = `${Number(meta.pando.nodes || 0)} nodes`;
+      } else {
+        $('#pando-cache-stat').textContent = 'uninitialized';
+      }
+    }
+    const pandoImportBtn = $('#btn-pando-import-toggle');
+    if (pandoImportBtn) {
+      pandoImportBtn.hidden = Boolean(meta.dry_run);
     }
     const pandoEl = $('#pando-tree-list');
     if (pandoEl && meta.pando && Array.isArray(meta.pando.tree)) {
-      const rows = [];
-      for (const node of meta.pando.tree) {
-        rows.push(`
-          <button type="button" class="pando-node-btn" data-pando-path="${escapeHtml(node.path)}">
-            <span>${escapeHtml(node.path)}</span>
-            <span>${node.nodes}</span>
-          </button>
-        `);
-        if (Array.isArray(node.children)) {
-          for (const ch of node.children) {
-            rows.push(`
-              <button type="button" class="pando-node-btn is-child" data-pando-path="${escapeHtml(ch.path)}">
-                <span>${escapeHtml(ch.path.split('/').slice(-1)[0])}</span>
-                <span>${ch.nodes}</span>
-              </button>
-            `);
+      if (meta.pando.tree.length === 0) {
+        const pStatus = meta.pando.status || 'uninitialized';
+        const pProv = meta.pando.provenance || 'unknown';
+        pandoEl.innerHTML = `<p class="muted-note">No Pando nodes yet (${escapeHtml(pStatus)} · ${escapeHtml(pProv)}).</p>`;
+      } else {
+        const rows = [];
+        for (const node of meta.pando.tree) {
+          rows.push(`
+            <button type="button" class="pando-node-btn" data-pando-path="${escapeHtml(node.path)}">
+              <span>${escapeHtml(node.path)}</span>
+              <span>${node.nodes}</span>
+            </button>
+          `);
+          if (Array.isArray(node.children)) {
+            for (const ch of node.children) {
+              rows.push(`
+                <button type="button" class="pando-node-btn is-child" data-pando-path="${escapeHtml(ch.path)}">
+                  <span>${escapeHtml(ch.path.split('/').slice(-1)[0])}</span>
+                  <span>${ch.nodes}</span>
+                </button>
+              `);
+            }
           }
         }
+        pandoEl.innerHTML = rows.join('');
       }
-      pandoEl.innerHTML = rows.join('');
     }
 
     // Highlight active triage row
@@ -532,7 +675,7 @@
         const isSel = it.id === state.selectedItemId && !state.pandoInspectNode;
         const isUnread = it.status === 'unread';
         const prioCls = it.priority.toLowerCase();
-        const wVerdict = (it.warden && it.warden.verdict) || 'allow';
+        const wVerdict = (it.warden && it.warden.verdict) || 'unknown';
         const wLat = it.warden && typeof it.warden.latency_ms === 'number' ? `${it.warden.latency_ms.toFixed(1)}ms` : '';
         const wardenLabel =
           wVerdict === 'ask'
@@ -586,16 +729,18 @@
 
     if (state.pandoInspectNode) {
       const n = state.pandoInspectNode;
+      const provLabel = n.provenance || (state.meta && state.meta.pando && state.meta.pando.provenance) || 'unknown';
       el.innerHTML = `
         <div class="focus-kicker">
           <span>Pando Memory</span>
-          <span>hash ${escapeHtml(n.hash)}</span>
-          <span>${n.nodes} leaves</span>
+          <span>hash ${escapeHtml(n.hash || 'none')}</span>
+          <span>${Number(n.nodes || 0)} nodes</span>
+          <span>${escapeHtml(provLabel)}</span>
         </div>
         <h2 class="focus-title">${escapeHtml(n.path)}</h2>
         <div class="focus-body">
           <p>${escapeHtml(n.summary)}</p>
-          <p>Immutable content-addressed branch synchronized with Willow rooms and prefix-stable KV caching.</p>
+          <p>Content-addressed Pando branch synchronized with local store and Willow rooms.</p>
         </div>
         <div class="focus-action-bar">
           <button type="button" class="secondary-btn" id="btn-clear-pando-inspect">Back to Active Item</button>
@@ -662,7 +807,7 @@
       <div class="focus-meta-grid">
         <div>
           <span class="meta-cell-label">Warden Proof</span>
-          <span class="meta-cell-value">${escapeHtml(w.verdict || 'allow')} · ${escapeHtml(w.clause || 'verified')}</span>
+          <span class="meta-cell-value">${escapeHtml(w.verdict || 'unknown')} · ${escapeHtml(w.clause || 'not-checked')}</span>
         </div>
         <div>
           <span class="meta-cell-label">Context &amp; Cache</span>
@@ -789,20 +934,50 @@
       });
     }
 
+    ensureSwarmSpawnControls();
     const wkBody = $('#workers-tbody');
     if (wkBody) {
-      wkBody.innerHTML = (sw.workers || [])
-        .map(
-          (w) => `
-            <tr>
-              <td>${escapeHtml(w.name)}</td>
-              <td><span class="mono-meta">${escapeHtml(w.repo)}</span></td>
-              <td><span class="mono-meta">${escapeHtml(w.model)}</span></td>
-              <td><span class="state-tag ${escapeHtml(w.state)}">${escapeHtml(w.state)}</span></td>
-            </tr>
-          `
-        )
-        .join('');
+      const workers = sw.workers || [];
+      if (workers.length === 0) {
+        wkBody.innerHTML = '<tr><td colspan="4" class="muted-note">No active swarm workers. Spawn a worker above to run live sprig tasks.</td></tr>';
+      } else {
+        const wireOpts = ['gemini', 'anthropic', 'openai', 'local', 'claude-code'];
+        wkBody.innerHTML = workers
+          .map((w) => {
+            const curWire = w.wire || 'gemini';
+            const isFail = w.state === 'error' || w.state === 'denied';
+            const errNote = isFail && w.error_code
+              ? `<div class="muted-note">${escapeHtml(w.error_code)}: ${escapeHtml(w.error_message || '')}</div>`
+              : '';
+            const optsHtml = wireOpts
+              .map((opt) => `<option value="${opt}" ${opt === curWire ? 'selected' : ''}>${opt}</option>`)
+              .join('');
+            return `
+              <tr>
+                <td>
+                  <div>${escapeHtml(w.name)}</div>
+                  ${errNote}
+                </td>
+                <td><span class="mono-meta">${escapeHtml(w.repo)}</span></td>
+                <td>
+                  <div class="mono-meta">${escapeHtml(curWire)} · ${escapeHtml(w.model)}</div>
+                  <div class="sandbox-action-row">
+                    <select class="inline-select" data-wire-select="${escapeHtml(w.name)}" aria-label="Target wire for ${escapeHtml(w.name)}">${optsHtml}</select>
+                    <button type="button" class="text-action" data-swarm-switch="${escapeHtml(w.name)}">Swap</button>
+                  </div>
+                </td>
+                <td>
+                  <span class="state-tag ${isFail ? 'dq' : ''} ${escapeHtml(w.state)}">${escapeHtml(w.state)}</span>
+                  <div class="sandbox-action-row">
+                    <button type="button" class="text-action" data-swarm-retry="${escapeHtml(w.name)}">Retry</button>
+                    <button type="button" class="text-action is-urgent" data-swarm-kill="${escapeHtml(w.name)}">Kill</button>
+                  </div>
+                </td>
+              </tr>
+            `;
+          })
+          .join('');
+      }
     }
 
     const feed = $('#swarm-feed');
@@ -1365,6 +1540,64 @@
         showToast(err.message);
       }
     });
+
+    const workersBody = $('#workers-tbody');
+    if (workersBody) {
+      workersBody.addEventListener('click', async (ev) => {
+        const swBtn = ev.target.closest('[data-swarm-switch]');
+        if (swBtn) {
+          const wName = swBtn.getAttribute('data-swarm-switch');
+          const row = swBtn.closest('tr');
+          const sel = row && row.querySelector('[data-wire-select]');
+          const targetWire = (sel && sel.value) || 'gemini';
+          const preset = WIRE_DEFAULTS[targetWire] || { model: '', baseUrl: '' };
+          const { ok, data } = await apiPostRaw('/api/v1/swarm', {
+            action: 'switch_wire',
+            name: wName,
+            wire: targetWire,
+            model: preset.model,
+            base_url: preset.baseUrl,
+          });
+          if (data && data.swarm) state.swarm = data.swarm;
+          await refreshAll();
+          if (!ok) {
+            const code = (data.error && data.error.code) || 'switch_wire_failed';
+            const msg = (data.error && data.error.message) || 'Wire swap failed.';
+            showToast(`[${code}] ${msg}`);
+          } else {
+            showToast(`Swapped ${wName} to ${targetWire}`);
+          }
+          return;
+        }
+        const retryBtn = ev.target.closest('[data-swarm-retry]');
+        if (retryBtn) {
+          const wName = retryBtn.getAttribute('data-swarm-retry');
+          const { ok, data } = await apiPostRaw('/api/v1/swarm', { action: 'retry', name: wName });
+          if (data && data.swarm) state.swarm = data.swarm;
+          await refreshAll();
+          if (!ok) {
+            const code = (data.error && data.error.code) || 'retry_failed';
+            const msg = (data.error && data.error.message) || 'Retry failed.';
+            showToast(`[${code}] ${msg}`);
+          } else {
+            showToast(`Retried ${wName}`);
+          }
+          return;
+        }
+        const killBtn = ev.target.closest('[data-swarm-kill]');
+        if (killBtn) {
+          const wName = killBtn.getAttribute('data-swarm-kill');
+          try {
+            const res = await apiPost('/api/v1/swarm', { action: 'kill', name: wName });
+            state.swarm = res.swarm;
+            await refreshAll();
+            showToast(`Killed worker ${wName}`);
+          } catch (err) {
+            showToast(err.message);
+          }
+        }
+      });
+    }
   }
 
   /* ---------- Bootstrap ---------- */

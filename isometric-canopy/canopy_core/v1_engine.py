@@ -17,22 +17,28 @@ Implements the canonical openDaisugi v1 wire contract:
 from __future__ import annotations
 
 import base64
+import datetime as dt
 import hashlib
 import json
 import os
 import queue
+import re
 import shutil
+import signal
 import struct
 import subprocess
 import tempfile
 import threading
 import time
+import urllib.parse
 import uuid
 import zlib
 from pathlib import Path
 from typing import Any, Callable
 
-from .hygiene import folder_in_root, scrub_recursive, utc_now_iso
+from .hygiene import folder_in_root, scrub_recursive, terminate_process_cleanly, utc_now_iso
+from .pando_tree import validate_branch, validate_store
+from .world import scan_world
 
 ALLOWED_MULTIMODAL_MIMES = frozenset(
     {
@@ -50,8 +56,109 @@ ALLOWED_MULTIMODAL_MIMES = frozenset(
 MAX_MULTIMODAL_BYTES = 10 * 1024 * 1024  # 10 MiB decoded attachment cap
 MAX_STORED_ATTACHMENTS = 48
 DEFAULT_CONTEXT_CEILING = 1000000
-VALID_PROVENANCES = frozenset({"warden-hook", "pane-poll", "dryrun", "unknown"})
+VALID_PROVENANCES = frozenset(
+    {"warden-hook", "pane-poll", "dryrun", "canopy-worker", "pando-store", "git", "unknown"}
+)
+SUPPORTED_WIRES = ("gemini", "anthropic", "openai", "claude-code")
+# A worker runs with nobody at a pane, and on most wires it costs money.
+MAX_LIVE_WORKERS = 4
+WORKER_TIMEOUT_SEC = 15 * 60.0
+# What a worker gets from the daemon's environment, besides its wire's own key.
+WORKER_ENV = frozenset(
+    {
+        "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TZ", "TERM", "TMPDIR",
+        "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
+        "SSL_CERT_FILE", "SSL_CERT_DIR",
+        "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+        "OPENDAISUGI_HOME", "DAISUGI_SWARM_DIR", "DAISUGI_SWARM_WORKER",
+    }
+)
+WIRE_ENV: dict[str, tuple[str, ...]] = {
+    "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_BASE_URL"),
+    "anthropic": ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"),
+    "openai": ("OPENAI_API_KEY", "OPENAI_BASE_URL"),
+    "claude-code": ("ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR"),
+}
+WIRE_DEFAULT_MODELS: dict[str, str] = {
+    "gemini": "gemini-4-neon",
+    "anthropic": "claude-sonnet",
+    "openai": "gpt-5-codex",
+    "claude-code": "claude-sonnet",
+}
+LOCAL_OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
+LOCAL_DEFAULT_MODEL = "gemma4:e4b"
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+_WILLOW_ROOM_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
+_IMPORT_LOGGED_RE = re.compile(r"^logged: (\d+) message", re.MULTILINE)
+_IMPORT_HAD_RE = re.compile(r"^already in the store: (\d+) message", re.MULTILINE)
+_IMPORT_PIECES_RE = re.compile(r"^pieces: (\d+) \(new: (\d+)\)", re.MULTILINE)
+
+
+def normalize_wire_spec(
+    raw_wire: str | None,
+    *,
+    model: str | None = None,
+    base_url: str | None = None,
+    default_wire: str = "gemini",
+) -> tuple[str | None, str, str]:
+    """Normalize a wire name, base_url, and default model. Returns (None, '', '') on invalid wire."""
+    w = (raw_wire or default_wire or "gemini").strip().lower()
+    url = (base_url or "").strip()
+    m = (model or "").strip()
+    if w in ("local", "ollama"):
+        w = "openai"
+        if not url:
+            url = LOCAL_OLLAMA_BASE_URL
+        if not m:
+            m = LOCAL_DEFAULT_MODEL
+    elif w == "claude":
+        w = "anthropic"
+    elif w == "codex":
+        w = "openai"
+    if w not in SUPPORTED_WIRES:
+        return None, "", ""
+    if not m:
+        if w == "openai" and url:
+            m = LOCAL_DEFAULT_MODEL
+        else:
+            m = WIRE_DEFAULT_MODELS.get(w, "gemini-4-neon")
+    return w, m, url
+
+
+def _error(code: str, message: str) -> dict[str, Any]:
+    return {"ok": False, "error": {"code": code, "message": message, "warden_verdict": None}}
+
+
+def _is_loopback_url(url: str) -> bool:
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        return (
+            parsed.scheme in ("http", "https")
+            and parsed.username is None
+            and parsed.hostname in ("localhost", "127.0.0.1", "::1")
+        )
+    except ValueError:
+        return False
+
+
+def warden_result(raw: Any, mode: str) -> dict[str, Any]:
+    """What the warden said about a turn, and ``unknown`` when it said nothing.
+
+    Sprig writes ``allow`` for a turn with no tool call too, so an allow counts
+    only with at least one check behind it.
+    """
+    w = raw if isinstance(raw, dict) else {}
+    verdict = str(w.get("verdict") or "").lower()
+    checks = w.get("checks") if isinstance(w.get("checks"), int) else 0
+    checked = verdict in ("ask", "deny") or (verdict == "allow" and checks > 0 and mode != "off")
+    latency = w.get("latency_ms")
+    return {
+        "mode": mode,
+        "verdict": verdict if checked else "unknown",
+        "clause": "sprig-warden-verified" if checked else "not-checked",
+        "latency_ms": float(latency) if isinstance(latency, (int, float)) else None,
+        "ask_id": w.get("ask_id"),
+    }
 
 
 def context_ceiling_for_model(wire: str = "gemini", model: str = "gemini-4-neon") -> int:
@@ -243,6 +350,10 @@ class CanopyV1Engine:
         warden_mode: str = "enforce",
         default_model: str = "gemini-4-neon",
         world_provider: Callable[[], dict[str, Any]] | None = None,
+        daisugi_bin: str | Path | None = None,
+        pando_dir: str | Path | None = None,
+        sprig_bin: str | Path | None = None,
+        home_dir: Path | None = None,
     ) -> None:
         self.root_dir = root_dir
         self.host_label = host_label
@@ -255,6 +366,15 @@ class CanopyV1Engine:
         self.default_model = default_model or "gemini-4-neon"
         self.wire = "dryrun" if dry_run else "gemini"
         self._world_provider = world_provider
+        self._explicit_daisugi_bin = str(daisugi_bin).strip() if daisugi_bin else None
+        # Where a request may send a worker, besides this machine.
+        self._started_base_urls = {
+            os.environ.get(k, "").strip().rstrip("/")
+            for k in ("GEMINI_BASE_URL", "ANTHROPIC_BASE_URL", "OPENAI_BASE_URL")
+        } - {""}
+        self._explicit_pando_dir = Path(pando_dir).expanduser() if pando_dir else None
+        self._explicit_sprig_bin = str(sprig_bin).strip() if sprig_bin else None
+        self._home_dir = Path(home_dir).expanduser() if home_dir else None
         self._lock = threading.RLock()
         self._seq = 0
         self._items: list[dict[str, Any]] = []
@@ -265,6 +385,10 @@ class CanopyV1Engine:
         self._subscribers: dict[str, queue.Queue[dict[str, Any]]] = {}
         self._notes: list[dict[str, Any]] = []
         self._workers: list[dict[str, Any]] = []
+        self._worker_procs: dict[str, subprocess.Popen[str]] = {}
+        self._worker_killed: set[int] = set()
+        self._ingested_willow_events: set[str] = set()
+        self._direct_world_cache: tuple[float, dict[str, Any]] | None = None
         self._kaggle: dict[str, Any] = {
             "run_id": None,
             "round": 1,
@@ -274,19 +398,37 @@ class CanopyV1Engine:
             "leaderboard": [],
         }
         self._pando_tree: list[dict[str, Any]] = []
-        self._pando_root_hash = _short_hash("pando-root-initial")
-        self._pando_nodes = 42
-        self._compiled_pathways = 12
-        self._cache_hit_pct = 87.55
+        self._pando_root_hash = _short_hash("pando-root-initial") if self.dry_run else ""
+        self._pando_nodes = 42 if self.dry_run else 0
+        self._compiled_pathways = 12 if self.dry_run else 0
+        self._cache_hit_pct = 87.55 if self.dry_run else 0.0
         self._seeded_count = 0
-        self._repos: list[dict[str, Any]] = _build_default_repos()
-        self._rooms_meta: dict[str, dict[str, Any]] = {
-            "#main": {"id": "#main", "kind": "singleplayer", "peers": 1, "label": "Main Stream"},
-            "#swarm": {"id": "#swarm", "kind": "swarm", "peers": 4, "label": "Swarm Board"},
-            "#family": {"id": "#family", "kind": "multiplayer", "peers": 2, "label": "Shared Room"},
-        }
+        self._repos: list[dict[str, Any]] = _build_default_repos() if self.dry_run else []
+        self._rooms_meta: dict[str, dict[str, Any]] = (
+            {
+                "#main": {"id": "#main", "kind": "singleplayer", "peers": 1, "label": "Main Stream"},
+                "#swarm": {"id": "#swarm", "kind": "swarm", "peers": 4, "label": "Swarm Board"},
+                "#family": {"id": "#family", "kind": "multiplayer", "peers": 2, "label": "Shared Room"},
+            }
+            if self.dry_run
+            else {
+                "#main": {"id": "#main", "kind": "singleplayer", "peers": 1, "label": "Main Stream"},
+                "#swarm": {"id": "#swarm", "kind": "swarm", "peers": 1, "label": "Swarm Board"},
+            }
+        )
         if self.dry_run:
             self._seed_initial_state()
+
+    def shutdown(self) -> None:
+        """Terminate any live background swarm worker process groups cleanly."""
+        with self._lock:
+            procs = list(self._worker_procs.values())
+            for p in procs:
+                if getattr(p, "pid", None) is not None:
+                    self._worker_killed.add(int(p.pid))
+            self._worker_procs.clear()
+        for p in procs:
+            terminate_process_cleanly(p, grace_sec=0.5)
 
     def _next_seq_unlocked(self) -> int:
         self._seq += 1
@@ -395,9 +537,9 @@ class CanopyV1Engine:
             if self.dry_run
             else {
                 "mode": self.warden_mode,
-                "verdict": "allow",
-                "clause": "verified",
-                "latency_ms": 2.4,
+                "verdict": "unknown",
+                "clause": "not-checked",
+                "latency_ms": None,
                 "ask_id": None,
             }
         )
@@ -421,14 +563,14 @@ class CanopyV1Engine:
             "warden": warden or default_warden,
             "usage": usage
             or {
-                "input_tokens": 1240,
-                "output_tokens": 310,
-                "cached_tokens": 1085,
-                "thought_tokens": 140,
-                "context_tokens": 14800,
+                "input_tokens": 1240 if self.dry_run else 0,
+                "output_tokens": 310 if self.dry_run else 0,
+                "cached_tokens": 1085 if self.dry_run else 0,
+                "thought_tokens": 140 if self.dry_run else 0,
+                "context_tokens": 14800 if self.dry_run else 0,
                 "context_ceiling": DEFAULT_CONTEXT_CEILING,
                 "tier": "neon",
-                "est_cost_usd": 0.0 if self.dry_run else 0.0024,
+                "est_cost_usd": 0.0,
             },
             "pando_hash": pando_hash,
             "reply_to": reply_to,
@@ -450,6 +592,14 @@ class CanopyV1Engine:
             self._seq = 0
             self._pando_nodes = 36
             self._pando_root_hash = _short_hash("kyoto-workshop-root")
+            self._compiled_pathways = 12
+            self._cache_hit_pct = 87.55
+            self._repos = _build_default_repos()
+            self._rooms_meta = {
+                "#main": {"id": "#main", "kind": "singleplayer", "peers": 1, "label": "Main Stream"},
+                "#swarm": {"id": "#swarm", "kind": "swarm", "peers": 4, "label": "Swarm Board"},
+                "#family": {"id": "#family", "kind": "multiplayer", "peers": 2, "label": "Shared Room"},
+            }
 
             demo_png = _make_demo_png_bytes()
             demo_att = self._store_attachment_unlocked(
@@ -538,6 +688,7 @@ class CanopyV1Engine:
                 {
                     "name": "sprig-native-gemini",
                     "state": "working",
+                    "wire": "dryrun",
                     "model": "gemini-4-neon",
                     "repo": "sprig",
                     "pando_hash": _short_hash("w-sprig"),
@@ -547,6 +698,7 @@ class CanopyV1Engine:
                 {
                     "name": "pando-willow-bridge",
                     "state": "waiting",
+                    "wire": "dryrun",
                     "model": "gemini-4-neon",
                     "repo": "pando",
                     "pando_hash": _short_hash("w-pando"),
@@ -556,6 +708,7 @@ class CanopyV1Engine:
                 {
                     "name": "warden-spec-auditor",
                     "state": "done",
+                    "wire": "dryrun",
                     "model": "gemini-4-neon",
                     "repo": "warden-spec",
                     "pando_hash": _short_hash("w-warden"),
@@ -565,6 +718,7 @@ class CanopyV1Engine:
                 {
                     "name": "coppice-socket-verifier",
                     "state": "working",
+                    "wire": "dryrun",
                     "model": "gemini-4-flash",
                     "repo": "coppice",
                     "pando_hash": _short_hash("w-coppice"),
@@ -802,23 +956,630 @@ class CanopyV1Engine:
                 counts[p] += 1
         return counts
 
+    def _effective_home(self) -> Path:
+        if self._home_dir is not None:
+            return self._home_dir.resolve(strict=False)
+        return Path.home().resolve(strict=False)
+
+    def _discover_daisugi_bin(self) -> str | None:
+        if self._explicit_daisugi_bin:
+            return shutil.which(str(Path(self._explicit_daisugi_bin).expanduser()))
+        found = shutil.which("daisugi")
+        if found:
+            return found
+        cand = self._effective_home() / ".local" / "bin" / "daisugi"
+        return str(cand) if cand.is_file() and os.access(cand, os.X_OK) else None
+
+    @staticmethod
+    def _dir_has_pando_store(path: Path) -> bool:
+        if not path.is_dir():
+            return False
+        return any(
+            (path / marker).exists()
+            for marker in ("main", "tree", "view.json", "branches")
+        )
+
+    def _resolve_pando_locations(self, store: str = "work") -> tuple[Path, Path, bool]:
+        """(data home, store folder, whether the store exists), as ``daisugi pando`` finds them."""
+        clean_store = validate_store(store) or "work"
+        home = self._effective_home()
+        named = os.environ.get("OPENDAISUGI_HOME", "").strip()
+        xdg = os.environ.get("XDG_DATA_HOME", "").strip()
+        base = home / ".opendaisugi"
+        if self._explicit_pando_dir is not None:
+            base = self._explicit_pando_dir
+        elif named:
+            base = Path(named).expanduser()
+        elif xdg and not base.exists():
+            base = Path(xdg).expanduser() / "opendaisugi"
+        base = base.resolve(strict=False)
+        store_dir = base / "pando" / clean_store
+        return base, store_dir, self._dir_has_pando_store(store_dir)
+
+    def _scan_pando_branch_dir(
+        self,
+        branch_dir: Path,
+        *,
+        store: str,
+        branch_name: str,
+        provenance: str,
+    ) -> tuple[dict[str, Any], str]:
+        """Read real Pando R2 main/*.jsonl, tree/*.jsonl, and view.json from disk."""
+        hasher = hashlib.sha256()
+        hasher.update(f"{store}:{branch_name}".encode("utf-8"))
+
+        leaf_count = 0
+        recent_leaves: list[dict[str, Any]] = []
+        main_dir = branch_dir / "main"
+        if main_dir.is_dir():
+            for fpath in sorted((p for p in main_dir.iterdir() if p.is_file() and p.suffix == ".jsonl"), key=lambda p: p.name):
+                try:
+                    with fpath.open("r", encoding="utf-8", errors="replace") as fh:
+                        for raw_line in fh:
+                            line = raw_line.strip()
+                            if not line:
+                                continue
+                            hasher.update(line.encode("utf-8", errors="replace"))
+                            hasher.update(b"\n")
+                            leaf_count += 1
+                            try:
+                                obj = json.loads(line)
+                            except json.JSONDecodeError:
+                                obj = {"text": line}
+                            if isinstance(obj, dict):
+                                txt = str(obj.get("text") or obj.get("content") or obj.get("summary") or "").strip()
+                                idx = obj.get("i", leaf_count - 1)
+                                recent_leaves.append({"index": idx, "text": txt, "day": fpath.stem})
+                                if len(recent_leaves) > 12:
+                                    recent_leaves.pop(0)
+                except OSError:
+                    continue
+
+        summary_nodes: dict[tuple[int, int], dict[str, Any]] = {}
+        tree_dir = branch_dir / "tree"
+        if tree_dir.is_dir():
+            for fpath in sorted((p for p in tree_dir.iterdir() if p.is_file() and p.suffix == ".jsonl"), key=lambda p: p.name):
+                try:
+                    with fpath.open("r", encoding="utf-8", errors="replace") as fh:
+                        for raw_line in fh:
+                            line = raw_line.strip()
+                            if not line:
+                                continue
+                            hasher.update(line.encode("utf-8", errors="replace"))
+                            hasher.update(b"\n")
+                            try:
+                                obj = json.loads(line)
+                            except json.JSONDecodeError:
+                                continue
+                            if not isinstance(obj, dict):
+                                continue
+                            lvl = obj.get("l")
+                            idx = obj.get("i")
+                            if isinstance(lvl, int) and isinstance(idx, int) and lvl >= 0 and idx >= 0:
+                                txt = str(obj.get("text") or "").strip()
+                                summary_nodes[(lvl, idx)] = {"level": lvl, "index": idx, "text": txt, "day": fpath.stem}
+                except OSError:
+                    continue
+
+        view_count = 0
+        view_path = branch_dir / "view.json"
+        if view_path.is_file():
+            try:
+                raw_view = view_path.read_text(encoding="utf-8", errors="replace")
+                hasher.update(raw_view.encode("utf-8", errors="replace"))
+                vobj = json.loads(raw_view)
+                if isinstance(vobj, dict) and isinstance(vobj.get("count"), int):
+                    view_count = max(0, vobj["count"])
+            except (OSError, ValueError):
+                pass
+
+        branch_hash = hasher.hexdigest()[:12]
+        children: list[dict[str, Any]] = []
+        if summary_nodes:
+            ordered_summaries = sorted(summary_nodes.values(), key=lambda n: (-n["level"], -n["index"]))[:8]
+            for sn in ordered_summaries:
+                children.append(
+                    {
+                        "path": f"/pando/{store}/{branch_name}/L{sn['level']}-{sn['index']}",
+                        "hash": _short_hash(f"{branch_hash}:L{sn['level']}:{sn['index']}:{sn['text']}"),
+                        "nodes": 1 << min(sn["level"], 20),
+                        "summary": sn["text"][:240] or f"Summary node L{sn['level']}[{sn['index']}]",
+                        "provenance": provenance,
+                    }
+                )
+        elif recent_leaves:
+            for lf in reversed(recent_leaves[-6:]):
+                children.append(
+                    {
+                        "path": f"/pando/{store}/{branch_name}/leaf-{lf['index']}",
+                        "hash": _short_hash(f"{branch_hash}:leaf:{lf['index']}:{lf['text']}"),
+                        "nodes": 1,
+                        "summary": lf["text"][:240] or f"Leaf {lf['index']}",
+                        "provenance": provenance,
+                    }
+                )
+
+        total_nodes = max(view_count, leaf_count)
+        top_summary = (
+            children[0]["summary"]
+            if children
+            else f"{leaf_count} verbatim leaves, {len(summary_nodes)} summary nodes"
+        )
+        node_entry = {
+            "path": f"/pando/{store}/{branch_name}",
+            "branch": branch_name,
+            "hash": branch_hash,
+            "nodes": total_nodes,
+            "leaves": leaf_count,
+            "summaries": len(summary_nodes),
+            "summary": top_summary,
+            "provenance": provenance,
+            "children": children,
+        }
+        return node_entry, branch_hash
+
+    def _scan_live_willow_rooms(self, data_dir: Path, store_dir: Path) -> list[dict[str, Any]]:
+        """Read real Willow room directories (room.json + events/*.json) under the active Pando data dir."""
+        roots = [data_dir / "rooms"]
+
+        seen_roots: set[str] = set()
+        seen_rooms: set[str] = set()
+        rooms: list[dict[str, Any]] = []
+        for root in roots:
+            rkey = str(root.resolve(strict=False))
+            if rkey in seen_roots or not root.is_dir():
+                continue
+            seen_roots.add(rkey)
+            try:
+                entries = sorted(root.iterdir(), key=lambda p: p.name)
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.name.startswith(".") or entry.is_symlink() or not entry.is_dir():
+                    continue
+                if not _WILLOW_ROOM_RE.match(entry.name):
+                    continue
+                meta_path = entry / "room.json"
+                events_dir = entry / "events"
+                event_files: list[Path] = []
+                if events_dir.is_dir():
+                    try:
+                        event_files = sorted(p for p in events_dir.iterdir() if p.is_file() and p.suffix == ".json")
+                    except OSError:
+                        event_files = []
+                if not meta_path.is_file() and not event_files:
+                    continue
+                meta: dict[str, Any] = {}
+                if meta_path.is_file():
+                    try:
+                        parsed = json.loads(meta_path.read_text(encoding="utf-8", errors="replace"))
+                        if isinstance(parsed, dict):
+                            meta = parsed
+                    except (OSError, ValueError):
+                        pass
+                room_name = str(meta.get("room_id") or entry.name).strip()
+                if not _WILLOW_ROOM_RE.match(room_name) or room_name in seen_rooms:
+                    continue
+                seen_rooms.add(room_name)
+
+                participants: set[str] = set()
+                parsed_events: list[dict[str, Any]] = []
+                latest_summary = ""
+                last_activity = int(meta.get("created_ms") or 0) if isinstance(meta.get("created_ms"), int) else 0
+                rhash = hashlib.sha256(room_name.encode("utf-8"))
+                for ev_path in event_files[-40:]:
+                    try:
+                        raw_ev = ev_path.read_text(encoding="utf-8", errors="replace")
+                        rhash.update(raw_ev.encode("utf-8", errors="replace"))
+                        ev = json.loads(raw_ev)
+                    except (OSError, ValueError):
+                        continue
+                    if not isinstance(ev, dict):
+                        continue
+                    ev_id = str(ev.get("event_id") or ev_path.stem).strip()
+                    author = str(ev.get("author") or "peer").strip()
+                    if author:
+                        participants.add(author)
+                    hlc_ms = ev.get("hlc_ms") if isinstance(ev.get("hlc_ms"), int) else 0
+                    payload = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
+                    summary = str(payload.get("summary") or "").strip()
+                    text = str(payload.get("text") or summary or "").strip()
+                    if not summary and text:
+                        summary = text.splitlines()[0][:140]
+                    if hlc_ms >= last_activity:
+                        last_activity = hlc_ms
+                        if summary:
+                            latest_summary = summary
+                    parsed_events.append(
+                        {
+                            "event_id": ev_id,
+                            "author": author,
+                            "hlc_ms": hlc_ms,
+                            "summary": summary,
+                            "text": text,
+                        }
+                    )
+                rooms.append(
+                    {
+                        "name": room_name,
+                        "id": f"#{room_name}",
+                        "event_count": len(event_files),
+                        "peers": max(1, len(participants)),
+                        "participants": sorted(participants),
+                        "latest_summary": latest_summary,
+                        "last_activity": last_activity,
+                        "hash": rhash.hexdigest()[:12],
+                        "events": parsed_events[-12:],
+                    }
+                )
+        rooms.sort(key=lambda r: (-int(r.get("last_activity") or 0), str(r.get("name") or "")))
+        return rooms
+
+    def _read_live_pando_state(self, *, store: str = "work", ingest_willow: bool = True) -> dict[str, Any]:
+        """Read REAL live Pando summary trees and Willow room events; never returns fake demo nodes."""
+        clean_store = validate_store(store) or "work"
+        data_dir, store_dir, store_exists = self._resolve_pando_locations(clean_store)
+
+        base_provenance = "pando-store"
+        tree: list[dict[str, Any]] = []
+        branches: list[str] = []
+        total_nodes = 0
+        root_hasher = hashlib.sha256()
+        root_hasher.update(f"pando-live:{clean_store}".encode("utf-8"))
+        has_real_content = False
+
+        if store_exists:
+            root_entry, rhash = self._scan_pando_branch_dir(
+                store_dir, store=clean_store, branch_name="root", provenance=base_provenance
+            )
+            if root_entry["nodes"] > 0 or root_entry["summaries"] > 0 or root_entry["leaves"] > 0:
+                tree.append(root_entry)
+                branches.append("root")
+                total_nodes += int(root_entry["nodes"])
+                root_hasher.update(rhash.encode("utf-8"))
+                has_real_content = True
+
+            branches_dir = store_dir / "branches"
+            if branches_dir.is_dir():
+                try:
+                    subdirs = sorted((p for p in branches_dir.iterdir() if p.is_dir()), key=lambda p: p.name)
+                except OSError:
+                    subdirs = []
+                for bdir in subdirs:
+                    bname = validate_branch(bdir.name)
+                    if not bname or bname == "root":
+                        continue
+                    b_entry, bhash = self._scan_pando_branch_dir(
+                        bdir, store=clean_store, branch_name=bname, provenance=base_provenance
+                    )
+                    branches.append(bname)
+                    tree.append(b_entry)
+                    total_nodes += int(b_entry["nodes"])
+                    root_hasher.update(bhash.encode("utf-8"))
+                    if b_entry["nodes"] > 0 or b_entry["summaries"] > 0:
+                        has_real_content = True
+
+        # Scan real Willow rooms and optionally ingest real room events into the live stream.
+        willow_rooms = self._scan_live_willow_rooms(data_dir, store_dir)
+        for wr in willow_rooms:
+            has_real_content = True
+            total_nodes += int(wr.get("event_count") or 0)
+            root_hasher.update(str(wr.get("hash") or "").encode("utf-8"))
+            tree.append(
+                {
+                    "path": f"/rooms/{wr['name']}",
+                    "hash": wr["hash"],
+                    "nodes": int(wr["event_count"]),
+                    "summary": wr.get("latest_summary") or f"Willow room #{wr['name']} ({wr['event_count']} events)",
+                    "provenance": "pando-store",
+                    "children": [
+                        {
+                            "path": f"/rooms/{wr['name']}/{ev['event_id'][:12]}",
+                            "hash": _short_hash(ev["event_id"]),
+                            "nodes": 1,
+                            "summary": ev["summary"] or ev["text"][:160],
+                            "provenance": "pando-store",
+                        }
+                        for ev in wr.get("events", [])[-6:]
+                    ],
+                }
+            )
+            if ingest_willow:
+                for ev in wr.get("events", []):
+                    ev_key = f"{wr['name']}:{ev['event_id']}"
+                    if ev_key in self._ingested_willow_events:
+                        continue
+                    self._ingested_willow_events.add(ev_key)
+                    self._add_item_unlocked(
+                        room=f"#{wr['name']}",
+                        repo="pando",
+                        author=f"peer:{ev['author']}",
+                        kind="chat",
+                        priority="P1",
+                        status="unread",
+                        title=ev["summary"] or f"Willow event in #{wr['name']}",
+                        body=ev["text"] or ev["summary"] or f"Event {ev['event_id']}",
+                        broadcast=False,
+                    )
+
+        initialized = bool(has_real_content)
+        root_hash = root_hasher.hexdigest()[:12] if initialized else ""
+        return {
+            "store": clean_store,
+            "data_dir": str(data_dir),
+            "store_dir": str(store_dir),
+            "initialized": initialized,
+            "status": "ready" if initialized else "uninitialized",
+            "provenance": base_provenance if initialized else "unknown",
+            "root_hash": root_hash,
+            "nodes": total_nodes,
+            "branches": branches,
+            "tree": tree,
+            "willow_rooms": [
+                {
+                    "id": wr["id"],
+                    "name": wr["name"],
+                    "peers": wr["peers"],
+                    "event_count": wr["event_count"],
+                    "latest_summary": wr["latest_summary"],
+                    "hash": wr["hash"],
+                }
+                for wr in willow_rooms
+            ],
+        }
+
+    def _extract_transcript_entries_from_obj(self, obj: Any, *, source_label: str) -> list[dict[str, str]]:
+        """Normalize one JSONL transcript object (Antigravity/Sprig/Claude/generic) into verbatim entries."""
+        if not isinstance(obj, dict):
+            return []
+        entries: list[dict[str, str]] = []
+        ts = str(obj.get("ts") or obj.get("timestamp") or obj.get("created_at") or utc_now_iso())
+
+        # Claude / Anthropic conversation JSONL (`{"type": "user"|"assistant", "message": {"role": ..., "content": ...}}`)
+        msg = obj.get("message")
+        if isinstance(msg, dict):
+            role = str(msg.get("role") or obj.get("type") or "user").strip().lower()
+            content = msg.get("content")
+            if isinstance(content, str) and content.strip():
+                entries.append({"role": role, "kind": role, "text": content.strip(), "ts": ts, "source": source_label})
+            elif isinstance(content, list):
+                parts: list[str] = []
+                for block in content:
+                    if isinstance(block, str) and block.strip():
+                        parts.append(block.strip())
+                    elif isinstance(block, dict):
+                        btxt = str(block.get("text") or block.get("content") or "").strip()
+                        if btxt:
+                            parts.append(btxt)
+                if parts:
+                    entries.append({"role": role, "kind": role, "text": "\n".join(parts), "ts": ts, "source": source_label})
+            if entries:
+                return entries
+
+        # Prompt + answer turn record (e.g., sprig/canopy turn log)
+        if obj.get("prompt") or obj.get("answer"):
+            p_txt = str(obj.get("prompt") or "").strip()
+            a_txt = str(obj.get("answer") or "").strip()
+            if p_txt:
+                entries.append({"role": "user", "kind": "user", "text": p_txt, "ts": ts, "source": source_label})
+            if a_txt:
+                entries.append({"role": "assistant", "kind": "assistant", "text": a_txt, "ts": ts, "source": source_label})
+            if entries:
+                return entries
+
+        # Standard role + text/content (Sprig / Antigravity / OpenAI / Pando JSONL)
+        text = obj.get("text")
+        if text is None:
+            text = obj.get("content")
+        if text is None:
+            text = obj.get("body")
+        if isinstance(text, list):
+            text = "\n".join(
+                str(b.get("text") if isinstance(b, dict) else b).strip()
+                for b in text
+                if (isinstance(b, dict) and str(b.get("text") or "").strip()) or (isinstance(b, str) and b.strip())
+            )
+        text_s = str(text or "").strip()
+        if text_s:
+            role = str(obj.get("role") or obj.get("author") or obj.get("kind") or "note").strip().lower()
+            entries.append({"role": role, "kind": role, "text": text_s, "ts": ts, "source": source_label})
+        return entries
+
+    def _import_path(self, raw: str) -> Path | None:
+        """The file or folder a request may name: inside the root, links followed."""
+        if "\x00" in raw:
+            return None
+        path = Path(raw).expanduser()
+        try:
+            path = (path if path.is_absolute() else self.root_dir / path).resolve(strict=True)
+            root = self.root_dir.resolve(strict=True)
+        except (OSError, RuntimeError):
+            return None
+        return path if path.is_relative_to(root) else None
+
+    def _pieces_from(self, lines: list[Any], session: str) -> list[dict[str, str]]:
+        """Transcript lines as the pieces that ``daisugi pando import --pieces`` reads."""
+        pieces: list[dict[str, str]] = []
+        for line in lines:
+            if isinstance(line, str):
+                try:
+                    line = json.loads(line)
+                except ValueError:
+                    continue
+            for entry in self._extract_transcript_entries_from_obj(line, source_label=session):
+                kind = re.sub(r"[^a-z0-9-]+", "-", entry["kind"]).strip("-")[:32]
+                pieces.append(
+                    {
+                        "kind": kind if kind[:1].isalpha() else "note",
+                        "ts": entry["ts"],
+                        "session": session,
+                        "text": entry["text"],
+                    }
+                )
+        return pieces
+
+    def handle_pando_import(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """Import a transcript with ``daisugi pando import``, which holds the store's lock.
+
+        The text comes in the request or from inside the root. The daemon writes
+        nothing to the store itself.
+        """
+        if self.dry_run:
+            return 409, _error(
+                "demo_mode",
+                "Pando import is disabled in sandbox mode. Run Canopy in live mode to import transcripts.",
+            )
+        source = str(body.get("from") or body.get("source") or "jsonl").strip().lower()
+        if source not in ("jsonl", "claude"):
+            return 400, _error("invalid_import_source", f"Unsupported import source '{source}'. Use jsonl or claude.")
+        store = validate_store(str(body.get("store") or "work"))
+        if store is None:
+            return 400, _error("invalid_store", "Invalid Pando store name.")
+        branch = validate_branch(str(body.get("branch") or "root"))
+        if branch is None:
+            return 400, _error("invalid_branch", "Invalid Pando branch name.")
+
+        raw_path = str(body.get("dir") or body.get("path") or body.get("file") or "").strip()
+        lines: list[Any] = list(body["lines"]) if isinstance(body.get("lines"), list) else []
+        if isinstance(body.get("content"), str):
+            lines.extend(body["content"].splitlines())
+        target: Path | None = None
+        if raw_path:
+            target = self._import_path(raw_path)
+            if target is None:
+                return 400, _error("path_outside_root", "The import path must exist inside the workspace folder.")
+        elif not lines:
+            return 400, _error("missing_import_source", "Provide a path in the workspace, or the transcript's text.")
+        if source == "claude" and (target is None or not target.is_dir()):
+            return 400, _error("invalid_path", "A claude import needs a folder of Claude Code chats in the workspace.")
+        if source == "claude" and any(self._import_path(str(p)) is None for p in target.rglob("*")):
+            return 400, _error("path_outside_root", "The folder holds a link that leaves the workspace.")
+        if source == "claude" and branch != "root":
+            return 400, _error("invalid_branch", "Only a jsonl import can go to a branch.")
+
+        daisugi = self._discover_daisugi_bin()
+        if not daisugi:
+            return 503, _error(
+                "pando_unavailable", "The daisugi program was not found. Install it, or start Canopy with --daisugi-bin."
+            )
+        data_dir, _, _ = self._resolve_pando_locations(store)
+        argv = [daisugi, "pando", "--data-dir", str(data_dir), "--store", store, "import"]
+        with tempfile.TemporaryDirectory(prefix="canopy-import-") as tmp:
+            if source == "claude":
+                argv += ["--from", "claude", "--dir", str(target)]
+            else:
+                pieces = self._pieces_from(lines, "inline")
+                files = [target] if target is not None else []
+                if target is not None and target.is_dir():
+                    files = [p for p in sorted(target.rglob("*.jsonl")) if self._import_path(str(p)) is not None]
+                try:
+                    for path in files:
+                        text = path.read_text(encoding="utf-8", errors="replace")
+                        pieces += self._pieces_from(text.splitlines(), path.name)
+                except OSError as exc:
+                    return 400, _error("unreadable_path", f"Cannot read the transcript: {exc.strerror}")
+                if not pieces:
+                    return 400, _error("empty_import", "No messages were found in the transcript.")
+                # The folder is private to this user.
+                pieces_file = Path(tmp) / "pieces.jsonl"
+                pieces_file.write_text("".join(json.dumps(p) + "\n" for p in pieces), encoding="utf-8")
+                argv += ["--pieces", str(pieces_file)]
+                if branch != "root":
+                    argv += ["--branch", branch]
+            try:
+                proc = subprocess.run(
+                    argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False
+                )
+            except subprocess.TimeoutExpired:
+                return 504, _error("pando_import_timeout", "The Pando import took more than 60 seconds. Run it again: it goes on where it stopped.")
+            except OSError as exc:
+                return 503, _error("pando_unavailable", f"Cannot run the daisugi program: {exc.strerror}")
+        if proc.returncode != 0:
+            why = (proc.stderr or proc.stdout).strip() or f"daisugi pando import exited {proc.returncode}"
+            return 502, _error("pando_import_failed", why[:320])
+
+        out = proc.stdout
+        logged = _IMPORT_LOGGED_RE.search(out)
+        had = _IMPORT_HAD_RE.search(out)
+        counted = _IMPORT_PIECES_RE.search(out)
+        imported = int(logged.group(1)) if logged else 0
+        skipped = int(had.group(1)) if had else 0
+        if counted:
+            skipped = int(counted.group(1)) - int(counted.group(2))
+        with self._lock:
+            after = self._read_live_pando_state(store=store, ingest_willow=False)
+            item = self._add_item_unlocked(
+                room="#main",
+                repo="pando",
+                author="pando",
+                kind="pando_commit",
+                priority="P2",
+                status="unread",
+                title=f"Imported {imported} messages into Pando ({store}/{branch})",
+                body=(
+                    f"{imported} messages were added and {skipped} were already there.\n\n"
+                    f"- Store: `{store}` (`{branch}`)\n"
+                    f"- Messages in the store: {after['nodes']}"
+                ),
+            )
+            self._broadcast_unlocked("state_delta", self.get_state(), seq=item["seq"])
+        return 200, {
+            "ok": True,
+            "imported": imported,
+            "skipped": skipped,
+            "root_hash": after["root_hash"],
+            "nodes": after["nodes"],
+            "store": store,
+            "branch": branch,
+            "source": source,
+            "provenance": after["provenance"],
+            "pando": after,
+            "item": item,
+        }
+
     def _live_repos_unlocked(self) -> list[dict[str, Any]]:
-        if self.dry_run or self._world_provider is None:
+        if self.dry_run:
             return [dict(r) for r in self._repos]
         try:
-            world = self._world_provider()
+            world: dict[str, Any] | None = None
+            if self._world_provider is not None:
+                world = self._world_provider()
+            else:
+                now = time.monotonic()
+                if self._direct_world_cache is not None and (now - self._direct_world_cache[0]) < 5.0:
+                    world = self._direct_world_cache[1]
+                else:
+                    world = scan_world(self.root_dir, include_git=True)
+                    self._direct_world_cache = (now, world)
             entries = world.get("entries") if isinstance(world, dict) else None
             if not isinstance(entries, list) or not entries:
                 return []
             repos: list[dict[str, Any]] = []
             styles = ("timber-hall", "library", "ledger-house", "tea-house", "atelier", "gatehouse")
             cols = 3
-            for idx, e in enumerate(entries[:12]):
+            for idx, e in enumerate(entries[:24]):
                 if not isinstance(e, dict):
                     continue
                 rid = str(e.get("name") or e.get("id") or f"repo-{idx+1}")
-                dirty = bool(e.get("dirty") or e.get("gitDirty"))
-                agents = int(e.get("activeAgents") or e.get("sessionCount") or 0)
+                git_info = e.get("git") if isinstance(e.get("git"), dict) else {}
+                is_git = bool(git_info.get("isGitRepo") or e.get("kind") == "git-repo")
+                dirty = bool(
+                    git_info.get("isDirty")
+                    if "isDirty" in git_info
+                    else (e.get("dirty") or e.get("gitDirty"))
+                )
+                branch = str(
+                    git_info.get("branch")
+                    or e.get("branch")
+                    or e.get("gitBranch")
+                    or ("HEAD" if is_git else "untracked")
+                )
+                live_workers = sum(
+                    1
+                    for w in self._workers
+                    if str(w.get("repo") or "").lower() == rid.lower() and w.get("state") == "working"
+                )
+                agents = max(int(e.get("activeAgents") or e.get("sessionCount") or 0), live_workers)
                 raw_prov = str(e.get("provenance") or e.get("status_source") or "").strip().lower()
                 if raw_prov in ("warden-hook", "pane-poll"):
                     provenance = raw_prov
@@ -826,8 +1587,14 @@ class CanopyV1Engine:
                     status = raw_status if raw_status in ("idle", "working", "blocked", "done", "unknown") else (
                         "working" if agents > 0 else "idle"
                     )
+                elif live_workers > 0:
+                    provenance = "canopy-worker"
+                    status = "working"
+                elif is_git:
+                    provenance = "git"
+                    status = "working" if dirty else "idle"
                 else:
-                    # Law L5 / VISION.md: never guess live status when provenance is absent.
+                    # Never guess live status when provenance is absent.
                     provenance = "unknown"
                     status = "unknown"
                 gx = (idx % cols) - 1
@@ -835,8 +1602,8 @@ class CanopyV1Engine:
                 repos.append(
                     {
                         "id": rid,
-                        "path": str(e.get("path") or f"~/workspace/{rid}"),
-                        "branch": str(e.get("branch") or e.get("gitBranch") or "main"),
+                        "path": str(e.get("path") or str(self.root_dir / rid)),
+                        "branch": branch,
                         "dirty": dirty,
                         "active_agents": agents,
                         "status": status,
@@ -844,7 +1611,7 @@ class CanopyV1Engine:
                         "x": gx,
                         "y": gy,
                         "pavilion": styles[idx % len(styles)],
-                        "summary": str(e.get("subtitle") or e.get("kind") or "Local repository"),
+                        "summary": str(e.get("summary") or e.get("subtitle") or e.get("kind") or "Local repository"),
                     }
                 )
             return repos
@@ -853,22 +1620,54 @@ class CanopyV1Engine:
 
     def get_state(self) -> dict[str, Any]:
         with self._lock:
+            if self.dry_run:
+                pando_payload: dict[str, Any] = {
+                    "store": "work",
+                    "initialized": True,
+                    "status": "sandbox",
+                    "provenance": "dryrun",
+                    "root_hash": self._pando_root_hash,
+                    "nodes": self._pando_nodes,
+                    "branches": ["root", "kyoto-floor", "sprig-wire"],
+                    "tree": self._pando_tree,
+                    "willow_rooms": [],
+                }
+                rooms_meta_view = dict(self._rooms_meta)
+            else:
+                pando_payload = self._read_live_pando_state(store="work", ingest_willow=True)
+                rooms_meta_view = dict(self._rooms_meta)
+                for wr in pando_payload.get("willow_rooms", []):
+                    rid = str(wr.get("id") or "")
+                    if rid and rid not in rooms_meta_view:
+                        rooms_meta_view[rid] = {
+                            "id": rid,
+                            "kind": "multiplayer",
+                            "peers": int(wr.get("peers") or 1),
+                            "label": f"Willow {wr.get('name', rid.lstrip('#'))}",
+                            "event_count": int(wr.get("event_count") or 0),
+                            "provenance": pando_payload.get("provenance", "pando-store"),
+                        }
+
             rooms_out = []
-            for room_id, meta in self._rooms_meta.items():
+            for room_id, meta in rooms_meta_view.items():
                 unread = sum(
                     1
                     for it in self._items
                     if it.get("room") == room_id and it.get("status") == "unread"
                 )
-                rooms_out.append(
-                    {
-                        "id": room_id,
-                        "label": meta["label"],
-                        "unread": unread,
-                        "peers": meta["peers"],
-                        "kind": meta["kind"],
-                    }
-                )
+                room_entry: dict[str, Any] = {
+                    "id": room_id,
+                    "label": meta["label"],
+                    "unread": unread,
+                    "peers": meta["peers"],
+                    "kind": meta["kind"],
+                }
+                if "event_count" in meta:
+                    room_entry["event_count"] = meta["event_count"]
+                if "provenance" in meta:
+                    room_entry["provenance"] = meta["provenance"]
+                rooms_out.append(room_entry)
+
             repos_out = self._live_repos_unlocked()
             return scrub_recursive(
                 {
@@ -882,13 +1681,7 @@ class CanopyV1Engine:
                     "host": self.host_label,
                     "rooms": rooms_out,
                     "repos": repos_out,
-                    "pando": {
-                        "store": "work",
-                        "root_hash": self._pando_root_hash,
-                        "nodes": self._pando_nodes,
-                        "branches": ["root", "kyoto-floor", "sprig-wire"],
-                        "tree": self._pando_tree,
-                    },
+                    "pando": pando_payload,
                     "router": {
                         "active_tier": "neon",
                         "compiled_pathways": self._compiled_pathways,
@@ -1078,6 +1871,109 @@ class CanopyV1Engine:
                 return folder
         return self.root_dir
 
+    def _locate_sprig_bin(self) -> str | None:
+        if self._explicit_sprig_bin:
+            cand = Path(self._explicit_sprig_bin).expanduser()
+            if cand.is_file() and os.access(cand, os.X_OK):
+                return str(cand)
+            return shutil.which(self._explicit_sprig_bin)
+        found = shutil.which("sprig")
+        if found:
+            return found
+        repo_root_candidates = [
+            self.root_dir / "harness" / "sprig" / "build" / "sprig",
+            self.root_dir / "harness" / "sprig" / "sprig",
+            Path(__file__).resolve().parents[2] / "harness" / "sprig" / "build" / "sprig",
+        ]
+        for cand in repo_root_candidates:
+            if cand.is_file() and os.access(cand, os.X_OK):
+                return str(cand)
+        return None
+
+    def _validate_wire_prereqs(
+        self,
+        wire: str,
+        *,
+        base_url: str = "",
+        sprig_dry_run: bool = False,
+    ) -> tuple[str | None, str | None, str | None]:
+        """Validate wire prerequisites fail-closed. Returns (sprig_bin, err_code, err_message)."""
+        sprig_bin = self._locate_sprig_bin()
+        if not sprig_bin:
+            return (
+                None,
+                "binary_not_found",
+                "Live sprig binary not found on PATH or harness/sprig/build/sprig. Install sprig or enable --dry-run.",
+            )
+        if wire == "gemini":
+            if not sprig_dry_run and not os.environ.get("GEMINI_API_KEY", "").strip():
+                return (
+                    sprig_bin,
+                    "missing_api_key",
+                    "GEMINI_API_KEY is not set for wire 'gemini'. Export GEMINI_API_KEY or switch wire.",
+                )
+        elif wire == "anthropic":
+            if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+                return (
+                    sprig_bin,
+                    "missing_api_key",
+                    "ANTHROPIC_API_KEY is not set for wire 'anthropic'. Export ANTHROPIC_API_KEY or switch wire to gemini/local.",
+                )
+        elif wire == "openai":
+            has_base_url = bool(base_url.strip() or os.environ.get("OPENAI_BASE_URL", "").strip())
+            if not has_base_url and not os.environ.get("OPENAI_API_KEY", "").strip():
+                return (
+                    sprig_bin,
+                    "missing_api_key",
+                    "OPENAI_API_KEY is not set and no base_url is configured for wire 'openai'. Export OPENAI_API_KEY, provide base_url for local Ollama, or switch wire.",
+                )
+        elif wire == "claude-code":
+            if not shutil.which("claude"):
+                return (
+                    sprig_bin,
+                    "binary_not_found",
+                    "CLI binary 'claude' not found on PATH for wire 'claude-code'. Install Claude Code CLI or switch wire.",
+                )
+        else:
+            return sprig_bin, "invalid_wire", f"Unsupported wire '{wire}'."
+        return sprig_bin, None, None
+
+    def _refuse_base_url(self, url: str) -> dict[str, Any] | None:
+        """A worker's prompt holds repo content, so a request cannot pick where it goes."""
+        if not url or _is_loopback_url(url) or url.rstrip("/") in self._started_base_urls:
+            return None
+        return _error(
+            "base_url_not_allowed",
+            "base_url must be on this machine, or the one the daemon was started with "
+            "(GEMINI_BASE_URL, ANTHROPIC_BASE_URL or OPENAI_BASE_URL).",
+        )
+
+    def _build_worker_env(self, wire: str) -> dict[str, str]:
+        """The environment of a live sprig: a short list of names, and its own wire's key."""
+        names = WORKER_ENV | set(WIRE_ENV.get(wire, ()))
+        env = {k: v for k, v in os.environ.items() if k in names or k.startswith("LC_")}
+        env["PYTHONUNBUFFERED"] = "1"
+        env["NO_COLOR"] = "1"
+        if self._explicit_pando_dir is not None:
+            pdir = str(self._explicit_pando_dir.expanduser().resolve(strict=False))
+            env["OPENDAISUGI_HOME"] = pdir
+        return env
+
+    @staticmethod
+    def _classify_worker_error(returncode: int, stdout: str, stderr: str) -> tuple[str, str]:
+        combined = f"{stderr}\n{stdout}".strip()
+        low = combined.lower()
+        snippet = (stderr or stdout or f"sprig exited with code {returncode}").strip()[:360]
+        if returncode == 3 or ("warden" in low and ("deny" in low or "denied" in low)):
+            return "warden_denied", snippet or "Action denied by Warden."
+        if any(tok in low for tok in ("429", "quota", "rate limit", "rate_limit", "resource_exhausted", "too many requests")):
+            return "quota_exceeded", snippet or "Provider quota or rate limit exceeded."
+        if any(tok in low for tok in ("missing_api_key", "api key", "api_key", "unauthorized", "401", "authentication_error", "invalid x-api-key")):
+            return "missing_api_key", snippet or "Missing or rejected provider API key."
+        if returncode == 127 or ("executable file not found" in low) or ("no such file" in low and "binary" in low):
+            return "binary_not_found", snippet or "Required CLI binary not found."
+        return "worker_failed", snippet or f"Worker exited with code {returncode}."
+
     def _run_live_sprig_gemini(
         self,
         *,
@@ -1089,33 +1985,24 @@ class CanopyV1Engine:
         pando_store: str,
         attachments: list[tuple[dict[str, Any], bytes]],
     ) -> tuple[int, dict[str, Any]]:
-        """Invoke live `sprig --wire gemini` fail-closed; never fabricates allow on error."""
-        sprig_bin = shutil.which("sprig")
-        repo_root_candidates = [
-            self.root_dir / "harness" / "sprig" / "build" / "sprig",
-            self.root_dir / "harness" / "sprig" / "sprig",
-            Path(__file__).resolve().parents[2] / "harness" / "sprig" / "build" / "sprig",
-        ]
-        if not sprig_bin:
-            for cand in repo_root_candidates:
-                if cand.is_file() and os.access(cand, os.X_OK):
-                    sprig_bin = str(cand)
-                    break
-        if not sprig_bin:
-            return 503, {
+        """Invoke live `sprig --wire <wire>` fail-closed; never fabricates allow on error."""
+        norm_wire, norm_model, norm_base = normalize_wire_spec(wire, model=model, default_wire="gemini")
+        if norm_wire is None:
+            return 400, {
                 "ok": False,
                 "error": {
-                    "code": "sprig_unavailable",
-                    "message": "Live sprig binary not found on PATH or harness/sprig/build/sprig. Enable --dry-run for offline sandbox mode.",
+                    "code": "invalid_wire",
+                    "message": f"Unsupported wire '{wire}'. Use one of: {', '.join(SUPPORTED_WIRES)}.",
                     "warden_verdict": None,
                 },
             }
-        if wire == "gemini" and not os.environ.get("GEMINI_API_KEY"):
+        sprig_bin, err_code, err_msg = self._validate_wire_prereqs(norm_wire, base_url=norm_base, sprig_dry_run=False)
+        if err_code is not None or not sprig_bin:
             return 503, {
                 "ok": False,
                 "error": {
-                    "code": "missing_api_key",
-                    "message": "GEMINI_API_KEY is not set for live --wire gemini execution.",
+                    "code": "sprig_unavailable" if (err_code == "binary_not_found" and not sprig_bin) else (err_code or "sprig_unavailable"),
+                    "message": err_msg or "Live sprig binary unavailable.",
                     "warden_verdict": None,
                 },
             }
@@ -1130,9 +2017,9 @@ class CanopyV1Engine:
             argv = [
                 sprig_bin,
                 "--wire",
-                wire if wire in ("gemini", "anthropic", "openai") else "gemini",
+                norm_wire,
                 "--model",
-                model,
+                norm_model,
                 "--thinking-level",
                 thinking_level,
                 "--warden",
@@ -1141,6 +2028,8 @@ class CanopyV1Engine:
                 pando_store or "work",
                 "--json",
             ]
+            if norm_base and norm_wire in ("gemini", "anthropic", "openai"):
+                argv.extend(["--base-url", norm_base])
             if skills_dir.is_dir():
                 argv.extend(["--skill-dir", str(skills_dir)])
             # The swarm's file-ownership hook denies every write when no swarm
@@ -1161,6 +2050,7 @@ class CanopyV1Engine:
             proc = subprocess.run(
                 argv,
                 cwd=str(repo_cwd),
+                env=self._build_worker_env(norm_wire),
                 capture_output=True,
                 text=True,
                 timeout=90,
@@ -1247,12 +2137,15 @@ class CanopyV1Engine:
             room = "#" + room
         repo = str(body.get("repo") or "openDaisugi").strip() or "openDaisugi"
         wire_req = str(body.get("wire") or ("dryrun" if self.dry_run else "gemini")).strip().lower()
-        model = str(body.get("model") or self.default_model).strip() or self.default_model
+        model = str(body.get("model") or "").strip()
+        if not model:
+            model = normalize_wire_spec(wire_req, default_wire="gemini")[1] if wire_req not in ("gemini", "dryrun") else ""
+        model = model or self.default_model
         thinking_level = str(body.get("thinking_level") or "high").strip().lower()
         if thinking_level not in ("low", "medium", "high", "xhigh"):
             thinking_level = "high"
         pando_store = str(body.get("pando_store") or "work").strip() or "work"
-        use_dry = self.dry_run or bool(body.get("dry_run"))
+        use_dry = self.dry_run or bool(body.get("dry_run") or body.get("sprig_dry_run"))
         if wire_req == "dryrun":
             use_dry = True
 
@@ -1331,13 +2224,7 @@ class CanopyV1Engine:
                 "est_cost_usd": float(raw_usage.get("est_cost_usd") or 0.0),
             }
             w_raw = live_out.get("warden") if isinstance(live_out.get("warden"), dict) else {}
-            warden = {
-                "mode": self.warden_mode,
-                "verdict": str(w_raw.get("verdict") or "allow"),
-                "clause": "sprig-warden-verified",
-                "latency_ms": float(w_raw.get("latency_ms") or 2.6),
-                "ask_id": w_raw.get("ask_id"),
-            }
+            warden = warden_result(w_raw, self.warden_mode)
             reply_title = f"{repo} · {model}"
             kind = "agent_result"
             prio = "P1"
@@ -1427,9 +2314,9 @@ class CanopyV1Engine:
                 attachments=resolved_atts,
                 warden={
                     "mode": "dryrun" if use_dry else self.warden_mode,
-                    "verdict": "allow",
+                    "verdict": "allow" if use_dry else "unknown",
                     "clause": "simulated-dryrun" if use_dry else "operator-input",
-                    "latency_ms": 0.4,
+                    "latency_ms": 0.4 if use_dry else None,
                     "ask_id": None,
                 },
                 usage={
@@ -1549,6 +2436,430 @@ class CanopyV1Engine:
             self._broadcast_unlocked("triage_update", {"item": updated, "triage_counts": counts})
             return 200, {"ok": True, "item": updated, "triage_counts": counts}
 
+    def _kill_worker_proc_unlocked(self, name: str) -> tuple[bool, int | None]:
+        """Stop and reap a live background worker process group (caller holds self._lock)."""
+        proc = self._worker_procs.pop(name, None)
+        if proc is None:
+            return False, None
+        pid = getattr(proc, "pid", None)
+        if pid is not None:
+            self._worker_killed.add(int(pid))
+        # Terminate outside lock if possible? No, terminate_process_cleanly is fast (0.5s cap) and we do it cleanly.
+        stopped = terminate_process_cleanly(proc, grace_sec=0.4)
+        return stopped, int(pid) if pid is not None else None
+
+    def _record_worker_error_unlocked(
+        self,
+        *,
+        name: str,
+        repo: str,
+        room: str,
+        wire: str,
+        model: str,
+        base_url: str,
+        brief: str,
+        pando_store: str,
+        sprig_dry_run: bool,
+        state_val: str,
+        err_code: str,
+        err_msg: str,
+        exit_code: int | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+        worker = {
+            "name": name,
+            "state": state_val,
+            "wire": wire,
+            "model": model,
+            "base_url": base_url,
+            "repo": repo,
+            "room": room,
+            "pando_store": pando_store,
+            "pando_hash": _short_hash(f"{name}:{err_code}:{time.time()}"),
+            "last_seq": self._seq + 1,
+            "task": brief[:160],
+            "brief": brief,
+            "pid": None,
+            "exit_code": exit_code,
+            "error_code": err_code,
+            "error_message": err_msg,
+            "sprig_dry_run": bool(sprig_dry_run),
+            "updated_at": utc_now_iso(),
+        }
+        self._workers = [w for w in self._workers if w["name"] != name] + [worker]
+        warden_info = {
+            "mode": self.warden_mode,
+            "verdict": "deny" if err_code == "warden_denied" else "unknown",
+            "clause": err_code,
+            "latency_ms": 0.2,
+            "ask_id": None,
+        }
+        item = self._add_item_unlocked(
+            room=room,
+            repo=repo,
+            author=f"swarm:{name}",
+            kind="swarm_error",
+            priority="P0",
+            status="unread",
+            title=f"[{err_code}] Worker {name} failed on {wire} ({model})",
+            body=(
+                f"{err_msg}\n\n"
+                f"- Worker: `{name}`\n"
+                f"- Wire: `{wire}` (`{model}`)\n"
+                f"- Error code: `{err_code}`\n"
+                f"- Action: Switch wire or retry once prerequisites are fixed."
+            ),
+            spoken_brief=f"Urgent swarm alert. Worker {name} failed on {wire} with {err_code.replace('_', ' ')}.",
+            warden=warden_info,
+        )
+        worker["last_seq"] = item["seq"]
+        swarm_state = self.get_swarm(room=room)
+        self._broadcast_unlocked("swarm_update", swarm_state, seq=item["seq"])
+        return dict(worker), item, swarm_state
+
+    def _monitor_worker_process(
+        self,
+        *,
+        name: str,
+        proc: subprocess.Popen[str],
+        room: str,
+        repo: str,
+        wire: str,
+        model: str,
+        base_url: str,
+        brief: str,
+        pando_store: str,
+        sprig_dry_run: bool,
+    ) -> None:
+        """Background thread capturing live sprig worker stdout/stderr into the Willow stream."""
+        pid = int(proc.pid)
+        timed_out = False
+        try:
+            try:
+                stdout, stderr = proc.communicate(timeout=WORKER_TIMEOUT_SEC)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                terminate_process_cleanly(proc, grace_sec=0.5)
+                stdout, stderr = proc.communicate(timeout=5)
+        except Exception as exc:
+            stdout, stderr = "", str(exc)
+        rc = proc.returncode if proc.returncode is not None else 1
+
+        with self._lock:
+            if pid in self._worker_killed:
+                self._worker_killed.discard(pid)
+                if self._worker_procs.get(name) is proc:
+                    self._worker_procs.pop(name, None)
+                return
+            current = self._worker_procs.get(name)
+            if current is not proc:
+                return
+            self._worker_procs.pop(name, None)
+
+            if timed_out:
+                self._record_worker_error_unlocked(
+                    name=name,
+                    repo=repo,
+                    room=room,
+                    wire=wire,
+                    model=model,
+                    base_url=base_url,
+                    brief=brief,
+                    pando_store=pando_store,
+                    sprig_dry_run=sprig_dry_run,
+                    state_val="error",
+                    err_code="worker_timeout",
+                    err_msg=f"The worker was stopped after {WORKER_TIMEOUT_SEC / 60:g} minutes.",
+                    exit_code=rc,
+                )
+                return
+
+            if rc == 0:
+                answer = ""
+                usage: dict[str, Any] | None = None
+                warden: dict[str, Any] | None = None
+                out_text = (stdout or "").strip()
+                parsed: dict[str, Any] | None = None
+                if out_text:
+                    for line in reversed(out_text.splitlines()):
+                        cand = line.strip()
+                        if cand.startswith("{") and cand.endswith("}"):
+                            try:
+                                obj = json.loads(cand)
+                                if isinstance(obj, dict):
+                                    parsed = obj
+                                    break
+                            except ValueError:
+                                continue
+                if parsed is not None:
+                    w_raw = parsed.get("warden") if isinstance(parsed.get("warden"), dict) else {}
+                    if str(w_raw.get("verdict") or "").lower() == "deny" or int(w_raw.get("denies") or 0) > 0:
+                        self._record_worker_error_unlocked(
+                            name=name,
+                            repo=repo,
+                            room=room,
+                            wire=wire,
+                            model=model,
+                            base_url=base_url,
+                            brief=brief,
+                            pando_store=pando_store,
+                            sprig_dry_run=sprig_dry_run,
+                            state_val="denied",
+                            err_code="warden_denied",
+                            err_msg=str(parsed.get("answer") or "Action denied by Warden."),
+                            exit_code=3,
+                        )
+                        return
+                    answer = str(parsed.get("answer") or "").strip() or out_text[:1200]
+                    raw_usage = parsed.get("usage") if isinstance(parsed.get("usage"), dict) else {}
+                    if raw_usage:
+                        usage = {
+                            "input_tokens": int(raw_usage.get("input_tokens") or 0),
+                            "output_tokens": int(raw_usage.get("output_tokens") or 0),
+                            "cached_tokens": int(raw_usage.get("cache_read_input_tokens") or raw_usage.get("cached_tokens") or 0),
+                            "thought_tokens": int(raw_usage.get("thought_tokens") or 0),
+                            "context_tokens": int(raw_usage.get("input_tokens") or 0),
+                            "context_ceiling": int(raw_usage.get("context_ceiling") or context_ceiling_for_model(wire, model)),
+                            "tier": "neon" if "neon" in model else "flash",
+                            "est_cost_usd": float(raw_usage.get("est_cost_usd") or 0.0),
+                        }
+                    warden = warden_result(w_raw, self.warden_mode)
+                else:
+                    answer = out_text[:1600] if out_text else f"Worker {name} completed cleanly with exit code 0."
+
+                item = self._add_item_unlocked(
+                    room=room,
+                    repo=repo,
+                    author=f"swarm:{name}",
+                    kind="swarm_post",
+                    priority="P1",
+                    status="unread",
+                    title=f"{name} ({wire}/{model}) completed on {repo}",
+                    body=answer,
+                    warden=warden,
+                    usage=usage,
+                )
+                for w in self._workers:
+                    if w["name"] == name:
+                        w["state"] = "done"
+                        w["pid"] = None
+                        w["exit_code"] = 0
+                        w["error_code"] = None
+                        w["error_message"] = None
+                        w["last_seq"] = item["seq"]
+                        w["pando_hash"] = item["pando_hash"]
+                        w["updated_at"] = utc_now_iso()
+                        break
+                swarm_state = self.get_swarm(room=room)
+                self._broadcast_unlocked("swarm_update", swarm_state, seq=item["seq"])
+                return
+
+            err_code, err_msg = self._classify_worker_error(rc, stdout or "", stderr or "")
+            state_val = "denied" if (rc == 3 or err_code == "warden_denied") else "error"
+            self._record_worker_error_unlocked(
+                name=name,
+                repo=repo,
+                room=room,
+                wire=wire,
+                model=model,
+                base_url=base_url,
+                brief=brief,
+                pando_store=pando_store,
+                sprig_dry_run=sprig_dry_run,
+                state_val=state_val,
+                err_code=err_code,
+                err_msg=err_msg,
+                exit_code=rc,
+            )
+
+    def _launch_live_worker_unlocked(
+        self,
+        *,
+        name: str,
+        brief: str,
+        repo: str,
+        room: str,
+        wire: str,
+        model: str,
+        base_url: str,
+        pando_store: str,
+        sprig_dry_run: bool,
+        action_label: str = "Spawned",
+    ) -> tuple[int, dict[str, Any]]:
+        """Validate prerequisites fail-closed and spawn a real background sprig worker."""
+        if sprig_dry_run and wire != "gemini":
+            return 400, _error("dry_run_unsupported", f"Wire '{wire}' has no dry run: it would be a real run. Use gemini.")
+        refused = self._refuse_base_url(base_url)
+        if refused is not None:
+            return 400, refused
+        if name not in self._worker_procs and len(self._worker_procs) >= MAX_LIVE_WORKERS:
+            return 429, _error(
+                "too_many_workers", f"{MAX_LIVE_WORKERS} workers are running. Wait for one to end, or stop one."
+            )
+        self._kill_worker_proc_unlocked(name)
+        sprig_bin, err_code, err_msg = self._validate_wire_prereqs(
+            wire, base_url=base_url, sprig_dry_run=sprig_dry_run
+        )
+        if err_code is not None or not sprig_bin:
+            worker, item, swarm_state = self._record_worker_error_unlocked(
+                name=name,
+                repo=repo,
+                room=room,
+                wire=wire,
+                model=model,
+                base_url=base_url,
+                brief=brief,
+                pando_store=pando_store,
+                sprig_dry_run=sprig_dry_run,
+                state_val="denied" if err_code == "warden_denied" else "error",
+                err_code=err_code or "binary_not_found",
+                err_msg=err_msg or "Wire prerequisites missing.",
+                exit_code=None,
+            )
+            return 503, {
+                "ok": False,
+                "error": {
+                    "code": err_code or "binary_not_found",
+                    "message": err_msg or "Wire prerequisites missing.",
+                    "warden_verdict": None,
+                },
+                "worker": worker,
+                "seq": item["seq"],
+                "item": item,
+                "swarm": swarm_state,
+            }
+
+        repo_cwd = self._resolve_repo_cwd(repo)
+        project_root = Path(__file__).resolve().parents[2]
+        skills_dir = project_root / "skills"
+        default_hooks_cfg = project_root / "skills" / "daisugi-swarm" / "hooks.json"
+
+        argv = [
+            sprig_bin,
+            "--wire",
+            wire,
+            "--model",
+            model,
+            "--warden",
+            self.live_warden,
+            "--pando-store",
+            pando_store or "work",
+            "--json",
+        ]
+        if base_url and wire in ("gemini", "anthropic", "openai"):
+            argv.extend(["--base-url", base_url])
+        if sprig_dry_run and wire == "gemini":
+            argv.append("--dry-run")
+        if skills_dir.is_dir():
+            argv.extend(["--skill-dir", str(skills_dir)])
+        in_swarm = os.environ.get("DAISUGI_SWARM_DIR") and os.environ.get("DAISUGI_SWARM_WORKER")
+        if in_swarm and default_hooks_cfg.is_file():
+            argv.extend(["--hooks-config", str(default_hooks_cfg)])
+        argv.extend(["--", brief])
+
+        worker_env = self._build_worker_env(wire)
+        try:
+            proc = subprocess.Popen(
+                argv,
+                cwd=str(repo_cwd),
+                env=worker_env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                shell=False,
+                start_new_session=(os.name == "posix"),
+            )
+        except (FileNotFoundError, PermissionError, OSError) as exc:
+            worker, item, swarm_state = self._record_worker_error_unlocked(
+                name=name,
+                repo=repo,
+                room=room,
+                wire=wire,
+                model=model,
+                base_url=base_url,
+                brief=brief,
+                pando_store=pando_store,
+                sprig_dry_run=sprig_dry_run,
+                state_val="error",
+                err_code="binary_not_found",
+                err_msg=f"Failed to launch sprig worker: {exc}",
+                exit_code=127,
+            )
+            return 503, {
+                "ok": False,
+                "error": {
+                    "code": "binary_not_found",
+                    "message": f"Failed to launch sprig worker: {exc}",
+                    "warden_verdict": None,
+                },
+                "worker": worker,
+                "seq": item["seq"],
+                "item": item,
+                "swarm": swarm_state,
+            }
+
+        self._worker_procs[name] = proc
+        worker = {
+            "name": name,
+            "state": "working",
+            "wire": wire,
+            "model": model,
+            "base_url": base_url,
+            "repo": repo,
+            "room": room,
+            "pando_store": pando_store,
+            "pando_hash": _short_hash(f"{name}:{proc.pid}:{time.time()}"),
+            "last_seq": self._seq + 1,
+            "task": brief[:160],
+            "brief": brief,
+            "pid": proc.pid,
+            "exit_code": None,
+            "error_code": None,
+            "error_message": None,
+            "sprig_dry_run": bool(sprig_dry_run),
+            "updated_at": utc_now_iso(),
+        }
+        self._workers = [w for w in self._workers if w["name"] != name] + [worker]
+        item = self._add_item_unlocked(
+            room=room,
+            repo=repo,
+            author=f"swarm:{name}",
+            kind="swarm_post",
+            priority="P1",
+            status="unread",
+            title=f"{action_label} {name} on {repo} ({wire} / {model})",
+            body=brief,
+        )
+        worker["last_seq"] = item["seq"]
+        swarm_state = self.get_swarm(room=room)
+        self._broadcast_unlocked("swarm_update", swarm_state, seq=item["seq"])
+
+        monitor = threading.Thread(
+            target=self._monitor_worker_process,
+            kwargs={
+                "name": name,
+                "proc": proc,
+                "room": room,
+                "repo": repo,
+                "wire": wire,
+                "model": model,
+                "base_url": base_url,
+                "brief": brief,
+                "pando_store": pando_store,
+                "sprig_dry_run": sprig_dry_run,
+            },
+            name=f"canopy-worker-{name}",
+            daemon=True,
+        )
+        monitor.start()
+        return 200, {
+            "ok": True,
+            "seq": item["seq"],
+            "worker": dict(worker),
+            "item": item,
+            "swarm": swarm_state,
+        }
+
     def get_swarm(self, *, room: str = "#swarm", since: int = 0) -> dict[str, Any]:
         with self._lock:
             room_norm = room if room.startswith("#") else f"#{room}"
@@ -1560,6 +2871,7 @@ class CanopyV1Engine:
             return {
                 "ok": True,
                 "room": room_norm,
+                "supported_wires": list(SUPPORTED_WIRES),
                 "workers": [dict(w) for w in self._workers],
                 "messages": msgs[-40:],
                 "kaggle": json.loads(json.dumps(self._kaggle)),
@@ -1570,6 +2882,11 @@ class CanopyV1Engine:
         room = str(body.get("room") or "#swarm").strip() or "#swarm"
         if not room.startswith("#"):
             room = "#" + room
+        if body.get("hooks_config"):
+            # Sprig runs that file's commands without asking the warden.
+            return 400, _error("hooks_config_not_allowed", "A request cannot name a hooks file.")
+        if action in ("start_kaggle", "start_dryrun_swarm") and not self.dry_run:
+            return 409, _error("demo_only", "This round is simulated. Turn on sandbox mode to run it.")
 
         with self._lock:
             if action == "post":
@@ -1597,33 +2914,180 @@ class CanopyV1Engine:
                 name = str(body.get("name") or f"worker-{len(self._workers)+1}").strip().lower().replace(" ", "-")[:24]
                 brief = str(body.get("brief") or "Investigate workspace tests and report back.").strip()
                 repo = str(body.get("repo") or "openDaisugi").strip()
-                worker = {
-                    "name": name,
-                    "state": "working",
-                    "model": self.default_model,
-                    "repo": repo,
-                    "pando_hash": _short_hash(f"{name}:{time.time()}"),
-                    "last_seq": self._seq + 1,
-                    "task": brief[:96],
-                }
-                self._workers = [w for w in self._workers if w["name"] != name] + [worker]
-                item = self._add_item_unlocked(
-                    room=room,
-                    repo=repo,
-                    author=f"swarm:{name}",
-                    kind="swarm_post",
-                    priority="P1",
-                    status="unread",
-                    title=f"Spawned {name} on {repo}",
-                    body=brief,
+                raw_wire = str(body.get("wire") or ("dryrun" if self.dry_run else "gemini")).strip().lower()
+                raw_model = str(body.get("model") or "").strip()
+                raw_base = str(body.get("base_url") or "").strip()
+                pando_store = str(body.get("pando_store") or "work").strip() or "work"
+                sprig_dry = bool(body.get("sprig_dry_run") or body.get("dry_run"))
+
+                if self.dry_run:
+                    wire_label = raw_wire if raw_wire in (*SUPPORTED_WIRES, "dryrun") else "dryrun"
+                    model_label = raw_model or WIRE_DEFAULT_MODELS.get(wire_label, self.default_model)
+                    worker = {
+                        "name": name,
+                        "state": "working",
+                        "wire": wire_label,
+                        "model": model_label,
+                        "base_url": raw_base,
+                        "repo": repo,
+                        "room": room,
+                        "pando_hash": _short_hash(f"{name}:{time.time()}"),
+                        "last_seq": self._seq + 1,
+                        "task": brief[:160],
+                        "brief": brief,
+                        "error_code": None,
+                        "error_message": None,
+                        "updated_at": utc_now_iso(),
+                    }
+                    self._workers = [w for w in self._workers if w["name"] != name] + [worker]
+                    item = self._add_item_unlocked(
+                        room=room,
+                        repo=repo,
+                        author=f"swarm:{name}",
+                        kind="swarm_post",
+                        priority="P1",
+                        status="unread",
+                        title=f"Spawned {name} on {repo} ({wire_label} / {model_label})",
+                        body=brief,
+                    )
+                    worker["last_seq"] = item["seq"]
+                    swarm_state = self.get_swarm(room=room)
+                    self._broadcast_unlocked("swarm_update", swarm_state, seq=item["seq"])
+                    return 200, {"ok": True, "seq": item["seq"], "worker": dict(worker), "item": item, "swarm": swarm_state}
+
+                wire, model, base_url = normalize_wire_spec(
+                    raw_wire, model=raw_model, base_url=raw_base, default_wire="gemini"
                 )
-                swarm_state = self.get_swarm(room=room)
-                self._broadcast_unlocked("swarm_update", swarm_state, seq=item["seq"])
-                return 200, {"ok": True, "seq": item["seq"], "item": item, "swarm": swarm_state}
+                if wire is None:
+                    return 400, {
+                        "ok": False,
+                        "error": {
+                            "code": "invalid_wire",
+                            "message": f"Unsupported wire '{raw_wire}'. Use one of: {', '.join(SUPPORTED_WIRES)}, local.",
+                            "warden_verdict": None,
+                        },
+                    }
+                return self._launch_live_worker_unlocked(
+                    name=name,
+                    brief=brief,
+                    repo=repo,
+                    room=room,
+                    wire=wire,
+                    model=model,
+                    base_url=base_url,
+                    pando_store=pando_store,
+                    sprig_dry_run=sprig_dry,
+                    action_label="Spawned",
+                )
+
+            if action in ("switch_wire", "retry"):
+                name = str(body.get("name") or "").strip()
+                existing = next((w for w in self._workers if w["name"] == name), None)
+                if existing is None:
+                    return 404, {
+                        "ok": False,
+                        "error": {
+                            "code": "worker_not_found",
+                            "message": f"Worker not found: {name or '(empty)'}",
+                            "warden_verdict": None,
+                        },
+                    }
+                repo = str(body.get("repo") or existing.get("repo") or "openDaisugi").strip()
+                target_room = str(body.get("room") or existing.get("room") or room).strip() or "#swarm"
+                if not target_room.startswith("#"):
+                    target_room = "#" + target_room
+                brief = str(body.get("brief") or existing.get("brief") or existing.get("task") or "Continue assigned task.").strip()
+                pando_store = str(body.get("pando_store") or existing.get("pando_store") or "work").strip() or "work"
+
+                if action == "switch_wire":
+                    raw_wire = str(body.get("wire") or "").strip().lower()
+                    if not raw_wire:
+                        return 400, {
+                            "ok": False,
+                            "error": {
+                                "code": "missing_wire",
+                                "message": "Provide target wire for switch_wire.",
+                                "warden_verdict": None,
+                            },
+                        }
+                    raw_model = str(body.get("model") or "").strip()
+                    raw_base = str(body.get("base_url") or "").strip()
+                    sprig_dry = bool(body.get("sprig_dry_run") or body.get("dry_run"))
+                else:
+                    raw_wire = str(body.get("wire") or existing.get("wire") or "gemini").strip().lower()
+                    raw_model = str(body.get("model") or existing.get("model") or "").strip()
+                    raw_base = str(body.get("base_url") if body.get("base_url") is not None else (existing.get("base_url") or "")).strip()
+                    sprig_dry = bool(
+                        body.get("sprig_dry_run")
+                        if body.get("sprig_dry_run") is not None
+                        else (body.get("dry_run") if body.get("dry_run") is not None else existing.get("sprig_dry_run"))
+                    )
+
+                if self.dry_run:
+                    wire_n, model_n, base_n = normalize_wire_spec(
+                        raw_wire, model=raw_model, base_url=raw_base, default_wire="gemini"
+                    )
+                    if wire_n is None:
+                        return 400, {
+                            "ok": False,
+                            "error": {
+                                "code": "invalid_wire",
+                                "message": f"Unsupported wire '{raw_wire}'.",
+                                "warden_verdict": None,
+                            },
+                        }
+                    existing["wire"] = wire_n
+                    existing["model"] = model_n
+                    existing["base_url"] = base_n
+                    existing["state"] = "working"
+                    existing["error_code"] = None
+                    existing["error_message"] = None
+                    existing["updated_at"] = utc_now_iso()
+                    item = self._add_item_unlocked(
+                        room=target_room,
+                        repo=repo,
+                        author=f"swarm:{name}",
+                        kind="swarm_post",
+                        priority="P1",
+                        status="unread",
+                        title=f"{'Switched wire for' if action == 'switch_wire' else 'Retried'} {name} -> {wire_n}/{model_n}",
+                        body=brief,
+                    )
+                    existing["last_seq"] = item["seq"]
+                    swarm_state = self.get_swarm(room=target_room)
+                    self._broadcast_unlocked("swarm_update", swarm_state, seq=item["seq"])
+                    return 200, {"ok": True, "seq": item["seq"], "worker": dict(existing), "item": item, "swarm": swarm_state}
+
+                wire, model, base_url = normalize_wire_spec(
+                    raw_wire, model=raw_model, base_url=raw_base, default_wire="gemini"
+                )
+                if wire is None:
+                    return 400, {
+                        "ok": False,
+                        "error": {
+                            "code": "invalid_wire",
+                            "message": f"Unsupported wire '{raw_wire}'. Use one of: {', '.join(SUPPORTED_WIRES)}, local.",
+                            "warden_verdict": None,
+                        },
+                    }
+                return self._launch_live_worker_unlocked(
+                    name=name,
+                    brief=brief,
+                    repo=repo,
+                    room=target_room,
+                    wire=wire,
+                    model=model,
+                    base_url=base_url,
+                    pando_store=pando_store,
+                    sprig_dry_run=sprig_dry,
+                    action_label="Switched wire for" if action == "switch_wire" else "Retried",
+                )
 
             if action == "kill":
                 name = str(body.get("name") or "").strip()
+                killed_live, killed_pid = self._kill_worker_proc_unlocked(name)
                 self._workers = [w for w in self._workers if w["name"] != name]
+                pid_note = f" (process group pgid={killed_pid} terminated)" if killed_live and killed_pid else ""
                 item = self._add_item_unlocked(
                     room=room,
                     repo="openDaisugi",
@@ -1632,11 +3096,18 @@ class CanopyV1Engine:
                     priority="P2",
                     status="read",
                     title=f"Retired worker {name or 'unknown'}",
-                    body=f"Worker `{name}` completed its slice and was cleaned up.",
+                    body=f"Worker `{name}` was terminated and cleaned up{pid_note}.",
                 )
                 swarm_state = self.get_swarm(room=room)
                 self._broadcast_unlocked("swarm_update", swarm_state, seq=item["seq"])
-                return 200, {"ok": True, "seq": item["seq"], "item": item, "swarm": swarm_state}
+                return 200, {
+                    "ok": True,
+                    "killed_live": killed_live,
+                    "killed_pid": killed_pid,
+                    "seq": item["seq"],
+                    "item": item,
+                    "swarm": swarm_state,
+                }
 
             if action == "start_dryrun_swarm":
                 preset = str(body.get("preset") or "systems-code")
@@ -1748,12 +3219,16 @@ class CanopyV1Engine:
                 self.warden_mode = "dryrun" if self.dry_run else self.live_warden
                 if self.dry_run and not self._items:
                     self._seed_initial_state()
+                elif not self.dry_run:
+                    self._workers = [w for w in self._workers if w.get("wire") != "dryrun"]
             elif action in ("reset", "seed_demo"):
                 self.dry_run = True
                 self.wire = "dryrun"
                 self.warden_mode = "dryrun"
                 self._seed_initial_state()
                 emitted_seq = self._seq
+            elif action.startswith("inject_") and not self.dry_run:
+                return 409, _error("demo_only", "This event is simulated. Turn on sandbox mode to add it.")
             elif action == "inject_ask":
                 item = self._add_item_unlocked(
                     room="#main",

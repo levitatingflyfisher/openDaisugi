@@ -382,11 +382,17 @@ class CanopyDaemonContext:
         api_token: str | None = None,
         allowed_origins: list[str] | None = None,
         silent: bool = False,
+        daisugi_bin: str | Path | None = None,
+        pando_dir: str | Path | None = None,
+        sprig_bin: str | Path | None = None,
     ) -> None:
         self.root_dir = root_dir.expanduser().resolve(strict=False)
         self.web_dir = web_dir.expanduser().resolve(strict=False)
         self.home_dir = home_dir
         self.steward_state_dir = steward_state_dir
+        self.daisugi_bin = str(daisugi_bin).strip() if daisugi_bin else None
+        self.pando_dir = Path(pando_dir).expanduser() if pando_dir else None
+        self.sprig_bin = str(sprig_bin).strip() if sprig_bin else None
         self.focus_store = FocusStore(state_dir=state_dir, home_dir=home_dir)
         self.chat_history = ChatHistoryStore(self.focus_store.state_dir)
         self.chat_jobs = ChatJobManager()
@@ -421,6 +427,10 @@ class CanopyDaemonContext:
             dry_run=self.dry_run,
             warden_mode=self.warden_mode,
             world_provider=lambda: self.get_world(refresh=False, allow_stale=True),
+            daisugi_bin=self.daisugi_bin,
+            pando_dir=self.pando_dir,
+            sprig_bin=self.sprig_bin,
+            home_dir=self.home_dir,
         )
         self._lock = threading.Lock()
         self._bg_pool = concurrent.futures.ThreadPoolExecutor(
@@ -645,6 +655,10 @@ class CanopyDaemonContext:
         with self._lock:
             self._bg_closed = True
         try:
+            self.v1.shutdown()
+        except Exception:
+            pass
+        try:
             self._bg_pool.shutdown(wait=False, cancel_futures=True)
         except TypeError:
             self._bg_pool.shutdown(wait=False)
@@ -812,7 +826,8 @@ class CanopyDaemonContext:
             age = now - self._willow_rooms_ts
         if not refresh and cached is not None and age < 5.0:
             return [dict(r) for r in cached]
-        discovered = discover_local_willow_rooms(home_dir=self.home_dir)
+        extra_roots = [self.pando_dir / "rooms"] if self.pando_dir is not None else None
+        discovered = discover_local_willow_rooms(home_dir=self.home_dir, extra_roots=extra_roots)
         with self._lock:
             self._willow_rooms_cache = discovered
             self._willow_rooms_ts = time.monotonic()
@@ -1871,6 +1886,16 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 self._send_json(status, payload)
                 return
 
+            if route == "/api/v1/pando/import":
+                body, err = self._read_json_body(max_bytes=4 * 1024 * 1024)
+                if err is not None:
+                    self._send_json(err[0], err[1])
+                    return
+                assert body is not None
+                status, payload = ctx.v1.handle_pando_import(body)
+                self._send_json(status, payload)
+                return
+
             if route == "/api/v1/dryrun":
                 body, err = self._read_json_body()
                 if err is not None:
@@ -2209,6 +2234,9 @@ def main() -> int:
     )
     parser.add_argument("--token", default=os.environ.get("CANOPY_TOKEN"), help="Bearer token that every /api/* and /ws/* request must carry (default: a new one each start)")
     parser.add_argument("--allow-origin", action="append", default=[], help="Another origin whose pages may call the daemon, such as https://your-host; its host name is also accepted")
+    parser.add_argument("--daisugi-bin", default=os.environ.get("CANOPY_DAISUGI_BIN"), help="The daisugi program that imports into Pando (default: daisugi on PATH)")
+    parser.add_argument("--pando-dir", default=os.environ.get("CANOPY_PANDO_DIR"), help="The data home that holds pando/<store> and rooms (default: $OPENDAISUGI_HOME or ~/.opendaisugi)")
+    parser.add_argument("--sprig-bin", default=os.environ.get("CANOPY_SPRIG_BIN") or os.environ.get("SPRIG_BIN"), help="Optional path to the sprig CLI binary for live chat and multi-wire swarm workers")
     parser.add_argument("--dry-run", "--sandbox", dest="dry_run", action="store_true", help="Run in zero-API-cost simulated sandbox mode with seeded Kyoto workshop stream, swarm, and multimodal responses")
     parser.add_argument("--live-agy", action="store_true", help="Enable live Antigravity ConversationService / agy forwarding when ANTIGRAVITY_LS_ADDRESS is present")
     parser.add_argument("--warm-tts", action="store_true", help="Pre-warm built-in local Kokoro-82M TTS worker on startup")
@@ -2259,6 +2287,9 @@ def main() -> int:
         dry_run=bool(args.dry_run),
         api_token=args.token,
         allowed_origins=list(args.allow_origin or []),
+        daisugi_bin=args.daisugi_bin,
+        pando_dir=args.pando_dir,
+        sprig_bin=args.sprig_bin,
     )
     if not args.dry_run:
         ctx.start_background_warmer(interval_sec=20.0, seed_fast=True)
