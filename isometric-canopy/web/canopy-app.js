@@ -200,6 +200,28 @@
     }
   }
 
+  // The brief is made to be read aloud, so it opens with the title. The row
+  // shows the title already.
+  function rowExcerpt(it) {
+    const text = it.spoken_brief || it.body || '';
+    const title = (it.title || '').replace(/\*\*|`/g, '').replace(/[.!?]$/, '');
+    return title && text.toLowerCase().startsWith(title.toLowerCase())
+      ? text.slice(title.length).replace(/^[.!?]?\s*/, '')
+      : text;
+  }
+
+  // The header has no room for the search field on a narrow screen.
+  function placeSearch() {
+    const narrow = window.matchMedia('(max-width: 960px)');
+    const field = $('#stream-search').closest('.search-field');
+    const place = () => {
+      if (narrow.matches) $('.stream-pane .pane-header').insertAdjacentElement('afterend', field);
+      else $('.masthead-center').append(field);
+    };
+    narrow.addEventListener('change', place);
+    place();
+  }
+
   function ensureSwarmSpawnControls() {
     const tbl = $('#workers-table');
     if (!tbl || $('#swarm-spawn-form')) return;
@@ -207,7 +229,7 @@
     form.id = 'swarm-spawn-form';
     form.className = 'swarm-post-form';
     form.innerHTML = `
-      <input id="swarm-spawn-name" type="text" placeholder="worker name" autocomplete="off">
+      <input id="swarm-spawn-name" type="text" placeholder="worker name" aria-label="Worker name" autocomplete="off">
       <select id="swarm-spawn-wire" class="inline-select" aria-label="Worker wire">
         <option value="gemini">gemini (Neon)</option>
         <option value="anthropic">anthropic (Claude)</option>
@@ -215,8 +237,8 @@
         <option value="local">local (Ollama)</option>
         <option value="claude-code">claude-code</option>
       </select>
-      <input id="swarm-spawn-model" type="text" value="gemini-4-neon" placeholder="model" autocomplete="off">
-      <input id="swarm-spawn-brief" type="text" placeholder="Worker brief..." autocomplete="off">
+      <input id="swarm-spawn-model" type="text" value="gemini-4-neon" placeholder="model" aria-label="Worker model" autocomplete="off">
+      <input id="swarm-spawn-brief" type="text" placeholder="Worker brief..." aria-label="Worker brief" autocomplete="off">
       <button type="submit" class="primary-btn">Spawn</button>
     `;
     tbl.insertAdjacentElement('beforebegin', form);
@@ -703,7 +725,7 @@
               <span class="row-time">${escapeHtml(formatRelTime(it.ts))}</span>
             </div>
             <h2 class="row-title">${escapeHtml(it.title)}</h2>
-            <p class="row-excerpt">${escapeHtml(it.spoken_brief || it.body)}</p>
+            <p class="row-excerpt">${escapeHtml(rowExcerpt(it))}</p>
             ${thumbs ? `<div class="row-thumbs">${thumbs}</div>` : ''}
             <div class="row-actions">
               ${
@@ -1216,6 +1238,7 @@
     });
 
     // Search
+    placeSearch();
     $('#stream-search').addEventListener('input', (ev) => {
       state.searchQuery = ev.target.value || '';
       renderStream();
@@ -1505,7 +1528,7 @@
       renderFocus();
     });
 
-    // Swarm & Kaggle Controls
+    // Swarm & blind round controls
     $('#btn-run-swarm').addEventListener('click', async () => {
       try {
         const res = await apiPost('/api/v1/swarm', { action: 'start_dryrun_swarm', preset: 'systems-code', dry_run: true });
@@ -1521,7 +1544,7 @@
         const res = await apiPost('/api/v1/swarm', { action: 'start_kaggle', preset: 'app-ui-ux', dry_run: true });
         state.swarm = res.swarm;
         await refreshAll();
-        showToast('Kaggle blind round complete');
+        showToast('Blind round complete');
       } catch (err) {
         showToast(err.message);
       }

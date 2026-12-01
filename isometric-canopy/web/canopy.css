@@ -6,6 +6,7 @@
  */
 
 :root {
+  color-scheme: light;
   --paper: #f7f4ee;
   --paper-subtle: #efeae0;
   --paper-hover: #ece6da;
@@ -33,6 +34,7 @@
 }
 
 html[data-theme="dark"] {
+  color-scheme: dark;
   --paper: #13161a;
   --paper-subtle: #191d23;
   --paper-hover: #1f252d;
@@ -1365,6 +1367,16 @@ select:focus-visible {
     display: none;
   }
 
+  /* The page moves the search field here on a narrow screen. */
+  .stream-pane .search-field {
+    margin: 0 16px;
+    min-height: 44px;
+  }
+
+  .stream-pane .search-field input {
+    font-size: 16px;
+  }
+
   .btn-label {
     display: none;
   }
@@ -1511,6 +1523,19 @@ select:focus-visible {
 
 /* Law L6: mobile (<= 640px) guarantees >= 44px touch targets on all interactive controls */
 @media (max-width: 640px) {
+  #swarm-spawn-form {
+    flex-wrap: wrap;
+  }
+
+  #swarm-spawn-form > * {
+    flex: 1 1 calc(50% - 8px);
+    min-height: 44px;
+  }
+
+  #swarm-spawn-form > #swarm-spawn-brief {
+    flex-basis: 100%;
+  }
+
   .rail-row,
   .pando-node-btn,
   .quiet-btn,

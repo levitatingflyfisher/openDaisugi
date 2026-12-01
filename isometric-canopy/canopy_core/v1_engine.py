@@ -219,19 +219,31 @@ def _short_hash(seed: str) -> str:
     return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
 
 
-def _make_spoken_brief(title: str, body: str) -> str:
-    clean_body = " ".join(
-        line.strip().lstrip("#*-`> ")
-        for line in (body or "").splitlines()
+def _plain_text(text: str) -> str:
+    """One line of text without the Markdown marks a voice or a list row cannot show."""
+    lines = (
+        line.strip().lstrip("#*->` ")
+        for line in (text or "").splitlines()
         if line.strip() and not line.strip().startswith("```")
     )
-    parts = [p.strip() for p in clean_body.replace("!", ".").replace("?", ".").split(".") if p.strip()]
-    if parts:
-        first = ". ".join(parts[:2])
-        if len(first) > 220:
-            first = first[:217].rstrip() + "..."
-        return f"{title}. {first}." if title and title.lower() not in first.lower() else f"{first}."
-    return title or "Update ready in Canopy."
+    plain = re.sub(r"\[([^\]]+)\]\([^)\s]+\)", r"\1", " ".join(lines))
+    return plain.replace("**", "").replace("`", "").strip()
+
+
+def _make_spoken_brief(title: str, body: str) -> str:
+    """The title and the first two sentences of the body. A full stop ends a
+    sentence only before a space, so 9.25 and v1.py stay whole."""
+    title = _plain_text(title)
+    first = " ".join(re.split(r"(?<=[.!?])\s+", _plain_text(body))[:2])
+    if not first:
+        return title or "Update ready in Canopy."
+    if len(first) > 220:
+        first = first[:217].rstrip() + "..."
+    elif first[-1] not in ".!?":
+        first += "."
+    if not title or title.lower() in first.lower():
+        return first
+    return f"{title}{'' if title[-1] in '.!?' else '.'} {first}"
 
 
 def _parse_data_b64(raw_b64: str, fallback_mime: str = "image/png") -> tuple[bytes, str]:

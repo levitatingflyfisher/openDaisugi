@@ -1,7 +1,7 @@
 /* Canopy Service Worker
  * Cache-first with background refresh for app shell assets; network-first for /api/* routes.
  */
-const CACHE_NAME = 'canopy-shell-v2';
+const CACHE_NAME = 'canopy-shell-v3';
 const SHELL_ASSETS = [
   './',
   './index.html',
