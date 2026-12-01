@@ -45,6 +45,8 @@ func TestAnAddressThatCouldHideASecretIsRefused(t *testing.T) {
 		{"git", "x y://u:CANARY@host/r.git"},
 		{"git", "u:CANARY@host:org/r.git"},
 		{"ssh", "u:CANARY@host:/srv"},
+		{"http", "http://u:x[CANARY@host"},
+		{"http", "http://u:CAN\u2100ARY@host"},
 	} {
 		if _, err := ValidateRemoteConfig(c[0], c[1], "", ""); err == nil || err.Error() != badAddress {
 			t.Errorf("%s %q: got %v", c[0], c[1], err)

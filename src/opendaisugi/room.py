@@ -1494,7 +1494,10 @@ def read_room_remote(rdir: Path | str) -> dict[str, str] | None:
 def _target_has_embedded_credentials(target: str) -> bool:
     if "://" not in target:
         return False
-    parsed = urllib.parse.urlsplit(target)
+    try:
+        parsed = urllib.parse.urlsplit(target)
+    except ValueError:
+        return "@" in target
     return bool(parsed.username is not None or parsed.password is not None or "@" in parsed.netloc)
 
 
@@ -1555,7 +1558,10 @@ def parse_invite_uri(uri: str) -> dict[str, str]:
     raw = uri.strip()
     if "\n" in raw or "\r" in raw or "\x00" in raw:
         raise RoomError("invite URI must not contain control characters", code="invalid_invite_uri")
-    parsed = urllib.parse.urlsplit(raw)
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+    except ValueError:
+        raise RoomError("invalid invite URI", code="invalid_invite_uri") from None
     if parsed.scheme != "willow":
         raise RoomError(
             f"invalid invite URI scheme {parsed.scheme!r}: expected 'willow://'",
@@ -1877,12 +1883,58 @@ def _clean_git_env(ceiling_dir: Path | None = None) -> dict[str, str]:
     return env
 
 
+_GIT_LOGIN_HELPER = (
+    '!f() { test "$1" = get || return 0; '
+    'printf "username=%s\\npassword=%s\\n" "$WILLOW_GIT_USER" "$WILLOW_GIT_PASSWORD"; }; f'
+)
+
+
+def _split_git_login(remote: str) -> tuple[str, dict[str, str]]:
+    """Take the login out of a git address: the clean address, and git's environment.
+
+    Git repeats its remote's address on the command line of the programs it
+    starts, and any user of the machine can read a command line. The login goes
+    through the environment, and only to the host that the address names.
+    """
+    scheme, url, rest = remote.partition("://")
+    authority, slash, path = rest.partition("/")
+    login, at, host = authority.rpartition("@")
+    if not url or not at:
+        return remote, {}
+    user, colon, password = login.partition(":")
+    if scheme.lower() not in ("http", "https"):
+        # ssh takes no password from an address.
+        return f"{scheme}://{user}@{host}{slash}{path}", {}
+    user, password = (os.fsdecode(urllib.parse.unquote_to_bytes(s)) for s in (user, password))
+    if any(c < " " or c == "\x7f" for c in user + password):
+        raise RoomError(BAD_ADDRESS, code="invalid_remote")
+    base = f"{scheme}://{host}"
+    clean = base + slash + path
+    if not colon:
+        return clean, {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": f"credential.{base}.username",
+            "GIT_CONFIG_VALUE_0": user,
+        }
+    return clean, {
+        "GIT_CONFIG_COUNT": "2",
+        # An empty helper drops the ones from the person's own git settings.
+        "GIT_CONFIG_KEY_0": f"credential.{base}.helper",
+        "GIT_CONFIG_VALUE_0": "",
+        "GIT_CONFIG_KEY_1": f"credential.{base}.helper",
+        "GIT_CONFIG_VALUE_1": _GIT_LOGIN_HELPER,
+        "WILLOW_GIT_USER": user,
+        "WILLOW_GIT_PASSWORD": password,
+    }
+
+
 def _run_git(
     cwd: Path | None,
     args: Sequence[str],
     *,
     check: bool = True,
     ceiling_dir: Path | None = None,
+    login: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     cmd = ["git"]
     if cwd is not None:
@@ -1893,7 +1945,7 @@ def _run_git(
         capture_output=True,
         text=True,
         check=check,
-        env=_clean_git_env(ceiling_dir),
+        env={**_clean_git_env(ceiling_dir), **(login or {})},
     )
 
 
@@ -1918,7 +1970,7 @@ def sync_git(
     """Sync a Willow room over any Git remote (GitHub, GitLab, bare repo)."""
     local_path = Path(local_room_dir).resolve()
     rid = _read_room_id(local_path)
-    remote = _validate_git_url(repo_url_or_path)
+    remote, login = _split_git_login(_validate_git_url(repo_url_or_path))
     br = _validate_branch(branch)
 
     cache_dir = local_path / ".sync-git"
@@ -1930,6 +1982,7 @@ def sync_git(
             None,
             ["clone", "--origin", "origin", "--", remote, str(cache_dir)],
             check=False,
+            login=login,
         )
         if clone.returncode != 0:
             raise RoomError(f"git clone failed: {clone.stderr.strip() or clone.stdout.strip()}")
@@ -1951,7 +2004,13 @@ def sync_git(
                 shutil.rmtree(entry)
 
     def _checkout_remote_or_orphan() -> bool:
-        fetch = _run_git(cache_dir, ["fetch", "origin", "--", br], check=False, ceiling_dir=ceiling)
+        fetch = _run_git(
+            cache_dir,
+            ["fetch", "origin", "--", br],
+            check=False,
+            ceiling_dir=ceiling,
+            login=login,
+        )
         remote_branch_exists = fetch.returncode == 0
         if not remote_branch_exists:
             ls_remote = _run_git(
@@ -1959,6 +2018,7 @@ def sync_git(
                 ["ls-remote", "--heads", "origin", f"refs/heads/{br}"],
                 check=False,
                 ceiling_dir=ceiling,
+                login=login,
             )
             if ls_remote.returncode != 0:
                 err_msg = (
@@ -1971,7 +2031,11 @@ def sync_git(
             if ls_remote.stdout.strip():
                 if "couldn't find remote ref" in fetch.stderr.lower():
                     retry_fetch = _run_git(
-                        cache_dir, ["fetch", "origin", "--", br], check=False, ceiling_dir=ceiling
+                        cache_dir,
+                        ["fetch", "origin", "--", br],
+                        check=False,
+                        ceiling_dir=ceiling,
+                        login=login,
                     )
                     if retry_fetch.returncode == 0:
                         remote_branch_exists = True
@@ -2089,6 +2153,7 @@ def sync_git(
             ["push", "origin", f"HEAD:refs/heads/{br}"],
             check=False,
             ceiling_dir=ceiling,
+            login=login,
         )
         if push.returncode == 0:
             total_pushed_ev = res.pushed_events
@@ -2245,7 +2310,11 @@ def _validate_http_url(base_url: str) -> str:
     if "\n" in raw or "\r" in raw or "\x00" in raw:
         raise RoomError("HTTP URL must not contain control characters", code="invalid_remote")
     _check_remote_address(raw)
-    parsed = urllib.parse.urlparse(raw)
+    try:
+        parsed = urllib.parse.urlparse(raw)
+    except ValueError:
+        # Its text can quote the address.
+        raise RoomError(BAD_ADDRESS, code="invalid_remote") from None
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise RoomError(
             "invalid HTTP URL: expected http:// or https:// host:port",

@@ -201,6 +201,8 @@ BAD = [
     ("git", "x y://u:CANARY@host/r.git"),
     ("git", "u:CANARY@host:org/r.git"),
     ("ssh", "u:CANARY@host:/srv"),
+    ("http", "http://u:x[CANARY@host"),
+    ("http", "http://u:CAN\u2100ARY@host"),
 ]
 GOOD = [
     ("git", "https://u:p%2F%40@host:8443/org/r.git"),

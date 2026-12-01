@@ -2466,6 +2466,12 @@ pub fn validate_http_url(base_url: &str) -> Result<String, RoomError> {
         ));
     }
     check_remote_address(trimmed)?;
+    let authority = trimmed.split('/').nth(2).unwrap_or("");
+    if let Some((login, _)) = authority.rsplit_once('@') {
+        if !login.is_ascii() || login.contains(['[', ']']) {
+            return Err(RoomError::with_code(BAD_ADDRESS, "invalid_remote"));
+        }
+    }
     let _ = parse_http_url(trimmed)?;
     Ok(trimmed.trim_end_matches('/').to_string())
 }
@@ -3289,17 +3295,98 @@ struct CmdOut {
     stderr: String,
 }
 
+const GIT_LOGIN_HELPER: &str = concat!(
+    r#"!f() { test "$1" = get || return 0; "#,
+    r#"printf "username=%s\npassword=%s\n" "$WILLOW_GIT_USER" "$WILLOW_GIT_PASSWORD"; }; f"#
+);
+
+/// Take the login out of a git address: the clean address, and what to add to
+/// git's environment.
+///
+/// Git repeats its remote's address on the command line of the programs it starts,
+/// and any user of the machine can read a command line. The login goes through the
+/// environment, and only to the host that the address names.
+fn split_git_login(remote: &str) -> Result<(String, Vec<(String, String)>), RoomError> {
+    let same = || Ok((remote.to_string(), Vec::new()));
+    let Some((scheme, rest)) = remote.split_once("://") else {
+        return same();
+    };
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let Some((login, host)) = authority.rsplit_once('@') else {
+        return same();
+    };
+    let (user, password) = match login.split_once(':') {
+        Some((u, p)) => (u, Some(p)),
+        None => (login, None),
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        // ssh takes no password from an address.
+        return Ok((format!("{scheme}://{user}@{host}{path}"), Vec::new()));
+    }
+    let decode = |s: &str| percent_decode_query(&s.replace('+', "%2B"));
+    let (user, password) = (decode(user), password.map(decode));
+    if user
+        .chars()
+        .chain(password.iter().flat_map(|p| p.chars()))
+        .any(|c| c.is_ascii_control())
+    {
+        return Err(RoomError::with_code(BAD_ADDRESS, "invalid_remote"));
+    }
+    let base = format!("{scheme}://{host}");
+    let env = match password {
+        None => vec![
+            ("GIT_CONFIG_COUNT".to_string(), "1".to_string()),
+            (
+                "GIT_CONFIG_KEY_0".to_string(),
+                format!("credential.{base}.username"),
+            ),
+            ("GIT_CONFIG_VALUE_0".to_string(), user),
+        ],
+        Some(password) => vec![
+            ("GIT_CONFIG_COUNT".to_string(), "2".to_string()),
+            // An empty helper drops the ones from the person's own git settings.
+            (
+                "GIT_CONFIG_KEY_0".to_string(),
+                format!("credential.{base}.helper"),
+            ),
+            ("GIT_CONFIG_VALUE_0".to_string(), String::new()),
+            (
+                "GIT_CONFIG_KEY_1".to_string(),
+                format!("credential.{base}.helper"),
+            ),
+            (
+                "GIT_CONFIG_VALUE_1".to_string(),
+                GIT_LOGIN_HELPER.to_string(),
+            ),
+            ("WILLOW_GIT_USER".to_string(), user),
+            ("WILLOW_GIT_PASSWORD".to_string(), password),
+        ],
+    };
+    Ok((format!("{base}{path}"), env))
+}
+
 fn run_git(
     cwd: Option<&Path>,
     args: &[&str],
     ceiling_dir: Option<&Path>,
+) -> Result<CmdOut, RoomError> {
+    run_git_as(cwd, args, ceiling_dir, &[])
+}
+
+fn run_git_as(
+    cwd: Option<&Path>,
+    args: &[&str],
+    ceiling_dir: Option<&Path>,
+    login: &[(String, String)],
 ) -> Result<CmdOut, RoomError> {
     let mut cmd = Command::new("git");
     if let Some(dir) = cwd {
         cmd.arg("-C").arg(dir);
     }
     cmd.args(args);
-    cmd.env_clear().envs(clean_git_env(ceiling_dir));
+    cmd.env_clear()
+        .envs(clean_git_env(ceiling_dir))
+        .envs(login.iter().map(|(k, v)| (k, v)));
     let out = cmd
         .output()
         .map_err(|e| RoomError::err(format!("failed to execute git: {e}")))?;
@@ -3334,7 +3421,7 @@ pub fn sync_git(
 ) -> Result<SyncResult, RoomError> {
     let local_path = resolve_path(local_room_dir);
     let rid = read_room_id(&local_path)?;
-    let remote = validate_git_url(repo_url_or_path)?;
+    let (remote, login) = split_git_login(&validate_git_url(repo_url_or_path)?)?;
     let br = validate_branch(branch)?;
     let retries = max_push_retries.max(1);
 
@@ -3345,10 +3432,11 @@ pub fn sync_git(
         fs::create_dir_all(&cache_dir)
             .map_err(|e| RoomError::err(format!("failed to create .sync-git dir: {e}")))?;
         let cache_str = cache_dir.to_string_lossy().into_owned();
-        let clone = run_git(
+        let clone = run_git_as(
             None,
             &["clone", "--origin", "origin", "--", &remote, &cache_str],
             None,
+            &login,
         )?;
         if clone.code != 0 {
             let msg = if !clone.stderr.trim().is_empty() {
@@ -3397,18 +3485,20 @@ pub fn sync_git(
     };
 
     let checkout_remote_or_orphan = || -> Result<bool, RoomError> {
-        let fetch = run_git(
+        let fetch = run_git_as(
             Some(&cache_dir),
             &["fetch", "origin", "--", br],
             Some(ceiling),
+            &login,
         )?;
         let mut remote_branch_exists = fetch.code == 0;
         if !remote_branch_exists {
             let head_spec = format!("refs/heads/{br}");
-            let ls_remote = run_git(
+            let ls_remote = run_git_as(
                 Some(&cache_dir),
                 &["ls-remote", "--heads", "origin", &head_spec],
                 Some(ceiling),
+                &login,
             )?;
             if ls_remote.code != 0 {
                 let msg = if !fetch.stderr.trim().is_empty() {
@@ -3428,10 +3518,11 @@ pub fn sync_git(
                     .to_ascii_lowercase()
                     .contains("couldn't find remote ref")
                 {
-                    let retry_fetch = run_git(
+                    let retry_fetch = run_git_as(
                         Some(&cache_dir),
                         &["fetch", "origin", "--", br],
                         Some(ceiling),
+                        &login,
                     )?;
                     if retry_fetch.code == 0 {
                         remote_branch_exists = true;
@@ -3600,10 +3691,11 @@ pub fn sync_git(
         }
 
         let refspec = format!("HEAD:refs/heads/{br}");
-        let push = run_git(
+        let push = run_git_as(
             Some(&cache_dir),
             &["push", "origin", &refspec],
             Some(ceiling),
+            &login,
         )?;
         if push.code == 0 {
             total_pushed_ev = res.pushed_events;
@@ -5915,7 +6007,9 @@ fn handle_post_events(
 
 #[cfg(test)]
 mod url_secret_tests {
-    use super::{check_remote_address, hide_url_secrets, RoomError, BAD_ADDRESS};
+    use super::{
+        check_remote_address, hide_url_secrets, split_git_login, RoomError, BAD_ADDRESS,
+    };
 
     // The same pairs as tests/test_room_invite_secrets.py.
     #[test]
@@ -6005,5 +6099,30 @@ mod url_secret_tests {
         ] {
             assert!(check_remote_address(good).is_ok(), "{good}");
         }
+    }
+
+    #[test]
+    fn the_login_leaves_the_address() {
+        for (remote, clean, login) in [
+            ("https://u:p%2F%40+%25@h.example:8/o/r.git", "https://h.example:8/o/r.git", "WILLOW_GIT_USER=u|WILLOW_GIT_PASSWORD=p/@+%"),
+            ("HTTPS://u:a:b%zz@[fd7a::1]/r", "HTTPS://[fd7a::1]/r", "WILLOW_GIT_USER=u|WILLOW_GIT_PASSWORD=a:b%zz"),
+            ("https://TOKEN:@h/r", "https://h/r", "WILLOW_GIT_USER=TOKEN|WILLOW_GIT_PASSWORD="),
+            ("https://me%40x@h/r", "https://h/r", "GIT_CONFIG_VALUE_0=me@x"),
+            ("https://h/r", "https://h/r", ""),
+            ("ssh://git:CANARY@h:22/r", "ssh://git@h:22/r", ""),
+            ("ssh://git@h/r", "ssh://git@h/r", ""),
+            ("git@h:o/r", "git@h:o/r", ""),
+            ("file:///srv/a@b/r", "file:///srv/a@b/r", ""),
+            ("/srv/a:b@c/r", "/srv/a:b@c/r", ""),
+        ] {
+            let (got, env) = split_git_login(remote).expect(remote);
+            assert_eq!(got, clean);
+            let env: Vec<String> = env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            let env = env.join("|");
+            assert!(env.ends_with(login), "{remote}: {env}");
+            assert_eq!(env.is_empty(), login.is_empty(), "{remote}: {env}");
+        }
+        let err = split_git_login("https://u:CAN%0AARY@h/r").expect_err("a line break");
+        assert_eq!(err.message(), BAD_ADDRESS);
     }
 }

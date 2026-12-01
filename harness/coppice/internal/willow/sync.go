@@ -2,6 +2,7 @@ package willow
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -305,14 +306,72 @@ type gitOutput struct {
 	code   int
 }
 
-func runGit(cwd string, args []string, ceilingDir string) (gitOutput, error) {
+const gitLoginHelper = `!f() { test "$1" = get || return 0; ` +
+	`printf "username=%s\npassword=%s\n" "$WILLOW_GIT_USER" "$WILLOW_GIT_PASSWORD"; }; f`
+
+var percentByte = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+
+func percentDecode(s string) string {
+	return percentByte.ReplaceAllStringFunc(s, func(m string) string {
+		b, _ := hex.DecodeString(m[1:])
+		return string(b)
+	})
+}
+
+// splitGitLogin takes the login out of a git address. It returns the clean
+// address, and what to add to git's environment.
+//
+// Git repeats its remote's address on the command line of the programs it
+// starts, and any user of the machine can read a command line. The login goes
+// through the environment, and only to the host that the address names.
+func splitGitLogin(remote string) (string, []string, error) {
+	scheme, rest, isURL := strings.Cut(remote, "://")
+	authority, path, hasPath := strings.Cut(rest, "/")
+	at := strings.LastIndex(authority, "@")
+	if !isURL || at < 0 {
+		return remote, nil, nil
+	}
+	user, password, hasPassword := strings.Cut(authority[:at], ":")
+	host := authority[at+1:]
+	if hasPath {
+		path = "/" + path
+	}
+	if s := strings.ToLower(scheme); s != "http" && s != "https" {
+		// ssh takes no password from an address.
+		return scheme + "://" + user + "@" + host + path, nil, nil
+	}
+	user, password = percentDecode(user), percentDecode(password)
+	if strings.ContainsFunc(user+password, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+		return "", nil, roomErrCoded("invalid_remote", "", "%s", badAddress)
+	}
+	base := scheme + "://" + host
+	if !hasPassword {
+		return base + path, []string{
+			"GIT_CONFIG_COUNT=1",
+			"GIT_CONFIG_KEY_0=credential." + base + ".username",
+			"GIT_CONFIG_VALUE_0=" + user,
+		}, nil
+	}
+	return base + path, []string{
+		"GIT_CONFIG_COUNT=2",
+		// An empty helper drops the ones from the person's own git settings.
+		"GIT_CONFIG_KEY_0=credential." + base + ".helper",
+		"GIT_CONFIG_VALUE_0=",
+		"GIT_CONFIG_KEY_1=credential." + base + ".helper",
+		"GIT_CONFIG_VALUE_1=" + gitLoginHelper,
+		"WILLOW_GIT_USER=" + user,
+		"WILLOW_GIT_PASSWORD=" + password,
+	}, nil
+}
+
+func runGit(cwd string, args []string, ceilingDir string, login ...string) (gitOutput, error) {
 	fullArgs := make([]string, 0, len(args)+2)
 	if cwd != "" {
 		fullArgs = append(fullArgs, "-C", cwd)
 	}
 	fullArgs = append(fullArgs, args...)
 	cmd := exec.Command("git", fullArgs...)
-	cmd.Env = cleanGitEnv(ceilingDir)
+	cmd.Env = append(cleanGitEnv(ceilingDir), login...)
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
@@ -358,6 +417,10 @@ func SyncGit(localRoomDir, repoURLOrPath, branch string, maxPushRetries int) (Sy
 	if err != nil {
 		return SyncResult{}, err
 	}
+	remote, login, err := splitGitLogin(remote)
+	if err != nil {
+		return SyncResult{}, err
+	}
 	if branch == "" {
 		branch = "main"
 	}
@@ -376,7 +439,7 @@ func SyncGit(localRoomDir, repoURLOrPath, branch string, maxPushRetries int) (Sy
 		if err := os.MkdirAll(cacheDir, 0o700); err != nil {
 			return SyncResult{}, roomErr("mkdir git cache: %v", err)
 		}
-		cloneRes, cloneErr := runGit("", []string{"clone", "--origin", "origin", "--", remote, cacheDir}, "")
+		cloneRes, cloneErr := runGit("", []string{"clone", "--origin", "origin", "--", remote, cacheDir}, "", login...)
 		if cloneErr != nil {
 			msg := strings.TrimSpace(cloneRes.stderr)
 			if msg == "" {
@@ -394,7 +457,7 @@ func SyncGit(localRoomDir, repoURLOrPath, branch string, maxPushRetries int) (Sy
 	}
 
 	checkoutRemoteOrOrphan := func() error {
-		_, _ = runGit(cacheDir, []string{"fetch", "origin", "--", br}, ceiling)
+		_, _ = runGit(cacheDir, []string{"fetch", "origin", "--", br}, ceiling, login...)
 		ref := "refs/remotes/origin/" + br
 		if _, verifyErr := runGit(cacheDir, []string{"rev-parse", "--verify", ref}, ceiling); verifyErr == nil {
 			if coRes, coErr := runGit(cacheDir, []string{"checkout", "-B", br, ref}, ceiling); coErr != nil {
@@ -461,7 +524,7 @@ func SyncGit(localRoomDir, repoURLOrPath, branch string, maxPushRetries int) (Sy
 			return SyncResult{}, roomErr("git commit failed: %s", errMsg)
 		}
 
-		pushRes, pushErr := runGit(cacheDir, []string{"push", "origin", "HEAD:refs/heads/" + br}, ceiling)
+		pushRes, pushErr := runGit(cacheDir, []string{"push", "origin", "HEAD:refs/heads/" + br}, ceiling, login...)
 		if pushErr == nil {
 			break
 		}
@@ -638,7 +701,11 @@ func validateHTTPURL(baseURL string) (string, error) {
 		return "", err
 	}
 	u, err := url.Parse(trimmed)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil {
+		// Its text can quote the address.
+		return "", roomErrCoded("invalid_remote", "", "%s", badAddress)
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return "", roomErrCoded("invalid_remote", "", "invalid HTTP URL: expected http:// or https:// host:port")
 	}
 	return strings.TrimRight(trimmed, "/"), nil
