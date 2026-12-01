@@ -61,6 +61,11 @@ SCRATCH = Path(
 )
 CASE_VERSION = 1
 
+# A stamp the run writes "about now" reads as +0 up to 45 s after the case
+# starts, so a loaded box cannot move it a minute bucket. The timeout cases
+# write theirs about 60 s in, and up to 89 s that still reads as +60.
+garden_cases.NOW_SNAP_S = 45.0
+
 garden_cases._MINTED.append((re.compile(r"\bsha256[:-][0-9a-f]{64}\b"), "planhash"))
 # A ranking id and a choice id hold the plan hash, which holds {HOME} when
 # the plan names a path under it.

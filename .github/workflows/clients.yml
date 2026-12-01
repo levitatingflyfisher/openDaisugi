@@ -598,6 +598,50 @@ jobs:
               --sprig "$s" --only "sprig agentic real" --max-refused 0
           done
 
+  # The weave fixture against the oracle as it is now. weave_cases.py keeps
+  # a stored answer unless it runs with --fresh, so a change to the oracle
+  # can leave the fixture behind while every compare still passes against
+  # it. --oracle reruns the Python side of all 169 cases, the real-sprig
+  # ones included, and fails on any stale case. That rerun takes about 40
+  # minutes, so it has its own job beside the long rust job, not a matrix
+  # row.
+  weave-oracle:
+    needs: go
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: harness/sprig/go.sum
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bin-go
+          path: ${{ runner.temp }}/daisugi-go
+      - name: Build the Go sprig
+        working-directory: harness/sprig
+        run: go build -trimpath -o "$RUNNER_TEMP/sprig-go/sprig" ./cmd/sprig
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: "true"
+      - name: Install the oracle
+        run: uv sync --locked --extra dev
+      - name: The weave fixture is what the oracle writes now
+        env:
+          DAISUGI_WEAVE_SCRATCH: ${{ runner.temp }}/runs/weave
+          HF_HOME: ${{ runner.temp }}/hf-empty
+        run: |
+          if command -v claude >/dev/null; then echo "claude is on PATH; refusing to run"; exit 1; fi
+          chmod +x "$RUNNER_TEMP"/daisugi-go/*
+          mkdir -p "$HF_HOME"
+          uv run --no-sync python clients/weave_compare.py --binary "$RUNNER_TEMP/daisugi-go/daisugi" \
+            --sprig "$RUNNER_TEMP/sprig-go/sprig" --max-refused 0 --oracle
+
   # The release tarball and the coppice end-to-end suite. release.sh builds
   # coppice, sprig and daisugi as a release does; smoke-tarball.sh unpacks
   # that tarball into a scratch HOME and runs it to the first warden decision;
