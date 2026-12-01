@@ -474,7 +474,7 @@ def test_the_clickable_pictures_say_what_they_are():
     tags = re.findall(r'<span class="scent-tag">([^<]+)</span>', grid)
     assert (
         len(tags) == 6
-        and tags.count("Zoom diagram") == 4
+        and tags.count("See diagram") == 4
         and tags.count("Watch sims") == 1
         and tags.count("Interactive chart") == 1
     ), tags
@@ -601,3 +601,19 @@ def test_zero_daisugi_pick_and_zero_knife_across_site_and_docs(built):
     actions = re.search(r'<section id="actions"[\s\S]*?</section>', index).group(0)
     gap = re.search(r'<p class="gap">([\s\S]*?)</p>', actions).group(1)
     assert "fork" in gap and "spoon" in gap and "perception gap" in gap
+
+
+def test_a_tile_tap_brings_its_panel_into_view():
+    """On a phone the panel is below the six tiles, so a tap scrolls to it."""
+    index = (SITE / "index.html").read_text(encoding="utf-8")
+    click = index[index.index("tab.addEventListener('click'") :]
+    click = click[: click.index("tab.addEventListener('keydown'")]
+    assert "activateTab(tab)" in click and "scrollIntoView" in click
+    assert "prefers-reduced-motion" in click
+
+
+def test_the_sawtooth_caption_says_synthetic_and_whose_price():
+    index = (SITE / "index.html").read_text(encoding="utf-8")
+    fig = index[index.index('<figure id="fig-sawtooth"') :]
+    cap = fig[fig.index("<figcaption>") : fig.index("</figcaption>")]
+    assert "Synthetic" in cap and "Gemini 4" in cap

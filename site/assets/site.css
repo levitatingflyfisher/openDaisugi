@@ -373,12 +373,6 @@ p,li,h3,.pbox dd{position:relative}
 .dgbox .gate{max-width:30rem;margin-inline:auto;display:block}
 .tile .thumb{display:block;width:100%;max-width:none;height:auto;aspect-ratio:16/10;margin:0 0 .55rem;border:1px solid var(--line);border-radius:6px;background:var(--paper-2);stroke:none;fill:currentColor;color:var(--ink);object-fit:cover}
 .tile svg.thumb{padding:.35rem;box-sizing:border-box}
-dialog.zoom{width:min(100vw - 24px,60rem);max-height:calc(100vh - 24px);border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);padding:1rem 1.1rem 1.2rem;overflow:auto}
-dialog.zoom::backdrop{background:rgba(0,0,0,.55)}
-dialog.zoom figure{margin:0}
-dialog.zoom .zclose{float:right;font:inherit;font-size:.95rem;background:none;border:1px solid var(--line);border-radius:4px;color:var(--ink);padding:.2rem .8rem;cursor:pointer}
-dialog.zoom .zbody{clear:both;padding-top:.6rem}
-dialog.zoom .zgo{margin:.8rem 0 0;font-size:1rem}
 section>figure:first-of-type{margin-top:1.2rem}
 .tile svg.thumb{overflow:hidden}
 .dg.scene .ground{fill:none;stroke:var(--muted);stroke-width:1.25}
@@ -403,8 +397,6 @@ section>figure:first-of-type{margin-top:1.2rem}
 .scene:hover .tx,.scene:focus-visible .tx{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.2em}
 .scenenote{font-size:.95rem;color:var(--muted)}
 .simfig[hidden]{display:none}
-dialog.zoom .simrow picture{max-width:100%;flex:1 1 100%}
-dialog.zoom .simrow img{max-width:640px;margin-inline:auto;display:block}
 .dg.scene text{paint-order:stroke;stroke:var(--paper-2);stroke-width:5px;stroke-linejoin:round}
 .cycle .stage{position:relative;aspect-ratio:4/3;border:1px solid var(--line);border-radius:8px;background:var(--paper-2);overflow:hidden}
 .cycle .stage svg{position:absolute;inset:0;width:100%;height:100%;padding:.8rem;box-sizing:border-box;transition:opacity .6s}
