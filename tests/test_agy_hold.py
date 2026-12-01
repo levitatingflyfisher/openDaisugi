@@ -24,14 +24,37 @@ def brief():
     return mod
 
 
+def _canopy_modules():
+    return {n for n in sys.modules if n.split(".")[0] == "canopy_core"}
+
+
+def _drop_new_canopy_modules(before):
+    """Forget only the canopy modules this file loaded. A module that was
+    loaded before stays: a daemon another test file loaded still holds it,
+    and a second copy would let that file patch a copy the daemon never uses."""
+    for name in _canopy_modules() - before:
+        del sys.modules[name]
+
+
 @pytest.fixture
 def canopy(monkeypatch):
+    before = _canopy_modules()
     monkeypatch.syspath_prepend(str(ROOT / "isometric-canopy"))
     from canopy_core import harnesses, voice_chat
 
     yield harnesses, voice_chat
-    for name in [n for n in sys.modules if n.split(".")[0] == "canopy_core"]:
-        del sys.modules[name]
+    _drop_new_canopy_modules(before)
+
+
+def test_modules_loaded_before_are_kept(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "isometric-canopy"))
+    import canopy_core.voice_chat as loaded
+
+    before = _canopy_modules()
+    sys.modules["canopy_core._added_by_this_test"] = sys.modules["canopy_core"]
+    _drop_new_canopy_modules(before)
+    assert sys.modules["canopy_core.voice_chat"] is loaded
+    assert "canopy_core._added_by_this_test" not in sys.modules
 
 
 @pytest.fixture
