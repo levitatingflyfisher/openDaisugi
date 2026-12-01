@@ -90,16 +90,33 @@ fn warden_root(home: &PathBuf) -> PathBuf {
 const READ: &str = r#"{"session_id":"s","tool_name":"Read","tool_input":{"file_path":"/work/a"},"cwd":"/work"}"#;
 const RM: &str = r#"{"session_id":"s","tool_name":"Bash","tool_input":{"command":"rm x"},"cwd":"/work","tool_use_id":"t1"}"#;
 
+/// The frozen warden answers a hook only when run for offline comparison.
+fn offline(home: &PathBuf, args: &[&str]) -> Command {
+    let mut c = daisugi(home, args);
+    c.env("DAISUGI_RUST_ALLOW_RX1", "1");
+    c
+}
+
+#[test]
+fn the_frozen_warden_refuses_a_live_hook() {
+    let home = scratch("frozen");
+    let root = warden_root(&home);
+    let (code, out, err) = run(daisugi(&home, &["warden", "check", "--mode", "enforce", "--root", root.to_str().unwrap()]), READ);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.contains("DENIED") && err.contains("frozen under RX-1"), "{err}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 #[test]
 fn warden_check_answers_and_its_child_runs_warden_check() {
     let home = scratch("check");
     let root = warden_root(&home);
     let r = root.to_str().unwrap();
-    let (code, out, err) = run(daisugi(&home, &["warden", "check", "--mode", "enforce", "--root", r]), READ);
+    let (code, out, err) = run(offline(&home, &["warden", "check", "--mode", "enforce", "--root", r]), READ);
     assert_eq!((code, out.as_str(), err.as_str()), (0, "{\"continue\": true}\n", ""));
     // A child killed while it waits for an operator is a deny.
     std::fs::write(root.join("operator.json"), format!(r#"{{"pid": {}, "at": 0}}"#, std::process::id())).unwrap();
-    let mut p = daisugi(&home, &["warden", "check", "--mode", "enforce", "--root", r, "--ask", "--ask-timeout", "20"])
+    let mut p = offline(&home, &["warden", "check", "--mode", "enforce", "--root", r, "--ask", "--ask-timeout", "20"])
         .spawn()
         .unwrap();
     p.stdin.take().unwrap().write_all(RM.as_bytes()).unwrap();
@@ -128,7 +145,7 @@ fn warden_check_answers_and_its_child_runs_warden_check() {
 fn the_child_variable_alone_makes_no_child() {
     let home = scratch("worker");
     let root = warden_root(&home);
-    let mut c = daisugi(&home, &["warden", "check", "--mode", "enforce", "--root", root.to_str().unwrap()]);
+    let mut c = offline(&home, &["warden", "check", "--mode", "enforce", "--root", root.to_str().unwrap()]);
     c.env("DAISUGI_WARDEN_WORKER", "set-by-someone");
     assert_eq!(run(c, READ), (0, "{\"continue\": true}\n".to_string(), String::new()));
     let _ = std::fs::remove_dir_all(&home);

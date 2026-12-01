@@ -142,6 +142,9 @@ fn env(w: &World, extra: &[(&str, &str)]) -> HashMap<String, String> {
         ("TMPDIR", w.tmp.as_str()),
         ("PATH", "/usr/bin:/bin"),
         ("LANG", "C"),
+        // The frozen warden answers a hook only when run for offline
+        // comparison, and every warden call here is one.
+        ("DAISUGI_RUST_ALLOW_RX1", "1"),
     ]
     .iter()
     .map(|(k, v)| (k.to_string(), v.to_string()))

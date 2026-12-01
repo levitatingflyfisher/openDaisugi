@@ -32,6 +32,9 @@ fn cmd(root: &PathBuf, extra: &[&str]) -> Command {
         .env_clear()
         .env("HOME", "/home/user")
         .env("PATH", "/usr/bin:/bin")
+        // The frozen warden answers a hook only when run for offline
+        // comparison, and every call here is one.
+        .env("DAISUGI_RUST_ALLOW_RX1", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
