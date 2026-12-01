@@ -197,7 +197,8 @@ func TestConversationsRefuseALockScreenDenyToken(t *testing.T) {
 	url, _, deny, _, _ := denyFixture(t)
 	for _, path := range []string{"/api/conversations", "/api/conversations/w1:p1/message"} {
 		resp, body := post(t, url+path, deny, `{"agent":"shell","message":"hi"}`)
-		if resp.StatusCode != http.StatusForbidden {
+		// guard already refuses it (401); operatorOnly would refuse it too (403).
+		if resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden {
 			t.Errorf("%s: a deny token got %d: %s", path, resp.StatusCode, body)
 		}
 	}
