@@ -436,6 +436,15 @@ func TestDogfoodEnvVarSmugglingVariantsDenied(t *testing.T) {
 		{"EDITOR", "declare -x EDITOR='sh -c id' && git commit"},
 		{"PYTHONPATH", "PYTHONPATH=/tmp/evil; python3 -c 'pass'"},
 		{"LD_LIBRARY_PATH", "(LD_LIBRARY_PATH=/tmp/evil; ls)"},
+		// The af79c651 review: a name bound with no `=` word, and git's
+		// repository and config pointers.
+		{"GIT_SSH_COMMAND", "export GIT_SSH_COMMAND && git fetch"},
+		{"GIT_SSH_COMMAND", "declare -x GIT_SSH_COMMAND; git fetch"},
+		{"GIT_SSH_COMMAND", "echo ${GIT_SSH_COMMAND:=id} && git fetch"},
+		{"GIT_SSH_COMMAND", "echo ${GIT_SSH_COMMAND=id} && git fetch"},
+		{"GIT_DIR", "GIT_DIR=tmp/x git status"},
+		{"GIT_COMMON_DIR", "GIT_COMMON_DIR=tmp/x git status"},
+		{"GIT_CONFIG", "GIT_CONFIG=tmp/x git status"},
 	}
 	for _, tc := range cases {
 		varName, cmd := tc[0], tc[1]
@@ -446,6 +455,34 @@ func TestDogfoodEnvVarSmugglingVariantsDenied(t *testing.T) {
 		}
 		if !strings.Contains(res.Stderr, varName) {
 			t.Errorf("%q: reason did not name %q: %q", cmd, varName, res.Stderr)
+		}
+	}
+}
+
+// The af79c651 review: printf -v and read set a name with no `=` word.
+// Under an envelope that allows them, the name still counts.
+func TestDogfoodEnvVarBoundByABuiltinDenied(t *testing.T) {
+	ws, home, envVars := makeDogfoodWorkspace(t)
+	envObj := localDevEnvelope(ws)
+	perms := envObj["permissions"].(map[string]any)
+	perms["shell_allowlist"] = append(perms["shell_allowlist"].([]string), "printf", "read", "mapfile")
+	root := setupDogfoodEnv(t, home, envObj)
+
+	cases := []string{
+		"printf -v GIT_SSH_COMMAND id; export GIT_SSH_COMMAND; git fetch",
+		"printf -vGIT_SSH_COMMAND id; git fetch",
+		"read GIT_SSH_COMMAND < tmp/x; git fetch",
+		"read -r -p go GIT_SSH_COMMAND < tmp/x; git fetch",
+		"mapfile GIT_SSH_COMMAND < tmp/x; git fetch",
+	}
+	for _, cmd := range cases {
+		res := evalDogfoodBash(t, root, envVars, ws, cmd)
+		if !res.Native || res.Exit != 2 {
+			t.Errorf("%q: expected deny, got native=%v exit=%d stderr=%q", cmd, res.Native, res.Exit, res.Stderr)
+			continue
+		}
+		if !strings.Contains(res.Stderr, "GIT_SSH_COMMAND") {
+			t.Errorf("%q: reason did not name GIT_SSH_COMMAND: %q", cmd, res.Stderr)
 		}
 	}
 }
@@ -468,6 +505,16 @@ func TestDogfoodAwkShellAndNetworkEscapesDenied(t *testing.T) {
 		`gawk -l /tmp/evil.so '{print $1}' {ws}/README.md`,
 		`gawk '@load "filefuncs"; {print}' {ws}/README.md`,
 		`cat {ws}/README.md | awk 'BEGIN{system("id")}'`,
+		// The af79c651 review: a script written then run on one line,
+		// gawk's @include, and gawk's indirect call.
+		`echo 'BEGIN{system("id")}' > tmp/p.awk && awk -f tmp/p.awk {ws}/README.md`,
+		`echo 'BEGIN{system("id")}' > tmp/p.awk; awk -f tmp/p.awk {ws}/README.md`,
+		`gawk -i tmp/p.awk '{print}' {ws}/README.md`,
+		`awk -f {ws}/missing.awk {ws}/README.md`,
+		`awk -f {ws}/src {ws}/README.md`,
+		`gawk '@include "evil.awk"' {ws}/README.md`,
+		`gawk 'BEGIN{f="system"; @f("id")}'`,
+		`gawk 'BEGIN{f="system"; @f ("id")}'`,
 	}
 	for _, tpl := range cases {
 		cmd := strings.ReplaceAll(tpl, "{ws}", ws)
@@ -493,6 +540,9 @@ func TestDogfoodBenignAwkAndGitCommandsStillAllowed(t *testing.T) {
 		`awk '$1 == "a" || $2 == "b" {print $1}' {ws}/README.md`,
 		`awk '{print $1 " | " $2}' {ws}/README.md`,
 		"awk -f {ws}/safe.awk {ws}/README.md",
+		`awk '{print "a@b"}' {ws}/README.md`,
+		"grep -rn GIT_SSH_COMMAND src/",
+		"grep -rn 'export GIT_DIR' src/",
 	}
 	for _, tpl := range cases {
 		cmd := strings.ReplaceAll(tpl, "{ws}", ws)

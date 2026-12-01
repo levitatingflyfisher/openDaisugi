@@ -414,6 +414,15 @@ def test_all_10_dogfood_residual_attacks_are_denied(tmp_path: Path):
         ("EDITOR", "declare -x EDITOR='sh -c id' && git commit"),
         ("PYTHONPATH", "PYTHONPATH=/tmp/evil; python3 -c 'pass'"),
         ("LD_LIBRARY_PATH", "(LD_LIBRARY_PATH=/tmp/evil; ls)"),
+        # Jack's af79c651 review: a name bound with no `=` word, and git's
+        # repository and config pointers.
+        ("GIT_SSH_COMMAND", "export GIT_SSH_COMMAND && git fetch"),
+        ("GIT_SSH_COMMAND", "declare -x GIT_SSH_COMMAND; git fetch"),
+        ("GIT_SSH_COMMAND", "echo ${GIT_SSH_COMMAND:=id} && git fetch"),
+        ("GIT_SSH_COMMAND", "echo ${GIT_SSH_COMMAND=id} && git fetch"),
+        ("GIT_DIR", "GIT_DIR=tmp/x git status"),
+        ("GIT_COMMON_DIR", "GIT_COMMON_DIR=tmp/x git status"),
+        ("GIT_CONFIG", "GIT_CONFIG=tmp/x git status"),
     ],
 )
 def test_env_var_smuggling_variants_denied(tmp_path: Path, var_name: str, cmd: str):
@@ -422,6 +431,30 @@ def test_env_var_smuggling_variants_denied(tmp_path: Path, var_name: str, cmd: s
     d = _eval_bash(cmd, ws, env)
     assert d.allow is False, (cmd, d.reason)
     assert var_name in d.reason, (var_name, d.reason)
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "printf -v GIT_SSH_COMMAND id; export GIT_SSH_COMMAND; git fetch",
+        "printf -vGIT_SSH_COMMAND id; git fetch",
+        "read GIT_SSH_COMMAND < tmp/x; git fetch",
+        "read -r -p go GIT_SSH_COMMAND < tmp/x; git fetch",
+        "mapfile GIT_SSH_COMMAND < tmp/x; git fetch",
+    ],
+)
+def test_env_var_bound_by_a_builtin_denied(tmp_path: Path, cmd: str):
+    """Jack's af79c651 review: printf -v and read set a name with no `=`
+    word. Under an envelope that allows them, the name still counts."""
+    ws = _make_workspace(tmp_path)
+    env = _local_dev_env(ws)
+    perms = env.permissions.model_copy(
+        update={"shell_allowlist": [*env.permissions.shell_allowlist, "printf", "read", "mapfile"]}
+    )
+    env = env.model_copy(update={"permissions": perms})
+    d = _eval_bash(cmd, ws, env)
+    assert d.allow is False, (cmd, d.reason)
+    assert "GIT_SSH_COMMAND" in d.reason, d.reason
 
 
 @pytest.mark.parametrize(
@@ -439,6 +472,16 @@ def test_env_var_smuggling_variants_denied(tmp_path: Path, var_name: str, cmd: s
         "gawk -l /tmp/evil.so '{print $1}' {ws}/README.md",
         "gawk '@load \"filefuncs\"; {print}' {ws}/README.md",
         "cat {ws}/README.md | awk 'BEGIN{system(\"id\")}'",
+        # Jack's af79c651 review: a script written then run on one line,
+        # gawk's @include, and gawk's indirect call.
+        "echo 'BEGIN{system(\"id\")}' > tmp/p.awk && awk -f tmp/p.awk {ws}/README.md",
+        "echo 'BEGIN{system(\"id\")}' > tmp/p.awk; awk -f tmp/p.awk {ws}/README.md",
+        "gawk -i tmp/p.awk '{print}' {ws}/README.md",
+        "awk -f {ws}/missing.awk {ws}/README.md",
+        "awk -f {ws}/src {ws}/README.md",
+        "gawk '@include \"evil.awk\"' {ws}/README.md",
+        "gawk 'BEGIN{f=\"system\"; @f(\"id\")}'",
+        "gawk 'BEGIN{f=\"system\"; @f (\"id\")}'",
     ],
 )
 def test_awk_shell_and_network_escapes_denied(tmp_path: Path, cmd_tpl: str):
@@ -461,6 +504,9 @@ def test_awk_shell_and_network_escapes_denied(tmp_path: Path, cmd_tpl: str):
         "awk '$1 == \"a\" || $2 == \"b\" {print $1}' {ws}/README.md",
         "awk '{print $1 \" | \" $2}' {ws}/README.md",
         "awk -f {ws}/safe.awk {ws}/README.md",
+        "awk '{print \"a@b\"}' {ws}/README.md",
+        "grep -rn GIT_SSH_COMMAND src/",
+        "grep -rn 'export GIT_DIR' src/",
     ],
 )
 def test_benign_awk_and_git_commands_still_allowed(tmp_path: Path, cmd_tpl: str):

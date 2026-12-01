@@ -276,6 +276,10 @@ def _audit_awk_program(prog: str) -> str | None:
             directive = prog[i + 1 : j]
             if directive == "load":
                 return "@load extension directive"
+            if directive:
+                # @include pulls in a file the warden does not read, and
+                # @name(...) is gawk's indirect call, which reaches system().
+                return f"@{directive} directive or indirect call"
             prev = "op"
             i = j
             continue
@@ -476,42 +480,55 @@ def _check_awk_command(
                     )
                 )
                 continue
-        if resolved is not None and os.path.isfile(resolved):
-            try:
-                with open(resolved, "rb") as fh:
-                    raw_bytes = fh.read(_AWK_MAX_SCRIPT_BYTES + 1)
-                if len(raw_bytes) > _AWK_MAX_SCRIPT_BYTES:
-                    violations.append(
-                        Violation(
-                            stage="permissions",
-                            message=(
-                                f"Step '{step_id}' {head_base} script file '{sf}' "
-                                f"exceeds max audited size"
-                            ),
-                            detail={"step": step_id, "awk_primitive": "script_too_large"},
-                        )
-                    )
-                    continue
-                bad = _audit_awk_program(raw_bytes.decode("utf-8", "replace"))
-                if bad is not None:
-                    violations.append(
-                        Violation(
-                            stage="permissions",
-                            message=(
-                                f"Step '{step_id}' {head_base} script file '{sf}' "
-                                f"uses disallowed {bad}"
-                            ),
-                            detail={"step": step_id, "awk_primitive": bad, "script_file": sf},
-                        )
-                    )
-            except OSError:
+        if resolved is None or not os.path.isfile(resolved):
+            # Fail closed: a script that is missing now (written later on
+            # the same line), or is not a regular file, cannot be audited.
+            violations.append(
+                Violation(
+                    stage="permissions",
+                    message=(
+                        f"Step '{step_id}' {head_base} script file '{sf}' "
+                        f"is missing or is not a regular file"
+                    ),
+                    detail={"step": step_id, "awk_primitive": "script_not_regular_file"},
+                )
+            )
+            continue
+        try:
+            with open(resolved, "rb") as fh:
+                raw_bytes = fh.read(_AWK_MAX_SCRIPT_BYTES + 1)
+            if len(raw_bytes) > _AWK_MAX_SCRIPT_BYTES:
                 violations.append(
                     Violation(
                         stage="permissions",
-                        message=f"Step '{step_id}' {head_base} script file '{sf}' could not be read",
-                        detail={"step": step_id, "awk_primitive": "unreadable_script_file"},
+                        message=(
+                            f"Step '{step_id}' {head_base} script file '{sf}' "
+                            f"exceeds max audited size"
+                        ),
+                        detail={"step": step_id, "awk_primitive": "script_too_large"},
                     )
                 )
+                continue
+            bad = _audit_awk_program(raw_bytes.decode("utf-8", "replace"))
+            if bad is not None:
+                violations.append(
+                    Violation(
+                        stage="permissions",
+                        message=(
+                            f"Step '{step_id}' {head_base} script file '{sf}' "
+                            f"uses disallowed {bad}"
+                        ),
+                        detail={"step": step_id, "awk_primitive": bad, "script_file": sf},
+                    )
+                )
+        except OSError:
+            violations.append(
+                Violation(
+                    stage="permissions",
+                    message=f"Step '{step_id}' {head_base} script file '{sf}' could not be read",
+                    detail={"step": step_id, "awk_primitive": "unreadable_script_file"},
+                )
+            )
     return violations
 
 

@@ -60,6 +60,7 @@ the verifier treats an opted-in-but-unparseable command as a hard reject
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -1624,6 +1625,11 @@ DANGEROUS_ENV_VARS: tuple[str, ...] = (
     "GIT_CONFIG_COUNT",
     "GIT_CONFIG_GLOBAL",
     "GIT_CONFIG_SYSTEM",
+    # Where git finds its repository or config file; either can hold
+    # core.fsmonitor or another key that runs a command.
+    "GIT_DIR",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG",
     "GIT_SSH_COMMAND",
     "GIT_SSH",
     "GIT_EXEC_PATH",
@@ -1672,6 +1678,27 @@ _ENV_VALUE_OPTS: frozenset[str] = frozenset(
     {"-u", "--unset", "-C", "--chdir", "-a", "--argv0"}
 )
 _ENV_SPLIT_OPTS: frozenset[str] = frozenset({"-S", "--split-string"})
+# Builtins that set a variable named by a plain word, with no `=` word:
+# every operand of these may be the name. printf names it only after -v.
+_NAMING_BUILTINS: frozenset[str] = frozenset({"read", "mapfile", "readarray", "getopts"})
+# ${NAME:=value} and ${NAME=value} assign NAME as they expand.
+_DEFAULT_ASSIGN_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*):?=")
+
+
+def _names_bound_by(head: str, args: list[str]) -> list[str]:
+    """The dangerous names a builtin sets without an `=` word: any operand
+    of read, mapfile, readarray or getopts, and printf's -v target."""
+    base = head.rsplit("/", 1)[-1]
+    out: list[str] = []
+    if base in _NAMING_BUILTINS:
+        out = [a for a in args if not a.startswith("-")]
+    elif base == "printf":
+        for i, a in enumerate(args):
+            if a == "-v" and i + 1 < len(args):
+                out.append(args[i + 1])
+            elif a.startswith("-v") and len(a) > 2:
+                out.append(a[2:])
+    return [a.strip("'\"") for a in out if is_dangerous_env_var(a.strip("'\""))]
 
 
 def is_dangerous_env_var(name: str) -> bool:
@@ -1777,6 +1804,18 @@ def _fallback_dangerous_env(command: str) -> list[str]:
             at_head = False
             i += 1
             continue
+        if at_head:
+            j = i + 1
+            while j < n and tokens[j] not in (";", "&&", "||", "|", "(", ")"):
+                j += 1
+            for k in _names_bound_by(tok, tokens[i + 1 : j]):
+                if k not in found:
+                    found.append(k)
+        if in_decl and "=" not in tok and not tok.startswith("-") and is_dangerous_env_var(tok):
+            if tok not in found:
+                found.append(tok)
+            i += 1
+            continue
         if (at_head or in_decl) and tok.startswith("-"):
             i += 1
             continue
@@ -1792,25 +1831,35 @@ def _fallback_dangerous_env(command: str) -> list[str]:
     return found
 
 
+def _default_assigns(command: str, found: list[str]) -> list[str]:
+    for m in _DEFAULT_ASSIGN_RE.finditer(command):
+        if is_dangerous_env_var(m.group(1)) and m.group(1) not in found:
+            found.append(m.group(1))
+    return found
+
+
 def find_dangerous_env_assignments(command: str) -> list[str]:
     """Return every dangerous environment variable assigned in ``command``.
 
     Detects inline prefix assignments (``VAR=val cmd``), standalone or
     subshell assignments (``VAR=val; cmd``, ``(VAR=val; cmd)``), declaration
     commands (``export``, ``declare``, ``typeset``, ``local``, ``readonly``),
-    and ``env`` invocations (including ``env -S``). Plain command arguments
-    such as ``grep LD_PRELOAD src/`` are ignored so benign searches and
-    messages suffer zero false denials.
+    and ``env`` invocations (including ``env -S``). A name set with no `=`
+    word counts too: a bare name after a declaration builtin
+    (``export NAME``), an operand of ``read``, ``mapfile``, ``readarray`` or
+    ``getopts``, ``printf -v NAME``, and ``${NAME:=value}``. Plain command
+    arguments such as ``grep LD_PRELOAD src/`` are ignored so benign
+    searches and messages suffer zero false denials.
     """
-    if not command or "=" not in command:
+    if not command:
         return []
     parser = _load_parser()
     if parser is None:
-        return _fallback_dangerous_env(command)
+        return _default_assigns(command, _fallback_dangerous_env(command))
     src = command.encode("utf-8")
     root = parser.parse(src).root_node
     if root.has_error:
-        return _fallback_dangerous_env(command)
+        return _default_assigns(command, _fallback_dangerous_env(command))
 
     found: list[str] = []
 
@@ -1842,6 +1891,15 @@ def find_dangerous_env_assignments(command: str) -> list[str]:
                         k = raw.split("=", 1)[0].strip("'\"")
                         if is_dangerous_env_var(k):
                             record(k)
+                if lit is not None:
+                    bare = lit
+                elif child.type not in _DECL_KEYWORDS:
+                    bare = child.text.decode("utf-8", "replace").strip("'\"")
+                else:
+                    bare = ""
+                if bare and "=" not in bare and not bare.startswith("-"):
+                    if is_dangerous_env_var(bare):
+                        record(bare)
         elif ntype == "command":
             name_node = node.child_by_field_name("name")
             if name_node is not None:
@@ -1862,8 +1920,17 @@ def find_dangerous_env_assignments(command: str) -> list[str]:
                                     record(k)
                             env_args.append(raw)
                     _scan_env_tokens(env_args, found)
+                else:
+                    args: list[str] = []
+                    for child in node.children:
+                        if child.id == name_node.id or child.type in _NOT_WORDS:
+                            continue
+                        lit = _literal_text(child)
+                        args.append(lit if lit is not None else child.text.decode("utf-8", "replace"))
+                    for k in _names_bound_by(head_raw, args):
+                        record(k)
         for child in node.children:
             visit(child)
 
     visit(root)
-    return found
+    return _default_assigns(command, found)

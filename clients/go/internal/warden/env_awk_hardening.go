@@ -22,6 +22,11 @@ var dangerousEnvVars = []string{
 	"GIT_CONFIG_COUNT",
 	"GIT_CONFIG_GLOBAL",
 	"GIT_CONFIG_SYSTEM",
+	// Where git finds its repository or config file; either can hold
+	// core.fsmonitor or another key that runs a command.
+	"GIT_DIR",
+	"GIT_COMMON_DIR",
+	"GIT_CONFIG",
 	"GIT_SSH_COMMAND",
 	"GIT_SSH",
 	"GIT_EXEC_PATH",
@@ -96,6 +101,65 @@ var envValueOpts = map[string]bool{
 var envSplitOpts = map[string]bool{
 	"-S":             true,
 	"--split-string": true,
+}
+
+// Builtins that set a variable named by a plain word, with no `=` word:
+// every operand of these may be the name. printf names it only after -v.
+var namingBuiltins = map[string]bool{
+	"read":      true,
+	"mapfile":   true,
+	"readarray": true,
+	"getopts":   true,
+}
+
+// ${NAME:=value} and ${NAME=value} assign NAME as they expand.
+var defaultAssignRe = lazyre.New(`\$\{([A-Za-z_][A-Za-z0-9_]*):?=`)
+
+// namesBoundBy is shell_decompose._names_bound_by: the dangerous names a
+// builtin sets without an `=` word.
+func namesBoundBy(head string, args []string) []string {
+	base := head
+	if i := strings.LastIndex(base, "/"); i >= 0 {
+		base = base[i+1:]
+	}
+	var out []string
+	if namingBuiltins[base] {
+		for _, a := range args {
+			if !strings.HasPrefix(a, "-") {
+				out = append(out, a)
+			}
+		}
+	} else if base == "printf" {
+		for i, a := range args {
+			if a == "-v" && i+1 < len(args) {
+				out = append(out, args[i+1])
+			} else if strings.HasPrefix(a, "-v") && len(a) > 2 {
+				out = append(out, a[2:])
+			}
+		}
+	}
+	var names []string
+	for _, a := range out {
+		a = strings.Trim(a, "'\"")
+		if isDangerousEnvVar(a) {
+			names = append(names, a)
+		}
+	}
+	return names
+}
+
+func defaultAssigns(command string, found []string) []string {
+	seen := map[string]bool{}
+	for _, f := range found {
+		seen[f] = true
+	}
+	for _, m := range defaultAssignRe().FindAllStringSubmatch(command, -1) {
+		if isDangerousEnvVar(m[1]) && !seen[m[1]] {
+			seen[m[1]] = true
+			found = append(found, m[1])
+		}
+	}
+	return found
 }
 
 var envNotWords = map[string]bool{
@@ -248,6 +312,24 @@ func fallbackDangerousEnv(command string) []string {
 			atHead = false
 			continue
 		}
+		if atHead {
+			j := i + 1
+			for j < len(tokens) {
+				switch tokens[j] {
+				case ";", "&&", "||", "|", "(", ")":
+					goto bound
+				}
+				j++
+			}
+		bound:
+			for _, k := range namesBoundBy(tok, tokens[i+1:j]) {
+				record(k)
+			}
+		}
+		if inDecl && !strings.Contains(tok, "=") && !strings.HasPrefix(tok, "-") && isDangerousEnvVar(tok) {
+			record(tok)
+			continue
+		}
 		if (atHead || inDecl) && strings.HasPrefix(tok, "-") {
 			continue
 		}
@@ -267,16 +349,16 @@ func fallbackDangerousEnv(command string) []string {
 
 // findDangerousEnvAssignments is shell_decompose.find_dangerous_env_assignments.
 func findDangerousEnvAssignments(command string) []string {
-	if command == "" || !strings.Contains(command, "=") {
+	if command == "" {
 		return nil
 	}
 	src, encErr := pystr.EncodeUTF8(command)
 	if encErr != nil {
-		return fallbackDangerousEnv(command)
+		return defaultAssigns(command, fallbackDangerousEnv(command))
 	}
 	t, err := tsbash.Parse(src)
 	if err != nil || t.HasError {
-		return fallbackDangerousEnv(command)
+		return defaultAssigns(command, fallbackDangerousEnv(command))
 	}
 	var found []string
 	seen := map[string]bool{}
@@ -330,6 +412,15 @@ func findDangerousEnvAssignments(command string) []string {
 						}
 					}
 				}
+				bare := ""
+				if lit := tsLiteralText(t, child); lit != nil {
+					bare = *lit
+				} else if !envDeclKeywords[ct] {
+					bare = strings.Trim(pystr.DecodeReplace(t.Text(child)), "'\"")
+				}
+				if bare != "" && !strings.Contains(bare, "=") && !strings.HasPrefix(bare, "-") && isDangerousEnvVar(bare) {
+					record(bare)
+				}
 			}
 		case "command":
 			if n.Name >= 0 {
@@ -356,11 +447,26 @@ func findDangerousEnvAssignments(command string) []string {
 						}
 					}
 					scanEnvTokens(envArgs, record)
+				} else {
+					var args []string
+					for _, child := range n.Children {
+						if child == n.Name || envNotWords[t.Nodes[child].Type] {
+							continue
+						}
+						if lit := tsLiteralText(t, child); lit != nil {
+							args = append(args, *lit)
+						} else {
+							args = append(args, pystr.DecodeReplace(t.Text(child)))
+						}
+					}
+					for _, k := range namesBoundBy(headRaw, args) {
+						record(k)
+					}
 				}
 			}
 		}
 	}
-	return found
+	return defaultAssigns(command, found)
 }
 
 // Awk shell and network escape auditing (verify._audit_awk_program,
@@ -489,6 +595,11 @@ func auditAwkProgram(prog string) string {
 			directive := string(runes[i+1 : j])
 			if directive == "load" {
 				return "@load extension directive"
+			}
+			if directive != "" {
+				// @include pulls in a file the warden does not read, and
+				// @name(...) is gawk's indirect call, which reaches system().
+				return "@" + directive + " directive or indirect call"
 			}
 			prev = "op"
 			i = j
@@ -728,43 +839,49 @@ func (r *runner) checkAwkCommand(command, step string, env *envelope) []violatio
 				continue
 			}
 		}
-		if hasResolved {
-			if st, err := os.Stat(resolved); err == nil && !st.IsDir() {
-				fh, openErr := os.Open(resolved)
-				if openErr != nil {
-					violations = append(violations, violation{
-						Stage:   "permissions",
-						Message: fmt.Sprintf("Step '%s' %s script file '%s' could not be read", step, headBase, sf),
-						Detail:  kv("step", step, "awk_primitive", "unreadable_script_file"),
-					})
-					continue
-				}
-				rawBytes, readErr := io.ReadAll(io.LimitReader(fh, awkMaxScriptBytes+1))
-				_ = fh.Close()
-				if readErr != nil {
-					violations = append(violations, violation{
-						Stage:   "permissions",
-						Message: fmt.Sprintf("Step '%s' %s script file '%s' could not be read", step, headBase, sf),
-						Detail:  kv("step", step, "awk_primitive", "unreadable_script_file"),
-					})
-					continue
-				}
-				if len(rawBytes) > awkMaxScriptBytes {
-					violations = append(violations, violation{
-						Stage:   "permissions",
-						Message: fmt.Sprintf("Step '%s' %s script file '%s' exceeds max audited size", step, headBase, sf),
-						Detail:  kv("step", step, "awk_primitive", "script_too_large"),
-					})
-					continue
-				}
-				if bad := auditAwkProgram(pystr.DecodeReplace(rawBytes)); bad != "" {
-					violations = append(violations, violation{
-						Stage:   "permissions",
-						Message: fmt.Sprintf("Step '%s' %s script file '%s' uses disallowed %s", step, headBase, sf, bad),
-						Detail:  kv("step", step, "awk_primitive", bad, "script_file", sf),
-					})
-				}
-			}
+		if st, err := os.Stat(resolved); !hasResolved || err != nil || !st.Mode().IsRegular() {
+			// Fail closed: a script that is missing now (written later on
+			// the same line), or is not a regular file, cannot be audited.
+			violations = append(violations, violation{
+				Stage:   "permissions",
+				Message: fmt.Sprintf("Step '%s' %s script file '%s' is missing or is not a regular file", step, headBase, sf),
+				Detail:  kv("step", step, "awk_primitive", "script_not_regular_file"),
+			})
+			continue
+		}
+		fh, openErr := os.Open(resolved)
+		if openErr != nil {
+			violations = append(violations, violation{
+				Stage:   "permissions",
+				Message: fmt.Sprintf("Step '%s' %s script file '%s' could not be read", step, headBase, sf),
+				Detail:  kv("step", step, "awk_primitive", "unreadable_script_file"),
+			})
+			continue
+		}
+		rawBytes, readErr := io.ReadAll(io.LimitReader(fh, awkMaxScriptBytes+1))
+		_ = fh.Close()
+		if readErr != nil {
+			violations = append(violations, violation{
+				Stage:   "permissions",
+				Message: fmt.Sprintf("Step '%s' %s script file '%s' could not be read", step, headBase, sf),
+				Detail:  kv("step", step, "awk_primitive", "unreadable_script_file"),
+			})
+			continue
+		}
+		if len(rawBytes) > awkMaxScriptBytes {
+			violations = append(violations, violation{
+				Stage:   "permissions",
+				Message: fmt.Sprintf("Step '%s' %s script file '%s' exceeds max audited size", step, headBase, sf),
+				Detail:  kv("step", step, "awk_primitive", "script_too_large"),
+			})
+			continue
+		}
+		if bad := auditAwkProgram(pystr.DecodeReplace(rawBytes)); bad != "" {
+			violations = append(violations, violation{
+				Stage:   "permissions",
+				Message: fmt.Sprintf("Step '%s' %s script file '%s' uses disallowed %s", step, headBase, sf, bad),
+				Detail:  kv("step", step, "awk_primitive", bad, "script_file", sf),
+			})
 		}
 	}
 	return violations
