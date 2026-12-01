@@ -276,34 +276,74 @@ def invoke(case: dict[str, Any], argv: list[str], env: dict[str, str], cwd: Path
         if _REAL_SPRIG is None:
             raise SystemExit(f"{case['name']}: a real-sprig case needs --sprig BIN")
         env = {**env, "DAISUGI_SPRIG": _REAL_SPRIG}
+    if case.get("survivor_marker"):
+        _become_subreaper()
     done = _generic_invoke(case, argv, env, cwd, work)
     if case.get("survivor_marker"):
-        # The kill (MX-R-13): count the processes still running with the
-        # marker in their argv, kill them so a red run leaks nothing, and
-        # write the count where the case's home snapshot shows it.
+        # The kill (MX-R-13): count the processes this run started that
+        # still run the marker, kill them by pid so a red run leaks nothing,
+        # and write the count where the case's home snapshot shows it.
         n = _survivors(case["survivor_marker"])
         (work / "home" / ".survivors").write_text(f"{n}\n", encoding="utf-8")
     return done
 
 
-def _survivors(marker: str) -> int:
+def _become_subreaper() -> None:
+    """Make this process the child subreaper for everything a case starts:
+    a grandchild that escapes its parent is reparented here, not to init,
+    so the survivor count can stay inside this process's own tree."""
+    import ctypes
+
+    pr_set_child_subreaper = 36
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(pr_set_child_subreaper, 1, 0, 0, 0) != 0:
+        raise SystemExit(
+            "a survivor case needs PR_SET_CHILD_SUBREAPER (Linux) to keep its kill inside its own tree"
+        )
+
+
+def _descendants(root: int) -> list[int]:
+    """The live (not zombie) processes under ``root``, by parent pid."""
+    children: dict[int, list[int]] = {}
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            fields = (d / "stat").read_text().rsplit(")", 1)[1].split()
+        except OSError:
+            continue
+        if fields[0] != "Z":
+            children.setdefault(int(fields[1]), []).append(int(d.name))
+    out, todo = [], [root]
+    while todo:
+        for c in children.get(todo.pop(), []):
+            out.append(c)
+            todo.append(c)
+    return out
+
+
+def _survivors(marker: str, root: int | None = None) -> int:
+    """Count the processes under ``root`` (this process) whose whole argv is
+    the marker's words, and kill each by its exact pid. A process anywhere
+    else on the box, or one whose argv only holds the marker, is never
+    touched."""
     import signal
     import time
 
-    want = marker.encode().replace(b" ", b"\0")
+    root = os.getpid() if root is None else root
+    want = marker.split()
 
     def find() -> list[int]:
         out = []
-        for d in Path("/proc").iterdir():
-            if not d.name.isdigit():
-                continue
+        for p in _descendants(root):
             try:
-                cmd = (d / "cmdline").read_bytes()
-                state = (d / "stat").read_text().rsplit(")", 1)[1].split()[0]
+                argv = Path(f"/proc/{p}/cmdline").read_bytes().split(b"\0")
             except OSError:
                 continue
-            if want in cmd and state != "Z":
-                out.append(int(d.name))
+            if argv and argv[-1] == b"":
+                argv = argv[:-1]
+            if [a.decode("utf-8", "surrogateescape") for a in argv] == want:
+                out.append(p)
         return out
 
     end = time.monotonic() + 5
@@ -315,6 +355,10 @@ def _survivors(marker: str) -> int:
         try:
             os.kill(p, signal.SIGKILL)
         except OSError:
+            continue
+        try:
+            os.waitpid(p, 0)  # reparented here by the subreaper: reap it
+        except ChildProcessError:
             pass
     return len(pids)
 
