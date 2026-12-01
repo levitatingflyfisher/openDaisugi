@@ -202,22 +202,34 @@ func handed(c shell.SimpleCommand) (lines []string, dark string, isDark bool) {
 	darkAt := -1
 	// shown: a word before this one runs the command after it.
 	shells, split, shown := true, false, false
+	// last is the word that holds the last line found. The -c before it may
+	// have been another program's, so the words are read on from the next
+	// one, and a new -c is looked for only from here.
+	last := -1
+	look := func(i int) {
+		if !shells || i < last {
+			return
+		}
+		got, at, ok := shell.ShellCAt(argv, i)
+		if !ok {
+			shells = false
+			return
+		}
+		last = at
+		if known[at] {
+			lines = append(lines, got...)
+		}
+	}
 	for i := 0; i < len(argv); i++ {
 		if !known[i] {
 			if shown && darkAt < 0 {
 				darkAt = i
 			}
-			if !shells {
-				continue
-			}
-			got, at, ok := shell.ShellCAt(argv, i)
-			if !ok {
-				shells = false
-			} else if known[at] {
-				lines = append(lines, got...)
-				i = at
-			}
+			look(i)
 			continue
+		}
+		if i == last && len(pySplit(argv[i])) > 1 {
+			continue // read as a line already
 		}
 		allKnown := lastDark < i
 		base := baseName(argv[i])
@@ -226,18 +238,7 @@ func handed(c shell.SimpleCommand) (lines []string, dark string, isDark bool) {
 			if !allKnown && darkAt < 0 {
 				darkAt = i
 			}
-			if !shells {
-				continue
-			}
-			got, at, ok := shell.ShellCAt(argv, i)
-			if !ok {
-				shells = false
-				continue
-			}
-			if known[at] {
-				lines = append(lines, got...)
-			}
-			i = at
+			look(i)
 		case base == "env":
 			shown = true
 			if split || !holdsSplitString(argv[i+1:]) {

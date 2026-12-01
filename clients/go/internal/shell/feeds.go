@@ -56,7 +56,7 @@ func ShellCAt(argv []string, i int) (lines []string, at int, ok bool) {
 			switch {
 			case owed > 0:
 				owed--
-			case w == "--":
+			case w == "--" || w == "-":
 				if k+1 < len(argv) {
 					return append(lines, argv[k+1]), k + 1, true
 				}

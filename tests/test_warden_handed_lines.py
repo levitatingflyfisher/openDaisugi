@@ -53,6 +53,15 @@ WRAPPED = [
     "bash -co pipefail '{L}'",
     "bash -c -o pipefail '{L}'",
     "bash -c -- '{L}'",
+    "bash -c - '{L}'",
+    # The first -c is another program's; the shell stands after it.
+    "uv run --with $P strace -c bash -c '{L}'",
+    "strace -o $F -c bash -c '{L}'",
+    "perf stat -o $F -c bash -c '{L}'",
+    "daisugi allotment run --ram $R -- strace -c bash -c '{L}'",
+    "daisugi fence --plan $P -- strace -c bash -c '{L}'",
+    "docker run --name bash img strace -c bash -c '{L}'",
+    "some-new-tool --shell sh -c cfg bash -c '{L}'",
     "uv run bash -cx '{L}'",
     # The shell is known only at run time.
     *(
@@ -281,9 +290,19 @@ def test_shell_feeds_asks_for_a_shell_that_reads_its_input():
         "x " + "env -S " * 8000,
         "x " + "bash -c a " * 4000,
         "x " + "python " * 8000 + "$X",
+        "x " + "$S -c " * 8000,
+        "x " + "$S " * 8000 + "-c a",
         "daisugi allotment run " * 2000,
     ],
-    ids=["shells", "env -S", "shells with -c", "interpreters", "our own wrapper"],
+    ids=[
+        "shells",
+        "env -S",
+        "shells with -c",
+        "interpreters",
+        "runtime -c",
+        "runtime words",
+        "our own wrapper",
+    ],
 )
 def test_a_line_of_many_shells_is_read_in_bounded_time(line):
     start = time.monotonic()

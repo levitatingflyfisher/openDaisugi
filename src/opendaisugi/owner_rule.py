@@ -285,30 +285,30 @@ def handed(cmd: Any) -> tuple[list[str], str | None]:
     lines: list[str] = []
     dark: int | None = None
     shells = True  # False once no -c is left in the words
+    # The word that holds the last line found. The -c before it may have been
+    # another program's, so the words are read on from the next one, and a new
+    # -c is looked for only from here: up to here a look finds the same one.
+    last = -1
+    last_dark = max((i for i, k in enumerate(known) if not k), default=-1)
     split = False
     shown = False  # a word before this one runs the command after it
     i = 0
     while i < len(argv):
+        if i == last and known[i] and len(argv[i].split()) > 1:
+            i += 1  # read as a line already
+            continue
         base = argv[i].rsplit("/", 1)[-1]
-        if not known[i]:
-            if shown and dark is None:
+        if not known[i] or base in SHELL_HEADS:
+            if dark is None and (shown if not known[i] else last_dark > i):
                 dark = i
-            got = shell_c_at(argv, i) if shells else None
-            if got is None:
-                shells = False
-            elif known[got[1]]:
-                lines.extend(got[0])
-                i = got[1]
-        elif base in SHELL_HEADS:
-            if not all(known[i:]) and dark is None:
-                dark = i
-            got = shell_c_at(argv, i) if shells else None
-            if got is None:
-                shells = False
-            else:
-                if known[got[1]]:
-                    lines.extend(got[0])
-                i = got[1]
+            if shells and i >= last:
+                got = shell_c_at(argv, i)
+                if got is None:
+                    shells = False
+                else:
+                    last = got[1]
+                    if known[last]:
+                        lines.extend(got[0])
         elif base == "env":
             shown = True
             if not split and any(

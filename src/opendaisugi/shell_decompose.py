@@ -1313,7 +1313,7 @@ def shell_c_at(argv: list[str], i: int) -> tuple[list[str], int] | None:
     """The lines a shell at argv[i] may run with ``-c``, and the index of the
     last word that holds one, or None. A shell reads every option before it
     takes the line, so ``-cx LINE``, ``-c -x LINE``, ``-co pipefail LINE``
-    and ``-c -- LINE`` all run LINE. Letters after the ``c`` are options to
+    ``-c -- LINE`` and ``-c - LINE`` all run LINE. Letters after the ``c`` are options to
     bash and a line to fish, so both readings are given."""
     for j in range(i + 1, len(argv)):
         tok = argv[j]
@@ -1332,7 +1332,7 @@ def shell_c_at(argv: list[str], i: int) -> tuple[list[str], int] | None:
             w = argv[k]
             if owed:
                 owed -= 1
-            elif w == "--":
+            elif w in ("--", "-"):
                 k += 1
                 return ([*lines, argv[k]], k) if k < len(argv) else (lines, j)
             elif len(w) > 1 and w[0] in "-+":
