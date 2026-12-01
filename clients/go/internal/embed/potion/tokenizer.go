@@ -92,6 +92,16 @@ func ParseTokenizer(data []byte) (*Tokenizer, error) {
 	if !ok {
 		return nil, fmt.Errorf("tokenizer.json: the unk_token %q is not in the vocabulary", *model.Unk)
 	}
+	// tokenizers defaults a missing max_input_chars_per_word to 100; a file
+	// without one is not modelled, so it is refused rather than guessed.
+	if model.MaxChars <= 0 {
+		return nil, fmt.Errorf("tokenizer.json: max_input_chars_per_word is missing or not positive")
+	}
+	for k, v := range model.Vocab {
+		if v < 0 {
+			return nil, fmt.Errorf("tokenizer.json: the token %q has a negative id", k)
+		}
+	}
 	t := &Tokenizer{
 		vocab: model.Vocab, unk: *model.Unk, unkID: unkID, prefix: model.Prefix, maxChars: model.MaxChars,
 		allTokens: map[string]int{},
@@ -102,6 +112,9 @@ func ParseTokenizer(data []byte) (*Tokenizer, error) {
 	for _, a := range raw.AddedTokens {
 		if a.SingleWord || a.LStrip || a.RStrip || a.Normalized || a.Content == "" {
 			return nil, fmt.Errorf("tokenizer.json has an added token (%q) with options this binary does not model", a.Content)
+		}
+		if a.ID < 0 {
+			return nil, fmt.Errorf("tokenizer.json: the added token %q has a negative id", a.Content)
 		}
 		t.added = append(t.added, addedToken{a.Content, a.ID})
 		t.allTokens[a.Content] = a.ID

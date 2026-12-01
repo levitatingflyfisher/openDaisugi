@@ -146,6 +146,19 @@ func TestRefusesUnmodelledTokenizers(t *testing.T) {
 		"normalizer": func(m map[string]any) { m["normalizer"] = map[string]any{"type": "NFC"} },
 		"pre":        func(m map[string]any) { m["pre_tokenizer"] = map[string]any{"type": "Whitespace"} },
 		"model":      func(m map[string]any) { m["model"].(map[string]any)["type"] = "BPE" },
+		"no max chars": func(m map[string]any) {
+			delete(m["model"].(map[string]any), "max_input_chars_per_word")
+		},
+		"negative id": func(m map[string]any) {
+			v := map[string]any{"zz-neg": -1}
+			for k, id := range m["model"].(map[string]any)["vocab"].(map[string]any) {
+				v[k] = id
+			}
+			m["model"].(map[string]any)["vocab"] = v
+		},
+		"negative added id": func(m map[string]any) {
+			m["added_tokens"] = []any{map[string]any{"id": -1, "content": "[ZZ]"}}
+		},
 	} {
 		m := map[string]any{}
 		for k, v := range raw {

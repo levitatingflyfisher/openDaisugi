@@ -111,6 +111,46 @@ def test_a_tokenizer_part_that_is_not_modelled_is_refused(over):
         _potion.Tokenizer(_tokenizer_json(**over))
 
 
+def _with_model(**over) -> dict:
+    raw = _tokenizer_json()
+    raw["model"] = {**raw["model"], **over}
+    return raw
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        _with_model(max_input_chars_per_word=None),
+        _with_model(max_input_chars_per_word=0),
+        _with_model(max_input_chars_per_word=1.5),
+        _with_model(vocab={**_tokenizer_json()["model"]["vocab"], "zz-neg": -1}),
+        _with_model(vocab={**_tokenizer_json()["model"]["vocab"], "zz-float": 2.0}),
+        _with_model(vocab=["[UNK]"]),
+    ],
+    ids=[
+        "no max chars",
+        "zero max chars",
+        "float max chars",
+        "negative id",
+        "float id",
+        "list vocab",
+    ],
+)
+def test_a_vocab_or_word_limit_that_is_not_modelled_is_refused(raw):
+    """A negative id would wrap to the table's last row in numpy; a missing
+    limit would make every word unknown. Go refuses both too."""
+    with pytest.raises(_potion.TokenizerError):
+        _potion.Tokenizer(raw)
+
+
+@pytest.mark.parametrize("bad_id", [-1, "3", None, True])
+def test_an_added_token_needs_a_whole_id_of_0_or_more(bad_id):
+    raw = _tokenizer_json()
+    raw["added_tokens"] = [dict(raw["added_tokens"][0], id=bad_id)]
+    with pytest.raises(_potion.TokenizerError):
+        _potion.Tokenizer(raw)
+
+
 def test_an_added_token_with_options_is_refused():
     raw = _tokenizer_json()
     raw["added_tokens"] = [dict(raw["added_tokens"][0], lstrip=True)]
@@ -126,6 +166,11 @@ def _safetensors(tensors: dict[str, tuple[str, list[int], bytes]]) -> bytes:
         off += len(data)
     h = json.dumps(header).encode()
     return struct.pack("<Q", len(h)) + h + body
+
+
+def _raw_header(header) -> bytes:
+    h = json.dumps(header).encode()
+    return struct.pack("<Q", len(h)) + h + b"\x00" * 8
 
 
 @pytest.mark.parametrize(
@@ -147,9 +192,20 @@ def test_safetensors_reads_each_dtype(dtype, np_dtype):
         _safetensors({"t": ("BF16", [1], b"\x00\x00")}),
         _safetensors({"t": ("F32", [2], b"\x00\x00\x00\x00")}),
         _safetensors({"t": ("F32", [-1], b"")}),
+        _raw_header([]),
+        _raw_header("x"),
+        _raw_header({"t": []}),
+        _raw_header({"t": {"dtype": ["F32"], "shape": [1], "data_offsets": [0, 4]}}),
+        _raw_header({"t": {"dtype": "F32", "shape": [1.5], "data_offsets": [0, 4]}}),
+        _raw_header({"t": {"dtype": "F32", "shape": [True], "data_offsets": [0, 4]}}),
+        _raw_header({"t": {"dtype": "F32", "shape": [1], "data_offsets": ["0", "4"]}}),
+        _raw_header({"t": {"dtype": "F32", "shape": [1], "data_offsets": [0, 4, 8]}}),
+        _raw_header({"t": {"dtype": "F32", "shape": "1", "data_offsets": [0, 4]}}),
     ],
 )
 def test_a_malformed_safetensors_file_is_refused(data):
+    """Every malformed header is a SafetensorsError, never a TypeError or a
+    guessed shape (a float dim of 1.5 is not read as 1)."""
     with pytest.raises(_potion.SafetensorsError):
         _potion.read_safetensors(data)
 
@@ -172,3 +228,24 @@ def test_potion_loads_and_encodes_with_no_model2vec_tokenizers_or_hub(monkeypatc
     emb = _search._PotionEmbedder(str(TINY), source=TINY)
     out = emb.encode(PINS["texts"][:3])
     np.testing.assert_allclose(np.linalg.norm(out, axis=1), 1.0)
+
+
+def test_the_potion_files_are_hashed_once_until_they_change(tmp_path, monkeypatch):
+    """local_embedder checks the 30 MB table on every call; a file is read
+    again only when its size, mtime, inode or device changes."""
+    from opendaisugi import _model_fetch, _search
+
+    f = tmp_path / "model.safetensors"
+    f.write_bytes(b"one")
+    calls = []
+    real = _model_fetch.sha256_file
+    monkeypatch.setattr(_model_fetch, "sha256_file", lambda p: calls.append(p) or real(p))
+    monkeypatch.setattr(_search, "_SHA_SEEN", {})
+    first = _search._cached_sha256(f)
+    assert _search._cached_sha256(f) == first
+    assert len(calls) == 1
+    f.write_bytes(b"two!")
+    assert _search._cached_sha256(f) != first
+    assert len(calls) == 2
+    assert _search._cached_sha256(tmp_path / "missing") is None
+    assert _search._cached_sha256(tmp_path) is None

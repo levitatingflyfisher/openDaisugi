@@ -94,6 +94,15 @@ def _pre_tokenize(s: str) -> list[str]:
     return out
 
 
+def _is_int(x: Any) -> bool:
+    """A JSON integer: not a bool, not a float that happens to be whole."""
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def _is_id(x: Any) -> bool:
+    return _is_int(x) and x >= 0
+
+
 class TokenizerError(ValueError):
     """tokenizer.json has a part this module does not model."""
 
@@ -127,7 +136,12 @@ class Tokenizer:
             raise TokenizerError(
                 "tokenizer.json has a model that is not modelled (only WordPiece with an unk_token)"
             )
-        self.vocab: dict[str, int] = dict(model["vocab"])
+        vocab = model.get("vocab")
+        if not isinstance(vocab, dict) or not all(_is_id(v) for v in vocab.values()):
+            raise TokenizerError(
+                "tokenizer.json: the vocabulary must map each token to an id of 0 or more"
+            )
+        self.vocab: dict[str, int] = dict(vocab)
         self.unk: str = model["unk_token"]
         if self.unk not in self.vocab:
             raise TokenizerError(
@@ -135,7 +149,14 @@ class Tokenizer:
             )
         self.unk_id = self.vocab[self.unk]
         self.prefix: str = model.get("continuing_subword_prefix") or ""
-        self.max_chars: int = int(model.get("max_input_chars_per_word") or 0)
+        # tokenizers defaults a missing max_input_chars_per_word to 100; a file
+        # without one is not modelled, so it is refused rather than guessed.
+        max_chars = model.get("max_input_chars_per_word")
+        if not _is_int(max_chars) or max_chars <= 0:
+            raise TokenizerError(
+                "tokenizer.json: max_input_chars_per_word is missing or not positive"
+            )
+        self.max_chars: int = max_chars
         self.all_tokens = dict(self.vocab)
         added: list[tuple[str, int]] = []
         for a in raw.get("added_tokens") or []:
@@ -150,8 +171,12 @@ class Tokenizer:
                 raise TokenizerError(
                     f"tokenizer.json has an added token ({content!r}) with options that are not modelled"
                 )
-            added.append((content, int(a["id"])))
-            self.all_tokens[content] = int(a["id"])
+            if not _is_id(a.get("id")):
+                raise TokenizerError(
+                    f"tokenizer.json: the added token {content!r} needs an id of 0 or more"
+                )
+            added.append((content, a["id"]))
+            self.all_tokens[content] = a["id"]
         # longest first; a stable sort keeps file order among equal lengths, as Go's does
         self.added = sorted(added, key=lambda x: -len(x[0].encode("utf-8")))
 
@@ -236,15 +261,26 @@ def read_safetensors(data: bytes) -> dict[str, Any]:
         header = json.loads(data[8 : 8 + n])
     except ValueError as exc:
         raise SafetensorsError(f"model.safetensors header: {exc}") from exc
+    if not isinstance(header, dict):
+        raise SafetensorsError("model.safetensors: the header is not a JSON object")
     body = memoryview(data)[8 + n :]
     out: dict[str, Any] = {}
     for name, h in header.items():
         if name == "__metadata__":
             continue
-        try:
-            dtype, shape, (a, b) = h["dtype"], [int(d) for d in h["shape"]], h["data_offsets"]
-        except (KeyError, TypeError, ValueError) as exc:
-            raise SafetensorsError(f"model.safetensors: tensor {name!r} has a bad header") from exc
+        dtype = h.get("dtype") if isinstance(h, dict) else None
+        shape = h.get("shape") if isinstance(h, dict) else None
+        offsets = h.get("data_offsets") if isinstance(h, dict) else None
+        if (
+            not isinstance(dtype, str)
+            or not isinstance(shape, list)
+            or not all(_is_int(d) for d in shape)
+            or not isinstance(offsets, list)
+            or len(offsets) != 2
+            or not all(_is_int(o) for o in offsets)
+        ):
+            raise SafetensorsError(f"model.safetensors: tensor {name!r} has a bad header")
+        a, b = offsets
         if dtype not in _DTYPES:
             raise SafetensorsError(f"model.safetensors: dtype {dtype} is not read")
         if not 0 <= a <= b <= len(body):

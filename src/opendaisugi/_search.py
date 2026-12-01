@@ -566,9 +566,36 @@ def _potion_source(model_id: str, *, fetch: bool = True) -> Path:
         dest = folder / name
         if may_fetch:
             _model_fetch.fetch(base + name, sha, dest, size=size)
-        elif not dest.is_file() or _model_fetch.sha256_file(dest) != sha:
+        elif _cached_sha256(dest) != sha:
             raise OSError(f"{dest} is missing or does not match its pinned sha256")
     return folder
+
+
+# A file's sha256, kept with the stat it was read under: local_embedder checks
+# the potion files on every call, and the table is 30 MB. A changed size,
+# mtime, inode or device reads the file again.
+_SHA_SEEN: dict[str, tuple[tuple[int, int, int, int], str]] = {}
+
+
+def _cached_sha256(path: Path) -> str | None:
+    """The file's sha256, or None when it is not a regular file."""
+    import stat as _stat
+
+    from opendaisugi import _model_fetch
+
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    if not _stat.S_ISREG(st.st_mode):
+        return None
+    key = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+    seen = _SHA_SEEN.get(str(path))
+    if seen is not None and seen[0] == key:
+        return seen[1]
+    sha = _model_fetch.sha256_file(path)
+    _SHA_SEEN[str(path)] = (key, sha)
+    return sha
 
 
 class _PotionEmbedder:
