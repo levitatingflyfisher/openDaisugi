@@ -7006,7 +7006,13 @@ def job_profile_cases(add: Any) -> None:
         )
     )
     add(rich("job run fallback without profile", run + ["--fallback-profiles", "cc"], before=good))
-    add(rich("job run profile named twice", run + ["--profile", "cc", "--fallback-profiles", "cc"], before=good))
+    add(
+        rich(
+            "job run profile named twice",
+            run + ["--profile", "cc", "--fallback-profiles", "cc"],
+            before=good,
+        )
+    )
     add(rich("job run profile bad name", run + ["--profile", "no/slash"], before=good))
     add(
         rich(
@@ -7015,15 +7021,23 @@ def job_profile_cases(add: Any) -> None:
             before=on_judge("  model: m\n  profiles: [a, a, 'b c']\n"),
         )
     )
-    add(rich("job validate profiles empty", ["job", "validate", d], before=on_judge("  profiles: []\n")))
+    add(
+        rich(
+            "job validate profiles empty",
+            ["job", "validate", d],
+            before=on_judge("  profiles: []\n"),
+        )
+    )
     answer = ["job", "answer", d, "0001", "--step", "approve", "--yes"]
     asks_first = job_tree(human=True)
     steps = asks_first[f"{JOB}/job.yaml"]["text"]
     # The human step before the llm one, so the answer runs the llm step.
     steps = (
         steps.replace("  depends_on: [judge]\n  question", "  depends_on: [gather]\n  question")
-        .replace('  inputs: ["data/{date}/sum.json"]\n  outputs: ["data/{date}/approved.json"]',
-                 '  outputs: ["data/{date}/approved.json"]')
+        .replace(
+            '  inputs: ["data/{date}/sum.json"]\n  outputs: ["data/{date}/approved.json"]',
+            '  outputs: ["data/{date}/approved.json"]',
+        )
         .replace("  depends_on: [gather]\n  prompt", "  depends_on: [approve]\n  prompt")
         .replace("  depends_on: [approve]\n  run", "  depends_on: [judge]\n  run")
     )
@@ -7264,4 +7278,7 @@ def write_config_fields() -> None:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from scratchlock import scratch_lock
+
+    with scratch_lock(SCRATCH):
+        raise SystemExit(main())
