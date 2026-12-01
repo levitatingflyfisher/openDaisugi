@@ -7,7 +7,7 @@ import (
 
 // The responder runs an agent on room text, and a synced room carries text
 // from remote peers, so it stays off unless the operator turns it on
-// (Jack, 7 Dec, high 1).
+// (the 7 Dec security review, high 1).
 func TestWillowResponderIsOffUnlessTurnedOn(t *testing.T) {
 	t.Setenv("COPPICE_WILLOW_AUTO_RESPOND", "")
 	os.Unsetenv("COPPICE_WILLOW_AUTO_RESPOND")

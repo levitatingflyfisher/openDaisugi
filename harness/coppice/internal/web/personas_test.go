@@ -199,7 +199,7 @@ func TestPersonasReplaceOverlayModeWithSymlink(t *testing.T) {
 
 // The portrait route has no token check, so it must serve only a real image
 // file in the persona's folder: a symlink placed there could point anywhere
-// (Jack, 7 Dec review, low 8). A symlinked persona folder stays allowed.
+// (the 7 Dec security review, low 8). A symlinked persona folder stays allowed.
 func TestOverlayPortraitRefusesASymlinkedFile(t *testing.T) {
 	_, d := newFakeServer(t, echoOK)
 	personasDir := t.TempDir()

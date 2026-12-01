@@ -2,7 +2,7 @@
 
 It says nothing goes out without the owner's eyes, and its shell rule refuses
 mailers and raw HTTP tools by name. An interpreter on the shell allowlist with
-network on would send anything past that rule (Jack, 7 Dec review, low 6).
+network on would send anything past that rule (the 7 Dec security review, low 6).
 """
 
 from __future__ import annotations

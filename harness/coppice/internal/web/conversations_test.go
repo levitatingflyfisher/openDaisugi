@@ -171,7 +171,7 @@ func TestConversationsOfflineServerReturns503(t *testing.T) {
 
 // A pane that reaches the API with a token must not open a new pane: a shell
 // conversation has no warden, so a child could start one with less than its
-// parent. Only the operator opens conversations (Jack, 7 Dec, medium 4).
+// parent. Only the operator opens conversations (the 7 Dec security review, medium 4).
 func TestConversationsRefuseAPane(t *testing.T) {
 	old := peerOf
 	peerOf = func(*http.Request) map[string]any { return map[string]any{"peer_pids": []int{4242}} }
