@@ -1,19 +1,21 @@
 {
   "schema_version": "liquid.v1",
   "surface_id": "weekly-priority-brief",
-  "title": "Weekly Household and Project Priority Brief",
-  "problem_statement": "Review the week's three non-negotiable milestones, clear five open errands, and export a 45-second spoken morning digest.",
+  "title": "Weekly Engineering Priority Brief",
+  "problem_statement": "Review the sensor team's three milestones for the week, clear five open tasks, and export a 45-second spoken stand-up digest.",
   "provenance": {
-    "source": "weekly-planner-sync",
+    "source": "team-planner-sync",
     "generated_by": "openDaisugi Liquid Compiler",
     "mode": "dryrun",
-    "updated_label": "Week of Dec 21"
+    "updated_label": "Sprint 14, week 2"
   },
   "warden_envelopes": [
     {
       "capability": "brief:schedule-digest",
-      "allowed_tools": ["digest.schedule_audio"],
-      "clause": "channel == 'local-speaker' && quiet_hours == false",
+      "allowed_tools": [
+        "digest.schedule_audio"
+      ],
+      "clause": "channel == 'team-room' && quiet_hours == false",
       "mode": "dryrun",
       "max_calls": 2
     }
@@ -21,17 +23,30 @@
   "actions": [
     {
       "action_id": "schedule_morning_digest",
-      "label": "Schedule 07:30 spoken brief",
+      "label": "Schedule 09:15 spoken stand-up",
       "tool": "digest.schedule_audio",
       "warden_envelope": "brief:schedule-digest",
       "risk": "low",
       "reversible": true,
       "args_schema": {
         "type": "object",
-        "required": ["time_local", "channel"],
+        "required": [
+          "time_local",
+          "channel"
+        ],
         "properties": {
-          "time_local": { "type": "string", "minLength": 4, "maxLength": 10 },
-          "channel": { "type": "string", "enum": ["local-speaker", "phone-note"] }
+          "time_local": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 10
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "team-room",
+              "chat-note"
+            ]
+          }
         }
       }
     }
@@ -40,17 +55,37 @@
     {
       "type": "masthead",
       "kicker": "Weekly Brief",
-      "headline": "Three anchors for the week of December 21",
-      "summary": "Protect Tuesday morning for the hardware bench test and Thursday afternoon for family travel prep. Everything else can wait until January.",
+      "headline": "Three anchors for sprint 14, week 2",
+      "summary": "Protect Tuesday morning for the rev B thermal bench test and Thursday afternoon for the firmware freeze. Everything else can wait for sprint 15.",
       "meta_line": "5 open actions"
     },
     {
       "type": "kpi_strip",
       "items": [
-        { "label": "Deep Work Blocks", "value": "4", "delta": "12 hrs reserved", "tone": "good" },
-        { "label": "Open Decisions", "value": "3", "delta": "2 due Wed", "tone": "warn" },
-        { "label": "Errands Cleared", "value": "2 / 5", "delta": "3 remaining", "tone": "neutral" },
-        { "label": "Digest Length", "value": "42 sec", "delta": "Ready for TTS", "tone": "good" }
+        {
+          "label": "Deep Work Blocks",
+          "value": "4",
+          "delta": "12 hrs reserved",
+          "tone": "good"
+        },
+        {
+          "label": "Open Decisions",
+          "value": "3",
+          "delta": "2 due Wed",
+          "tone": "warn"
+        },
+        {
+          "label": "Tasks Cleared",
+          "value": "2 / 5",
+          "delta": "3 remaining",
+          "tone": "neutral"
+        },
+        {
+          "label": "Digest Length",
+          "value": "42 sec",
+          "delta": "Ready for TTS",
+          "tone": "good"
+        }
       ]
     },
     {
@@ -68,80 +103,123 @@
           "when": "Tue 08:30",
           "title": "Sensor enclosure thermal bench test",
           "detail": "Run 90-minute steady-state load check on rev B enclosure.",
-          "actor": "Workshop",
+          "actor": "Bench",
           "status": "active"
         },
         {
           "when": "Wed 14:00",
-          "title": "Confirm pediatrician follow-up and pharmacy pickup",
-          "detail": "Combine with hardware store stop on the east loop.",
-          "actor": "Household",
+          "title": "Review vendor samples and update the parts list",
+          "detail": "Combine with the connector pin-out check for rev C.",
+          "actor": "Hardware",
           "status": "pending"
         },
         {
           "when": "Thu 15:00",
-          "title": "Pack winter travel kit and check tire pressure",
-          "detail": "Leave Friday morning clear for an early departure.",
-          "actor": "Household",
+          "title": "Freeze firmware 2.3 and tag the release candidate",
+          "detail": "Leave Friday clear for the soak test on the lab rack.",
+          "actor": "Firmware",
           "status": "pending"
         }
       ]
     },
     {
       "type": "checklist",
-      "heading": "Top Five Decisions and Errands",
+      "heading": "Top Five Decisions and Tasks",
       "items": [
-        { "id": "wk-1", "label": "Approve DigiKey parts draft before 16:00 cutoff", "owner": "Workshop", "checked": true },
-        { "id": "wk-2", "label": "Back up quarterly accounting folder to offline drive", "owner": "Household", "checked": true },
-        { "id": "wk-3", "label": "Pick up furnace air filters (16x25x4 MERV 11)", "owner": "Household", "checked": false },
-        { "id": "wk-4", "label": "Send updated travel arrival time to parents", "owner": "Family", "checked": false },
-        { "id": "wk-5", "label": "Charge backup battery pack for Thursday drive", "owner": "Household", "checked": false }
+        {
+          "id": "wk-1",
+          "label": "Approve parts order draft before 16:00 cutoff",
+          "owner": "Hardware",
+          "checked": true
+        },
+        {
+          "id": "wk-2",
+          "label": "Back up the bench logs to the archive drive",
+          "owner": "Bench",
+          "checked": true
+        },
+        {
+          "id": "wk-3",
+          "label": "Replace the lab rack's dust filters",
+          "owner": "Bench",
+          "checked": false
+        },
+        {
+          "id": "wk-4",
+          "label": "Send the release candidate notes to the test team",
+          "owner": "Firmware",
+          "checked": false
+        },
+        {
+          "id": "wk-5",
+          "label": "Charge the field test battery packs for Friday",
+          "owner": "Field",
+          "checked": false
+        }
       ]
     },
     {
       "type": "split_compare",
-      "heading": "Thursday Afternoon Trade-Off",
-      "recommendation": "Packing Thursday afternoon saves 75 minutes of morning rush and avoids Friday freeway traffic.",
+      "heading": "Friday Soak Test Trade-Off",
+      "recommendation": "Freezing Thursday afternoon gives the soak test a full day and keeps the lab rack free on Monday.",
       "options": [
         {
-          "name": "Leave Friday 07:00",
-          "headline_metric": "2h 15m drive",
+          "name": "Freeze Thursday 17:00",
+          "headline_metric": "8h soak",
           "recommended": true,
           "facts": [
-            { "label": "Packing window", "value": "Thu 15:00 to 17:00" },
-            { "label": "Traffic delay", "value": "Low (+5 min)" },
-            { "label": "Arrival", "value": "Before 09:30" }
+            {
+              "label": "Freeze window",
+              "value": "Thu 15:00 to 17:00"
+            },
+            {
+              "label": "Rack conflict",
+              "value": "None"
+            },
+            {
+              "label": "Results",
+              "value": "Friday 18:00"
+            }
           ]
         },
         {
-          "name": "Leave Friday 11:00",
-          "headline_metric": "3h 10m drive",
+          "name": "Freeze Friday 11:00",
+          "headline_metric": "4h soak",
           "recommended": false,
           "facts": [
-            { "label": "Packing window", "value": "Fri morning" },
-            { "label": "Traffic delay", "value": "Heavy (+55 min)" },
-            { "label": "Arrival", "value": "After 14:15" }
+            {
+              "label": "Freeze window",
+              "value": "Fri morning"
+            },
+            {
+              "label": "Rack conflict",
+              "value": "Shared with the drone team"
+            },
+            {
+              "label": "Results",
+              "value": "Monday 10:00"
+            }
           ]
         }
       ]
     },
     {
       "type": "artifact_preview",
-      "heading": "Spoken Morning Digest (TTS Ready)",
-      "filename": "weekly_brief_spoken.txt",
+      "heading": "Spoken Stand-Up Digest (TTS Ready)",
+      "filename": "sprint14_standup_spoken.txt",
       "format": "spoken_digest",
-      "content": "Morning brief for the week of December 21. Tuesday at eight thirty holds the ninety minute sensor bench test. Wednesday afternoon combines pharmacy pickup and furnace filters on one east loop. Pack the winter travel kit Thursday afternoon so Friday departure leaves at seven sharp. Two of five errands are done."
+      "content": "Stand-up for sprint 14, week 2. Tuesday at eight thirty holds the ninety minute rev B bench test. Wednesday afternoon covers vendor samples and the rev C pin-out. Firmware freezes Thursday afternoon so the soak test runs all of Friday. Two of five tasks are done."
     },
     {
       "type": "approval_gate",
-      "heading": "Queue Morning Spoken Brief",
+      "heading": "Queue Spoken Stand-Up",
       "action_id": "schedule_morning_digest",
-      "reason": "Schedules the 42-second audio summary on the kitchen speaker for tomorrow at 07:30 local time.",
-      "approve_label": "Schedule 07:30 brief",
-      "deny_label": "Skip audio brief",
+      "reason": "Plays the 42-second audio summary in the team room tomorrow at 09:15 local time.",
+      "approve_label": "Schedule 09:15 stand-up",
+      "deny_label": "Skip audio stand-up",
       "default_args": {
-        "time_local": "07:30",
-        "channel": "local-speaker"
+        "time_local": "09:15",
+        "channel": "team-room"
       }
     }
   ]
