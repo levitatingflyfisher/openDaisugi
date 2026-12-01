@@ -408,7 +408,9 @@ def dump_db(path: Path) -> dict[str, Any]:
 # CLI cases: trees, commands, normalization
 # ---------------------------------------------------------------------------
 
-_VERSION = re.compile(r"(opendaisugi_version[\"']?:? *\"?)([0-9A-Za-z.+_-]+)")
+# YAML quotes a version that reads as a number, such as an all-digit short
+# commit hash ('2990686'), so the single quotes go with the version.
+_VERSION = re.compile(r"(opendaisugi_version[\"']?:? *\"?)('?)([0-9A-Za-z.+_-]+)\2")
 _ENV_ID = re.compile(r"\benv_[0-9a-f]{8}\b")
 _PLAN_ID = re.compile(r"\bplan_[0-9a-f]{8}\b")
 
