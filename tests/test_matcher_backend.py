@@ -168,37 +168,20 @@ def test_cpuinfo_flags_empty_when_file_missing(tmp_path):
 # --- the int8 adapter: encode() itself, no packages or network needed ------
 
 
-class _FakeInt8Encoding:
-    def __init__(self, ids, attention_mask):
-        self.ids = ids
-        self.attention_mask = attention_mask
-
-
 class _FakeInt8Tokenizer:
-    """Stand-in for a configured tokenizers.Tokenizer. Fixed batch width 5.
-    The first N positions of each text are real, the rest are padding. This
-    is enough to prove encode() batches and masks correctly without a real
-    vocabulary."""
+    """Stand-in for _potion.BertEncoder. Fixed batch width 5. The first N
+    positions of each text are real, the rest are padding. This is enough to
+    prove encode() batches and masks correctly without a real vocabulary."""
 
     WIDTH = 5
 
-    def enable_truncation(self, max_length):
-        pass
-
-    def enable_padding(self, pad_id=0, pad_token="[PAD]"):
-        pass
-
-    def token_to_id(self, token):
-        return 0
-
     def encode_batch(self, texts):
-        out = []
+        ids, mask = [], []
         for t in texts:
             real = min(len(t.split()) + 2, self.WIDTH)
-            ids = [101] * real + [0] * (self.WIDTH - real)
-            mask = [1] * real + [0] * (self.WIDTH - real)
-            out.append(_FakeInt8Encoding(ids, mask))
-        return out
+            ids.append([101] * real + [0] * (self.WIDTH - real))
+            mask.append([1] * real + [0] * (self.WIDTH - real))
+        return ids, mask
 
 
 class _FakeInt8Session:
@@ -322,7 +305,8 @@ def _online_int8_setup(monkeypatch, tmp_path, session_factory=None):
 
     monkeypatch.setattr("opendaisugi._model_fetch.fetch", _fake_fetch)
     monkeypatch.setattr(
-        "tokenizers.Tokenizer.from_file", staticmethod(lambda p: _FakeInt8Tokenizer())
+        "opendaisugi._potion.BertEncoder.from_file",
+        staticmethod(lambda p, max_length=256: _FakeInt8Tokenizer()),
     )
     factory = session_factory or (lambda: _FakeInt8Session())
     monkeypatch.setattr("onnxruntime.InferenceSession", lambda path, providers=None: factory())
@@ -357,10 +341,10 @@ def test_int8_tokenizer_load_failure_becomes_matcher_not_available(monkeypatch, 
 
     _online_int8_setup(monkeypatch, tmp_path)
 
-    def _broken(p):
+    def _broken(p, max_length=256):
         raise RuntimeError("bad json")
 
-    monkeypatch.setattr("tokenizers.Tokenizer.from_file", staticmethod(_broken))
+    monkeypatch.setattr("opendaisugi._potion.BertEncoder.from_file", staticmethod(_broken))
     with pytest.raises(MatcherNotAvailable, match="OPENDAISUGI_INT8_MODEL") as info:
         _search._Int8Embedder()
     assert str(tmp_path) in str(info.value)

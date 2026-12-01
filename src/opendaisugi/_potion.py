@@ -7,6 +7,8 @@ no model2vec, no tokenizers and no huggingface_hub. The Go port
 (clients/go/internal/embed/potion) reads the same files the same way, and
 both tokenizers read one set of tables, written by gen_tables.py from the
 tokenizers library itself (``_bert_tables``).
+The int8 matcher's MiniLM WordPiece is the same tokenizer with [CLS] and
+[SEP], truncation and batch padding (``BertEncoder``).
 
 The vectors match model2vec's bit for bit: the same numpy steps, in the
 same dtype, in the same batches. A tokenizer.json or a safetensors file
@@ -112,8 +114,12 @@ class Tokenizer:
     BertPreTokenizer and WordPiece tokenizer.json, with its added tokens
     split out of the raw text first."""
 
-    def __init__(self, raw: dict[str, Any]):
-        if raw.get("truncation") is not None or raw.get("padding") is not None:
+    def __init__(self, raw: dict[str, Any], *, own_truncation_padding: bool = False):
+        """``own_truncation_padding``: the caller replaces the file's truncation
+        and padding with its own (BertEncoder), so they are not refused."""
+        if not own_truncation_padding and (
+            raw.get("truncation") is not None or raw.get("padding") is not None
+        ):
             raise TokenizerError("tokenizer.json sets truncation or padding, which is not modelled")
         norm = raw.get("normalizer") or {}
         if (
@@ -238,6 +244,55 @@ class Tokenizer:
             sub.append(found)
             start = end
         ids.extend(sub)
+
+
+# The one post-processor a sentence-transformers BERT tokenizer.json has.
+_CLS_A_SEP = [
+    {"SpecialToken": {"id": "[CLS]", "type_id": 0}},
+    {"Sequence": {"id": "A", "type_id": 0}},
+    {"SpecialToken": {"id": "[SEP]", "type_id": 0}},
+]
+
+
+class BertEncoder:
+    """``encode_batch`` of a BERT tokenizer.json after ``enable_truncation(max_length)``
+    and ``enable_padding(pad_token="[PAD]")``, as the int8 matcher set them: each text is
+    [CLS] text [SEP], its tokens cut so the whole fits ``max_length``, and the batch is
+    padded with [PAD] on the right to its longest row. The file's own truncation and
+    padding are replaced, never read. Only the [CLS] $A [SEP] post-processor is modelled."""
+
+    def __init__(self, raw: dict[str, Any], *, max_length: int = 256):
+        self.tok = Tokenizer(raw, own_truncation_padding=True)
+        pp = raw.get("post_processor") or {}
+        if pp.get("type") != "TemplateProcessing" or pp.get("single") != _CLS_A_SEP:
+            raise TokenizerError(
+                "tokenizer.json has a post_processor that is not modelled (only [CLS] $A [SEP])"
+            )
+        ids = {}
+        for name in ("[CLS]", "[SEP]"):
+            given = ((pp.get("special_tokens") or {}).get(name) or {}).get("ids")
+            if name not in self.tok.all_tokens or given != [self.tok.all_tokens[name]]:
+                raise TokenizerError(f"tokenizer.json: the special token {name} has no single id")
+            ids[name] = self.tok.all_tokens[name]
+        self.cls_id, self.sep_id = ids["[CLS]"], ids["[SEP]"]
+        self.pad_id = self.tok.all_tokens.get("[PAD]", 0)
+        if not _is_int(max_length) or max_length < 3:
+            raise TokenizerError("max_length must leave room for [CLS], a token and [SEP]")
+        self.max_length = max_length
+
+    @classmethod
+    def from_file(cls, path: Path, *, max_length: int = 256) -> BertEncoder:
+        return cls(json.loads(Path(path).read_text(encoding="utf-8")), max_length=max_length)
+
+    def encode_batch(self, texts: list[str]) -> tuple[list[list[int]], list[list[int]]]:
+        """(ids, attention_mask) for each text, padded to the batch's longest."""
+        rows = [
+            [self.cls_id, *self.tok.encode(t)[: self.max_length - 2], self.sep_id] for t in texts
+        ]
+        width = max((len(r) for r in rows), default=0)
+        ids = [r + [self.pad_id] * (width - len(r)) for r in rows]
+        mask = [[1] * len(r) + [0] * (width - len(r)) for r in rows]
+        return ids, mask
 
 
 _DTYPES = {"F64": "<f8", "F32": "<f4", "F16": "<f2", "I64": "<i8", "I32": "<i4"}

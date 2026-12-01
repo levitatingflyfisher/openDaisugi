@@ -1666,7 +1666,6 @@ dev = [
     { name = "sounddevice" },
     { name = "textual" },
     { name = "textual-serve" },
-    { name = "tokenizers" },
     { name = "tree-sitter" },
     { name = "tree-sitter-bash" },
     { name = "uvicorn" },
@@ -1680,7 +1679,6 @@ hub = [
 int8 = [
     { name = "numpy" },
     { name = "onnxruntime" },
-    { name = "tokenizers" },
 ]
 lora = [
     { name = "accelerate" },
@@ -1774,7 +1772,6 @@ requires-dist = [
     { name = "sounddevice", marker = "extra == 'voice'", specifier = ">=0.5" },
     { name = "textual", marker = "extra == 'tui'", specifier = ">=8.0" },
     { name = "textual-serve", marker = "extra == 'tui'", specifier = ">=1.1" },
-    { name = "tokenizers", marker = "extra == 'int8'", specifier = ">=0.19" },
     { name = "torch", marker = "extra == 'lora'", specifier = ">=2.1" },
     { name = "torch", marker = "extra == 'vla'", specifier = ">=2.1" },
     { name = "transformers", marker = "extra == 'lora'", specifier = ">=4.44" },

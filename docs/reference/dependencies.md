@@ -46,8 +46,7 @@ exact versions.
 | `[router]` httpx, uvicorn | BSD-3-Clause | The Python token-saving router (the oracle; Go and Rust have their own). | optional |
 | `[search]` sentence-transformers | Apache-2.0 | The MiniLM matcher through torch. Not the default matcher (`lexical` is). torch pulls NVIDIA's proprietary CUDA wheels: see Licences. | optional; open (the int8 matcher runs the same model with no torch) |
 | `[potion]` numpy | BSD-3-Clause | The potion matcher, read by our own loader and tokenizer (`_potion.py`), as the Go and Rust ports read it. The model comes through `_model_fetch.py`, sha256-pinned. numpy is also a core dependency. | optional |
-| `[int8]` onnxruntime | MIT | Runs MiniLM int8 with no torch (ADR-0021). Model files come through `_model_fetch.py`, sha256-pinned. | optional |
-| `[int8]` tokenizers | Apache-2.0 | Reads MiniLM's `tokenizer.json`. | optional; open (a small WordPiece of our own) |
+| `[int8]` onnxruntime | MIT | Runs MiniLM int8 with no torch (ADR-0021). Model files come through `_model_fetch.py`, sha256-pinned; MiniLM's `tokenizer.json` is read by our own WordPiece (`_potion.BertEncoder`). | optional |
 | `[voice]` faster-whisper | MIT | Speech to text on CTranslate2, no torch. Models load at pinned revisions (`voice/pins.py`). It depends on `av`: see Licences. | optional |
 | `[voice]` sounddevice | MIT | Microphone capture. | optional |
 | `[voice]` huggingface_hub | Apache-2.0 | `voice/engines.py` reads its cache-miss error. | optional (declared 2026-10-09) |
@@ -169,9 +168,7 @@ Nothing in the list is a licence we cannot use.
    `gen_tools.py --check` still passes. The sessions also cover what the ports
    refuse (resources/read, completion/complete, the tasks/* methods,
    resources/subscribe), so the Python server must answer those as the SDK does.
-2. Port a WordPiece tokenizer for MiniLM back to Python, then drop tokenizers
-   from `[int8]`. The potion loader is our own (DS-4): `[potion]` holds numpy only.
-3. Drop `[search]` once nothing needs torch for the default path.
-4. Rust `thiserror`, coppice `qrterminal`: small own code would replace each.
-5. Version skew: tree-sitter 0.25 in Rust and TypeScript against 0.26 in Python and
+2. Drop `[search]` once nothing needs torch for the default path.
+3. Rust `thiserror`, coppice `qrterminal`: small own code would replace each.
+4. Version skew: tree-sitter 0.25 in Rust and TypeScript against 0.26 in Python and
    Go; SQLite in Rust older than in Go.

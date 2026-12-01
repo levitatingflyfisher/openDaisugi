@@ -52,8 +52,9 @@ space.
    nothing in it assumes one.
 
 4. **The same pipeline sentence-transformers applies for this model.**
-   `_Int8Embedder` tokenizes with `tokenizers.Tokenizer.from_file`, truncates
-   at 256 and pads dynamically, runs the onnxruntime session with
+   `_Int8Embedder` tokenizes with `_potion.BertEncoder`, our own WordPiece
+   (DS-4), which gives the ids and masks `tokenizers` gave: [CLS] text [SEP],
+   truncated at 256 and padded to the batch's longest. It runs the onnxruntime session with
    `input_ids`, `attention_mask`, and `token_type_ids`, mean-pools
    `last_hidden_state` over the attention mask, and L2-normalizes. Batch size
    is 32. At load, the embedder reads the session's first output by name

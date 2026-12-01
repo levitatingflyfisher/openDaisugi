@@ -228,6 +228,9 @@ def test_potion_loads_and_encodes_with_no_model2vec_tokenizers_or_hub(monkeypatc
     emb = _search._PotionEmbedder(str(TINY), source=TINY)
     out = emb.encode(PINS["texts"][:3])
     np.testing.assert_allclose(np.linalg.norm(out, axis=1), 1.0)
+    # The int8 matcher's tokenizer too.
+    ids, _ = _potion.BertEncoder(_bert_tiny(), max_length=8).encode_batch(["build it"])
+    assert ids[0][0] == 2 and 3 in ids[0]
 
 
 def test_the_potion_files_are_hashed_once_until_they_change(tmp_path, monkeypatch):
@@ -249,3 +252,78 @@ def test_the_potion_files_are_hashed_once_until_they_change(tmp_path, monkeypatc
     assert len(calls) == 2
     assert _search._cached_sha256(tmp_path / "missing") is None
     assert _search._cached_sha256(tmp_path) is None
+
+
+# --- the int8 matcher's tokenizer: BertEncoder --------------------------------
+
+
+def _bert_tiny(**over) -> dict:
+    raw = _tokenizer_json()
+    raw["post_processor"] = json.loads(json.dumps(PINS["bert_tiny_post_processor"]))
+    raw.update(over)
+    return raw
+
+
+def test_bert_encoder_is_tokenizers_with_truncation_and_batch_padding():
+    """[CLS] text [SEP], cut to max_length, padded to the batch's longest:
+    the ids and masks tokenizers gave the int8 matcher (pinned at max 8)."""
+    pin = PINS["bert_tiny_max8"]
+    ids, mask = _potion.BertEncoder(_bert_tiny(), max_length=8).encode_batch(pin["texts"])
+    assert ids == pin["ids"]
+    assert mask == pin["mask"]
+
+
+def test_bert_encoder_skips_the_files_own_truncation_and_padding():
+    raw = _bert_tiny(truncation={"max_length": 3}, padding={"strategy": {"Fixed": 50}})
+    ids, _ = _potion.BertEncoder(raw, max_length=8).encode_batch(PINS["bert_tiny_max8"]["texts"])
+    assert ids == PINS["bert_tiny_max8"]["ids"]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        _bert_tiny(post_processor=None),
+        _bert_tiny(post_processor={"type": "BertProcessing"}),
+        _bert_tiny(
+            post_processor={
+                **PINS["bert_tiny_post_processor"],
+                "single": [{"Sequence": {"id": "A", "type_id": 0}}],
+            }
+        ),
+        _bert_tiny(
+            post_processor={
+                **PINS["bert_tiny_post_processor"],
+                "special_tokens": {
+                    "[CLS]": {"id": "[CLS]", "ids": [7], "tokens": ["[CLS]"]},
+                    "[SEP]": {"id": "[SEP]", "ids": [3], "tokens": ["[SEP]"]},
+                },
+            }
+        ),
+    ],
+    ids=["none", "other type", "no specials", "wrong cls id"],
+)
+def test_a_post_processor_that_is_not_modelled_is_refused(raw):
+    with pytest.raises(_potion.TokenizerError):
+        _potion.BertEncoder(raw)
+
+
+def test_bert_encoder_needs_room_for_a_token():
+    with pytest.raises(_potion.TokenizerError):
+        _potion.BertEncoder(_bert_tiny(), max_length=2)
+
+
+def _int8_tokenizer() -> Path | None:
+    p = os.environ.get("OPENDAISUGI_INT8_TEST_TOKENIZER")
+    return Path(p) if p and Path(p).is_file() else None
+
+
+@pytest.mark.skipif(
+    _int8_tokenizer() is None, reason="OPENDAISUGI_INT8_TEST_TOKENIZER names no tokenizer.json"
+)
+def test_the_int8_minilm_tokenizer_is_tokenizers_bit_for_bit():
+    pin = PINS["int8_real"]
+    ids, mask = _potion.BertEncoder.from_file(_int8_tokenizer(), max_length=256).encode_batch(
+        pin["texts"]
+    )
+    assert ids[0] == pin["first_ids"]
+    assert hashlib.sha256(json.dumps([ids, mask]).encode()).hexdigest() == pin["sha256"]

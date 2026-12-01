@@ -87,9 +87,9 @@ potion = [
 # degrades to a warned lexical fallback, the same as a missing [search] or
 # [potion].
 # See ADR-0021.
+# Its WordPiece is our own (_potion.BertEncoder, DS-4), so it needs no tokenizers.
 int8 = [
     "onnxruntime>=1.18",
-    "tokenizers>=0.19",
     "numpy>=1.26",
 ]
 # v0.45: the voice bridge. faster-whisper runs on CTranslate2, not torch, so it

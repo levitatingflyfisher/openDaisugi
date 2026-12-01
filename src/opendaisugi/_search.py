@@ -191,8 +191,8 @@ def _int8_cache_dir() -> Path:
 class _Int8Embedder:
     """all-MiniLM-L6-v2, quantized to int8, run through onnxruntime. No torch.
 
-    See ADR-0021. A missing onnxruntime or tokenizers package is a fallback
-    case. ``effective_matcher`` handles it before this class is constructed,
+    See ADR-0021. The tokenizer is our own (_potion.BertEncoder, DS-4). A
+    missing onnxruntime package is a fallback case. ``effective_matcher`` handles it before this class is constructed,
     the same as potion. A CPU with no matching build, a fetch failure, or a
     file that fails its sha256 check are not fallback cases. The operator
     chose int8, so this raises ``MatcherNotAvailable`` with the fix instead
@@ -204,17 +204,12 @@ class _Int8Embedder:
             import onnxruntime as ort
         except ImportError as exc:
             raise ImportError(
-                "the 'int8' matcher needs onnxruntime + tokenizers: pip install 'opendaisugi[int8]'"
-            ) from exc
-        try:
-            from tokenizers import Tokenizer
-        except ImportError as exc:
-            raise ImportError(
-                "the 'int8' matcher needs onnxruntime + tokenizers: pip install 'opendaisugi[int8]'"
+                "the 'int8' matcher needs onnxruntime: pip install 'opendaisugi[int8]'"
             ) from exc
 
         import os
 
+        from opendaisugi import _potion
         from opendaisugi.exceptions import MatcherNotAvailable
 
         variant = _detect_int8_variant()
@@ -247,10 +242,9 @@ class _Int8Embedder:
             ) from exc
 
         try:
-            self._tok = Tokenizer.from_file(str(tok_path))
-            self._tok.enable_truncation(max_length=256)
-            pad_id = self._tok.token_to_id("[PAD]")
-            self._tok.enable_padding(pad_id=pad_id if pad_id is not None else 0, pad_token="[PAD]")
+            # The MiniLM WordPiece, read by our own tokenizer (DS-4): the ids
+            # and mask tokenizers gave with truncation at 256 and batch padding.
+            self._tok = _potion.BertEncoder.from_file(tok_path, max_length=256)
             self._session = ort.InferenceSession(
                 str(model_path), providers=["CPUExecutionProvider"]
             )
@@ -277,9 +271,9 @@ class _Int8Embedder:
         pooled = []
         for i in range(0, len(texts), 32):
             batch = texts[i : i + 32]
-            encs = self._tok.encode_batch(batch)
-            input_ids = np.array([e.ids for e in encs], dtype=np.int64)
-            attention_mask = np.array([e.attention_mask for e in encs], dtype=np.int64)
+            ids, mask = self._tok.encode_batch(batch)
+            input_ids = np.array(ids, dtype=np.int64)
+            attention_mask = np.array(mask, dtype=np.int64)
             token_type_ids = np.zeros_like(input_ids)
             token_embeddings = self._session.run(
                 [self._output_name],
@@ -716,7 +710,7 @@ def local_embedder(key: str) -> tuple[Any, float | None, str | None]:
         except Exception:  # noqa: BLE001
             return None, threshold, NOT_LOADED
     if key == "int8":
-        if any(importlib.util.find_spec(m) is None for m in ("onnxruntime", "tokenizers")):
+        if importlib.util.find_spec("onnxruntime") is None:
             return None, threshold, NOT_INSTALLED
         try:
             variant = _detect_int8_variant()
