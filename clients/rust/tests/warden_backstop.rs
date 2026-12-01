@@ -124,14 +124,19 @@ fn the_child_variable_alone_is_ignored() {
 fn a_child_started_by_mistake_reads_as_a_deny() {
     let r = root("mistake");
     let mut fds = [0i32; 2];
-    assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+    // Close-on-exec: a warden that another test starts now must not get this pipe.
+    assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
     let w = fds[1];
     let mut c = cmd(&r, &["--format", "claude"]);
     c.env("DAISUGI_WARDEN_WORKER", "n");
     unsafe {
         use std::os::unix::process::CommandExt;
         c.pre_exec(move || {
-            libc::dup2(w, 3);
+            if w == 3 {
+                libc::fcntl(3, libc::F_SETFD, 0);
+            } else {
+                libc::dup2(w, 3);
+            }
             Ok(())
         });
     }

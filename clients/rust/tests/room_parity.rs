@@ -1124,7 +1124,23 @@ fn room_invite_join_flagless_sync_and_remote_permissions() {
 
     let ra = peer_a_root.to_string_lossy().into_owned();
     let rb = peer_b_root.to_string_lossy().into_owned();
-    let (c, inv_out, inv_err) = run_cli(&["willow", "invite", "team-1", "--root", &ra, "--json"]);
+    // The saved token leaves only when the person asks for it.
+    let (c, bare_out, bare_err) = run_cli(&["willow", "invite", "team-1", "--root", &ra, "--json"]);
+    assert_eq!(c, 0, "stderr: {bare_err}");
+    assert!(!format!("{bare_out}{bare_err}").contains(token));
+    assert!(bare_err.contains("--show-token"), "{bare_err}");
+    let bare: Value = serde_json::from_str(&bare_out).unwrap();
+    assert_eq!(bare["left_out"], json!(["token"]));
+
+    let (c, inv_out, inv_err) = run_cli(&[
+        "willow",
+        "invite",
+        "team-1",
+        "--root",
+        &ra,
+        "--json",
+        "--show-token",
+    ]);
     assert_eq!(c, 0, "stderr: {inv_err}");
     let inv_doc: Value = serde_json::from_str(&inv_out).unwrap();
     let inv_uri = inv_doc["uri"].as_str().unwrap().to_string();

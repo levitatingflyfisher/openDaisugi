@@ -1444,9 +1444,9 @@ fn a_view_id_alone_says_where_the_view_lives() {
 }
 
 #[test]
-fn render_tree_matches_the_shared_fixture() {
+fn render_tree_matches_the_fixture() {
     let raw = std::fs::read(format!(
-        "{}/../coppice/internal/web/static/_tests/fixtures/tree.json",
+        "{}/testdata/tree.json",
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap();
