@@ -3,6 +3,11 @@
 // optimistic posting, [Expand full blob], 1-click Sync, and unsent-draft guard.
 
 import { escapeHtml } from '../core/bus.js';
+import {
+  attachMediaTray,
+  extractEventAttachments,
+  renderAttachmentStripHtml,
+} from '../core/media_tray.js';
 
 export const COYOTE_TIME_MS = 120;
 
@@ -69,13 +74,17 @@ export default {
           <div id="rm-guard-slot"></div>
           <div class="rm-feed" id="rm-feed"></div>
           <form class="rm-composer" id="rm-composer">
-            <textarea
-              id="rm-input"
-              class="textarea-input wb-composer-input"
-              rows="2"
-              placeholder="Post to room... (Enter to post, Shift+Enter for newline)"
-            ></textarea>
-            <button type="submit" class="btn btn-primary" id="rm-post-btn">Post message</button>
+            <div id="rm-media-tray" hidden></div>
+            <div class="rm-composer-row">
+              <button type="button" class="btn btn-ghost mt-attach-btn" id="rm-attach-btn" title="Attach image or file" aria-label="Attach image or file">+</button>
+              <textarea
+                id="rm-input"
+                class="textarea-input wb-composer-input"
+                rows="2"
+                placeholder="Post to room... (Paste image with Ctrl+V, Enter to post, Shift+Enter for newline)"
+              ></textarea>
+              <button type="submit" class="btn btn-primary" id="rm-post-btn">Post message</button>
+            </div>
           </form>
         </section>
       </div>
@@ -86,8 +95,18 @@ export default {
     const guardSlot = root.querySelector('#rm-guard-slot');
     const feedEl = root.querySelector('#rm-feed');
     const composerForm = root.querySelector('#rm-composer');
+    const mediaTraySlot = root.querySelector('#rm-media-tray');
+    const attachBtn = root.querySelector('#rm-attach-btn');
     const inputEl = root.querySelector('#rm-input');
     const postBtn = root.querySelector('#rm-post-btn');
+
+    const mediaTray = attachMediaTray({
+      formEl: composerForm,
+      inputEl,
+      traySlotEl: mediaTraySlot,
+      attachBtnEl: attachBtn,
+      onError: (msg) => bus.toast(msg, 'error'),
+    });
     const newBtn = root.querySelector('#rm-new-btn');
     const newForm = root.querySelector('#rm-new-form');
     const newNameEl = root.querySelector('#rm-new-name');
@@ -132,10 +151,18 @@ export default {
       e.preventDefault();
       const rm = bus.state.activeRoomName;
       const text = inputEl.value.trim();
-      if (!rm || !text) return;
+      const handles = mediaTray.getHandles();
+      if (!rm || (!text && handles.length === 0)) return;
+      if (mediaTray.hasPending()) {
+        bus.toast('Wait for image upload to finish before posting.', 'info');
+        return;
+      }
       guardedSwitchTarget = '';
       inputEl.value = '';
-      await bus.postRoomMessage(rm, text, 'operator');
+      const res = await bus.postRoomMessage(rm, text, 'operator', handles);
+      if (res?.ok) {
+        mediaTray.clear();
+      }
       inputEl.focus();
     });
 
@@ -269,6 +296,7 @@ export default {
         `;
         inputEl.disabled = true;
         postBtn.disabled = true;
+        if (attachBtn) attachBtn.disabled = true;
         renderGuard();
         return;
       }
@@ -323,6 +351,7 @@ export default {
             const expanded = st.roomExpandedBlobs[blobKey];
             const blobBytes = Number(payload.blob_bytes || text.length || 0);
             const parents = Array.isArray(ev.parents) ? ev.parents.length : 0;
+            const attachments = extractEventAttachments(payload);
 
             return `
               <article class="rm-event ${isPending ? 'pending' : ''}">
@@ -349,6 +378,7 @@ export default {
                       ? `<div class="rm-ev-body">${escapeHtml(text)}</div>`
                       : ''
                 }
+                ${renderAttachmentStripHtml(attachments)}
               </article>
             `;
           })
@@ -369,6 +399,7 @@ export default {
       }
       inputEl.disabled = false;
       postBtn.disabled = false;
+      if (attachBtn) attachBtn.disabled = false;
       renderGuard();
     }
 
@@ -386,6 +417,7 @@ export default {
     render();
     return () => {
       clearInterval(pollTimer);
+      mediaTray.destroy();
       unsub();
     };
   },

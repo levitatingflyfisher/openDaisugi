@@ -33,10 +33,11 @@ var allowedStewardBackends = []string{"auto", "agy", "opencode", "local"}
 
 // StewardRunRequest is passed to a StewardRunner implementation.
 type StewardRunRequest struct {
-	Message string
-	Backend string // "auto" | "agy" | "opencode" | "local"
-	Repo    string
-	Context string
+	Message     string
+	Backend     string // "auto" | "agy" | "opencode" | "local"
+	Repo        string
+	Context     string
+	Attachments []string
 }
 
 // StewardRunResult holds the result of a live Steward turn.

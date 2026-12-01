@@ -6,6 +6,7 @@ export const SHELL = [
   '/core/bus.js',
   '/core/grid.js',
   '/core/kyoto_composer.js',
+  '/core/media_tray.js',
   '/core/shell.js',
   '/views/workbench.js',
   '/views/approvals.js',

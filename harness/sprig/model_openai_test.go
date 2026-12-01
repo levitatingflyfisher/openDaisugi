@@ -63,7 +63,7 @@ func TestOpenAIModelSendsBearerOnlyWithAKey(t *testing.T) {
 	for _, key := range []string{"", "sk-x"} {
 		var seen *http.Request
 		var body []byte
-		m := &OpenAIModel{APIKey: key, Model: "qwen3-coder", BaseURL: "http://local/v1", Tools: []string{"read"},
+		m := &OpenAIModel{APIKey: key, Model: "gemma-4-e4b-it", BaseURL: "http://local/v1", Tools: []string{"read"},
 			httpDo: func(r *http.Request) (*http.Response, error) {
 				seen = r
 				body, _ = io.ReadAll(r.Body)
@@ -146,11 +146,11 @@ func TestOpenAIAndAnthropicWireModelNormalization(t *testing.T) {
 		{"google/gemini-2.5-flash", "google/gemini-2.5-flash"},
 		{"anthropic/claude-sonnet-4", "anthropic/claude-sonnet-4"},
 		{"meta-llama/llama-3.3-70b-instruct", "meta-llama/llama-3.3-70b-instruct"},
-		{"Qwen/Qwen3-Coder-30B-A3B-Instruct", "Qwen/Qwen3-Coder-30B-A3B-Instruct"},
+		{"mistralai/Pixtral-12B-2409", "mistralai/Pixtral-12B-2409"},
 		{"openai/openai/gpt-4o", "openai/gpt-4o"},
 		{"ollama/gemma", "gemma"},
-		{"ollama_chat/qwen3:8b", "qwen3:8b"},
-		{"qwen3-coder", "qwen3-coder"},
+		{"ollama_chat/gemma4:e4b", "gemma4:e4b"},
+		{"gemma-4-e4b-it", "gemma-4-e4b-it"},
 	} {
 		var body []byte
 		m, err := NewOpenAIModel("sk-x", true, "http://local/v1", tc.in)

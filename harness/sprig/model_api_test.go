@@ -186,12 +186,12 @@ func TestAPIModelSendsOneSessionIDEveryTurn(t *testing.T) {
 // Anthropic-compatible endpoint serves.
 func TestNewAPIModelHonorsModelOverride(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "sk-test")
-	t.Setenv("SPRIG_MODEL", "kimi-k3")
+	t.Setenv("SPRIG_MODEL", "claude-sonnet-4-6")
 	m, err := NewAPIModel()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Model != "kimi-k3" {
+	if m.Model != "claude-sonnet-4-6" {
 		t.Fatalf("SPRIG_MODEL not honored, got %q", m.Model)
 	}
 }
@@ -209,12 +209,12 @@ func TestBuildMessagesJoinsPromptsInARow(t *testing.T) {
 // A 400 with no error text is how some providers refuse a request by
 // policy. The error says so, names the model, and names the way out.
 func TestAPIModelNamesARefusalWithNoReason(t *testing.T) {
-	m := &APIModel{APIKey: "k", Model: "kimi-k3", BaseURL: "http://x",
+	m := &APIModel{APIKey: "k", Model: "mistral-large-latest", BaseURL: "http://x",
 		httpDo: func(req *http.Request) (*http.Response, error) {
-			return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(`{"model":"kimi-k3"}`))}, nil
+			return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(`{"model":"mistral-large-latest"}`))}, nil
 		}}
 	_, err := m.Next([]Message{{Role: "user", Text: "q"}})
-	if err == nil || !strings.Contains(err.Error(), "kimi-k3 refused this request and gave no reason") || !strings.Contains(err.Error(), "SPRIG_MODEL") {
+	if err == nil || !strings.Contains(err.Error(), "mistral-large-latest refused this request and gave no reason") || !strings.Contains(err.Error(), "SPRIG_MODEL") {
 		t.Fatalf("error does not explain the refusal: %v", err)
 	}
 }

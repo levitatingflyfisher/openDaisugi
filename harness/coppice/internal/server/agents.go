@@ -574,11 +574,20 @@ func (s *Server) handleAgentPrompt(c *Client, r *proto.Request) proto.Response {
 		ms.SetModel(model)
 		_ = s.updatePane(id, func(p *layout.Pane) { p.Model = model })
 	}
+	attachments, _ := r.StrSlice("attachments")
 	if lp.Adapter != nil {
 		// A harness that holds asks of its own learns who typed, so a
 		// pane's text can never answer one.
 		var err error
-		if pp, ok := lp.Adapter.(pane.Prompter); ok {
+		if len(attachments) > 0 {
+			if ap, ok := lp.Adapter.(pane.AttachmentPrompter); ok {
+				err = ap.PromptWithAttachments(text, attachments)
+			} else if pp, ok := lp.Adapter.(pane.Prompter); ok {
+				err = pp.PromptFrom(text, !c.roleOf().noAllow)
+			} else {
+				err = lp.Adapter.Prompt(text)
+			}
+		} else if pp, ok := lp.Adapter.(pane.Prompter); ok {
 			err = pp.PromptFrom(text, !c.roleOf().noAllow)
 		} else {
 			err = lp.Adapter.Prompt(text)

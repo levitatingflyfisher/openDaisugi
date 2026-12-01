@@ -6,6 +6,7 @@
 
 import { escapeHtml, formatAge, stateLabel } from '../core/bus.js';
 import { drawGrid, gridToText } from '../core/grid.js';
+import { attachMediaTray, renderAttachmentStripHtml } from '../core/media_tray.js';
 
 export function groupConversations(conversations) {
   const needs = [];
@@ -67,17 +68,19 @@ export default {
           <div class="wb-stream" id="wb-stream"></div>
           <div id="wb-approval-slot"></div>
           <form class="wb-composer" id="wb-composer">
+            <div id="wb-media-tray" hidden></div>
             <div class="wb-composer-row">
+              <button type="button" class="btn btn-ghost mt-attach-btn" id="wb-attach-btn" title="Attach image or file" aria-label="Attach image or file">+</button>
               <textarea
                 id="wb-input"
                 class="textarea-input wb-composer-input"
                 rows="2"
-                placeholder="Message agent... (Enter to send, Shift+Enter for newline)"
+                placeholder="Message agent... (Paste image with Ctrl+V, Enter to send, Shift+Enter for newline)"
               ></textarea>
               <button type="submit" class="btn btn-primary" id="wb-send-btn">Send</button>
             </div>
             <div class="wb-composer-foot">
-              <span id="wb-composer-hint">Enter sends message · Shift+Enter newline · Plain Enter never approves commands</span>
+              <span id="wb-composer-hint">Enter sends message · Ctrl+V pastes image · Plain Enter never approves commands</span>
               <span id="wb-ws-indicator"></span>
             </div>
           </form>
@@ -91,8 +94,18 @@ export default {
     const streamEl = root.querySelector('#wb-stream');
     const approvalSlot = root.querySelector('#wb-approval-slot');
     const composerForm = root.querySelector('#wb-composer');
+    const mediaTraySlot = root.querySelector('#wb-media-tray');
+    const attachBtn = root.querySelector('#wb-attach-btn');
     const inputEl = root.querySelector('#wb-input');
     const sendBtn = root.querySelector('#wb-send-btn');
+
+    const mediaTray = attachMediaTray({
+      formEl: composerForm,
+      inputEl,
+      traySlotEl: mediaTraySlot,
+      attachBtnEl: attachBtn,
+      onError: (msg) => bus.toast(msg, 'error'),
+    });
     const hintEl = root.querySelector('#wb-composer-hint');
     const wsIndEl = root.querySelector('#wb-ws-indicator');
     const newToggle = root.querySelector('#wb-new-toggle');
@@ -165,10 +178,17 @@ export default {
       e.preventDefault();
       const activeId = bus.state.activeConversationId;
       const text = inputEl.value.trim();
-      if (!activeId || !text) return;
+      const handles = mediaTray.getHandles();
+      if (!activeId || (!text && handles.length === 0)) return;
+      if (mediaTray.hasPending()) {
+        bus.toast('Wait for image upload to finish before sending.', 'info');
+        return;
+      }
       inputEl.value = '';
-      const res = await bus.sendPrompt(activeId, text);
-      if (!res?.ok) {
+      const res = await bus.sendPrompt(activeId, text, handles);
+      if (res?.ok) {
+        mediaTray.clear();
+      } else {
         inputEl.value = text;
       }
       inputEl.focus();
@@ -369,7 +389,8 @@ export default {
                 <strong>${escapeHtml(who)}</strong>
                 <span>${escapeHtml(t.at || '')}</span>
               </div>
-              <div class="wb-turn-body">${escapeHtml(t.text)}</div>
+              ${t.text ? `<div class="wb-turn-body">${escapeHtml(t.text)}</div>` : ''}
+              ${renderAttachmentStripHtml(t.attachments)}
             </article>
           `;
         })
@@ -460,6 +481,7 @@ export default {
       }
       inputEl.disabled = !activeConv;
       sendBtn.disabled = !activeConv;
+      if (attachBtn) attachBtn.disabled = !activeConv;
       inputEl.placeholder = activeConv
         ? `Message ${activeConv.title}... (Enter to send, Shift+Enter for newline)`
         : 'Select or start a conversation to send a message';
@@ -474,6 +496,9 @@ export default {
 
     const unsub = bus.subscribe((_st, kind) => render(kind));
     render();
-    return () => unsub();
+    return () => {
+      mediaTray.destroy();
+      unsub();
+    };
   },
 };

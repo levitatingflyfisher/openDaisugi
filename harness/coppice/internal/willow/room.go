@@ -2208,7 +2208,80 @@ type PostEventOptions struct {
 	Kind             string
 	ReplyTo          string
 	Model            string
+	Attachments      []string
 	HLCMS            *int64
+}
+
+const maxWillowAttachmentsPerEvent = 16
+
+func isStrictMediaHandle(raw string) bool {
+	if !strings.HasPrefix(raw, "media://sha256:") {
+		return false
+	}
+	hexPart := strings.TrimPrefix(raw, "media://sha256:")
+	if len(hexPart) != 64 {
+		return false
+	}
+	for i := 0; i < 64; i++ {
+		c := hexPart[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+func validateWillowAttachments(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	if len(raw) > maxWillowAttachmentsPerEvent {
+		return nil, roomErrCoded("too_many_attachments", "", "at most %d attachments are allowed per message", maxWillowAttachmentsPerEvent)
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		h := strings.TrimSpace(item)
+		if h == "" {
+			continue
+		}
+		if !isStrictMediaHandle(h) {
+			return nil, roomErrCoded("invalid_attachment", "Upload files via POST /api/media first and pass media://sha256:<64-hex> handles.", "invalid attachment handle %q", h)
+		}
+		if _, dup := seen[h]; dup {
+			continue
+		}
+		seen[h] = struct{}{}
+		out = append(out, h)
+	}
+	return out, nil
+}
+
+// EventAttachments extracts validated media://sha256:... handles stored in ev.Payload["attachments"].
+func EventAttachments(ev RoomEvent) []string {
+	if ev.Payload == nil {
+		return nil
+	}
+	raw, exists := ev.Payload["attachments"]
+	if !exists || raw == nil {
+		return nil
+	}
+	var out []string
+	switch list := raw.(type) {
+	case []string:
+		for _, item := range list {
+			if isStrictMediaHandle(item) {
+				out = append(out, item)
+			}
+		}
+	case []any:
+		for _, item := range list {
+			if s, ok := item.(string); ok && isStrictMediaHandle(s) {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
 }
 
 func truncateRunes(s string, maxRunes int) string {
@@ -2249,6 +2322,11 @@ func PostEvent(rdir string, opts PostEventOptions) (RoomEvent, error) {
 		}
 	}
 
+	cleanAttachments, err := validateWillowAttachments(opts.Attachments)
+	if err != nil {
+		return RoomEvent{}, err
+	}
+
 	var summaryPtr *string
 	if opts.HasSummary || opts.Summary != "" {
 		s := opts.Summary
@@ -2261,6 +2339,13 @@ func PostEvent(rdir string, opts PostEventOptions) (RoomEvent, error) {
 		if err != nil {
 			if kind == "human" && opts.AutoHumanSummary && summaryPtr == nil {
 				derived := DeriveHumanSummary(opts.Text)
+				if derived == "" && len(cleanAttachments) > 0 {
+					if len(cleanAttachments) == 1 {
+						derived = "Attached 1 image"
+					} else {
+						derived = fmt.Sprintf("Attached %d files", len(cleanAttachments))
+					}
+				}
 				if derived != "" {
 					cleanText = opts.Text
 					cleanSummary = derived
@@ -2297,6 +2382,9 @@ func PostEvent(rdir string, opts PostEventOptions) (RoomEvent, error) {
 	}
 	if opts.Model != "" {
 		payload["model"] = opts.Model
+	}
+	if len(cleanAttachments) > 0 {
+		payload["attachments"] = cleanAttachments
 	}
 	if kind == "lease" && opts.ReplyTo != "" {
 		payload["prompt_id"] = opts.ReplyTo

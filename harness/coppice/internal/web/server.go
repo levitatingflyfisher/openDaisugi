@@ -83,6 +83,8 @@ type Options struct {
 	// PersonasDir overrides ~/.opendaisugi/personas for runtime SOUL.md + soul.json
 	// overlay loading and POST /api/personas creation.
 	PersonasDir string
+	// MediaDir overrides <data_home>/media for content-addressed media uploads.
+	MediaDir string
 	// PairingURL is the public base URL rendered in /api/state and /api/qr.svg.
 	// Any secret token in query or fragment is stripped before exposure.
 	PairingURL string

@@ -340,14 +340,23 @@ export function createBus(env = {}) {
     state.drafts[id] = String(text || '');
   }
 
-  async function sendPrompt(id, text) {
+  async function sendPrompt(id, text, attachments = []) {
     const clean = String(text || '').trim();
-    if (!id || !clean) return { ok: false, error: 'Message text is required.' };
+    const handles = Array.isArray(attachments)
+      ? attachments.map((h) => String(h || '').trim()).filter(Boolean)
+      : [];
+    if (!id || (!clean && handles.length === 0)) {
+      return { ok: false, error: 'Message text or attachment is required.' };
+    }
     const conv = state.conversations.find((c) => c.id === id) || null;
     state.drafts[id] = '';
+    const bodyObj = { text: clean, kind: conv?.kind || 'pty' };
+    if (handles.length > 0) {
+      bodyObj.attachments = handles;
+    }
     const { res, data } = await apiJSON(`/api/conversations/${encodeURIComponent(id)}/message`, {
       method: 'POST',
-      body: JSON.stringify({ text: clean, kind: conv?.kind || 'pty' }),
+      body: JSON.stringify(bodyObj),
     });
     if (!res.ok || !data?.ok) {
       state.drafts[id] = clean;
@@ -360,6 +369,7 @@ export function createBus(env = {}) {
     list.push({
       role: 'operator',
       text: clean,
+      attachments: handles,
       at: new Date().toTimeString().slice(0, 5),
     });
     state.localTranscripts[id] = list;
@@ -511,11 +521,18 @@ export function createBus(env = {}) {
     state.roomDrafts[name] = String(text || '');
   }
 
-  async function postRoomMessage(name, text, author = 'operator') {
+  async function postRoomMessage(name, text, author = 'operator', attachments = []) {
     const clean = String(text || '').trim();
-    if (!name || !clean) return { ok: false };
+    const handles = Array.isArray(attachments)
+      ? attachments.map((h) => String(h || '').trim()).filter(Boolean)
+      : [];
+    if (!name || (!clean && handles.length === 0)) return { ok: false };
     const tempId = `pending-${Date.now()}`;
     const pending = state.roomPending[name] || [];
+    const pendingPayload = { text: clean };
+    if (handles.length > 0) {
+      pendingPayload.attachments = handles;
+    }
     pending.push({
       event_id: tempId,
       tempId,
@@ -523,15 +540,19 @@ export function createBus(env = {}) {
       author,
       kind: 'human',
       hlc_ms: Date.now(),
-      payload: { text: clean },
+      payload: pendingPayload,
     });
     state.roomPending[name] = pending;
     state.roomDrafts[name] = '';
     notify('rooms');
 
+    const postBody = { author, text: clean };
+    if (handles.length > 0) {
+      postBody.attachments = handles;
+    }
     const { res, data } = await apiJSON(`/api/willow/rooms/${encodeURIComponent(name)}/post`, {
       method: 'POST',
-      body: JSON.stringify({ author, text: clean }),
+      body: JSON.stringify(postBody),
     });
     state.roomPending[name] = (state.roomPending[name] || []).filter((e) => e.tempId !== tempId);
     if (!res.ok) {

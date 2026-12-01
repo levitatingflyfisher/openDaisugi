@@ -393,7 +393,7 @@ func TestAgyRejectsKeyFdAndSupportsProfileFlag(t *testing.T) {
 		"  ag:\n" +
 		"    wire: agy\n" +
 		"    model: gemini-2.5-flash\n" +
-		"  oai: {wire: openai, base_url: 'http://127.0.0.1:8080/v1', model: 'qwen3-coder', key_env: MY_OAI_KEY}\n"
+		"  oai: {wire: openai, base_url: 'http://127.0.0.1:8080/v1', model: 'gemma-4-e4b-it', key_env: MY_OAI_KEY}\n"
 	if err := os.WriteFile(filepath.Join(dataHome, "config.yaml"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +419,7 @@ func TestAgyRejectsKeyFdAndSupportsProfileFlag(t *testing.T) {
 	if code := cli.Run([]string{"--warden=false", "--profile", "oai", "hi"}, strings.NewReader(""), &out, &errb); code != 0 {
 		t.Fatalf("profile oai: %d %q", code, errb.String())
 	}
-	if got.Wire != "openai" || got.Model != "qwen3-coder" || got.BaseURL != "http://127.0.0.1:8080/v1" || !got.KeySet || got.Key != "sk-prof-secret" {
+	if got.Wire != "openai" || got.Model != "gemma-4-e4b-it" || got.BaseURL != "http://127.0.0.1:8080/v1" || !got.KeySet || got.Key != "sk-prof-secret" {
 		t.Fatalf("profile oai opts: %+v", got)
 	}
 }

@@ -9,6 +9,11 @@
 // All context inspection lives in one unified, closed-by-default Selection Inspector.
 
 import { escapeHtml, stateLabel } from '../core/bus.js';
+import {
+  attachMediaTray,
+  extractEventAttachments,
+  renderAttachmentStripHtml,
+} from '../core/media_tray.js';
 import { formatRelativeTime, formatSyncBadge } from './rooms.js';
 import {
   KyotoGardenRenderer,
@@ -853,6 +858,7 @@ export default {
             const blobBytes = Number(payload.blob_bytes || text.length || 0);
             const kind = String(ev.kind || 'human');
             const isBot = kind === 'bot_reply' || kind === 'agent';
+            const attachments = extractEventAttachments(payload);
 
             return `
               <article class="cn-room-msg ${isPending ? 'pending' : ''} ${isBot ? 'is-agent' : ''}">
@@ -878,6 +884,7 @@ export default {
                       ? `<div class="cn-room-msg-body">${escapeHtml(text)}</div>`
                       : ''
                 }
+                ${renderAttachmentStripHtml(attachments)}
               </article>
             `;
           })
@@ -976,14 +983,18 @@ export default {
         ${roomSwitcher}
         <div class="cn-room-feed" id="cn-room-feed" aria-live="polite"></div>
         <form class="cn-room-composer" id="cn-room-reply-form">
+          <div id="cn-room-media-tray" hidden></div>
           <textarea
             id="cn-room-reply-input"
             class="textarea-input cn-panel-textarea"
             rows="2"
-            placeholder="Message ${escapeHtml(roomName)}... (Enter to send, Shift+Enter for newline)"
+            placeholder="Message ${escapeHtml(roomName)}... (Ctrl+V pastes image, Enter to send)"
           >${escapeHtml(bus.getRoomDraft(roomName))}</textarea>
           <div class="cn-room-composer-actions">
-            <button type="button" class="btn btn-ghost cn-hit" id="cn-room-open-full">Full Rooms view</button>
+            <div class="mt-composer-left">
+              <button type="button" class="btn btn-ghost mt-attach-btn cn-hit" id="cn-room-attach-btn" title="Attach image or file" aria-label="Attach image or file">+</button>
+              <button type="button" class="btn btn-ghost cn-hit" id="cn-room-open-full">Full Rooms view</button>
+            </div>
             <button type="submit" class="btn btn-primary cn-hit" id="cn-room-send-btn">Send</button>
           </div>
         </form>
@@ -1005,6 +1016,13 @@ export default {
 
       const formEl = panelEl.querySelector('#cn-room-reply-form');
       const inputEl = panelEl.querySelector('#cn-room-reply-input');
+      const roomTray = attachMediaTray({
+        formEl,
+        inputEl,
+        traySlotEl: panelEl.querySelector('#cn-room-media-tray'),
+        attachBtnEl: panelEl.querySelector('#cn-room-attach-btn'),
+        onError: (msg) => bus.toast(msg, 'error'),
+      });
       inputEl?.addEventListener('input', () => {
         bus.setRoomDraft(roomName, inputEl.value);
       });
@@ -1017,9 +1035,17 @@ export default {
       formEl?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const text = (inputEl?.value || '').trim();
-        if (!text) return;
+        const handles = roomTray.getHandles();
+        if (!text && handles.length === 0) return;
+        if (roomTray.hasPending()) {
+          bus.toast('Wait for image upload to finish before sending.', 'info');
+          return;
+        }
         if (inputEl) inputEl.value = '';
-        await bus.postRoomMessage(roomName, text, 'operator');
+        const res = await bus.postRoomMessage(roomName, text, 'operator', handles);
+        if (res?.ok) {
+          roomTray.clear();
+        }
         inputEl?.focus();
       });
     }
@@ -1313,7 +1339,8 @@ export default {
                        ${localLines
                          .slice(-3)
                          .map(
-                           (ln) => `<div class="cn-ws-line"><strong>${escapeHtml(ln.role)}:</strong> ${escapeHtml(ln.text)}</div>`,
+                           (ln) =>
+                             `<div class="cn-ws-line"><strong>${escapeHtml(ln.role)}:</strong> ${escapeHtml(ln.text)}${renderAttachmentStripHtml(ln.attachments)}</div>`,
                          )
                          .join('')}
                      </div>`
@@ -1329,14 +1356,18 @@ export default {
               </div>
             </article>
             <form class="cn-room-composer" id="cn-ws-msg-form">
+              <div id="cn-ws-media-tray" hidden></div>
               <textarea
                 id="cn-ws-msg-input"
                 class="textarea-input cn-panel-textarea"
                 rows="2"
-                placeholder="Send quick message to ${escapeHtml(focusConv.title || focusConv.id)}..."
+                placeholder="Send quick message to ${escapeHtml(focusConv.title || focusConv.id)}... (Ctrl+V pastes image)"
               >${escapeHtml(bus.getDraft(focusConv.id))}</textarea>
               <div class="cn-room-composer-actions">
-                <span class="muted-text">Enter to send</span>
+                <div class="mt-composer-left">
+                  <button type="button" class="btn btn-ghost mt-attach-btn cn-hit" id="cn-ws-attach-btn" title="Attach image or file" aria-label="Attach image or file">+</button>
+                  <span class="muted-text">Enter to send</span>
+                </div>
                 <button type="submit" class="btn btn-primary cn-hit" id="cn-ws-send-btn">Send message</button>
               </div>
             </form>
@@ -1383,6 +1414,13 @@ export default {
 
       const msgForm = panelEl.querySelector('#cn-ws-msg-form');
       const msgInput = panelEl.querySelector('#cn-ws-msg-input');
+      const wsTray = attachMediaTray({
+        formEl: msgForm,
+        inputEl: msgInput,
+        traySlotEl: panelEl.querySelector('#cn-ws-media-tray'),
+        attachBtnEl: panelEl.querySelector('#cn-ws-attach-btn'),
+        onError: (msg) => bus.toast(msg, 'error'),
+      });
       msgInput?.addEventListener('input', () => {
         if (focusConv?.id) bus.setDraft(focusConv.id, msgInput.value);
       });
@@ -1396,9 +1434,17 @@ export default {
         e.preventDefault();
         if (!focusConv?.id) return;
         const text = (msgInput?.value || '').trim();
-        if (!text) return;
+        const handles = wsTray.getHandles();
+        if (!text && handles.length === 0) return;
+        if (wsTray.hasPending()) {
+          bus.toast('Wait for image upload to finish before sending.', 'info');
+          return;
+        }
         if (msgInput) msgInput.value = '';
-        await bus.sendPrompt(focusConv.id, text);
+        const res = await bus.sendPrompt(focusConv.id, text, handles);
+        if (res?.ok) {
+          wsTray.clear();
+        }
         msgInput?.focus();
       });
     }

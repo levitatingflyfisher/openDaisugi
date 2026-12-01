@@ -41,10 +41,12 @@ func (c *CLI) newWillowResponder() *willow.Responder {
 		Reply: func(ctx context.Context, req willow.ReplyRequest) (willow.ReplyResponse, error) {
 			sysCtx := buildWillowStewardContext(req)
 			msgText := strings.TrimSpace(fmt.Sprint(req.Event.Payload["text"]))
+			attachments := willow.EventAttachments(req.Event)
 			res, err := runner.Run(ctx, cockpit.StewardRunRequest{
-				Message: msgText,
-				Backend: backend,
-				Context: sysCtx,
+				Message:     msgText,
+				Backend:     backend,
+				Context:     sysCtx,
+				Attachments: attachments,
 			}, nil)
 			if err != nil {
 				return willow.ReplyResponse{}, err
@@ -71,6 +73,10 @@ func buildWillowStewardContext(req willow.ReplyRequest) string {
 	b.WriteString(req.RoomID)
 	b.WriteString("\nTriggering author: ")
 	b.WriteString(req.Event.Author)
+	if atts := willow.EventAttachments(req.Event); len(atts) > 0 {
+		b.WriteString("\nAttached media handles: ")
+		b.WriteString(strings.Join(atts, ", "))
+	}
 	b.WriteString("\n\nRecent Room View:\n")
 	b.WriteString(req.ViewMarkdown)
 	return b.String()

@@ -28,6 +28,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/personas", s.guard(s.handlePersonasCreate))
 	s.allotmentRoutes()
 	s.willowRoutes()
+	s.mediaRoutes()
 }
 
 // handleTokenCheck answers only for a good token. The guard already checked

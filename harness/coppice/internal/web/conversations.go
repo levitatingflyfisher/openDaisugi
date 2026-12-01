@@ -21,8 +21,9 @@ type createConversationRequest struct {
 }
 
 type sendMessageRequest struct {
-	Text string `json:"text"`
-	Kind string `json:"kind"`
+	Text        string   `json:"text"`
+	Kind        string   `json:"kind"`
+	Attachments []string `json:"attachments"`
 }
 
 func (s *Server) lookPathFn() func(string) (string, error) {
@@ -303,26 +304,55 @@ func (s *Server) handleConversationMessage(w http.ResponseWriter, r *http.Reques
 		})
 		return
 	}
-	if strings.TrimSpace(req.Text) == "" {
+	var cleanAttachments []string
+	for _, raw := range req.Attachments {
+		h := strings.TrimSpace(raw)
+		if h == "" {
+			continue
+		}
+		if !strings.HasPrefix(h, "media://sha256:") || !isStrictSHA256Hex(strings.TrimPrefix(h, "media://sha256:")) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"ok":    false,
+				"code":  "invalid_attachment",
+				"error": "attachment handles must have format media://sha256:<64-hex>",
+			})
+			return
+		}
+		cleanAttachments = append(cleanAttachments, h)
+	}
+	if strings.TrimSpace(req.Text) == "" && len(cleanAttachments) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"ok":    false,
 			"code":  "empty_message",
-			"error": "message text is required",
+			"error": "message text or attachment is required",
 		})
 		return
 	}
 
-	rpcReq := map[string]any{
-		"cmd":   "pane.send_text",
-		"pane":  paneID,
-		"text":  req.Text,
-		"enter": true,
+	sendText := req.Text
+	if strings.TrimSpace(sendText) == "" && len(cleanAttachments) > 0 {
+		sendText = "Inspect the attached image(s)."
 	}
+	var rpcReq map[string]any
 	if strings.EqualFold(strings.TrimSpace(req.Kind), "headless") {
 		rpcReq = map[string]any{
 			"cmd":  "agent.prompt",
 			"pane": paneID,
-			"text": req.Text,
+			"text": sendText,
+		}
+		if len(cleanAttachments) > 0 {
+			rpcReq["attachments"] = cleanAttachments
+		}
+	} else {
+		ptyText := sendText
+		if len(cleanAttachments) > 0 {
+			ptyText = ptyText + "\n" + strings.Join(cleanAttachments, " ")
+		}
+		rpcReq = map[string]any{
+			"cmd":   "pane.send_text",
+			"pane":  paneID,
+			"text":  ptyText,
+			"enter": true,
 		}
 	}
 

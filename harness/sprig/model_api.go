@@ -90,6 +90,10 @@ const DefaultAnthropicBase = "https://api.anthropic.com"
 // A key is required only for the default base: a local server gets no
 // x-api-key header.
 func NewAPIModelFor(key string, keySet bool, base string) (*APIModel, error) {
+	return newAPIModelForChecked(key, keySet, base, false)
+}
+
+func newAPIModelForChecked(key string, keySet bool, base string, allowRestricted bool) (*APIModel, error) {
 	if base == "" {
 		base = os.Getenv("ANTHROPIC_BASE_URL")
 	}
@@ -101,11 +105,14 @@ func NewAPIModelFor(key string, keySet bool, base string) (*APIModel, error) {
 		key = os.Getenv("ANTHROPIC_API_KEY")
 	}
 	if key == "" && base == DefaultAnthropicBase {
-		return nil, fmt.Errorf("the api backend needs ANTHROPIC_API_KEY — E talks the raw API and breaks the exposure freeze, so set a key to opt in")
+		return nil, fmt.Errorf("the api backend needs ANTHROPIC_API_KEY - E talks the raw API and breaks the exposure freeze, so set a key to opt in")
 	}
 	model := "claude-haiku-4-5"
 	if o := os.Getenv("SPRIG_MODEL"); o != "" {
 		model = o
+	}
+	if err := CheckModelOrigin(model, allowRestricted); err != nil {
+		return nil, err
 	}
 	var id [8]byte
 	if _, err := rand.Read(id[:]); err != nil {
@@ -121,16 +128,24 @@ func NewAPIModelFor(key string, keySet bool, base string) (*APIModel, error) {
 	}, nil
 }
 
-// apiBlock is one content block in a Messages-API turn (text, tool_use, or
-// tool_result — the omitempty fields select the shape).
+// apiImageSource encodes a base64 image source block for Anthropic Messages API.
+type apiImageSource struct {
+	Type      string `json:"type"`
+	MediaType string `json:"media_type"`
+	Data      string `json:"data"`
+}
+
+// apiBlock is one content block in a Messages-API turn (text, image, tool_use,
+// or tool_result; the omitempty fields select the shape).
 type apiBlock struct {
-	Type      string         `json:"type"`
-	Text      string         `json:"text,omitempty"`
-	ID        string         `json:"id,omitempty"`
-	Name      string         `json:"name,omitempty"`
-	Input     map[string]any `json:"input,omitempty"`
-	ToolUseID string         `json:"tool_use_id,omitempty"`
-	Content   string         `json:"content,omitempty"`
+	Type      string          `json:"type"`
+	Text      string          `json:"text,omitempty"`
+	Source    *apiImageSource `json:"source,omitempty"`
+	ID        string          `json:"id,omitempty"`
+	Name      string          `json:"name,omitempty"`
+	Input     map[string]any  `json:"input,omitempty"`
+	ToolUseID string          `json:"tool_use_id,omitempty"`
+	Content   any             `json:"content,omitempty"`
 	// CacheControl marks the end of a cached prefix.
 	CacheControl map[string]string `json:"cache_control,omitempty"`
 }
@@ -283,8 +298,7 @@ func buildMessages(history []Message, markEnd bool) []apiMessage {
 		case "user":
 			// A prompt that follows another prompt joins its message, so
 			// the roles still alternate after a turn the provider refused.
-			block := apiBlock{Type: "text", Text: m.Text}
-			blocks := []apiBlock{block}
+			blocks := buildAnthropicUserBlocks(m)
 			if n := len(msgs); n > 0 && msgs[n-1].Role == "user" {
 				msgs[n-1].Content = append(msgs[n-1].Content, blocks...)
 			} else {
@@ -305,7 +319,11 @@ func buildMessages(history []Message, markEnd bool) []apiMessage {
 		case "tool":
 			var blocks []apiBlock
 			for i < len(history) && history[i].Role == "tool" {
-				blocks = append(blocks, apiBlock{Type: "tool_result", ToolUseID: fmt.Sprintf("toolu_%d", nRes), Content: history[i].Text})
+				blocks = append(blocks, apiBlock{
+					Type:      "tool_result",
+					ToolUseID: fmt.Sprintf("toolu_%d", nRes),
+					Content:   buildAnthropicToolResultContent(history[i]),
+				})
 				nRes++
 				i++
 			}
@@ -328,6 +346,58 @@ func buildMessages(history []Message, markEnd bool) []apiMessage {
 		}
 	}
 	return msgs
+}
+
+func buildAnthropicImageBlocks(parts []ContentPart) []apiBlock {
+	if len(parts) == 0 {
+		return nil
+	}
+	mediaDir := DefaultMediaDir()
+	var out []apiBlock
+	for _, p := range parts {
+		if p.Type != "image" {
+			continue
+		}
+		mt, b64, err := LoadPartImageBase64(p, mediaDir)
+		if err != nil {
+			continue
+		}
+		out = append(out, apiBlock{
+			Type: "image",
+			Source: &apiImageSource{
+				Type:      "base64",
+				MediaType: mt,
+				Data:      b64,
+			},
+		})
+	}
+	return out
+}
+
+func buildAnthropicUserBlocks(m Message) []apiBlock {
+	imgBlocks := buildAnthropicImageBlocks(m.Parts)
+	if len(imgBlocks) == 0 {
+		return []apiBlock{{Type: "text", Text: m.Text}}
+	}
+	var blocks []apiBlock
+	if m.Text != "" {
+		blocks = append(blocks, apiBlock{Type: "text", Text: m.Text})
+	}
+	blocks = append(blocks, imgBlocks...)
+	return blocks
+}
+
+func buildAnthropicToolResultContent(m Message) any {
+	imgBlocks := buildAnthropicImageBlocks(m.Parts)
+	if len(imgBlocks) == 0 {
+		return m.Text
+	}
+	var blocks []apiBlock
+	if m.Text != "" {
+		blocks = append(blocks, apiBlock{Type: "text", Text: m.Text})
+	}
+	blocks = append(blocks, imgBlocks...)
+	return blocks
 }
 
 // parseAPIResponse turns a Messages-API reply into a sprig Message: any tool_use
@@ -495,21 +565,27 @@ func hasErrorText(data []byte) bool {
 // backend's default model (and SPRIG_MODEL on the API); --tools sets the
 // tools the backend offers.
 func DefaultNewModel(o ModelOptions) (Model, error) {
+	if err := CheckModelOrigin(o.Model, o.AllowRestrictedOriginWeights); err != nil {
+		return nil, err
+	}
 	switch o.Wire {
 	case "anthropic":
-		m, err := NewAPIModelFor(o.Key, o.KeySet, o.BaseURL)
+		m, err := newAPIModelForChecked(o.Key, o.KeySet, o.BaseURL, o.AllowRestrictedOriginWeights)
 		if err != nil {
 			return nil, err
 		}
 		if o.Model != "" {
 			m.Model = o.Model
 		}
+		if err := CheckModelOrigin(m.Model, o.AllowRestrictedOriginWeights); err != nil {
+			return nil, err
+		}
 		m.Tools = o.Tools
 		m.NoTools, m.System, m.SystemSet = o.NoTools, o.System, o.SystemSet
 		m.Extra = o.Extra
 		return m, nil
 	case "openai":
-		m, err := NewOpenAIModel(o.Key, o.KeySet, o.BaseURL, o.Model)
+		m, err := newOpenAIModelChecked(o.Key, o.KeySet, o.BaseURL, o.Model, o.AllowRestrictedOriginWeights)
 		if err != nil {
 			return nil, err
 		}
@@ -522,6 +598,9 @@ func DefaultNewModel(o ModelOptions) (Model, error) {
 		if o.Model != "" {
 			m.Model = o.Model
 		}
+		if err := CheckModelOrigin(m.Model, o.AllowRestrictedOriginWeights); err != nil {
+			return nil, err
+		}
 		m.Tools = o.Tools
 		m.NoTools, m.System, m.SystemSet = o.NoTools, o.System, o.SystemSet
 		m.Extra = o.Extra
@@ -531,6 +610,9 @@ func DefaultNewModel(o ModelOptions) (Model, error) {
 		if o.Model != "" {
 			m.Model = o.Model
 		}
+		if err := CheckModelOrigin(m.Model, o.AllowRestrictedOriginWeights); err != nil {
+			return nil, err
+		}
 		m.Tools = o.Tools
 		m.NoTools, m.System, m.SystemSet = o.NoTools, o.System, o.SystemSet
 		m.Extra = o.Extra
@@ -539,6 +621,9 @@ func DefaultNewModel(o ModelOptions) (Model, error) {
 	m := NewClaudeCodeModel()
 	if o.Model != "" {
 		m.Model = o.Model
+	}
+	if err := CheckModelOrigin(m.Model, o.AllowRestrictedOriginWeights); err != nil {
+		return nil, err
 	}
 	m.Tools = o.Tools
 	m.NoTools, m.System, m.SystemSet = o.NoTools, o.System, o.SystemSet

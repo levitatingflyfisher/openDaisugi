@@ -154,6 +154,12 @@ type Prompter interface {
 	PromptFrom(text string, operator bool) error
 }
 
+// AttachmentPrompter is an optional Proc interface for harnesses (such as sprig)
+// that accept out-of-line media://sha256:... attachment handles via --attach.
+type AttachmentPrompter interface {
+	PromptWithAttachments(text string, attachments []string) error
+}
+
 // ModelSetter is a Proc that runs each turn as its own process, so the
 // model of the turns after a call can change. SetModel names it; an empty
 // name takes the swap back. A turn already running keeps its model.

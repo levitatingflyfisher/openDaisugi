@@ -3,6 +3,7 @@ package sprig
 import (
 	"bufio"
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -500,31 +501,61 @@ type mcpTool struct {
 func (t *mcpTool) Name() string { return t.def.Name }
 
 func (t *mcpTool) Run(in map[string]any) (string, error) {
+	text, _, err := t.RunParts(in)
+	return text, err
+}
+
+func (t *mcpTool) RunParts(in map[string]any) (string, []ContentPart, error) {
 	raw, err := t.server.request("tools/call", map[string]any{"name": t.remote, "arguments": nonNilInput(in)})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	var res struct {
 		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			Data     string `json:"data"`
+			MimeType string `json:"mimeType"`
 		} `json:"content"`
 		IsError bool `json:"isError"`
 	}
 	if json.Unmarshal(raw, &res) != nil {
-		return "", errors.New("the tool gave an unreadable result")
+		return "", nil, errors.New("the tool gave an unreadable result")
 	}
-	var parts []string
+	var textParts []string
+	var mediaParts []ContentPart
+	mediaDir := DefaultMediaDir()
 	for _, c := range res.Content {
-		if c.Type == "text" {
-			parts = append(parts, c.Text)
-		} else {
-			parts = append(parts, "["+c.Type+" content left out]")
+		switch c.Type {
+		case "text":
+			textParts = append(textParts, c.Text)
+		case "image", "audio":
+			if strings.TrimSpace(c.Data) == "" {
+				textParts = append(textParts, "["+c.Type+" content empty]")
+				continue
+			}
+			decoded, derr := base64.StdEncoding.DecodeString(strings.TrimSpace(c.Data))
+			if derr != nil {
+				decoded, derr = base64.RawStdEncoding.DecodeString(strings.TrimSpace(c.Data))
+			}
+			if derr != nil {
+				textParts = append(textParts, "["+c.Type+" content invalid base64]")
+				continue
+			}
+			part, serr := StoreMediaBytes(mediaDir, decoded, c.MimeType, t.def.Name)
+			if serr != nil {
+				textParts = append(textParts, "["+c.Type+" content rejected: "+serr.Error()+"]")
+				continue
+			}
+			mediaParts = append(mediaParts, part)
+			textParts = append(textParts, fmt.Sprintf("[%s: %s]", part.Type, part.MediaHandle))
+		default:
+			textParts = append(textParts, "["+c.Type+" content]")
 		}
 	}
-	text := strings.Join(parts, "\n")
+	text := strings.Join(textParts, "\n")
 	if res.IsError {
-		return "", errors.New(text)
+		return "", mediaParts, errors.New(text)
 	}
-	return text, nil
+	return text, mediaParts, nil
 }

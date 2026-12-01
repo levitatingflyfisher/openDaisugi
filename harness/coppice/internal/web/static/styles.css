@@ -1234,9 +1234,16 @@ code, pre {
   background: var(--surface);
   border-top: 1px solid var(--border);
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+  flex-shrink: 0;
+}
+
+.rm-composer-row {
+  display: flex;
   gap: 8px;
   align-items: flex-end;
-  flex-shrink: 0;
 }
 
 /* ==========================================================================
@@ -2652,6 +2659,121 @@ code, pre {
     left: 12px;
     right: 12px;
   }
+}
+
+/* Media attachment tray & message bubble thumbnails */
+.mt-attach-btn {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0 10px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.mt-composer-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mt-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0 6px;
+}
+
+.mt-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  height: 56px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.mt-chip.is-uploading {
+  padding: 0 12px;
+  opacity: 0.8;
+}
+
+.mt-chip-img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  display: block;
+}
+
+.mt-chip-file {
+  font-size: 11px;
+  padding: 0 24px 0 8px;
+  color: var(--ink-muted);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mt-chip-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(17, 21, 24, 0.78);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.mt-chip-remove:hover {
+  background: var(--danger, #c43e2f);
+}
+
+.wb-composer.is-dragover,
+.rm-composer.is-dragover,
+.cn-room-composer.is-dragover {
+  outline: 2px dashed var(--accent);
+  outline-offset: -3px;
+  background: var(--surface-2);
+}
+
+.mt-bubble-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.mt-bubble-thumb {
+  display: inline-block;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  line-height: 0;
+}
+
+.mt-bubble-thumb img {
+  display: block;
+  max-width: 160px;
+  max-height: 120px;
+  width: auto;
+  height: auto;
+  object-fit: cover;
 }
 
 @media (prefers-reduced-motion: reduce) {

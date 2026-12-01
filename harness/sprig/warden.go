@@ -52,11 +52,18 @@ type Tool interface {
 	Run(input map[string]any) (string, error)
 }
 
+// PartsTool is an optional interface implemented by tools (such as MCP tools)
+// that return multimodal ContentParts alongside text output.
+type PartsTool interface {
+	RunParts(input map[string]any) (string, []ContentPart, error)
+}
+
 // Result is the outcome of attempting a ToolCall through the warden.
 type Result struct {
 	ID      string // echoes the ToolCall's tool_use id
 	Allowed bool
 	Output  string
+	Parts   []ContentPart
 	Reason  string // why it was refused (when !Allowed)
 	Err     error  // a tool that ran but errored
 }
@@ -114,8 +121,15 @@ func (e *Executor) Execute(call ToolCall) Result {
 	if e.SessionObserver != nil {
 		e.SessionObserver.OnVerdict(call.ID, true, "", time.Since(t0))
 	}
-	out, err := tool.Run(call.Input)
-	res := Result{ID: call.ID, Allowed: true, Output: out, Err: err}
+	var out string
+	var parts []ContentPart
+	var err error
+	if pt, ok := tool.(PartsTool); ok {
+		out, parts, err = pt.RunParts(call.Input)
+	} else {
+		out, err = tool.Run(call.Input)
+	}
+	res := Result{ID: call.ID, Allowed: true, Output: out, Parts: parts, Err: err}
 	if e.SessionObserver != nil {
 		e.SessionObserver.OnToolResult(call.ID, err == nil, resultText(res))
 	}

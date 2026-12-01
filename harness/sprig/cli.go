@@ -64,6 +64,9 @@ type ModelOptions struct {
 	// for the claude-code wire, where claude runs the servers.
 	MCPConfig  string
 	MCPServers []string
+	// AllowRestrictedOriginWeights explicitly unlocks restricted-origin models
+	// under OriginGuard (--allow-restricted-origin-weights).
+	AllowRestrictedOriginWeights bool
 }
 
 // Wires are the model wires --wire takes, in the order the help names them.
@@ -150,6 +153,20 @@ func (m *multiStringFlag) Set(v string) error {
 	return nil
 }
 
+// repeatStringFlag collects repeatable flag values without splitting commas.
+type repeatStringFlag struct {
+	values []string
+}
+
+func (r *repeatStringFlag) String() string { return strings.Join(r.values, ",") }
+func (r *repeatStringFlag) Set(v string) error {
+	trimmed := strings.TrimSpace(v)
+	if trimmed != "" {
+		r.values = append(r.values, trimmed)
+	}
+	return nil
+}
+
 // wardenFlag parses --warden, --warden=enforce|audit|off, --warden=true|false.
 type wardenFlag struct {
 	mode     string // enforce | audit | off
@@ -227,7 +244,8 @@ Examples:
 
 Run & Routing:
   --route MODE       Backend: auto, agy, claude, opencode, local (default: auto)
-  -m, --model NAME   Model override for the selected backend
+  -m, --model NAME   Model override (local defaults: gemma4:e4b, llama-3.2-vision, pixtral)
+  --attach REF       Attach image/media file path or media://sha256:... handle (repeatable)
   --profile NAME     Load a built-in (default, freehand) or config.yaml profile
   --persona SLUG     Load a stateless SoulSpec persona (~/.opendaisugi/personas/<slug>)
   --max-turns N      Stop after N model turns (default: 20)
@@ -258,6 +276,10 @@ Routing & API:
   --base-url URL         Override endpoint for anthropic or openai wire
   --key-fd N             Read provider key from file descriptor N (>=3); ignores env keys
   --system-file PATH     Replace sprig's system prompt with file bytes
+  --attach REF           Attach image/media file path or media://sha256:... handle (repeatable)
+  --allow-restricted-origin-weights
+                         Explicitly unlock restricted-origin model weights blocked by OriginGuard
+                         (also via DAISUGI_ALLOW_RESTRICTED_ORIGIN_MODELS=1)
 
 Sessions & Memory:
   --session-dir DIR      Override session tree directory (default: $XDG_STATE_HOME/sprig/sessions)
@@ -432,6 +454,9 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	mcpConfig := fs.String("mcp-config", "", "MCP servers JSON or path")
 	skillsDirs := &multiStringFlag{}
 	fs.Var(skillsDirs, "skills-dir", "skill directory to scan for SKILL.md frontmatter (repeatable)")
+	attachRefs := &repeatStringFlag{}
+	fs.Var(attachRefs, "attach", "attach file path or media://sha256:... handle (repeatable)")
+	allowRestrictedOrigin := fs.Bool("allow-restricted-origin-weights", false, "unlock restricted-origin model weights blocked by OriginGuard")
 	noAgentsMD := fs.Bool("no-agents-md", false, "disable automatic hierarchical AGENTS.md loading")
 	stepTimeout := fs.Int("step-timeout", stepCapFromEnv(), "bash call timeout in seconds")
 	scrubEnv := fs.String("scrub-env", "", "extra env vars to scrub")
@@ -791,8 +816,25 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 	if resolvedModel == "" && prof != nil {
 		resolvedModel = prof.Model
 	}
+	if err := CheckModelOrigin(resolvedModel, *allowRestrictedOrigin); err != nil {
+		fmt.Fprintln(stderr, "sprig:", err)
+		return 1
+	}
 	if resolvedBackend == "" {
 		resolvedBackend = w
+	}
+
+	var attachedParts []ContentPart
+	if len(attachRefs.values) > 0 {
+		mediaDir := DefaultMediaDir()
+		for _, spec := range attachRefs.values {
+			part, aerr := ResolveAttachment(mediaDir, spec)
+			if aerr != nil {
+				fmt.Fprintf(stderr, "sprig: --attach %q: %v\n", spec, aerr)
+				return 2
+			}
+			attachedParts = append(attachedParts, part)
+		}
 	}
 
 	// The run's session id: used by the session tree, the warden, and memory.
@@ -913,7 +955,8 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 		}
 	}
 	opts := ModelOptions{Model: resolvedModel, Tools: wall, Key: key, KeySet: keySet,
-		Wire: w, BaseURL: resolvedBase, NoTools: noTools, System: system, SystemSet: systemSet}
+		Wire: w, BaseURL: resolvedBase, NoTools: noTools, System: system, SystemSet: systemSet,
+		AllowRestrictedOriginWeights: *allowRestrictedOrigin}
 	var memDefs []MCPToolDef
 	var memTools map[string]Tool
 	if mem != nil {
@@ -1117,7 +1160,7 @@ func (c *CLI) runOneShot(args []string, stdin io.Reader, stdout, stderr io.Write
 			return agent.TokensUsed() - spawn.BranchTokens(), agent.ModelTurns()
 		}
 	}
-	rawAnswer, err := agent.Run(promptTask)
+	rawAnswer, err := agent.RunWithParts(promptTask, attachedParts)
 	answer := rawAnswer
 	if err == nil {
 		answer = stripPandoLineTags(rawAnswer)

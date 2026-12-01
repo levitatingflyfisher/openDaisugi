@@ -34,3 +34,20 @@ func TestSessionFlagsReadEverySpellingSprigTakes(t *testing.T) {
 		t.Fatalf("stripped %v, want %v", got, want)
 	}
 }
+
+func TestTurnArgvAppendsAttachFlagsBeforeTask(t *testing.T) {
+	p := &proc{
+		sessionDir: t.TempDir(),
+		sessionID:  "sess1",
+		extraArgv:  []string{"--warden=off"},
+	}
+	h := "media://sha256:" + strings.Repeat("a", 64)
+	argv, err := p.turnArgv("inspect image", h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(argv, " ")
+	if !strings.Contains(joined, "--attach "+h+" -- inspect image") {
+		t.Fatalf("expected --attach before -- task, got: %s", joined)
+	}
+}

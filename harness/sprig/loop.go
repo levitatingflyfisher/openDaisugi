@@ -26,6 +26,7 @@ const clarifyNudge = "Your last reply was not a valid tool call and not a final 
 type Message struct {
 	Role  string // "user" | "assistant" | "tool"
 	Text  string
+	Parts []ContentPart
 	Calls []ToolCall
 	Model string
 	Usage Usage
@@ -213,7 +214,13 @@ func (a *Agent) checkContextCeiling(allowFinish bool) error {
 // runs out. A denied call comes back as a tool result the model can see and adapt
 // to — fail-closed, but not silent.
 func (a *Agent) Run(task string) (string, error) {
-	a.History = append(append([]Message{}, a.SeedHistory...), Message{Role: "user", Text: task})
+	return a.RunWithParts(task, nil)
+}
+
+// RunWithParts runs the agent loop with optional multimodal ContentParts
+// attached to the initial user turn while preserving Message.Text compatibility.
+func (a *Agent) RunWithParts(task string, parts []ContentPart) (string, error) {
+	a.History = append(append([]Message{}, a.SeedHistory...), Message{Role: "user", Text: task, Parts: parts})
 	if a.FreeHand != nil && a.FreeHand.Enabled && a.FreeHand.StartTime.IsZero() {
 		nowFn := a.FreeHand.Now
 		if nowFn == nil {
@@ -223,7 +230,15 @@ func (a *Agent) Run(task string) (string, error) {
 	}
 	a.report("running")
 	if a.SessionObserver != nil {
-		a.SessionObserver.OnPrompt(task)
+		loggedTask := task
+		if cites := formatAttachmentHandles(parts); cites != "" {
+			if strings.TrimSpace(loggedTask) == "" {
+				loggedTask = cites
+			} else {
+				loggedTask = loggedTask + "\n" + cites
+			}
+		}
+		a.SessionObserver.OnPrompt(loggedTask)
 	}
 	for turn := 0; turn < a.MaxTurns; turn++ {
 		if a.CapTokens {
@@ -305,7 +320,7 @@ func (a *Agent) Run(task string) (string, error) {
 					}
 				}
 			}
-			a.History = append(a.History, Message{Role: "tool", Text: outText})
+			a.History = append(a.History, Message{Role: "tool", Text: outText, Parts: res.Parts})
 		}
 		if a.Help != nil && a.Help.Called {
 			a.report("done")
