@@ -119,7 +119,7 @@ void main() {
               {
                 'id': 'evt_12',
                 'seq': 12,
-                'ts': '2026-12-15T07:00:00Z',
+                'ts': '2026-12-01T07:00:00Z',
                 'room': '#main',
                 'willow_path': '/rooms/main/messages/12-sprig',
                 'repo': 'openDaisugi',
@@ -162,7 +162,7 @@ void main() {
             'item': {
               'id': bodyJson['item_id'],
               'seq': 12,
-              'ts': '2026-12-15T07:00:00Z',
+              'ts': '2026-12-01T07:00:00Z',
               'room': '#main',
               'willow_path': '/rooms/main/messages/12-sprig',
               'repo': 'openDaisugi',

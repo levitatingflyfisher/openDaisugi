@@ -3,7 +3,7 @@
 *Runtime assurance for the outputs of unverifiable models: separating what is
 allowed from what is decided.*
 
-**Status:** conceptual/strategic overview, refreshed 2026-12-15. For the
+**Status:** conceptual/strategic overview, refreshed December 2026. For the
 invariants see [VISION.md](../VISION.md); for the mechanics,
 [architecture/OVERVIEW.md](architecture/OVERVIEW.md); for the formal semantics, the
 [yellow paper](spec/yellow-paper.md); for our terms in other fields' words,
@@ -245,7 +245,7 @@ serves two applications of very different magnitude:
 
 ## 7. What is built, and what is not
 
-A white paper that overclaims is marketing. Honestly, as of 2026-12-15:
+A white paper that overclaims is marketing. Honestly, as of December 2026:
 
 **Built and tested.**
 

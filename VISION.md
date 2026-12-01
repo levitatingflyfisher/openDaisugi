@@ -146,7 +146,7 @@ Breaking one is a design regression, not a feature.
    never prove the model understood you wanted the fork and not the spoon. This gap does not
    close. It gets bounded.
 
-## Honest scorecard (first written 2026-09-26, updated 2026-12-15)
+## Honest scorecard (first written 2026-09-26, updated December 2026)
 
 This code and its comments were written by an AI assistant. Treat them as what exists now, not as
 gospel. Verify a claim before you rely on it. For the latest per-language matrix see

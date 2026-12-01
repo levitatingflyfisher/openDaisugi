@@ -2,7 +2,7 @@
 
 > The one-page mental model of openDaisugi, then the diagrams that make it concrete.
 > For why each load-bearing decision was made, see [`docs/adr/`](../adr/). For status per
-> language, see [feature-status.md](../feature-status.md). Refreshed 2026-12-15.
+> language, see [feature-status.md](../feature-status.md). Refreshed December 2026.
 
 ## What this is, in one paragraph
 

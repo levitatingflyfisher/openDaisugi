@@ -35,7 +35,7 @@ class SandboxCanopyEngine implements CanopyBackend {
       const StreamItem(
         id: 'evt_40',
         seq: 40,
-        ts: '2026-12-15T06:40:00Z',
+        ts: '2026-12-01T06:40:00Z',
         room: '#main',
         willowPath: '/rooms/main/messages/40-warden',
         repo: 'openDaisugi',
@@ -60,7 +60,7 @@ class SandboxCanopyEngine implements CanopyBackend {
       const StreamItem(
         id: 'evt_39',
         seq: 39,
-        ts: '2026-12-15T06:34:00Z',
+        ts: '2026-12-01T06:34:00Z',
         room: '#main',
         willowPath: '/rooms/main/messages/39-sprig',
         repo: 'sprig',
@@ -94,7 +94,7 @@ class SandboxCanopyEngine implements CanopyBackend {
       const StreamItem(
         id: 'evt_38',
         seq: 38,
-        ts: '2026-12-15T06:22:00Z',
+        ts: '2026-12-01T06:22:00Z',
         room: '#family',
         willowPath: '/rooms/family/messages/38-peer-anna',
         repo: 'openDaisugi',
@@ -112,7 +112,7 @@ class SandboxCanopyEngine implements CanopyBackend {
       const StreamItem(
         id: 'evt_37',
         seq: 37,
-        ts: '2026-12-15T06:10:00Z',
+        ts: '2026-12-01T06:10:00Z',
         room: '#swarm',
         willowPath: '/rooms/swarm/messages/37-swarm-floor',
         repo: 'isometric-canopy',

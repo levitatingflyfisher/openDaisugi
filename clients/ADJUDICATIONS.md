@@ -16406,7 +16406,7 @@ and compared again.
 
 Status: in force; the Rust half is open debt.
 
-## 2026-12-15: Wave 5 Go sprig additions and frozen Rust sprig-rs parity rulings (SP-R-8, SP-R-9)
+## December 2026: Wave 5 Go sprig additions and frozen Rust sprig-rs parity rulings (SP-R-8, SP-R-9)
 
 **SP-R-8 (ruling, Go; frozen gap, Rust): Wave 5 native Gemini wire, multimodal attachments, lazy skills, deterministic hooks, dry-run, and wire-aware context ceiling in `harness/sprig`.**
 Go `harness/sprig` adds the Wave 5 post-`agy` native Gemini stack:
@@ -16427,7 +16427,7 @@ Status: in force; the Rust half is a frozen gap.
 Retires when: `harness/sprig-rs` is unfrozen and implements the Wave 5 Gemini wire, flags, and `--json` schema, or `harness/sprig-rs` is retired.
 
 **SP-R-9 (ruling, Go; frozen gap, Rust): Pre-Wave-5 Dec 2026 Go sprig defaults vs frozen `harness/sprig-rs` (`7ee916b8`).**
-Between 2026-11-23 (`7ee916b8`) and Wave 5, Go `harness/sprig` landed several behavioral updates that frozen `harness/sprig-rs` does not carry, producing known baseline disagreements in `clients/sprig_compare.py` (228 non-security diffs across 354 cases audited 2026-12-15):
+Between 2026-11-23 (`7ee916b8`) and Wave 5, Go `harness/sprig` landed several behavioral updates that frozen `harness/sprig-rs` does not carry, producing known baseline disagreements in `clients/sprig_compare.py` (228 non-security diffs across 354 cases audited December 2026):
 - Default backend routing: Go defaults to `--route auto`, while frozen `sprig-rs` defaults to `claude-code`.
 - Help and usage exit codes: Go `--help` exits `0` with grouped help (`sprig help advanced`), and missing-task invocations exit `2`; frozen `sprig-rs` exits `2` on `--help` and `1` on missing task.
 - Session hygiene and safety: Go defaults `--resume` to `~/.local/state/sprig/sessions`, validates session IDs fail-closed against traversal/raw bytes, enforces OriginGuard, passes `--strict-mcp-config` with a neutral working directory on `claude -p`, and records `backend`, `baseUrl`, and `model` in session headers.

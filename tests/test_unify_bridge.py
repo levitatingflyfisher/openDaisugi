@@ -664,7 +664,7 @@ class TestPriorityInbox:
             StreamItem(
                 id="evt_p2",
                 seq=0,
-                ts="2026-12-15T06:00:00Z",
+                ts="2026-12-01T06:00:00Z",
                 room="#main",
                 willow_path="/rooms/main/messages/1-system",
                 repo="openDaisugi",
@@ -681,7 +681,7 @@ class TestPriorityInbox:
             StreamItem(
                 id="evt_p0",
                 seq=0,
-                ts="2026-12-15T06:01:00Z",
+                ts="2026-12-01T06:01:00Z",
                 room="#main",
                 willow_path="/rooms/main/messages/2-warden",
                 repo="openDaisugi",
@@ -701,7 +701,7 @@ class TestPriorityInbox:
             StreamItem(
                 id="evt_p1",
                 seq=0,
-                ts="2026-12-15T06:02:00Z",
+                ts="2026-12-01T06:02:00Z",
                 room="#swarm",
                 willow_path="/rooms/swarm/messages/3-sprig",
                 repo="openDaisugi",
@@ -868,14 +868,14 @@ class TestPandoBinaryInterop:
         store_dir = tmp_path / "pando" / "work"
         (store_dir / "main").mkdir(parents=True)
         (store_dir / "tree").mkdir(parents=True)
-        (store_dir / "main" / "2026-12-15.jsonl").write_text(
+        (store_dir / "main" / "2026-12-01.jsonl").write_text(
             json.dumps(
                 {
                     "i": 0,
                     "kind": "user",
                     "text": "Keep Gemini 4 Neon at its native 1M context window.",
                     "size": 52,
-                    "date": "2026-12-15T06:00:00Z",
+                    "date": "2026-12-01T06:00:00Z",
                     "src": "sprig",
                     "line": "Native 1M Neon context window decision",
                 }
@@ -883,14 +883,14 @@ class TestPandoBinaryInterop:
             + "\n",
             encoding="utf-8",
         )
-        (store_dir / "tree" / "2026-12-15.jsonl").write_text(
+        (store_dir / "tree" / "2026-12-01.jsonl").write_text(
             json.dumps(
                 {
                     "l": 2,
                     "i": 0,
                     "text": "Power-of-two OptMem summary covering turns 0..3.",
                     "size": 50,
-                    "h": "2026-12-15 | owner,sprig | 0..3",
+                    "h": "2026-12-01 | owner,sprig | 0..3",
                 }
             )
             + "\n",
@@ -900,7 +900,7 @@ class TestPandoBinaryInterop:
         pando_store = TaelinPandoStore("work", max_future_skew_us=None)
         counts = PandoBinaryBridge.import_pando_store_dir(store_dir, pando_store)
         assert counts == {"main_messages": 1, "tree_nodes": 1}
-        m0 = pando_store.get("/workspace/work/main/2026-12-15/00000000")
+        m0 = pando_store.get("/workspace/work/main/2026-12-01/00000000")
         t0 = pando_store.get("/workspace/work/tree/L2/00000000")
         assert m0 is not None and "1M context window" in m0.payload
         assert t0 is not None and t0.pinned is True

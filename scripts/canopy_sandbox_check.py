@@ -173,19 +173,19 @@ def run_sandbox_check(*, pando_bin: str | None = None) -> dict[str, object]:
         go_store = tmp_dir / "go_pando" / "work"
         (go_store / "main").mkdir(parents=True)
         (go_store / "tree").mkdir(parents=True)
-        (go_store / "main" / "2026-12-15.jsonl").write_text(
+        (go_store / "main" / "2026-12-01.jsonl").write_text(
             json.dumps(
                 {
                     "i": 0,
                     "kind": "note",
                     "text": "Imported from live Go pando store.",
-                    "date": "2026-12-15T06:00:00Z",
+                    "date": "2026-12-01T06:00:00Z",
                 }
             )
             + "\n",
             encoding="utf-8",
         )
-        (go_store / "tree" / "2026-12-15.jsonl").write_text(
+        (go_store / "tree" / "2026-12-01.jsonl").write_text(
             json.dumps({"l": 2, "i": 0, "text": "OptMem L2 summary node."}) + "\n",
             encoding="utf-8",
         )

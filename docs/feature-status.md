@@ -1,6 +1,6 @@
 # Feature status
 
-One row per feature, with its status in each language. Refreshed 2026-12-15 from the
+One row per feature, with its status in each language. Refreshed December 2026 from the
 READMEs ([`clients/go`](../clients/go/README.md), [`clients/rust`](../clients/rust/README.md),
 [`harness/coppice`](../harness/coppice/README.md), [`harness/sprig`](../harness/sprig/README.md)),
 the committed golden cases and the build ledger. For what each problem still needs, see the

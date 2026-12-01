@@ -1,4 +1,4 @@
-# openDaisugi Family Roadmap (2026-12-15)
+# openDaisugi Family Roadmap (December 2026)
 
 - **Category:** Core Platform
 - **Role / Scope:** openDaisugi Core, dagcompile, pando, coppice, sprig & BitterPhoenix

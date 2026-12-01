@@ -1,6 +1,6 @@
 # Harness Context-Window Limits & Stateless Zoom-Compaction Policy (December 2026)
 
-> **Date:** 2026-12-15  
+> **Date:** December 2026  
 > **Owner:** `harness-compaction-study`  
 > **Scope:** Cross-harness study of 2025-2026 context-length defaults, auto-compaction triggers, tool-result pruning, and prompt-cache economics across five production coding harnesses, followed by the wire/model-aware stateless zoom-compaction policy for **Sprig + Pando** (`harness/sprig` and `docs/architecture/GRAND_UNIFICATION_V1.md`).  
 > **Builds on:** [harnesses-2026-09-28.md](harnesses-2026-09-28.md), [token-saving-landscape-2026-08.md](token-saving-landscape-2026-08.md), [token-saving-landscape-mapping.md](token-saving-landscape-mapping.md), [GRAND_UNIFICATION_V1.md](../architecture/GRAND_UNIFICATION_V1.md), [ADR-0038](../adr/0038-sprig-carries-pando.md), and [pando/README.md](../../../pando/README.md).

@@ -278,7 +278,7 @@ Supported `mime_type` values: `image/png`, `image/jpeg`, `image/webp`, `audio/wa
 {
   "id": "evt_01j9k8...",
   "seq": 42,
-  "ts": "2026-12-15T06:45:00Z",
+  "ts": "2026-12-01T06:45:00Z",
   "room": "#main",
   "willow_path": "/rooms/main/messages/20261215T064500Z-sprig",
   "repo": "openDaisugi",
@@ -549,7 +549,7 @@ Real-time duplex event stream for Canopy Web, Flutter APK, and Coppice clients. 
     "v": 1,
     "type": "stream_item",
     "seq": 42,
-    "ts": "2026-12-15T06:45:00Z",
+    "ts": "2026-12-01T06:45:00Z",
     "payload": { /* event-specific object */ }
   }
   ```

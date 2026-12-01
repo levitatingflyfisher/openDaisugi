@@ -307,12 +307,12 @@ The page was cut from 4,252 visible words to about 1,200. Most earlier rounds de
   - Martin Kleppmann, "Making CRDTs Byzantine Fault Tolerant" (PaPoC '22, hash-graph CRDTs and `before(u)` causal validity): https://doi.org/10.1145/3517209.3524042 (verified 2026-12-02).
   - Zed channels (live collaborative developer + agent rooms): https://zed.dev.
 
-## Round 23 (2026-12-15): truth sync for Go toolchain, Sprig Harness, and rebuilt docs
+## Round 23 (December 2026): truth sync for Go toolchain, Sprig Harness, and rebuilt docs
 - Build requirements on `site/index.html`: clarified that `scripts/install.sh` requires `git`, `Go`, `C compiler`, `curl`, and `Python` on Linux, while `Rust` is optional and only needed for `DAISUGI_PORT=rust` (`scripts/install.sh`, `docs/start-here.md`).
 - Sprig Harness status: retired the old Round 16 parenthetical calling `sprig` experimental; Sprig Harness (`harness/sprig`) is an active first-class stateless loop with Warden Verifier on by default (`enforce`), direct `--wire gemini` (`GEMINI_API_KEY`) and offline `--dry-run`, and PandoR2 Memory (`harness/sprig/README.md`, `docs/feature-status.md`).
 - Rebuilt `site/whitepaper.html`, `site/yellow-paper.html`, and `site/start-here.html` via `uv run site/build.py` so the rendered HTML pages match updated `docs/whitepaper.md` (adding `--wire gemini`, moving Ranking and the Delegation Tree to Built, refreshing golden warden case counts to 4,274) and `docs/start-here.md` (documenting zero-`agy` `sprig --wire gemini` / `--dry-run`, `dagcompile`, and `apps/canopy-app`).
 
-## Round 24 (2026-12-16): PandoR2 60-turn context sawtooth benchmark and interactive figure
+## Round 24 (December 2026): PandoR2 60-turn context sawtooth benchmark and interactive figure
 - New section `#sawtooth` on `site/index.html` and interactive zero-CDN HTML5 Canvas widget `site/assets/pando-sawtooth.js` (plus static `<noscript>` table).
 - **Exact benchmark scope:** Reproducible stdlib-Python 60-turn multi-file engineering replay (`bench/pando_sawtooth_bench.py` -> `bench/pando_sawtooth_results.json`) with 12 planted exact verbatim needles (commit hashes, hex error codes, numeric constants, file:line anchors, SHA-256 digest, and epoch nonce across turns 3..52), a real append-only JSONL log + power-of-two PandoR2 binary summary tree (`viewStep` merge planner + `O(log N)` tree expand), real ingestion-time `ref://sha256` tool folding (`ScratchRefStore`), and the Gemini 4 implicit prefix-cache pricing model (`0.05x` cached reads when byte-identical prefix >= 4,096 tokens, `1.0x` uncached input; see `docs/research/stateless-zoom-compaction-2026-12.md`).
 - **Measured Turn 60 numbers (reproduced bit-for-bit by `python3 bench/pando_sawtooth_bench.py`):**
