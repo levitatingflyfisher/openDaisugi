@@ -82,7 +82,7 @@ virtual environment, and its worker is compiled when the package is made,
 so a job writes nothing under `/usr`. `daisugi pack list` shows it as
 `system`; a pack you install yourself (online, or `--offline` from a
 bundle) goes to your data dir and comes first. Every port finds it: the
-Go `daisugi`, `daisugi-rs` and `daisugi-py`.
+Go `daisugi` and `daisugi-py`.
 
 ## What is where
 

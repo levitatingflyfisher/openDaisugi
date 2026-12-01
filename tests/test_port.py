@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from opendaisugi.port import PortError, hand_over, install_argv, port_hop
+from opendaisugi.port import RUST_REFUSAL, PortError, hand_over, install_argv, port_hop
 
 
 def _exe(path, text="#!/bin/sh\n"):
@@ -21,20 +21,17 @@ def test_port_hop_rules(tmp_path):
     me = str(tmp_path / "daisugi-py")
     _exe(tmp_path / "daisugi-py")
     _exe(tmp_path / "daisugi")
-    (tmp_path / "daisugi-rs").write_text("")  # not executable
+    _exe(tmp_path / "daisugi-rs")  # there, but never handed to (RX-1)
     assert port_hop("python", me, {}) is None
     assert port_hop("python", me, {"DAISUGI_PORT": "python"}) is None
     assert port_hop("python", me, {"DAISUGI_PORT": "python", "DAISUGI_PORT_HOP": "1"}) is None
     assert port_hop("python", me, {"DAISUGI_PORT": "go"}) == str(tmp_path / "daisugi")
     with pytest.raises(PortError) as e:
         port_hop("python", me, {"DAISUGI_PORT": "rust"})
-    assert str(e.value) == (
-        f"DAISUGI_PORT is rust, but there is no daisugi-rs beside {me}. "
-        "Install it, or unset DAISUGI_PORT. Nothing was changed."
-    )
+    assert str(e.value) == RUST_REFUSAL
     with pytest.raises(PortError) as e:
         port_hop("python", me, {"DAISUGI_PORT": "zig"})
-    assert str(e.value) == "DAISUGI_PORT must be go, rust or python, not zig. Nothing was changed."
+    assert str(e.value) == "DAISUGI_PORT must be go or python, not zig. Nothing was changed."
     with pytest.raises(PortError) as e:
         port_hop("python", me, {"DAISUGI_PORT": "go", "DAISUGI_PORT_HOP": "1"})
     assert str(e.value) == (
@@ -87,7 +84,4 @@ def test_the_cli_hands_install_over(tmp_path):
     env["DAISUGI_PORT"] = "rust"
     r = subprocess.run([str(py), "install", "--dry-run"], capture_output=True, text=True, env=env)
     assert r.returncode == 2
-    assert r.stderr == (
-        f"daisugi: DAISUGI_PORT is rust, but there is no daisugi-rs beside {py}. "
-        "Install it, or unset DAISUGI_PORT. Nothing was changed.\n"
-    )
+    assert r.stderr == f"daisugi: {RUST_REFUSAL}\n"

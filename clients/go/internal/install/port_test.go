@@ -22,12 +22,14 @@ func TestPortHop(t *testing.T) {
 	}{
 		{map[string]string{}, "", ""},
 		{map[string]string{"DAISUGI_PORT": "go"}, "", ""},
-		{map[string]string{"DAISUGI_PORT": "rust"}, filepath.Join(dir, "daisugi-rs"), ""},
+		// The Rust daisugi is frozen on older warden rules: never handed to,
+		// even when it is there (RX-1).
+		{map[string]string{"DAISUGI_PORT": "rust"}, "", RustRefusal},
 		{map[string]string{"DAISUGI_PORT": "python"}, "",
 			"DAISUGI_PORT is python, but there is no daisugi-py beside " + self + ". Install it, or unset DAISUGI_PORT. Nothing was changed."},
-		{map[string]string{"DAISUGI_PORT": "zig"}, "", "DAISUGI_PORT must be go, rust or python, not zig. Nothing was changed."},
-		{map[string]string{"DAISUGI_PORT": "rust", "DAISUGI_PORT_HOP": "1"}, "",
-			"DAISUGI_PORT is rust, but the daisugi it ran is the go port. Nothing was changed."},
+		{map[string]string{"DAISUGI_PORT": "zig"}, "", "DAISUGI_PORT must be go or python, not zig. Nothing was changed."},
+		{map[string]string{"DAISUGI_PORT": "python", "DAISUGI_PORT_HOP": "1"}, "",
+			"DAISUGI_PORT is python, but the daisugi it ran is the go port. Nothing was changed."},
 		// The port the variable names is this one: a hand-over ends here.
 		{map[string]string{"DAISUGI_PORT": "go", "DAISUGI_PORT_HOP": "1"}, "", ""},
 	}

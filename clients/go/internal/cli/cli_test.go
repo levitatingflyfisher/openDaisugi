@@ -135,10 +135,11 @@ func TestPathwaysListOnAFreshHome(t *testing.T) {
 }
 
 // DAISUGI_PORT hands install, with its arguments, to the port it names
-// (PK-R-15); with no sibling of that name it stops with one line.
+// (PK-R-15); with no sibling of that name it stops with one line, and
+// rust is refused even when daisugi-rs is there (RX-1).
 func TestInstallHandsOverToDaisugiPort(t *testing.T) {
 	dir := t.TempDir()
-	rs := filepath.Join(dir, "daisugi-rs")
+	rs := filepath.Join(dir, "daisugi-py")
 	if err := os.WriteFile(rs, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +150,7 @@ func TestInstallHandsOverToDaisugiPort(t *testing.T) {
 		Stdin:    strings.NewReader(""),
 		Stdout:   &out,
 		Stderr:   &errb,
-		Environ:  []string{"HOME=" + dir, "PATH=/nonexistent", "DAISUGI_PORT=rust"},
+		Environ:  []string{"HOME=" + dir, "PATH=/nonexistent", "DAISUGI_PORT=python"},
 		selfPath: filepath.Join(dir, "daisugi"),
 		execFn: func(argv0 string, argv, env []string) error {
 			gotArgv, gotEnv = argv, env
@@ -169,10 +170,26 @@ func TestInstallHandsOverToDaisugiPort(t *testing.T) {
 	e = &Env{
 		Args: []string{"install", "--dry-run"}, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errb,
 		Environ:  []string{"HOME=" + dir, "PATH=/nonexistent", "DAISUGI_PORT=python"},
-		selfPath: filepath.Join(dir, "daisugi"),
+		selfPath: filepath.Join(t.TempDir(), "daisugi"),
 	}
 	errb.Reset()
 	if code := Main(e); code != 2 || !strings.Contains(errb.String(), "daisugi: DAISUGI_PORT is python, but there is no daisugi-py beside") {
 		t.Fatalf("missing sibling: exit %d, %q", code, errb.String())
+	}
+	if err := os.WriteFile(filepath.Join(dir, "daisugi-rs"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e = &Env{
+		Args: []string{"install", "--dry-run"}, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errb,
+		Environ:  []string{"HOME=" + dir, "PATH=/nonexistent", "DAISUGI_PORT=rust"},
+		selfPath: filepath.Join(dir, "daisugi"),
+		execFn: func(string, []string, []string) error {
+			t.Fatal("DAISUGI_PORT=rust ran a program")
+			return nil
+		},
+	}
+	errb.Reset()
+	if code := Main(e); code != 2 || errb.String() != "daisugi: DAISUGI_PORT=rust is no longer offered: the Rust warden is frozen on older rules (clients/rust/README.md). Use go or python. Nothing was changed.\n" {
+		t.Fatalf("rust: exit %d, %q", code, errb.String())
 	}
 }

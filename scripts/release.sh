@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/release.sh VERSION [--rust]
+# scripts/release.sh VERSION
 # Builds the release tarball of coppice, sprig and daisugi (Go, unless
 # COPPICE_PORT=rust or SPRIG_PORT=rust, below) for this box's architecture
 # (Linux only):
@@ -20,11 +20,8 @@
 # (clients/sprig_compare.py); Go stays the default (SPRIG_PORT=go or
 # unset).
 #
-# With --rust it also builds the Rust daisugi and daisugi-warden (about half
-# an hour, most of it Z3) into a second tarball,
-# dist/opendaisugi-rust-VERSION-linux-<arch>.tar.gz. Its name is longer,
-# so mise's github backend, which picks the shortest name among equal
-# matches, still takes the Go tarball.
+# The Rust daisugi (clients/rust) is not released: it is frozen on older
+# warden rules, so it should not guard an agent (clients/rust/README.md).
 #
 # PACK_BUNDLES="train vla-ref" also writes one ML pack bundle per name
 # (scripts/pack-bundle.sh, with the Go daisugi just built), a separate
@@ -56,10 +53,8 @@
 # glue, the Rust toolchain, and the system glibc the binaries link against.
 set -euo pipefail
 
-rust=0
-[ "${2:-}" = --rust ] && rust=1
-if [ "$#" -ne 1 ] && { [ "$#" -ne 2 ] || [ "$rust" -ne 1 ]; }; then
-  echo "usage: release.sh VERSION [--rust]   (for example 0.44.0)" >&2
+if [ "$#" -ne 1 ]; then
+  echo "usage: release.sh VERSION   (for example 0.44.0)" >&2
   exit 2
 fi
 version="${1#v}"
@@ -247,40 +242,6 @@ EOF
 pack "$name"
 sums=("$name.tar.gz")
 
-if [ "$rust" -eq 1 ]; then
-  rname="opendaisugi-rust-$version-linux-$arch"
-  rstage="$dist/stage/$rname"
-  mkdir -p "$rstage"
-  (
-    cd "$root/clients/rust"
-    # shellcheck disable=SC1091
-    . tools/z3-build-env.sh
-    DAISUGI_VERSION="$version" CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" \
-      CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-2}" NUM_JOBS="${NUM_JOBS:-2}" \
-      cargo build --release --locked --bin daisugi --bin daisugi-warden
-  )
-  for b in daisugi daisugi-warden; do
-    install -m 0755 "$root/clients/rust/target/release/$b" "$rstage/$b"
-    strip "$rstage/$b"
-  done
-  notices "$rstage" rust:clients/rust/NOTICE
-  checked 'libgcc_s\.so' "$rstage/daisugi"
-  "$root/clients/go/scripts/check-paths.sh" "$rstage/daisugi-warden"
-  "$root/clients/rust/tools/check-paths.sh" "$rstage/daisugi-warden"
-  cat > "$rstage/README" <<EOF
-openDaisugi $version for Linux $arch: the Rust port of the warden
-
-  daisugi        the warden commands and install, as the Go daisugi has
-  daisugi-warden   the hook entry alone
-
-Both link libc, libm and libgcc_s, and run on any $arch CPU.
-Built from commit $commit$dirty. Licenses: LICENSE (MIT) for openDaisugi,
-NOTICE-rust for the code they link. The Go tarball beside this one holds
-coppice and sprig.
-EOF
-  pack "$rname"
-  sums+=("$rname.tar.gz")
-fi
 
 if [ -n "${PACK_BUNDLES:-}" ]; then
   # shellcheck disable=SC2086 # one word per pack name

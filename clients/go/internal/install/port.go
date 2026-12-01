@@ -1,13 +1,14 @@
 package install
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 )
 
 // PortEnv names the port whose daisugi writes the hooks (ruling
-// PK-R-15). A package installs the three ports beside each other, under
+// PK-R-15). A package installs the ports beside each other, under
 // the names of PortBinaries; `install` in any of them hands the whole
 // command to the one PortEnv names, once, at install time. The hook it
 // writes then runs that port's binary directly, so the warden's hot path
@@ -20,7 +21,11 @@ const PortHopEnv = "DAISUGI_PORT_HOP"
 
 // PortBinaries is the file name each port's daisugi has beside the
 // others: the Go one is the plain daisugi.
-var PortBinaries = map[string]string{"go": "daisugi", "rust": "daisugi-rs", "python": "daisugi-py"}
+var PortBinaries = map[string]string{"go": "daisugi", "python": "daisugi-py"}
+
+// RustRefusal is the answer to DAISUGI_PORT=rust: the Rust daisugi is
+// frozen on older warden rules and is not installed (ruling RX-1).
+const RustRefusal = "DAISUGI_PORT=rust is no longer offered: the Rust warden is frozen on older rules (clients/rust/README.md). Use go or python. Nothing was changed."
 
 // PortHop is where `install` runs: "" for this binary (own is its port,
 // self its path as Self gives it), or the path of the sibling binary
@@ -31,9 +36,12 @@ func PortHop(own, self string, env map[string]string) (string, error) {
 	if want == "" || want == own {
 		return "", nil
 	}
+	if want == "rust" {
+		return "", errors.New(RustRefusal)
+	}
 	name, ok := PortBinaries[want]
 	if !ok {
-		return "", fmt.Errorf("%s must be go, rust or python, not %s. Nothing was changed.", PortEnv, want)
+		return "", fmt.Errorf("%s must be go or python, not %s. Nothing was changed.", PortEnv, want)
 	}
 	if env[PortHopEnv] != "" {
 		return "", fmt.Errorf("%s is %s, but the daisugi it ran is the %s port. Nothing was changed.", PortEnv, want, own)

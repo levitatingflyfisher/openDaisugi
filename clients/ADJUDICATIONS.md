@@ -16484,3 +16484,31 @@ The cases tagged `handed` in `warden_cases.py` hold the verdicts. Rust is
 frozen and has none of this, so a Rust compare disagrees on them.
 
 Status: in force; the Rust half is open debt.
+
+## December 2026: the Rust daisugi is not offered (RX-1)
+
+**RX-1 (ruling, the board): the Rust `daisugi` is not installed, released
+or packaged.** Rust is frozen, and its warden checks an older set of rules.
+On the 4,443 shared warden cases it allows 184 calls that Python denies
+(HL-1, EA-1, PE-1 and the awk and policy rules are not in it). A port must
+never be looser than the oracle, so until the Rust warden is brought level,
+nobody is offered it:
+
+- `scripts/install.sh` with `DAISUGI_PORT=rust` stops with the cargo
+  command to build it by hand, as `COPPICE_PORT=rust` and `SPRIG_PORT=rust`
+  do;
+- `scripts/release.sh` has no `--rust` and builds no Rust tarball;
+- the AUR packages install no `daisugi-rs` or `daisugi-warden-rs`;
+- `daisugi install` with `DAISUGI_PORT=rust` refuses in Python and Go, with
+  exit 2, even when a `daisugi-rs` is beside it, and changes nothing.
+
+The Rust source stays, and every compare script still runs it. Its own
+`DAISUGI_PORT` code is frozen and still names `rust`; it is never installed,
+so no install reaches it. Bringing the Rust warden level (porting every
+missing rule) is a later choice for the owner.
+
+The cases: `tests/test_install_sh.py`, `tests/test_aur_packages.py`,
+`tests/test_port.py`, and `TestPortHop` and `TestInstallHandsOverToDaisugiPort`
+in Go.
+
+Status: in force.

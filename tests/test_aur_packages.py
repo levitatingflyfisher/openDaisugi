@@ -56,11 +56,9 @@ def _words(pkgbuild: Path, name: str) -> list[str]:
 
 def _fake_tarballs(srcdir: Path, version: str) -> None:
     go = srcdir / f"opendaisugi-{version}-linux-x86_64"
-    rs = srcdir / f"opendaisugi-rust-{version}-linux-x86_64"
     for d, files in (
         (go, ["coppice", "sprig", "daisugi", "LICENSE", "NOTICE-coppice", "NOTICE-sprig",
               "NOTICE-daisugi", "README"]),
-        (rs, ["daisugi", "daisugi-warden", "LICENSE", "NOTICE-rust", "README"]),
     ):  # fmt: skip
         d.mkdir(parents=True)
         for f in files:
@@ -104,18 +102,10 @@ def test_source_and_bin_packages_install_the_same_files(tmp_path):
     binp = _package(AUR / "opendaisugi-bin" / "PKGBUILD", "package", tmp_path / "b")
     assert src == binp
     bins = sorted(k for k in src if k.startswith("usr/bin/"))
-    assert bins == [
-        "usr/bin/coppice",
-        "usr/bin/daisugi",
-        "usr/bin/daisugi-rs",
-        "usr/bin/daisugi-warden-rs",
-        "usr/bin/sprig",
-    ]
-    # daisugi is the Go build; daisugi-rs and daisugi-warden-rs the Rust ones.
+    # The Go builds only: the Rust daisugi is frozen on older warden rules
+    # and is not packaged (ruling RX-1).
+    assert bins == ["usr/bin/coppice", "usr/bin/daisugi", "usr/bin/sprig"]
     assert src["usr/bin/daisugi"].startswith(f"opendaisugi-{VERSION}-linux-x86_64/daisugi")
-    assert src["usr/bin/daisugi-rs"].startswith(
-        f"opendaisugi-rust-{VERSION}-linux-x86_64/daisugi\n"
-    )
     assert all(src[b].endswith("x") for b in bins)
 
 
@@ -135,7 +125,7 @@ def test_daisugi_py_installs_the_python_cli_as_daisugi_py():
 def test_bin_sums_fail_closed_until_a_release():
     """The -bin package fails closed until a release fills its sums in."""
     sums = _var(AUR / "opendaisugi-bin" / "PKGBUILD", "sha256sums[*]").split()
-    assert sums == ["0" * 64, "0" * 64]
+    assert sums == ["0" * 64]
 
 
 def test_voice_packages_link_each_engine_into_usr_bin(tmp_path):

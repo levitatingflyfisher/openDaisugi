@@ -1,9 +1,9 @@
 """scripts/install.sh: the port switches, read before anything is built.
 
-DAISUGI_PORT=rust builds the Rust daisugi (clients/rust) and installs it
-as daisugi in place of the Go one, as COPPICE_PORT and SPRIG_PORT do for
-coppice and sprig. These tests stop the script before preflight runs, so
-nothing is built or installed.
+install.sh builds Go only. COPPICE_PORT, SPRIG_PORT and DAISUGI_PORT set to
+rust name the cargo command to build that one by hand, and stop. These
+tests stop the script before preflight runs, so nothing is built or
+installed.
 """
 
 from __future__ import annotations
@@ -28,33 +28,28 @@ def _run(tmp_path: Path, **env: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_a_daisugi_port_other_than_go_or_rust_is_refused(tmp_path):
+def test_a_daisugi_port_other_than_go_is_refused(tmp_path):
     r = _run(tmp_path, DAISUGI_PORT="zig")
     assert r.returncode == 2
-    assert "install.sh: DAISUGI_PORT must be go or rust, not zig" in r.stderr
+    assert "install.sh: DAISUGI_PORT must be go, not zig" in r.stderr
     assert not (tmp_path / "bin").exists()
 
 
-def test_the_rust_daisugi_needs_cargo(tmp_path):
-    # PATH has no cargo: the script says so before preflight.
-    r = _run(tmp_path, DAISUGI_PORT="rust", PATH=str(tmp_path / "empty") + ":/usr/bin:/bin")
-    if (Path("/usr/bin/cargo")).exists():
-        return
-    assert r.returncode == 1
-    assert "install.sh: DAISUGI_PORT=rust needs cargo on PATH" in r.stderr
-    assert not (tmp_path / "bin").exists()
-
-
-def test_the_help_names_the_switch():
+def test_the_help_says_the_rust_daisugi_is_not_built():
     text = SCRIPT.read_text(encoding="utf-8")
     head = text.split("set -euo pipefail", 1)[0]
-    assert "DAISUGI_PORT=rust" in head
+    assert "DAISUGI_PORT=rust" in head and "should not guard an" in head
 
 
 # The owner's ruling (19 Nov): keep the Rust coppice and sprig, but install.sh
-# no longer builds them. Asking for one names how to build it by hand.
-def test_install_builds_no_rust_coppice_or_sprig(tmp_path):
-    for var, folder in (("COPPICE_PORT", "harness/coppice-rs"), ("SPRIG_PORT", "harness/sprig-rs")):
+# no longer builds them. The board's ruling RX-1 does the same for the Rust
+# daisugi. Asking for one names how to build it by hand.
+def test_install_builds_no_rust_port(tmp_path):
+    for var, folder in (
+        ("COPPICE_PORT", "harness/coppice-rs"),
+        ("SPRIG_PORT", "harness/sprig-rs"),
+        ("DAISUGI_PORT", "clients/rust"),
+    ):
         r = _run(tmp_path, **{var: "rust"})
         assert r.returncode == 2, (var, r.stderr)
         assert f"install.sh: {var}=rust is no longer built here" in r.stderr

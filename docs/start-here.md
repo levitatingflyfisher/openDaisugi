@@ -64,17 +64,9 @@ Then run the same three commands above (`daisugi warden init`, `daisugi install 
 ## The Rust build
 
 The Rust build is for comparing and for reading. Its warden checks fewer rules than the Go and
-Python ones, and allows some calls they deny. To guard an agent, use the Go build above.
-
-Needs `cargo` and a C/C++ toolchain on Linux (uses the same cached Z3 native archive as Go):
-
-```sh
-git clone https://github.com/levitatingflyfisher/openDaisugi.git
-cd openDaisugi
-DAISUGI_PORT=rust scripts/install.sh
-# Or build the binary directly:
-cd clients/rust && cargo build --release
-```
+Python ones, and allows some calls they deny, so the install script does not build it. To guard
+an agent, use the Go build above. To build it by hand, see
+[clients/rust](../clients/rust/README.md).
 
 ## Harnesses & optional tools
 

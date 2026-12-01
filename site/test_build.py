@@ -338,7 +338,7 @@ def test_the_first_screen():
         assert f'href="{stale}"' not in top_nav, f"homepage top nav mixes section anchor {stale}"
     start_here = (SITE.parent / "docs" / "start-here.md").read_text(encoding="utf-8")
     assert "What we have measured" not in start_here
-    assert "## The Rust build" in start_here and "DAISUGI_PORT=rust" in start_here
+    assert "## The Rust build" in start_here and "DAISUGI_PORT=rust" not in start_here
     assert len(start_here.split()) < 650, len(start_here.split())
     css = (SITE / "assets" / "site.css").read_text(encoding="utf-8")
     assert ".halves{" in css and "repeat(4,minmax(0,1fr))" in css and "repeat(2,minmax(0,1fr))" in css

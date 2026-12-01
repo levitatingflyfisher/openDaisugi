@@ -92,14 +92,9 @@ scripts/install.sh
 <p>Then run the same three commands above (<code>daisugi warden init</code>, <code>daisugi install --dry-run</code>, <code>daisugi install</code>).</p>
 <h2 id="the-rust-build">The Rust build</h2>
 <p>The Rust build is for comparing and for reading. Its warden checks fewer rules than the Go and
-Python ones, and allows some calls they deny. To guard an agent, use the Go build above.</p>
-<p>Needs <code>cargo</code> and a C/C++ toolchain on Linux (uses the same cached Z3 native archive as Go):</p>
-<pre><code class="language-sh">git clone https://github.com/levitatingflyfisher/openDaisugi.git
-cd openDaisugi
-DAISUGI_PORT=rust scripts/install.sh
-# Or build the binary directly:
-cd clients/rust &amp;&amp; cargo build --release
-</code></pre>
+Python ones, and allows some calls they deny, so the install script does not build it. To guard
+an agent, use the Go build above. To build it by hand, see
+<a href="https://github.com/levitatingflyfisher/openDaisugi/blob/master/clients/rust/README.md">clients/rust</a>.</p>
 <h2 id="harnesses-optional-tools">Harnesses &amp; optional tools</h2>
 <div class="scroll" tabindex="0" role="region" aria-label="Table"><table>
 <thead>

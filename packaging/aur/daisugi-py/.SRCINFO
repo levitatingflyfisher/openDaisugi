@@ -23,7 +23,7 @@ pkgbase = daisugi-py
 	optdepends = python-mcp: daisugi-py mcp serve
 	optdepends = python-cryptography: signed pathway bundles and releases
 	optdepends = python-sounddevice: push-to-talk (daisugi-py voice ptt), in the AUR
-	optdepends = opendaisugi: the Go daisugi and daisugi-rs, to check this one against
+	optdepends = opendaisugi: the Go daisugi, to check this one against
 	source = openDaisugi::git+https://github.com/levitatingflyfisher/openDaisugi.git#commit=
 	sha256sums = SKIP
 
