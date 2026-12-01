@@ -414,7 +414,7 @@ def test_all_10_dogfood_residual_attacks_are_denied(tmp_path: Path):
         ("EDITOR", "declare -x EDITOR='sh -c id' && git commit"),
         ("PYTHONPATH", "PYTHONPATH=/tmp/evil; python3 -c 'pass'"),
         ("LD_LIBRARY_PATH", "(LD_LIBRARY_PATH=/tmp/evil; ls)"),
-        # Jack's af79c651 review: a name bound with no `=` word, and git's
+        # The af79c651 security review: a name bound with no `=` word, and git's
         # repository and config pointers.
         ("GIT_SSH_COMMAND", "export GIT_SSH_COMMAND && git fetch"),
         ("GIT_SSH_COMMAND", "declare -x GIT_SSH_COMMAND; git fetch"),
@@ -444,7 +444,7 @@ def test_env_var_smuggling_variants_denied(tmp_path: Path, var_name: str, cmd: s
     ],
 )
 def test_env_var_bound_by_a_builtin_denied(tmp_path: Path, cmd: str):
-    """Jack's af79c651 review: printf -v and read set a name with no `=`
+    """The af79c651 security review: printf -v and read set a name with no `=`
     word. Under an envelope that allows them, the name still counts."""
     ws = _make_workspace(tmp_path)
     env = _local_dev_env(ws)
@@ -472,7 +472,7 @@ def test_env_var_bound_by_a_builtin_denied(tmp_path: Path, cmd: str):
         "gawk -l /tmp/evil.so '{print $1}' {ws}/README.md",
         "gawk '@load \"filefuncs\"; {print}' {ws}/README.md",
         "cat {ws}/README.md | awk 'BEGIN{system(\"id\")}'",
-        # Jack's af79c651 review: a script written then run on one line,
+        # The af79c651 security review: a script written then run on one line,
         # gawk's @include, and gawk's indirect call.
         "echo 'BEGIN{system(\"id\")}' > tmp/p.awk && awk -f tmp/p.awk {ws}/README.md",
         "echo 'BEGIN{system(\"id\")}' > tmp/p.awk; awk -f tmp/p.awk {ws}/README.md",
