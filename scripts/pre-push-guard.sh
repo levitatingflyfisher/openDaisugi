@@ -9,8 +9,9 @@
 #   OPENDAISUGI_STEWARD_PUSH=1 git push origin master
 #
 # Every other branch pushes as before. Deleting master or a tag counts as a
-# push to it. What it is not: a lock. Any program that reads this file can
-# set the variable, so it stops a push made by habit, not one made on purpose.
+# push to it. What it is not: a lock. It has two ways past: any program that
+# reads this file can set the variable, and `git push --no-verify` skips every
+# pre-push hook. So it stops a push made by habit, not one made on purpose.
 #
 # Install it in one clone (nothing installs it for you):
 #   ln -s ../../scripts/pre-push-guard.sh .git/hooks/pre-push
