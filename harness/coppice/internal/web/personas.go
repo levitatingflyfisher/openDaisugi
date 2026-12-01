@@ -163,8 +163,10 @@ func (s *Server) handleOverlayPortrait(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := filepath.Join(pdir, file)
-	info, err := os.Stat(target)
-	if err != nil || info.IsDir() || info.Size() > 4*1024*1024 {
+	// Lstat, not Stat: this route has no token check, so a symlink placed in
+	// the persona folder must not serve a file from elsewhere.
+	info, err := os.Lstat(target)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 4*1024*1024 {
 		http.NotFound(w, r)
 		return
 	}

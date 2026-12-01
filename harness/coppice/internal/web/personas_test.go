@@ -196,3 +196,36 @@ func TestPersonasReplaceOverlayModeWithSymlink(t *testing.T) {
 		t.Fatalf("unexpected replace overlay payload: %+v", payload)
 	}
 }
+
+// The portrait route has no token check, so it must serve only a real image
+// file in the persona's folder: a symlink placed there could point anywhere
+// (Jack, 7 Dec review, low 8). A symlinked persona folder stays allowed.
+func TestOverlayPortraitRefusesASymlinkedFile(t *testing.T) {
+	_, d := newFakeServer(t, echoOK)
+	personasDir := t.TempDir()
+	pdir := filepath.Join(personasDir, "alpha-lead")
+	if err := os.MkdirAll(pdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "private.png")
+	if err := os.WriteFile(outside, []byte("\x89PNG private"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(pdir, "portrait.png")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pdir, "portrait.webp"), []byte("RIFFxxxxWEBP"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ts, _, _ := newTestServer(t, Options{Dial: d, PersonasDir: personasDir})
+	for file, want := range map[string]int{"portrait.png": http.StatusNotFound, "portrait.webp": http.StatusOK} {
+		resp, err := http.Get(ts.URL + "/portraits/overlay/alpha-lead/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: status %d, want %d", file, resp.StatusCode, want)
+		}
+	}
+}
