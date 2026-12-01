@@ -297,18 +297,12 @@ fn decode_manifest(raw: &[u8]) -> Result<Manifest, String> {
                     }
                     J::Arr(items) => {
                         let mut out = Vec::new();
-                        for (idx, it) in items.iter().enumerate() {
+                        for it in items {
                             match &it.v {
                                 J::Str(s) => out.push(s.clone()),
                                 J::Null => out.push(String::new()),
                                 j => {
-                                    save(
-                                        format!(
-                                            "json: cannot unmarshal {} into Manifest.{name}.{idx} of type string",
-                                            word(j)
-                                        ),
-                                        &mut err,
-                                    );
+                                    save(type_err("string", j), &mut err);
                                     out.push(String::new());
                                 }
                             }

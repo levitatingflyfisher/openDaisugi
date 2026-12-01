@@ -25,6 +25,8 @@
 {"id":"$id","ok":true,"result":{"source":"visible","text":"[idle]\n[working]\nyou said: hi\nbash call_1 {\"command\":\"ls\",\"z\":1}\n[idle]"}}
 {"id":"4a","cmd":"pane.attach","pane":"$oc"}
 {"id":"$id","ok":true,"result":{"pane":"$oc","attached":true}}
+{"id":"4b","sleep":100}
+{"id":"$id","ok":true,"result":"*"}
 {"id":"5","cmd":"agent.prompt","pane":"$oc","text":"perm","wait":true,"until":"blocked","timeout_ms":10000}
 {"id":"$id","ok":true,"result":{"pane":"$oc","state":"blocked","source":"headless","ask":{"id":"per_1","tool":"bash","summary":"rm -rf build, ls","holder":"harness"}}}
 {"id":"6","cmd":"agent.prompt","pane":"$oc","text":"go on"}

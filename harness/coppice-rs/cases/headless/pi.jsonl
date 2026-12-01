@@ -19,6 +19,8 @@
 {"id":"$id","ok":true,"result":{"pane":"$pi","harness_session_id":"/sessions/pi-1.jsonl"}}
 {"id":"4a","cmd":"pane.attach","pane":"$pi"}
 {"id":"$id","ok":true,"result":{"pane":"$pi","attached":true}}
+{"id":"4b","sleep":100}
+{"id":"$id","ok":true,"result":"*"}
 {"id":"5","cmd":"agent.prompt","pane":"$pi","text":"ask me","wait":true,"until":"blocked","timeout_ms":10000}
 {"id":"$id","ok":true,"result":{"pane":"$pi","state":"blocked","source":"headless","ask":{"id":"ui-1","tool":"confirm","summary":"Run the tests?","holder":"harness"}}}
 {"id":"6","cmd":"agent.get","pane":"$pi"}
