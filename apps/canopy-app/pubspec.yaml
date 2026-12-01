@@ -1,7 +1,7 @@
 name: canopy_app
 description: "Canopy Mobile & Desktop client for openDaisugi (canopy_daemon /api/v1/*)."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.0+2
 
 environment:
   sdk: ^3.10.7

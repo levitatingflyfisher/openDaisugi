@@ -146,11 +146,28 @@ class HttpCanopyClient implements CanopyBackend {
       }
       if (resp.statusCode >= 400 || decoded['ok'] == false) {
         final err = decoded['error'];
+        final errCode = err is Map ? err['code']?.toString() : null;
+        final errMsg = err is Map ? err['message']?.toString() : null;
+        final wardenVerdict = err is Map ? err['warden_verdict']?.toString() : null;
+
+        if (resp.statusCode == 401 || errCode == 'unauthorized') {
+          throw const CanopyApiException(
+            'Auth token rejected (HTTP 401). Paste the daemon\'s CANOPY_TOKEN on the Connect tab.',
+            code: 'unauthorized',
+          );
+        }
+        if (resp.statusCode == 403 &&
+            (errCode == 'unknown_host' || errCode == 'origin_not_allowed')) {
+          throw CanopyApiException(
+            'Daemon rejected host "${config.cleanHost}" (HTTP 403). Start canopy_daemon with --allow-origin ${config.baseUrl}.',
+            code: errCode,
+          );
+        }
         if (err is Map) {
           throw CanopyApiException(
-            (err['message'] ?? 'Daemon request failed (${resp.statusCode})').toString(),
-            code: err['code']?.toString(),
-            wardenVerdict: err['warden_verdict']?.toString(),
+            errMsg ?? 'Daemon request failed (${resp.statusCode})',
+            code: errCode,
+            wardenVerdict: wardenVerdict,
           );
         }
         throw CanopyApiException('Daemon returned HTTP ${resp.statusCode}.');
@@ -158,17 +175,76 @@ class HttpCanopyClient implements CanopyBackend {
       return decoded;
     } on CanopyApiException {
       rethrow;
-    } on SocketException {
+    } on HandshakeException {
       throw CanopyApiException(
-        'Could not reach canopy_daemon at ${config.baseUrl}. Check Tailscale or switch to Sandbox Demo Mode.',
+        'TLS handshake failed for ${config.baseUrl}. If canopy_daemon serves plain HTTP over Tailscale, turn off "Use HTTPS / WSS" on the Connect tab.',
+        code: 'tls_handshake_failed',
       );
+    } on SocketException catch (e) {
+      throw _classifySocketException(e);
     } on TimeoutException {
       throw CanopyApiException(
-        'Timed out talking to ${config.baseUrl}. Check that canopy_daemon is running.',
+        'Timed out connecting to ${config.baseUrl}. Check that canopy_daemon is running and port ${config.port} is reachable over Tailscale/LAN.',
+        code: 'timeout',
       );
     } catch (e) {
       throw CanopyApiException('Connection error: $e');
     }
+  }
+
+  CanopyApiException _classifySocketException(SocketException e) {
+    final msg = '${e.message} ${e.osError?.message ?? ''}'.toLowerCase();
+    final osCode = e.osError?.errorCode;
+    final host = config.cleanHost;
+
+    final isDnsFailure = msg.contains('failed host lookup') ||
+        msg.contains('no address associated') ||
+        msg.contains('name or service not known') ||
+        msg.contains('nodename nor servname') ||
+        msg.contains('no address for') ||
+        msg.contains('temporary failure in name resolution') ||
+        osCode == 7 ||
+        osCode == 8;
+    if (isDnsFailure) {
+      if (ConnectionConfig.suggestTxNetFix(config.host) != null) {
+        return CanopyApiException(
+          'DNS lookup failed for "$host". Did you mean .ts.net (Tailscale MagicDNS)?',
+          code: 'dns_lookup_failed',
+        );
+      }
+      return CanopyApiException(
+        'DNS lookup failed for "$host". Check the hostname spelling and verify Tailscale is connected on this device.',
+        code: 'dns_lookup_failed',
+      );
+    }
+
+    final isRefused = msg.contains('connection refused') ||
+        msg.contains('refused') ||
+        osCode == 111 ||
+        osCode == 61;
+    if (isRefused) {
+      return CanopyApiException(
+        'Daemon offline or refused connection at ${config.baseUrl}. Verify canopy-daemon is running and listening on port ${config.port}.',
+        code: 'connection_refused',
+      );
+    }
+
+    final isUnreachable = msg.contains('network is unreachable') ||
+        msg.contains('no route to host') ||
+        msg.contains('host is down') ||
+        osCode == 101 ||
+        osCode == 113;
+    if (isUnreachable) {
+      return CanopyApiException(
+        'Network unreachable for ${config.baseUrl}. Verify Wi-Fi or Tailscale VPN is active.',
+        code: 'network_unreachable',
+      );
+    }
+
+    return CanopyApiException(
+      'Could not reach canopy_daemon at ${config.baseUrl} (${e.message}). Check Tailscale or switch to Sandbox Demo Mode.',
+      code: 'socket_error',
+    );
   }
 
   @override
@@ -272,7 +348,7 @@ class HttpCanopyClient implements CanopyBackend {
     final data = await _request('POST', '/api/v1/triage', body: {
       'item_id': itemId,
       'action': action,
-      if (priority != null) 'priority': priority,
+      'priority': ?priority,
       'snooze_minutes': snoozeMinutes,
       'note': note,
     });

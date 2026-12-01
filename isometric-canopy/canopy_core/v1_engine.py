@@ -906,7 +906,7 @@ class CanopyV1Engine:
             self._add_item_unlocked(
                 room="#family",
                 repo="willow-relay",
-                author="peer:alex",
+                author="peer:mobile",
                 kind="chat",
                 priority="P1",
                 status="unread",
@@ -915,7 +915,7 @@ class CanopyV1Engine:
                     "Merged 12 encrypted chunk frames over Willow room `#family`. "
                     "Prefix-pruning and epoch verification passed with zero conflicts."
                 ),
-                spoken_brief="Alex synced an offline Willow snapshot from mobile with zero conflicts.",
+                spoken_brief="Mobile peer synced an offline Willow snapshot with zero conflicts.",
                 warden={
                     "mode": "dryrun",
                     "verdict": "allow",

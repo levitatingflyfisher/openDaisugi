@@ -11,9 +11,9 @@
     "defaultViewMode": "filesystem",
     "generatedAt": "2026-12-03T23:49:24Z",
     "title": "Canopy v6.0 - workspace",
-    "rootDir": "/tmp/canopy_snap_5xwtmk9e/home/workspace",
+    "rootDir": "~/workspace",
     "boxRoots": {
-      "root": "/tmp/canopy_snap_5xwtmk9e/home/workspace",
+      "root": "~/workspace",
       "localBridgeUrl": "http://127.0.0.1:8096"
     },
     "gridSpec": {
@@ -212,7 +212,7 @@
         "repo_id": "docs-hub",
         "jdId": "01",
         "name": "docs-hub",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/docs-hub",
+        "path": "~/workspace/docs-hub",
         "existsOnDisk": true,
         "quarterId": "Q3_LIBRARIES",
         "para": "project",
@@ -245,7 +245,7 @@
         "repo_id": "opendaisugi",
         "jdId": "02",
         "name": "openDaisugi",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/openDaisugi",
+        "path": "~/workspace/openDaisugi",
         "existsOnDisk": true,
         "quarterId": "Q4_RESEARCH",
         "para": "project",
@@ -278,7 +278,7 @@
         "repo_id": "research-lab",
         "jdId": "03",
         "name": "research-lab",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/research-lab",
+        "path": "~/workspace/research-lab",
         "existsOnDisk": true,
         "quarterId": "Q4_RESEARCH",
         "para": "project",
@@ -311,7 +311,7 @@
         "repo_id": "web-studio",
         "jdId": "04",
         "name": "web-studio",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/web-studio",
+        "path": "~/workspace/web-studio",
         "existsOnDisk": true,
         "quarterId": "Q1_PLATFORM",
         "para": "project",
@@ -346,7 +346,7 @@
         "repo_id": "docs-hub",
         "jdId": "01",
         "name": "docs-hub",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/docs-hub",
+        "path": "~/workspace/docs-hub",
         "existsOnDisk": true,
         "quarterId": "Q3_LIBRARIES",
         "para": "project",
@@ -379,7 +379,7 @@
             "id": "docs-hub",
             "jdId": "01",
             "name": "docs-hub",
-            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/docs-hub",
+            "path": "~/workspace/docs-hub",
             "branch": "main",
             "isGitRepo": true,
             "isDirty": false,
@@ -394,7 +394,7 @@
         "repo_id": "opendaisugi",
         "jdId": "02",
         "name": "openDaisugi",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/openDaisugi",
+        "path": "~/workspace/openDaisugi",
         "existsOnDisk": true,
         "quarterId": "Q4_RESEARCH",
         "para": "project",
@@ -427,7 +427,7 @@
             "id": "opendaisugi",
             "jdId": "02",
             "name": "openDaisugi",
-            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/openDaisugi",
+            "path": "~/workspace/openDaisugi",
             "branch": "main",
             "isGitRepo": true,
             "isDirty": false,
@@ -442,7 +442,7 @@
         "repo_id": "research-lab",
         "jdId": "03",
         "name": "research-lab",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/research-lab",
+        "path": "~/workspace/research-lab",
         "existsOnDisk": true,
         "quarterId": "Q4_RESEARCH",
         "para": "project",
@@ -475,7 +475,7 @@
             "id": "research-lab",
             "jdId": "03",
             "name": "research-lab",
-            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/research-lab",
+            "path": "~/workspace/research-lab",
             "branch": "main",
             "isGitRepo": true,
             "isDirty": false,
@@ -490,7 +490,7 @@
         "repo_id": "web-studio",
         "jdId": "04",
         "name": "web-studio",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/web-studio",
+        "path": "~/workspace/web-studio",
         "existsOnDisk": true,
         "quarterId": "Q1_PLATFORM",
         "para": "project",
@@ -523,7 +523,7 @@
             "id": "web-studio",
             "jdId": "04",
             "name": "web-studio",
-            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/web-studio",
+            "path": "~/workspace/web-studio",
             "branch": "main",
             "isGitRepo": true,
             "isDirty": false,
@@ -703,7 +703,7 @@
     "ok": true,
     "canopy_version": "8.7.0",
     "generated_at": "2026-12-03T23:49:24Z",
-    "root_dir": "/tmp/canopy_snap_5xwtmk9e/home/workspace",
+    "root_dir": "~/workspace",
     "zero_lock_in": true,
     "l0_ready": true,
     "highest_active_level": "L0",
@@ -721,17 +721,17 @@
         "installed": true,
         "wired": true,
         "status": "active",
-        "summary": "Scanning /tmp/canopy_snap_5xwtmk9e/home/workspace with zero config (git=available).",
+        "summary": "Scanning ~/workspace with zero config (git=available).",
         "why_it_helps": "Maps any plain folder of git repos into an instant isometric city with branch and dirty badges. Zero lock-in.",
         "detected_details": {
-          "root_dir": "/tmp/canopy_snap_5xwtmk9e/home/workspace",
+          "root_dir": "~/workspace",
           "root_exists": true,
           "git_bin": "/usr/bin/git"
         },
         "setup_commands": [
-          "python3 isometric-canopy/canopy_daemon.py --root /tmp/canopy_snap_5xwtmk9e/home/workspace --port 8096"
+          "python3 isometric-canopy/canopy_daemon.py --root ~/workspace --port 8096"
         ],
-        "verify_command": "python3 isometric-canopy/coppice_shadow.py --root /tmp/canopy_snap_5xwtmk9e/home/workspace --list"
+        "verify_command": "python3 isometric-canopy/coppice_shadow.py --root ~/workspace --list"
       },
       {
         "id": "l1_harnesses",
@@ -758,14 +758,14 @@
             "why_it_helps": "Discovers live Antigravity conversations with 1-click conversation:// and `agy --resume` jump.",
             "detected_details": {
               "binary": "/usr/bin/agy",
-              "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.gemini/antigravity-cli/brain",
+              "store_path": "~/.gemini/antigravity-cli/brain",
               "store_present": false
             },
             "setup_commands": [
               "agy --continue",
               "daisugi pando follow --source agy --once"
             ],
-            "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.gemini/antigravity-cli/brain"
+            "verify_command": "ls -la ~/.gemini/antigravity-cli/brain"
           },
           {
             "id": "harness_omp",
@@ -781,15 +781,15 @@
             "why_it_helps": "Reads ~/.omp/agent/agent.db and ~/.omp/agent/sessions/ read-only so omp sessions map to your repo parcels.",
             "detected_details": {
               "binary": "",
-              "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.omp/agent/agent.db",
+              "store_path": "~/.omp/agent/agent.db",
               "store_present": false
             },
             "setup_commands": [
               "mise use -g omp # or install oh-my-pi",
-              "omp --cwd /tmp/canopy_snap_5xwtmk9e/home/workspace",
+              "omp --cwd ~/workspace",
               "omp --continue"
             ],
-            "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.omp/agent/agent.db"
+            "verify_command": "ls -la ~/.omp/agent/agent.db"
           },
           {
             "id": "harness_pi",
@@ -805,15 +805,15 @@
             "why_it_helps": "Reads ~/.pi/agent/sessions/ read-only and gives 1-click `pi --session` resume per repo.",
             "detected_details": {
               "binary": "",
-              "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.pi/agent/sessions",
+              "store_path": "~/.pi/agent/sessions",
               "store_present": false
             },
             "setup_commands": [
               "npm i -g @mariozechner/pi-coding-agent",
-              "cd /tmp/canopy_snap_5xwtmk9e/home/workspace && pi",
+              "cd ~/workspace && pi",
               "pi --resume"
             ],
-            "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.pi/agent/sessions"
+            "verify_command": "ls -la ~/.pi/agent/sessions"
           },
           {
             "id": "harness_claude",
@@ -829,15 +829,15 @@
             "why_it_helps": "Maps ~/.claude/projects/ threads to every repo parcel with 1-click `claude --resume <id>`.",
             "detected_details": {
               "binary": "",
-              "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.claude/projects",
+              "store_path": "~/.claude/projects",
               "store_present": false
             },
             "setup_commands": [
               "npm i -g @anthropic-ai/claude-code",
-              "cd /tmp/canopy_snap_5xwtmk9e/home/workspace && claude",
+              "cd ~/workspace && claude",
               "daisugi install --harness claude"
             ],
-            "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.claude/projects"
+            "verify_command": "ls -la ~/.claude/projects"
           },
           {
             "id": "harness_codex",
@@ -853,15 +853,15 @@
             "why_it_helps": "Reads ~/.codex/state_5.sqlite read-only to list Codex threads and `codex resume <id>` commands.",
             "detected_details": {
               "binary": "",
-              "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.codex/state_5.sqlite",
+              "store_path": "~/.codex/state_5.sqlite",
               "store_present": false
             },
             "setup_commands": [
               "npm i -g @openai/codex",
-              "cd /tmp/canopy_snap_5xwtmk9e/home/workspace && codex",
+              "cd ~/workspace && codex",
               "codex resume --last"
             ],
-            "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.codex/state_5.sqlite"
+            "verify_command": "ls -la ~/.codex/state_5.sqlite"
           },
           {
             "id": "harness_opencode",
@@ -877,14 +877,14 @@
             "why_it_helps": "Reads OpenCode's local SQLite store read-only (`?mode=ro&immutable=1`) for repo session drill-down.",
             "detected_details": {
               "binary": "",
-              "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.local/share/opencode/opencode.db",
+              "store_path": "~/.local/share/opencode/opencode.db",
               "store_present": false
             },
             "setup_commands": [
               "curl -fsSL https://opencode.ai/install | bash",
-              "opencode /tmp/canopy_snap_5xwtmk9e/home/workspace"
+              "opencode ~/workspace"
             ],
-            "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.local/share/opencode/opencode.db"
+            "verify_command": "ls -la ~/.local/share/opencode/opencode.db"
           },
           {
             "id": "harness_tmux",
@@ -904,7 +904,7 @@
               "note": "directory /tmp/tmux-1000 has unsafe permissions"
             },
             "setup_commands": [
-              "tmux new-session -s canopy -c /tmp/canopy_snap_5xwtmk9e/home/workspace"
+              "tmux new-session -s canopy -c ~/workspace"
             ],
             "verify_command": "tmux list-panes -a"
           },
@@ -926,14 +926,14 @@
             },
             "setup_commands": [
               "coppice server start",
-              "coppice workspace create --cwd /tmp/canopy_snap_5xwtmk9e/home/workspace --label canopy",
-              "python3 isometric-canopy/coppice_shadow.py --root /tmp/canopy_snap_5xwtmk9e/home/workspace"
+              "coppice workspace create --cwd ~/workspace --label canopy",
+              "python3 isometric-canopy/coppice_shadow.py --root ~/workspace"
             ],
             "verify_command": "coppice pane list"
           }
         ],
         "setup_commands": [
-          "python3 isometric-canopy/coppice_shadow.py --root /tmp/canopy_snap_5xwtmk9e/home/workspace --stack"
+          "python3 isometric-canopy/coppice_shadow.py --root ~/workspace --stack"
         ],
         "verify_command": "curl -s http://127.0.0.1:8096/api/sessions"
       },
@@ -953,7 +953,7 @@
           "wired": false,
           "mode": "unavailable",
           "dir_info": {
-            "warden_dir": "/tmp/canopy_snap_5xwtmk9e/home/.opendaisugi/warden",
+            "warden_dir": "~/.opendaisugi/warden",
             "dir_present": false,
             "disarmed_marker": false,
             "envelopes_count": 0,
@@ -961,7 +961,7 @@
           }
         },
         "setup_commands": [
-          "cd /tmp/canopy_snap_5xwtmk9e/home/workspace && daisugi warden init",
+          "cd ~/workspace && daisugi warden init",
           "daisugi install --harness claude",
           "daisugi warden status --json"
         ],
@@ -1002,19 +1002,19 @@
         "summary": "daisugi not installed (optional).",
         "why_it_helps": "Stateless idempotent inbox/ledger/cost dispatch capped strictly under 7 KiB per message.",
         "detected_details": {
-          "state_dir": "/tmp/canopy_snap_5xwtmk9e/home/.opendaisugi/steward",
+          "state_dir": "~/.opendaisugi/steward",
           "db_present": false,
-          "config_path": "/tmp/canopy_snap_5xwtmk9e/home/.opendaisugi/steward/config.json",
+          "config_path": "~/.opendaisugi/steward/config.json",
           "config_present": false,
           "run_once_ready": false,
           "missing_keys": [
             "workspace",
             "envelope"
           ],
-          "note": "/tmp/canopy_snap_5xwtmk9e/home/.opendaisugi/steward/config.json is not created yet. Stateless send/inbox/ledger/cost work immediately; run-once requires workspace and envelope in config.json."
+          "note": "~/.opendaisugi/steward/config.json is not created yet. Stateless send/inbox/ledger/cost work immediately; run-once requires workspace and envelope in config.json."
         },
         "setup_commands": [
-          "mkdir -p /tmp/canopy_snap_5xwtmk9e/home/.opendaisugi/steward",
+          "mkdir -p ~/.opendaisugi/steward",
           "daisugi steward inbox --all --json",
           "daisugi steward send --from canopy --source owner --request-id hello-1 -- \"Status check\""
         ],
@@ -1036,14 +1036,14 @@
         "why_it_helps": "Discovers live Antigravity conversations with 1-click conversation:// and `agy --resume` jump.",
         "detected_details": {
           "binary": "/usr/bin/agy",
-          "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.gemini/antigravity-cli/brain",
+          "store_path": "~/.gemini/antigravity-cli/brain",
           "store_present": false
         },
         "setup_commands": [
           "agy --continue",
           "daisugi pando follow --source agy --once"
         ],
-        "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.gemini/antigravity-cli/brain"
+        "verify_command": "ls -la ~/.gemini/antigravity-cli/brain"
       },
       {
         "id": "harness_omp",
@@ -1059,15 +1059,15 @@
         "why_it_helps": "Reads ~/.omp/agent/agent.db and ~/.omp/agent/sessions/ read-only so omp sessions map to your repo parcels.",
         "detected_details": {
           "binary": "",
-          "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.omp/agent/agent.db",
+          "store_path": "~/.omp/agent/agent.db",
           "store_present": false
         },
         "setup_commands": [
           "mise use -g omp # or install oh-my-pi",
-          "omp --cwd /tmp/canopy_snap_5xwtmk9e/home/workspace",
+          "omp --cwd ~/workspace",
           "omp --continue"
         ],
-        "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.omp/agent/agent.db"
+        "verify_command": "ls -la ~/.omp/agent/agent.db"
       },
       {
         "id": "harness_pi",
@@ -1083,15 +1083,15 @@
         "why_it_helps": "Reads ~/.pi/agent/sessions/ read-only and gives 1-click `pi --session` resume per repo.",
         "detected_details": {
           "binary": "",
-          "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.pi/agent/sessions",
+          "store_path": "~/.pi/agent/sessions",
           "store_present": false
         },
         "setup_commands": [
           "npm i -g @mariozechner/pi-coding-agent",
-          "cd /tmp/canopy_snap_5xwtmk9e/home/workspace && pi",
+          "cd ~/workspace && pi",
           "pi --resume"
         ],
-        "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.pi/agent/sessions"
+        "verify_command": "ls -la ~/.pi/agent/sessions"
       },
       {
         "id": "harness_claude",
@@ -1107,15 +1107,15 @@
         "why_it_helps": "Maps ~/.claude/projects/ threads to every repo parcel with 1-click `claude --resume <id>`.",
         "detected_details": {
           "binary": "",
-          "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.claude/projects",
+          "store_path": "~/.claude/projects",
           "store_present": false
         },
         "setup_commands": [
           "npm i -g @anthropic-ai/claude-code",
-          "cd /tmp/canopy_snap_5xwtmk9e/home/workspace && claude",
+          "cd ~/workspace && claude",
           "daisugi install --harness claude"
         ],
-        "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.claude/projects"
+        "verify_command": "ls -la ~/.claude/projects"
       },
       {
         "id": "harness_codex",
@@ -1131,15 +1131,15 @@
         "why_it_helps": "Reads ~/.codex/state_5.sqlite read-only to list Codex threads and `codex resume <id>` commands.",
         "detected_details": {
           "binary": "",
-          "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.codex/state_5.sqlite",
+          "store_path": "~/.codex/state_5.sqlite",
           "store_present": false
         },
         "setup_commands": [
           "npm i -g @openai/codex",
-          "cd /tmp/canopy_snap_5xwtmk9e/home/workspace && codex",
+          "cd ~/workspace && codex",
           "codex resume --last"
         ],
-        "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.codex/state_5.sqlite"
+        "verify_command": "ls -la ~/.codex/state_5.sqlite"
       },
       {
         "id": "harness_opencode",
@@ -1155,14 +1155,14 @@
         "why_it_helps": "Reads OpenCode's local SQLite store read-only (`?mode=ro&immutable=1`) for repo session drill-down.",
         "detected_details": {
           "binary": "",
-          "store_path": "/tmp/canopy_snap_5xwtmk9e/home/.local/share/opencode/opencode.db",
+          "store_path": "~/.local/share/opencode/opencode.db",
           "store_present": false
         },
         "setup_commands": [
           "curl -fsSL https://opencode.ai/install | bash",
-          "opencode /tmp/canopy_snap_5xwtmk9e/home/workspace"
+          "opencode ~/workspace"
         ],
-        "verify_command": "ls -la /tmp/canopy_snap_5xwtmk9e/home/.local/share/opencode/opencode.db"
+        "verify_command": "ls -la ~/.local/share/opencode/opencode.db"
       },
       {
         "id": "harness_tmux",
@@ -1182,7 +1182,7 @@
           "note": "directory /tmp/tmux-1000 has unsafe permissions"
         },
         "setup_commands": [
-          "tmux new-session -s canopy -c /tmp/canopy_snap_5xwtmk9e/home/workspace"
+          "tmux new-session -s canopy -c ~/workspace"
         ],
         "verify_command": "tmux list-panes -a"
       },
@@ -1204,8 +1204,8 @@
         },
         "setup_commands": [
           "coppice server start",
-          "coppice workspace create --cwd /tmp/canopy_snap_5xwtmk9e/home/workspace --label canopy",
-          "python3 isometric-canopy/coppice_shadow.py --root /tmp/canopy_snap_5xwtmk9e/home/workspace"
+          "coppice workspace create --cwd ~/workspace --label canopy",
+          "python3 isometric-canopy/coppice_shadow.py --root ~/workspace"
         ],
         "verify_command": "coppice pane list"
       }
@@ -1287,7 +1287,7 @@
             "gx": -9,
             "gy": -9,
             "sprite_id": "b04",
-            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/docs-hub",
+            "path": "~/workspace/docs-hub",
             "pando_key": "docs-hub",
             "summary": "Markdown/Docs · branch main",
             "branch": "main",
@@ -1322,7 +1322,7 @@
             "gx": 6,
             "gy": 9,
             "sprite_id": "b07",
-            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/openDaisugi",
+            "path": "~/workspace/openDaisugi",
             "pando_key": "openDaisugi",
             "summary": "Markdown/Docs · branch main",
             "branch": "main",
@@ -1357,7 +1357,7 @@
             "gx": 6,
             "gy": 6,
             "sprite_id": "b07",
-            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/research-lab",
+            "path": "~/workspace/research-lab",
             "pando_key": "research-lab",
             "summary": "Markdown/Docs · branch main",
             "branch": "main",
@@ -1392,7 +1392,7 @@
             "gx": 9,
             "gy": -9,
             "sprite_id": "b12",
-            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/web-studio",
+            "path": "~/workspace/web-studio",
             "pando_key": "web-studio",
             "summary": "Markdown/Docs · branch main",
             "branch": "main",
@@ -1431,7 +1431,7 @@
         "gx": -9,
         "gy": -9,
         "sprite_id": "b04",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/docs-hub",
+        "path": "~/workspace/docs-hub",
         "pando_key": "docs-hub",
         "summary": "Markdown/Docs · branch main",
         "branch": "main",
@@ -1466,7 +1466,7 @@
         "gx": 6,
         "gy": 9,
         "sprite_id": "b07",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/openDaisugi",
+        "path": "~/workspace/openDaisugi",
         "pando_key": "openDaisugi",
         "summary": "Markdown/Docs · branch main",
         "branch": "main",
@@ -1501,7 +1501,7 @@
         "gx": 6,
         "gy": 6,
         "sprite_id": "b07",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/research-lab",
+        "path": "~/workspace/research-lab",
         "pando_key": "research-lab",
         "summary": "Markdown/Docs · branch main",
         "branch": "main",
@@ -1536,7 +1536,7 @@
         "gx": 9,
         "gy": -9,
         "sprite_id": "b12",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/web-studio",
+        "path": "~/workspace/web-studio",
         "pando_key": "web-studio",
         "summary": "Markdown/Docs · branch main",
         "branch": "main",
@@ -1632,7 +1632,7 @@
             "gx": -9,
             "gy": -9,
             "sprite_id": "b04",
-            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/docs-hub",
+            "path": "~/workspace/docs-hub",
             "pando_key": "docs-hub",
             "summary": "Markdown/Docs · branch main",
             "branch": "main",
@@ -1666,7 +1666,7 @@
             "gx": 6,
             "gy": 9,
             "sprite_id": "b07",
-            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/openDaisugi",
+            "path": "~/workspace/openDaisugi",
             "pando_key": "openDaisugi",
             "summary": "Markdown/Docs · branch main",
             "branch": "main",
@@ -1700,7 +1700,7 @@
             "gx": 6,
             "gy": 6,
             "sprite_id": "b07",
-            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/research-lab",
+            "path": "~/workspace/research-lab",
             "pando_key": "research-lab",
             "summary": "Markdown/Docs · branch main",
             "branch": "main",
@@ -1734,7 +1734,7 @@
             "gx": 9,
             "gy": -9,
             "sprite_id": "b12",
-            "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/web-studio",
+            "path": "~/workspace/web-studio",
             "pando_key": "web-studio",
             "summary": "Markdown/Docs · branch main",
             "branch": "main",
@@ -1772,7 +1772,7 @@
         "gx": -9,
         "gy": -9,
         "sprite_id": "b04",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/docs-hub",
+        "path": "~/workspace/docs-hub",
         "pando_key": "docs-hub",
         "summary": "Markdown/Docs · branch main",
         "branch": "main",
@@ -1806,7 +1806,7 @@
         "gx": 6,
         "gy": 9,
         "sprite_id": "b07",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/openDaisugi",
+        "path": "~/workspace/openDaisugi",
         "pando_key": "openDaisugi",
         "summary": "Markdown/Docs · branch main",
         "branch": "main",
@@ -1840,7 +1840,7 @@
         "gx": 6,
         "gy": 6,
         "sprite_id": "b07",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/research-lab",
+        "path": "~/workspace/research-lab",
         "pando_key": "research-lab",
         "summary": "Markdown/Docs · branch main",
         "branch": "main",
@@ -1874,7 +1874,7 @@
         "gx": 9,
         "gy": -9,
         "sprite_id": "b12",
-        "path": "/tmp/canopy_snap_5xwtmk9e/home/workspace/web-studio",
+        "path": "~/workspace/web-studio",
         "pando_key": "web-studio",
         "summary": "Markdown/Docs · branch main",
         "branch": "main",
@@ -1928,7 +1928,7 @@
     "items": [],
     "diagnostics": {
       "omp": {
-        "db_path": "/tmp/canopy_snap_5xwtmk9e/home/.omp/agent/agent.db",
+        "db_path": "~/.omp/agent/agent.db",
         "db_present": false,
         "tables": [],
         "sessions_dir_present": false,
@@ -1936,7 +1936,7 @@
         "telemetry_only": false
       },
       "pi": {
-        "sessions_dir": "/tmp/canopy_snap_5xwtmk9e/home/.pi/agent/sessions",
+        "sessions_dir": "~/.pi/agent/sessions",
         "sessions_dir_present": false,
         "workspace_dirs": [],
         "session_count": 0

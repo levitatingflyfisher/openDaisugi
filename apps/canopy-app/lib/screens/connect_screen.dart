@@ -25,6 +25,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   late bool _useHttps;
   late bool _obscureToken;
   String _preset = 'local';
+  String? _txNetSuggestion;
 
   @override
   void initState() {
@@ -36,16 +37,37 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _useHttps = cfg.useHttps;
     _obscureToken = true;
     _preset = _inferPreset(cfg.host);
+    _txNetSuggestion = ConnectionConfig.suggestTxNetFix(cfg.host);
+    _hostController.addListener(_onHostChanged);
+  }
+
+  void _onHostChanged() {
+    final raw = _hostController.text;
+    final suggestion = ConnectionConfig.suggestTxNetFix(raw);
+    final parsed = ConnectionConfig.parseHostInput(raw);
+    final nextPreset = _inferPreset(parsed.host);
+    if (suggestion != _txNetSuggestion || nextPreset != _preset) {
+      setState(() {
+        _txNetSuggestion = suggestion;
+        _preset = nextPreset;
+      });
+    }
   }
 
   String _inferPreset(String host) {
-    if (host == '127.0.0.1' || host == 'localhost') return 'local';
-    if (host.startsWith('100.') || host.endsWith('.ts.net')) return 'tailscale';
+    final h = host.trim().toLowerCase();
+    if (h == '127.0.0.1' || h == 'localhost' || h == '::1' || h == '[::1]') {
+      return 'local';
+    }
+    if (h.startsWith('100.') || h.endsWith('.ts.net') || h.endsWith('.tx.net')) {
+      return 'tailscale';
+    }
     return 'custom';
   }
 
   @override
   void dispose() {
+    _hostController.removeListener(_onHostChanged);
     _hostController.dispose();
     _portController.dispose();
     _tokenController.dispose();
@@ -60,24 +82,57 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _portController.text = '8096';
         _useHttps = false;
       } else if (preset == 'tailscale') {
-        if (!_hostController.text.startsWith('100.') &&
-            !_hostController.text.endsWith('.ts.net')) {
-          _hostController.text = '100.64.0.1';
+        final cur = ConnectionConfig.parseHostInput(_hostController.text).host;
+        if (cur == '127.0.0.1' || cur == 'localhost') {
+          _hostController.clear();
         }
-        _portController.text = '8096';
+        if (_portController.text.trim().isEmpty) {
+          _portController.text = '8096';
+        }
       }
+      _txNetSuggestion = ConnectionConfig.suggestTxNetFix(_hostController.text);
     });
   }
 
+  void _applyTxNetFix() {
+    final fixed = _txNetSuggestion;
+    if (fixed == null) return;
+    _hostController.value = TextEditingValue(
+      text: fixed,
+      selection: TextSelection.collapsed(offset: fixed.length),
+    );
+  }
+
   Future<void> _saveAndTest() async {
-    final parsedPort = int.tryParse(_portController.text.trim()) ?? 8096;
+    final parsed = ConnectionConfig.parseHostInput(_hostController.text);
+    final effectiveHost = parsed.host.isEmpty ? '127.0.0.1' : parsed.host;
+    final effectivePort =
+        parsed.port ?? int.tryParse(_portController.text.trim()) ?? 8096;
+    final effectiveHttps = parsed.useHttps ?? _useHttps;
+    final effectiveToken =
+        (parsed.token != null && parsed.token!.isNotEmpty)
+            ? parsed.token!
+            : _tokenController.text.trim();
+
+    if (effectiveHost != _hostController.text ||
+        '$effectivePort' != _portController.text ||
+        effectiveHttps != _useHttps ||
+        effectiveToken != _tokenController.text) {
+      setState(() {
+        _hostController.text = effectiveHost;
+        _portController.text = '$effectivePort';
+        _useHttps = effectiveHttps;
+        _tokenController.text = effectiveToken;
+        _txNetSuggestion = ConnectionConfig.suggestTxNetFix(effectiveHost);
+        _preset = _inferPreset(effectiveHost);
+      });
+    }
+
     final next = widget.controller.config.copyWith(
-      host: _hostController.text.trim().isEmpty
-          ? '127.0.0.1'
-          : _hostController.text.trim(),
-      port: parsedPort,
-      useHttps: _useHttps,
-      token: _tokenController.text.trim(),
+      host: effectiveHost,
+      port: effectivePort,
+      useHttps: effectiveHttps,
+      token: effectiveToken,
     );
     await widget.controller.updateConnection(next);
   }
@@ -179,11 +234,45 @@ class _ConnectScreenState extends State<ConnectScreen> {
               TextField(
                 key: const Key('connect-host-field'),
                 controller: _hostController,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
                 decoration: const InputDecoration(
-                  labelText: 'Host or Tailscale MagicDNS',
+                  labelText: 'Host, Tailscale MagicDNS, or full URL',
                   hintText: '127.0.0.1 or host.tailnet.ts.net',
                 ),
               ),
+              if (_txNetSuggestion != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  key: const Key('tx-net-hint-banner'),
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceTint,
+                    border: Border.all(color: colors.p1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Did you mean .ts.net (Tailscale MagicDNS)?',
+                        style: TextStyle(
+                          color: colors.p1,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        key: const Key('fix-tx-net-btn'),
+                        onPressed: _applyTxNetFix,
+                        icon: const Icon(Icons.auto_fix_high, size: 18),
+                        label: const Text('Fix to .ts.net'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               TextField(
                 key: const Key('connect-port-field'),
@@ -199,8 +288,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 key: const Key('connect-token-field'),
                 controller: _tokenController,
                 obscureText: _obscureToken,
+                autocorrect: false,
                 decoration: InputDecoration(
-                  labelText: 'Pairing Bearer Token (optional on loopback)',
+                  labelText: 'Pairing Bearer Token (required for live daemon)',
+                  hintText: 'Paste CANOPY_TOKEN or full #token= URL above',
                   suffixIcon: IconButton(
                     tooltip: _obscureToken ? 'Show token' : 'Hide token',
                     constraints: const BoxConstraints(

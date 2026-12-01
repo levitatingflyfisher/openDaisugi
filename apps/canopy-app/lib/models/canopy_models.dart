@@ -698,6 +698,20 @@ class SharePayload {
   bool get isEmpty => attachment == null && (text == null || text!.trim().isEmpty);
 }
 
+class ParsedHostInput {
+  const ParsedHostInput({
+    required this.host,
+    this.port,
+    this.useHttps,
+    this.token,
+  });
+
+  final String host;
+  final int? port;
+  final bool? useHttps;
+  final String? token;
+}
+
 class ConnectionConfig {
   const ConnectionConfig({
     this.host = '127.0.0.1',
@@ -735,7 +749,13 @@ class ConnectionConfig {
 
   String get cleanHost {
     var h = host.trim().replaceFirst(RegExp('^https?://', caseSensitive: false), '');
-    if (h.endsWith('/')) h = h.substring(0, h.length - 1);
+    final slashIdx = h.indexOf('/');
+    if (slashIdx >= 0) h = h.substring(0, slashIdx);
+    final hashIdx = h.indexOf('#');
+    if (hashIdx >= 0) h = h.substring(0, hashIdx);
+    final queryIdx = h.indexOf('?');
+    if (queryIdx >= 0) h = h.substring(0, queryIdx);
+    h = h.trim();
     if (h.isEmpty) return '127.0.0.1';
     try {
       Uri.parseIPv6Address(h);
@@ -743,6 +763,118 @@ class ConnectionConfig {
     } on FormatException {
       return h;
     }
+  }
+
+  /// Parses a user-pasted host or full URL (such as `http://box.tail.ts.net:8096`
+  /// or `http://box.tail.ts.net:8096/#token=...`) into discrete host, optional
+  /// port, optional scheme, and optional pairing token.
+  static ParsedHostInput parseHostInput(String raw) {
+    var text = raw.trim();
+    if (text.isEmpty) {
+      return const ParsedHostInput(host: '');
+    }
+
+    bool? useHttps;
+    final lower = text.toLowerCase();
+    if (lower.startsWith('https://')) {
+      useHttps = true;
+      text = text.substring(8);
+    } else if (lower.startsWith('http://')) {
+      useHttps = false;
+      text = text.substring(7);
+    }
+
+    String? extractedToken;
+    final hashIdx = text.indexOf('#');
+    if (hashIdx >= 0) {
+      final fragment = text.substring(hashIdx + 1);
+      text = text.substring(0, hashIdx);
+      try {
+        final params = Uri.splitQueryString(fragment);
+        final tok = (params['token'] ?? '').trim();
+        if (tok.isNotEmpty) {
+          extractedToken = tok;
+        }
+      } catch (_) {}
+    }
+
+    final queryIdx = text.indexOf('?');
+    if (queryIdx >= 0) {
+      text = text.substring(0, queryIdx);
+    }
+    final slashIdx = text.indexOf('/');
+    if (slashIdx >= 0) {
+      text = text.substring(0, slashIdx);
+    }
+    text = text.trim();
+
+    if (text.isEmpty) {
+      return ParsedHostInput(host: '', useHttps: useHttps, token: extractedToken);
+    }
+
+    // Bracketed IPv6, e.g. `[fd7a::1]:8096` or `[::1]`
+    if (text.startsWith('[')) {
+      final closeIdx = text.indexOf(']');
+      if (closeIdx > 0) {
+        final ipv6 = text.substring(0, closeIdx + 1);
+        final rest = text.substring(closeIdx + 1);
+        if (rest.startsWith(':')) {
+          final parsedPort = int.tryParse(rest.substring(1));
+          if (parsedPort != null && parsedPort > 0 && parsedPort <= 65535) {
+            return ParsedHostInput(
+              host: ipv6,
+              port: parsedPort,
+              useHttps: useHttps,
+              token: extractedToken,
+            );
+          }
+        } else if (rest.isEmpty) {
+          return ParsedHostInput(
+            host: ipv6,
+            useHttps: useHttps,
+            token: extractedToken,
+          );
+        }
+      }
+      return ParsedHostInput(host: text, useHttps: useHttps, token: extractedToken);
+    }
+
+    // Bare IPv6 address (contains multiple colons)
+    if (text.indexOf(':') != text.lastIndexOf(':')) {
+      return ParsedHostInput(host: text, useHttps: useHttps, token: extractedToken);
+    }
+
+    // Hostname or IPv4 with optional `:port`
+    final colonIdx = text.lastIndexOf(':');
+    if (colonIdx > 0) {
+      final maybePort = int.tryParse(text.substring(colonIdx + 1));
+      if (maybePort != null && maybePort > 0 && maybePort <= 65535) {
+        return ParsedHostInput(
+          host: text.substring(0, colonIdx),
+          port: maybePort,
+          useHttps: useHttps,
+          token: extractedToken,
+        );
+      }
+    }
+
+    return ParsedHostInput(host: text, useHttps: useHttps, token: extractedToken);
+  }
+
+  /// Detects the common `.tx.net` typo for Tailscale MagicDNS `.ts.net` and
+  /// returns the corrected string, or null when not applicable.
+  static String? suggestTxNetFix(String raw) {
+    final parsed = parseHostInput(raw);
+    final hostNoDot = parsed.host.endsWith('.')
+        ? parsed.host.substring(0, parsed.host.length - 1)
+        : parsed.host;
+    if (hostNoDot.length <= 7 || !hostNoDot.toLowerCase().endsWith('.tx.net')) {
+      return null;
+    }
+    return raw.replaceFirst(
+      RegExp(r'\.tx\.net(?=\.?($|:|/|#|\?))', caseSensitive: false),
+      '.ts.net',
+    );
   }
 
   String get _authority {

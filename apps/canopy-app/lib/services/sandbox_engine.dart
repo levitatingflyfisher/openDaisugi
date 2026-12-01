@@ -96,9 +96,9 @@ class SandboxCanopyEngine implements CanopyBackend {
         seq: 38,
         ts: '2026-12-01T06:22:00Z',
         room: '#family',
-        willowPath: '/rooms/family/messages/38-peer-anna',
+        willowPath: '/rooms/family/messages/38-peer-tablet',
         repo: 'openDaisugi',
-        author: 'peer:anna',
+        author: 'peer:tablet',
         kind: 'chat',
         priority: 'P1',
         status: 'unread',
@@ -106,7 +106,7 @@ class SandboxCanopyEngine implements CanopyBackend {
         body:
             'Synced the Kyoto workshop notes over local Willow prefix /rooms/family. Everything converged offline without touching a cloud server.',
         spokenBrief:
-            'Message from Anna in family room. Workshop notes synced cleanly from the kitchen tablet over Willow.',
+            'Message from the kitchen tablet in family room. Workshop notes synced cleanly over Willow.',
         pandoHash: 'pando:5e10a4bc',
       ),
       const StreamItem(
@@ -378,7 +378,7 @@ class SandboxCanopyEngine implements CanopyBackend {
         ? 'Received ${resolvedAttachments.first.filename} (${resolvedAttachments.first.mimeType}, ${resolvedAttachments.first.sizeBytes} B) via /api/v1/multimodal. '
         : '';
     final answer =
-        '${mediaNote}[Sandbox · $model · thinking=$thinkingLevel] Logged in $room ($repo, branch $pandoBranch). '
+        '$mediaNote[Sandbox · $model · thinking=$thinkingLevel] Logged in $room ($repo, branch $pandoBranch). '
         'Warden verified the turn with zero side effects and cached 87.55% of prefix context.';
     final spoken = hasMedia
         ? 'I received ${resolvedAttachments.first.filename} in sandbox mode. Ready for your next instruction.'

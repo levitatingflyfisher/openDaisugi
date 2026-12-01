@@ -367,7 +367,7 @@ class LocalKokoroWorker:
 
 
 # ---------------------------------------------------------------------------
-# Subprocess worker entrypoint (runs inside Lantern Kokoro virtualenv)
+# Subprocess worker entrypoint (runs inside local Kokoro virtualenv)
 # ---------------------------------------------------------------------------
 
 
