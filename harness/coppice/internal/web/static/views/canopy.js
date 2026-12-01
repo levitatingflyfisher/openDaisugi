@@ -10,10 +10,25 @@
 
 import { escapeHtml, stateLabel } from '../core/bus.js';
 import {
+  createDemoSurface,
+  renderLiquidSurface,
+  validateSurfacePayload,
+} from '../core/liquid_surface.js';
+import {
   attachMediaTray,
   extractEventAttachments,
   renderAttachmentStripHtml,
 } from '../core/media_tray.js';
+import {
+  buildAudioBriefText,
+  buildTriageQueue,
+  createSpeechController,
+  formatRAMPillLabel,
+  formatRAMTooltip,
+  formatSpeedRunSummary,
+  playCompletionChime,
+  stepTriageIndex,
+} from '../core/speedrun.js';
 import { formatRelativeTime, formatSyncBadge } from './rooms.js';
 import {
   KyotoGardenRenderer,
@@ -164,6 +179,16 @@ export function resolveShowMotionGrid(search = '') {
   }
 }
 
+export function resolveInitialSpeedRun(search = '') {
+  try {
+    const params = new URLSearchParams(search || '');
+    const v = (params.get('speedrun') || '').trim().toLowerCase();
+    return v === '1' || v === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export function resolveInitialCanopyInspector(search = '') {
   try {
     const params = new URLSearchParams(search || '');
@@ -179,6 +204,17 @@ export function resolveInitialCanopyInspector(search = '') {
     }
     if (panel === 'residents') {
       return { open: true, mode: 'residents', targetId: (params.get('resident') || '').trim().toLowerCase() };
+    }
+    if (panel === 'surface') {
+      const demoRaw = (params.get('demo') || '').trim().toLowerCase();
+      return {
+        open: true,
+        mode: 'surface',
+        targetId: (params.get('surface') || '').trim(),
+        roomName: (params.get('room') || '').trim(),
+        demo: demoRaw === '1' || demoRaw === 'true',
+        mediaUrl: (params.get('media') || '').trim(),
+      };
     }
     const drawer = (params.get('drawer') || '').trim().toLowerCase();
     if (drawer === '1' || drawer === 'true') {
@@ -440,7 +476,15 @@ export function canopyStateFingerprint(st, seed = 42) {
 
 export function subscribeCanopyBus(bus, onRefresh) {
   return bus.subscribe((st, kind) => {
-    if (!kind || kind === 'state' || kind === 'rooms' || kind === 'transcript' || kind === 'selection') {
+    if (
+      !kind ||
+      kind === 'state' ||
+      kind === 'rooms' ||
+      kind === 'transcript' ||
+      kind === 'selection' ||
+      kind === 'ram' ||
+      kind === 'surfaces'
+    ) {
       onRefresh(st, kind || 'state');
     }
   });
@@ -514,12 +558,27 @@ export default {
       mode: initialInspector.mode,
       targetId: initialInspector.targetId,
       focusConversationId: '',
+      surfaceRoom: initialInspector.roomName || '',
+      surfacePayload: initialInspector.demo ? createDemoSurface(initialInspector.mediaUrl || '') : null,
+      surfaceReceipt: '',
     };
     let panelHistory = [];
     let panelRenderKey = '';
     let approvalConfirmText = '';
     let approvalBusy = false;
     let lastRoomEventCount = -1;
+
+    // Speed-Run Triage + Hands-Free Audio Brief + RAM Pill state
+    let speedRunOpen = resolveInitialSpeedRun(initialSearch);
+    let speedRunBucket = 'needs';
+    let speedRunIndex = 0;
+    let speedRunCleared = 0;
+    let speedRunStartedAt = 0;
+    let speedRunBusy = false;
+    let ramPopoverOpen = false;
+    let panAnimId = 0;
+    const speech = createSpeechController();
+    let briefSpeaking = false;
 
     try {
       const sp = new URLSearchParams(initialSearch);
@@ -551,6 +610,13 @@ export default {
         <div class="cn-toolbar" role="toolbar" aria-label="Canopy controls">
           <div class="cn-toolbar-left">
             <strong class="cn-brand-title">Canopy</strong>
+            <div class="cn-ram-wrap">
+              <button type="button" class="cn-ram-pill ram-level-green" id="cn-ram-pill" aria-expanded="false" aria-haspopup="dialog" title="Host memory telemetry">
+                <span class="cn-ram-dot" aria-hidden="true"></span>
+                <span id="cn-ram-pill-text">RAM --</span>
+              </button>
+              <div class="cn-ram-popover" id="cn-ram-popover" role="dialog" aria-label="Host memory details" hidden></div>
+            </div>
             <div class="cn-skin-toggle" role="group" aria-label="Canopy skin">
               <button type="button" class="cn-skin-btn cn-hit" id="cn-skin-kyoto" data-skin="kyoto" aria-pressed="true">Kyoto</button>
               <button type="button" class="cn-skin-btn cn-hit" id="cn-skin-roman" data-skin="roman-villa" aria-pressed="false">Roman Villa</button>
@@ -561,6 +627,9 @@ export default {
             <button type="button" class="btn btn-ghost cn-hit" id="cn-reseed" title="Re-seed garden layout">Re-seed</button>
           </div>
           <div class="cn-toolbar-right">
+            <button type="button" class="btn ${speedRunOpen ? 'btn-primary' : 'btn-ghost'} cn-hit" id="cn-speedrun-toggle" aria-pressed="${speedRunOpen ? 'true' : 'false'}" title="Speed-Run Triage HUD (hotkey s)">Speed-Run</button>
+            <button type="button" class="btn btn-ghost cn-hit" id="cn-brief-btn" aria-pressed="false" title="Speak live Canopy audio brief">&#128266; Brief me</button>
+            <button type="button" class="btn ${panel.open && panel.mode === 'surface' ? 'btn-primary' : 'btn-ghost'} cn-hit" id="cn-surface-toggle" aria-expanded="${panel.open && panel.mode === 'surface' ? 'true' : 'false'}" title="Open Calm A2UI Liquid Inspector">Surface</button>
             <button type="button" class="btn ${vrComfort ? 'btn-primary' : 'btn-ghost'} cn-hit" id="cn-vr-toggle" aria-pressed="${vrComfort ? 'true' : 'false'}" title="Quest VR arm's-length typography and 54px hit targets">Quest VR</button>
             <button type="button" class="btn ${panel.open && panel.mode === 'residents' ? 'btn-primary' : 'btn-ghost'} cn-hit" id="cn-residents-toggle" aria-expanded="${panel.open && panel.mode === 'residents' ? 'true' : 'false'}" title="Open Steward transmission and garden residents">Residents (${residents.length})</button>
             <button type="button" class="btn btn-ghost cn-hit cn-zoom-btn" id="cn-zoom-out" aria-label="Zoom out">-</button>
@@ -572,6 +641,8 @@ export default {
 
         <div class="cn-stage" id="cn-stage">
           <canvas class="cn-canvas" id="cn-canvas" aria-label="Kyoto Garden workspace map"></canvas>
+
+          <section class="cn-speedrun-hud" id="cn-speedrun-hud" aria-label="Speed-Run triage" ${speedRunOpen ? '' : 'hidden'}></section>
 
           <aside class="cn-inspector ${panel.open ? 'open' : ''}" id="cn-inspector" aria-label="Selection inspector" ${panel.open ? '' : 'hidden'}></aside>
 
@@ -595,7 +666,14 @@ export default {
     const viewEl = root.querySelector('#cn-view');
     const stageEl = root.querySelector('#cn-stage');
     const canvas = root.querySelector('#cn-canvas');
+    const speedRunHudEl = root.querySelector('#cn-speedrun-hud');
     const panelEl = root.querySelector('#cn-inspector');
+    const ramPillBtn = root.querySelector('#cn-ram-pill');
+    const ramPillText = root.querySelector('#cn-ram-pill-text');
+    const ramPopoverEl = root.querySelector('#cn-ram-popover');
+    const speedRunToggleBtn = root.querySelector('#cn-speedrun-toggle');
+    const briefBtn = root.querySelector('#cn-brief-btn');
+    const surfaceToggleBtn = root.querySelector('#cn-surface-toggle');
     const vrToggleBtn = root.querySelector('#cn-vr-toggle');
     const residentsToggleBtn = root.querySelector('#cn-residents-toggle');
     const listViewEl = root.querySelector('#cn-list-view');
@@ -639,12 +717,19 @@ export default {
     }
 
     function syncResidentsButton() {
-      if (!residentsToggleBtn) return;
-      const isResOpen = panel.open && panel.mode === 'residents';
-      residentsToggleBtn.textContent = `Residents (${residents.length})`;
-      residentsToggleBtn.setAttribute('aria-expanded', String(isResOpen));
-      residentsToggleBtn.classList.toggle('btn-primary', isResOpen);
-      residentsToggleBtn.classList.toggle('btn-ghost', !isResOpen);
+      if (residentsToggleBtn) {
+        const isResOpen = panel.open && panel.mode === 'residents';
+        residentsToggleBtn.textContent = `Residents (${residents.length})`;
+        residentsToggleBtn.setAttribute('aria-expanded', String(isResOpen));
+        residentsToggleBtn.classList.toggle('btn-primary', isResOpen);
+        residentsToggleBtn.classList.toggle('btn-ghost', !isResOpen);
+      }
+      if (surfaceToggleBtn) {
+        const isSurfOpen = panel.open && panel.mode === 'surface';
+        surfaceToggleBtn.setAttribute('aria-expanded', String(isSurfOpen));
+        surfaceToggleBtn.classList.toggle('btn-primary', isSurfOpen);
+        surfaceToggleBtn.classList.toggle('btn-ghost', !isSurfOpen);
+      }
     }
 
     function openPanel(mode, opts = {}) {
@@ -656,6 +741,8 @@ export default {
           mode: panel.mode,
           targetId: panel.targetId,
           focusConversationId: panel.focusConversationId,
+          surfaceRoom: panel.surfaceRoom || '',
+          surfacePayload: panel.surfacePayload || null,
         });
         if (panelHistory.length > 8) panelHistory.shift();
       } else if (!pushHistory) {
@@ -675,6 +762,9 @@ export default {
         mode,
         targetId,
         focusConversationId,
+        surfaceRoom: String(opts.surfaceRoom || ''),
+        surfacePayload: opts.surfacePayload || null,
+        surfaceReceipt: '',
       };
       lastRoomEventCount = -1;
       panelRenderKey = '';
@@ -690,6 +780,12 @@ export default {
       } else if (mode === 'workspace') {
         renderer.selectedId = targetId || null;
         renderer.renderOnce();
+      } else if (mode === 'surface') {
+        renderer.selectedId = null;
+        renderer.renderOnce();
+        if (typeof bus.fetchSurfaces === 'function') {
+          bus.fetchSurfaces(panel.surfaceRoom || '');
+        }
       } else {
         renderer.selectedId = null;
         renderer.renderOnce();
@@ -709,6 +805,9 @@ export default {
         mode: prev.mode,
         targetId: prev.targetId,
         focusConversationId: prev.focusConversationId || '',
+        surfaceRoom: prev.surfaceRoom || '',
+        surfacePayload: prev.surfacePayload || null,
+        surfaceReceipt: '',
       };
       panelRenderKey = '';
       if (panel.mode === 'room' && panel.targetId) {
@@ -859,6 +958,26 @@ export default {
             const kind = String(ev.kind || 'human');
             const isBot = kind === 'bot_reply' || kind === 'agent';
             const attachments = extractEventAttachments(payload);
+            const rawSurf = payload && typeof payload.ui_surface === 'object' ? payload.ui_surface : null;
+            const validSurf = rawSurf ? validateSurfacePayload(rawSurf) : null;
+            const uiEv = payload && typeof payload.ui_event === 'object' ? payload.ui_event : null;
+            const surfCardHtml =
+              validSurf && validSurf.ok
+                ? `<div class="ls-room-card">
+                     <div class="ls-room-card-meta">
+                       <span class="status-pill state-working">A2UI Surface</span>
+                       <strong>${escapeHtml(validSurf.surface.title)}</strong>
+                       <span class="muted-text">${validSurf.surface.components.length} widget${validSurf.surface.components.length === 1 ? '' : 's'}</span>
+                     </div>
+                     <button type="button" class="btn btn-primary btn-sm cn-hit" data-open-surface-ev="${escapeHtml(ev.event_id)}">Open in Inspector</button>
+                   </div>`
+                : '';
+            const uiEvHtml = uiEv
+              ? `<div class="ls-room-receipt">
+                   <span class="status-pill state-idle">ui_event: ${escapeHtml(uiEv.action || 'event')}</span>
+                   <span class="muted-text">${escapeHtml(uiEv.surface_id || '')}${Array.isArray(uiEv.boxes) ? ` · ${uiEv.boxes.length} box${uiEv.boxes.length === 1 ? '' : 'es'}` : ''}</span>
+                 </div>`
+              : '';
 
             return `
               <article class="cn-room-msg ${isPending ? 'pending' : ''} ${isBot ? 'is-agent' : ''}">
@@ -884,6 +1003,8 @@ export default {
                       ? `<div class="cn-room-msg-body">${escapeHtml(text)}</div>`
                       : ''
                 }
+                ${surfCardHtml}
+                ${uiEvHtml}
                 ${renderAttachmentStripHtml(attachments)}
               </article>
             `;
@@ -922,6 +1043,21 @@ export default {
         feedEl.innerHTML = html;
         for (const btn of feedEl.querySelectorAll('[data-expand-ev]')) {
           btn.addEventListener('click', () => bus.expandRoomBlob(roomName, btn.dataset.expandEv));
+        }
+        for (const btn of feedEl.querySelectorAll('[data-open-surface-ev]')) {
+          btn.addEventListener('click', () => {
+            const evId = btn.dataset.openSurfaceEv;
+            const verified = Array.isArray(view?.events) ? view.events : [];
+            const match = verified.find((e) => e.event_id === evId);
+            const rawSurf = match?.payload?.ui_surface;
+            if (!rawSurf) return;
+            openPanel('surface', {
+              targetId: String(rawSurf.surface_id || ''),
+              surfaceRoom: roomName,
+              surfacePayload: rawSurf,
+              pushHistory: true,
+            });
+          });
         }
         if (totalCount !== lastRoomEventCount) {
           lastRoomEventCount = totalCount;
@@ -1653,6 +1789,155 @@ export default {
       }
     }
 
+    // -----------------------------------------------------------------------
+    // Selection Inspector Mode 5: Calm A2UI v1.0 Liquid Surface View
+    // -----------------------------------------------------------------------
+    function resolveActiveSurfaceRecord() {
+      const discovered = Array.isArray(bus.state.surfaces) ? bus.state.surfaces : [];
+      if (panel.surfacePayload) {
+        return {
+          surface: panel.surfacePayload,
+          roomName: panel.surfaceRoom || '',
+          sourceLabel: panel.surfaceRoom ? `Willow room · ${panel.surfaceRoom}` : 'Interactive A2UI v1.0 demo',
+        };
+      }
+      if (panel.targetId) {
+        const hit = discovered.find((rec) => rec.surface_id === panel.targetId);
+        if (hit) {
+          return {
+            surface: hit.surface,
+            roomName: hit.room_name || '',
+            sourceLabel: hit.room_name ? `Willow room · ${hit.room_name}` : 'Willow surface',
+          };
+        }
+      }
+      if (panel.surfaceRoom) {
+        const hit = discovered.find((rec) => rec.room_name === panel.surfaceRoom);
+        if (hit) {
+          return {
+            surface: hit.surface,
+            roomName: hit.room_name || '',
+            sourceLabel: `Willow room · ${hit.room_name}`,
+          };
+        }
+      }
+      if (discovered.length > 0) {
+        const first = discovered[0];
+        return {
+          surface: first.surface,
+          roomName: first.room_name || '',
+          sourceLabel: first.room_name ? `Willow room · ${first.room_name}` : 'Willow surface',
+        };
+      }
+      return null;
+    }
+
+    function renderSurfacePanel(forceFull = false) {
+      const discovered = Array.isArray(bus.state.surfaces) ? bus.state.surfaces : [];
+      const active = resolveActiveSurfaceRecord();
+      const surfId = active?.surface?.surface_id || 'empty';
+      const key = `surface:${surfId}:${active?.roomName || ''}:${discovered.length}:${panel.surfaceReceipt || ''}`;
+      if (!forceFull && panelRenderKey === key && panelEl.querySelector('#cn-surface-mount')) {
+        return;
+      }
+      panelRenderKey = key;
+
+      const title = active?.surface?.title || 'Liquid Inspector';
+      const subtitle = active?.sourceLabel || 'A2UI v1.0 declarative surfaces';
+      const switcherHtml =
+        discovered.length > 1
+          ? `<div class="cn-pack-bar" role="group" aria-label="Available surfaces">
+               ${discovered
+                 .slice(0, 6)
+                 .map(
+                   (rec) =>
+                     `<button type="button" class="cn-pack-pill ${rec.surface_id === surfId && !panel.surfacePayload ? 'active' : ''}" data-pick-surface="${escapeHtml(rec.surface_id)}">${escapeHtml(rec.title || rec.surface_id)}</button>`,
+                 )
+                 .join('')}
+             </div>`
+          : '';
+
+      panelEl.innerHTML = `
+        ${panelHeaderHtml(
+          'A2UI v1.0 Surface',
+          title,
+          subtitle,
+          `<button type="button" class="btn btn-ghost cn-hit" id="cn-surface-demo-btn" title="Load built-in A2UI demo surface">Demo</button>`,
+        )}
+        ${switcherHtml}
+        <div class="cn-panel-body">
+          <div id="cn-surface-receipt" class="ls-receipt-banner" ${panel.surfaceReceipt ? '' : 'hidden'}>${escapeHtml(panel.surfaceReceipt || '')}</div>
+          <div id="cn-surface-mount"></div>
+        </div>
+      `;
+
+      wireCommonPanelControls();
+
+      panelEl.querySelector('#cn-surface-demo-btn')?.addEventListener('click', () => {
+        panel.surfacePayload = createDemoSurface();
+        panel.surfaceRoom = '';
+        panel.surfaceReceipt = '';
+        renderSurfacePanel(true);
+      });
+
+      for (const btn of panelEl.querySelectorAll('[data-pick-surface]')) {
+        btn.addEventListener('click', () => {
+          const sid = btn.dataset.pickSurface || '';
+          const rec = discovered.find((r) => r.surface_id === sid);
+          if (!rec) return;
+          panel.targetId = rec.surface_id;
+          panel.surfaceRoom = rec.room_name || '';
+          panel.surfacePayload = rec.surface;
+          panel.surfaceReceipt = '';
+          renderSurfacePanel(true);
+        });
+      }
+
+      const mountEl = panelEl.querySelector('#cn-surface-mount');
+      if (!active || !active.surface) {
+        if (mountEl) {
+          mountEl.innerHTML = `
+            <div class="cn-panel-card">
+              <strong>No active surfaces yet</strong>
+              <p class="muted-text">When an agent posts an A2UI v1.0 <code>ui_surface</code> into a Willow room, it appears here for calm direct manipulation.</p>
+              <div class="cn-panel-actions">
+                <button type="button" class="btn btn-primary cn-hit" id="cn-surface-load-demo">Load Demo Surface</button>
+              </div>
+            </div>
+          `;
+          mountEl.querySelector('#cn-surface-load-demo')?.addEventListener('click', () => {
+            panel.surfacePayload = createDemoSurface();
+            panel.surfaceRoom = '';
+            renderSurfacePanel(true);
+          });
+        }
+        return;
+      }
+
+      renderLiquidSurface(mountEl, active.surface, {
+        onEvent: async (uiEvent, _surface, triggerBtn) => {
+          if (triggerBtn) triggerBtn.disabled = true;
+          const summary =
+            uiEvent.action === 'annotate'
+              ? `Annotated ${Array.isArray(uiEvent.boxes) ? uiEvent.boxes.length : 0} region(s) on ${uiEvent.surface_id}`
+              : `Submitted ${uiEvent.action} on ${uiEvent.surface_id}`;
+          const res = await bus.postRoomUIEvent(active.roomName || '', uiEvent, summary);
+          if (triggerBtn) triggerBtn.disabled = false;
+          if (res?.ok) {
+            panel.surfaceReceipt = active.roomName
+              ? `Posted ui_event (${uiEvent.action}) to room "${active.roomName}".`
+              : `Submitted ui_event (${uiEvent.action}) for "${uiEvent.surface_id}".`;
+            bus.toast(panel.surfaceReceipt);
+            const rcEl = panelEl.querySelector('#cn-surface-receipt');
+            if (rcEl) {
+              rcEl.textContent = panel.surfaceReceipt;
+              rcEl.hidden = false;
+            }
+          }
+        },
+      });
+    }
+
     function isTypingInsidePanel() {
       if (typeof document === 'undefined') return false;
       const active = document.activeElement;
@@ -1672,6 +1957,10 @@ export default {
         renderRoomPanel(forceFull);
         return;
       }
+      if (panel.mode === 'surface') {
+        renderSurfacePanel(forceFull);
+        return;
+      }
       if (!forceFull && isTypingInsidePanel()) {
         return;
       }
@@ -1681,6 +1970,317 @@ export default {
         renderWorkspacePanel();
       } else {
         renderResidentsPanel();
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Live Host RAM Pressure Pill + Details Popover
+    // -----------------------------------------------------------------------
+    function renderRAMPill() {
+      if (!ramPillBtn || !ramPillText) return;
+      const ram = bus.state.systemRam;
+      const level = ram && (ram.level === 'red' || ram.level === 'amber' || ram.level === 'green') ? ram.level : 'green';
+      ramPillBtn.classList.remove('ram-level-green', 'ram-level-amber', 'ram-level-red');
+      ramPillBtn.classList.add(`ram-level-${level}`);
+      ramPillText.textContent = formatRAMPillLabel(ram);
+      ramPillBtn.title = formatRAMTooltip(ram);
+      ramPillBtn.setAttribute('aria-expanded', String(ramPopoverOpen));
+
+      if (!ramPopoverEl) return;
+      ramPopoverEl.hidden = !ramPopoverOpen;
+      if (!ramPopoverOpen) return;
+
+      if (!ram) {
+        ramPopoverEl.innerHTML = `<div class="muted-text">Fetching /api/system/ram...</div>`;
+        return;
+      }
+      const alerts = Array.isArray(ram.alerts) ? ram.alerts : [];
+      ramPopoverEl.innerHTML = `
+        <div class="cn-ram-pop-head">
+          <strong>Host Memory</strong>
+          <span class="status-pill ${level === 'red' ? 'state-failed' : level === 'amber' ? 'state-needs_you' : 'state-working'}">${escapeHtml(ram.label || level.toUpperCase())}</span>
+        </div>
+        <div class="cn-ram-pop-grid">
+          <div class="cn-ram-stat"><span>Available</span><strong>${Number(ram.mem_avail_gib || 0).toFixed(2)} / ${Number(ram.mem_total_gib || 0).toFixed(2)} GiB</strong></div>
+          <div class="cn-ram-stat"><span>zram0 RAM</span><strong>${Number(ram.zram0_ram_gib || 0).toFixed(2)} GiB</strong></div>
+          <div class="cn-ram-stat"><span>PSI full avg60</span><strong>${Number(ram.psi_full_avg60 || 0).toFixed(2)}</strong></div>
+        </div>
+        ${
+          alerts.length > 0
+            ? `<ul class="cn-ram-alerts">${alerts.map((a) => `<li>${escapeHtml(a)}</li>`).join('')}</ul>`
+            : `<div class="muted-text cn-ram-ok">No memory pressure alerts.</div>`
+        }
+      `;
+    }
+
+    // -----------------------------------------------------------------------
+    // Smooth Camera Pan + Speed-Run Triage HUD + Hands-Free Audio Brief
+    // -----------------------------------------------------------------------
+    function panCameraToWorldPoint(gx, gy, elev = 0) {
+      if (panAnimId && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(panAnimId);
+        panAnimId = 0;
+      }
+      const anchor = isoToWorld(gx, gy, elev || 0);
+      const targetX = anchor.x;
+      const targetY = anchor.y - 24;
+      const startX = renderer.camera.x;
+      const startY = renderer.camera.y;
+      if (typeof requestAnimationFrame !== 'function' || typeof performance === 'undefined') {
+        renderer.camera.x = targetX;
+        renderer.camera.y = targetY;
+        renderer.renderOnce();
+        return;
+      }
+      const durationMs = 240;
+      const t0 = performance.now();
+      const step = (now) => {
+        if (!isMounted) return;
+        const p = Math.min(1, (now - t0) / durationMs);
+        const eased = 1 - Math.pow(1 - p, 3);
+        renderer.camera.x = startX + (targetX - startX) * eased;
+        renderer.camera.y = startY + (targetY - startY) * eased;
+        renderer.renderOnce();
+        if (p < 1) {
+          panAnimId = requestAnimationFrame(step);
+        } else {
+          panAnimId = 0;
+        }
+      };
+      panAnimId = requestAnimationFrame(step);
+    }
+
+    function getSpeedRunItems() {
+      const queue = buildTriageQueue(bus.state);
+      const list = queue[speedRunBucket] || [];
+      return { queue, list };
+    }
+
+    function currentSpeedRunItem() {
+      const { queue, list } = getSpeedRunItems();
+      if (list.length === 0) return { queue, list, item: null };
+      if (speedRunIndex >= list.length || speedRunIndex < 0) speedRunIndex = 0;
+      return { queue, list, item: list[speedRunIndex] || null };
+    }
+
+    function focusTriageItem(item) {
+      if (!item) return;
+      if (world) {
+        let targetNode = null;
+        if (item.conversationId) {
+          targetNode = (world.visitors || []).find((v) => v.id === item.conversationId) || null;
+        }
+        if (!targetNode && item.workspace) {
+          targetNode =
+            (world.pavilions || []).find(
+              (p) =>
+                p.kind === 'workspace' &&
+                (String(p.name || '').toLowerCase() === item.workspace.toLowerCase() ||
+                  String(p.id || '').toLowerCase() === item.workspace.toLowerCase()),
+            ) || null;
+        }
+        if (targetNode) {
+          panCameraToWorldPoint(targetNode.gx, targetNode.gy, targetNode.elev || 0);
+        }
+      }
+      if (item.kind === 'approval') {
+        openPanel('approval', { targetId: item.id, pushHistory: false });
+      } else {
+        openPanel('workspace', {
+          targetId: item.workspace || item.id,
+          focusConversationId: item.conversationId || item.id,
+          pushHistory: false,
+        });
+      }
+    }
+
+    async function runSpeedRunDecision(decision) {
+      const { item } = currentSpeedRunItem();
+      if (!item || item.kind !== 'approval' || speedRunBusy) return;
+      const ap = item.approval;
+      if (decision === 'allow' && ap.tier === 'permanent') {
+        focusTriageItem(item);
+        const inp = panelEl.querySelector('#cn-ap-confirm-input');
+        inp?.focus();
+        bus.toast('Permanent action: type confirmation name in Inspector.', 'info');
+        return;
+      }
+      speedRunBusy = true;
+      renderSpeedRunHud();
+      if (!speedRunStartedAt) speedRunStartedAt = Date.now();
+      const res = await bus.answerApproval(ap, decision, { scope: 'once' });
+      speedRunBusy = false;
+      if (res?.ok) {
+        speedRunCleared += 1;
+        playCompletionChime();
+        const next = currentSpeedRunItem();
+        if (next.item) {
+          focusTriageItem(next.item);
+        }
+      }
+      renderSpeedRunHud();
+    }
+
+    function setSpeedRunOpen(enabled) {
+      speedRunOpen = Boolean(enabled);
+      if (speedRunToggleBtn) {
+        speedRunToggleBtn.setAttribute('aria-pressed', String(speedRunOpen));
+        speedRunToggleBtn.classList.toggle('btn-primary', speedRunOpen);
+        speedRunToggleBtn.classList.toggle('btn-ghost', !speedRunOpen);
+      }
+      if (speedRunOpen) {
+        const q = buildTriageQueue(bus.state);
+        speedRunBucket = q.defaultBucket;
+        speedRunIndex = 0;
+        speedRunStartedAt = Date.now();
+        renderSpeedRunHud();
+        const { item } = currentSpeedRunItem();
+        if (item) focusTriageItem(item);
+      } else {
+        renderSpeedRunHud();
+      }
+    }
+
+    function renderSpeedRunHud() {
+      if (!speedRunHudEl) return;
+      speedRunHudEl.hidden = !speedRunOpen;
+      if (!speedRunOpen) return;
+
+      const { queue, list, item } = currentSpeedRunItem();
+      const summaryChip = formatSpeedRunSummary(speedRunCleared, speedRunStartedAt);
+
+      speedRunHudEl.innerHTML = `
+        <div class="cn-sr-head">
+          <div class="cn-sr-tabs" role="tablist" aria-label="Triage buckets">
+            <button type="button" role="tab" class="cn-sr-tab ${speedRunBucket === 'needs' ? 'active' : ''}" data-sr-bucket="needs" aria-selected="${speedRunBucket === 'needs'}">
+              Needs Attention (${queue.needs.length})
+            </button>
+            <button type="button" role="tab" class="cn-sr-tab ${speedRunBucket === 'active' ? 'active' : ''}" data-sr-bucket="active" aria-selected="${speedRunBucket === 'active'}">
+              Active (${queue.active.length})
+            </button>
+            <button type="button" role="tab" class="cn-sr-tab ${speedRunBucket === 'done' ? 'active' : ''}" data-sr-bucket="done" aria-selected="${speedRunBucket === 'done'}">
+              Done (${queue.done.length})
+            </button>
+          </div>
+          <div class="cn-sr-head-right">
+            ${summaryChip ? `<span class="status-pill state-working" id="cn-sr-counter">${escapeHtml(summaryChip)}</span>` : ''}
+            <button type="button" class="btn btn-ghost btn-sm cn-sr-close" id="cn-sr-close" aria-label="Exit Speed-Run">Esc</button>
+          </div>
+        </div>
+        ${
+          item
+            ? `
+          <div class="cn-sr-card">
+            <div class="cn-sr-card-meta">
+              <span class="status-pill ${item.kind === 'approval' ? (item.tier === 'permanent' ? 'state-failed' : 'state-needs_you') : item.bucket === 'active' ? 'state-working' : 'state-idle'}">
+                ${item.kind === 'approval' ? escapeHtml(item.tool || 'Approval') : escapeHtml(stateLabel(item.state || 'idle'))}
+              </span>
+              <strong>${escapeHtml(item.title)}</strong>
+              <span class="muted-text">${escapeHtml(item.workspace || '')} · ${speedRunIndex + 1}/${list.length}</span>
+            </div>
+            <p class="cn-sr-summary">${escapeHtml(item.summary)}</p>
+            <div class="cn-sr-actions">
+              <button type="button" class="btn btn-ghost cn-sr-btn" id="cn-sr-prev" ${list.length <= 1 ? 'disabled' : ''}>Prev (k)</button>
+              ${
+                item.kind === 'approval'
+                  ? `<button type="button" class="btn btn-approve cn-sr-btn" id="cn-sr-approve" ${speedRunBusy ? 'disabled' : ''}>Approve (a)</button>
+                     <button type="button" class="btn btn-danger cn-sr-btn" id="cn-sr-deny" ${speedRunBusy ? 'disabled' : ''}>Deny (d)</button>`
+                  : `<button type="button" class="btn btn-primary cn-sr-btn" id="cn-sr-reply">Reply (r)</button>
+                     <button type="button" class="btn btn-ghost cn-sr-btn" id="cn-sr-inspect">Inspect</button>`
+              }
+              <button type="button" class="btn btn-ghost cn-sr-btn" id="cn-sr-next" ${list.length <= 1 ? 'disabled' : ''}>Next (j)</button>
+            </div>
+          </div>
+        `
+            : `
+          <div class="cn-sr-empty">
+            <strong>${speedRunBucket === 'needs' ? 'Inbox zero in this garden.' : 'No items in this bucket.'}</strong>
+            <span class="muted-text">${summaryChip ? summaryChip : 'Switch tabs or press Esc to return to free pan.'}</span>
+          </div>
+        `
+        }
+        <div class="cn-sr-hotkeys muted-text">j/k step · a approve · d deny · r reply · Esc exit</div>
+      `;
+
+      speedRunHudEl.querySelector('#cn-sr-close')?.addEventListener('click', () => setSpeedRunOpen(false));
+      for (const tab of speedRunHudEl.querySelectorAll('[data-sr-bucket]')) {
+        tab.addEventListener('click', () => {
+          speedRunBucket = tab.dataset.srBucket || 'needs';
+          speedRunIndex = 0;
+          renderSpeedRunHud();
+          const cur = currentSpeedRunItem();
+          if (cur.item) focusTriageItem(cur.item);
+        });
+      }
+      speedRunHudEl.querySelector('#cn-sr-prev')?.addEventListener('click', () => {
+        speedRunIndex = stepTriageIndex(speedRunIndex, -1, list.length);
+        renderSpeedRunHud();
+        const cur = currentSpeedRunItem();
+        if (cur.item) focusTriageItem(cur.item);
+      });
+      speedRunHudEl.querySelector('#cn-sr-next')?.addEventListener('click', () => {
+        speedRunIndex = stepTriageIndex(speedRunIndex, 1, list.length);
+        renderSpeedRunHud();
+        const cur = currentSpeedRunItem();
+        if (cur.item) focusTriageItem(cur.item);
+      });
+      speedRunHudEl.querySelector('#cn-sr-approve')?.addEventListener('click', () => runSpeedRunDecision('allow'));
+      speedRunHudEl.querySelector('#cn-sr-deny')?.addEventListener('click', () => runSpeedRunDecision('deny'));
+      speedRunHudEl.querySelector('#cn-sr-inspect')?.addEventListener('click', () => {
+        if (item) focusTriageItem(item);
+      });
+      speedRunHudEl.querySelector('#cn-sr-reply')?.addEventListener('click', () => focusQuickReply(item));
+    }
+
+    function focusQuickReply(item = null) {
+      let target = item;
+      if (!target) {
+        const cur = currentSpeedRunItem();
+        target = cur.item;
+      }
+      if (target && (!panel.open || (panel.mode !== 'workspace' && panel.mode !== 'room'))) {
+        openPanel('workspace', {
+          targetId: target.workspace || target.id,
+          focusConversationId: target.conversationId || target.id,
+          pushHistory: false,
+        });
+      }
+      const box = panelEl.querySelector('#cn-ws-msg-input') || panelEl.querySelector('#cn-room-reply-input');
+      if (box) {
+        box.focus();
+      }
+    }
+
+    function syncBriefButton() {
+      if (!briefBtn) return;
+      briefBtn.setAttribute('aria-pressed', String(briefSpeaking));
+      briefBtn.classList.toggle('btn-primary', briefSpeaking);
+      briefBtn.classList.toggle('btn-ghost', !briefSpeaking);
+      briefBtn.textContent = briefSpeaking ? '⏹ Stop brief' : '🔊 Brief me';
+    }
+
+    function toggleAudioBrief() {
+      if (briefSpeaking || speech.isSpeaking()) {
+        speech.stop();
+        briefSpeaking = false;
+        syncBriefButton();
+        return;
+      }
+      const transcript = buildAudioBriefText(bus.state, bus.state.systemRam);
+      bus.toast(transcript, 'info');
+      const res = speech.speak(transcript, {
+        onStart: () => {
+          briefSpeaking = true;
+          syncBriefButton();
+        },
+        onEnd: () => {
+          briefSpeaking = false;
+          syncBriefButton();
+        },
+      });
+      if (!res.spoken) {
+        briefSpeaking = false;
+        syncBriefButton();
       }
     }
 
@@ -1961,6 +2561,31 @@ export default {
     );
 
     // Toolbar controls
+    ramPillBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      ramPopoverOpen = !ramPopoverOpen;
+      if (ramPopoverOpen && typeof bus.fetchSystemRAM === 'function') {
+        bus.fetchSystemRAM();
+      }
+      renderRAMPill();
+    });
+    const onDocClickRam = (e) => {
+      if (!ramPopoverOpen) return;
+      if (ramPillBtn?.contains(e.target) || ramPopoverEl?.contains(e.target)) return;
+      ramPopoverOpen = false;
+      renderRAMPill();
+    };
+    document.addEventListener('click', onDocClickRam);
+
+    speedRunToggleBtn?.addEventListener('click', () => setSpeedRunOpen(!speedRunOpen));
+    briefBtn?.addEventListener('click', () => toggleAudioBrief());
+    surfaceToggleBtn?.addEventListener('click', () => {
+      if (panel.open && panel.mode === 'surface') {
+        closePanel();
+      } else {
+        openPanel('surface', { pushHistory: false });
+      }
+    });
     vrToggleBtn?.addEventListener('click', () => applyVRComfort(!vrComfort));
     residentsToggleBtn?.addEventListener('click', () => {
       if (panel.open && panel.mode === 'residents') {
@@ -2020,20 +2645,91 @@ export default {
       }
     });
 
-    const onKeyDown = (e) => {
-      if (e.key !== 'Escape' || !panel.open) return;
+    function isAnyModalOpen() {
       const paletteModal = document.getElementById('palette-modal');
       const pairModal = document.getElementById('pair-modal');
       const settingsModal = document.getElementById('settings-modal');
-      if (
-        (paletteModal && !paletteModal.hidden) ||
-        (pairModal && !pairModal.hidden) ||
-        (settingsModal && !settingsModal.hidden)
-      ) {
+      return Boolean(
+        bus.state.authRequired ||
+          (paletteModal && !paletteModal.hidden) ||
+          (pairModal && !pairModal.hidden) ||
+          (settingsModal && !settingsModal.hidden),
+      );
+    }
+
+    function isTypingNow() {
+      const el = typeof document !== 'undefined' ? document.activeElement : null;
+      if (!el) return false;
+      const tag = String(el.tagName || '').toUpperCase();
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
+    }
+
+    const onKeyDown = (e) => {
+      if (isAnyModalOpen()) return;
+      if (e.key === 'Escape') {
+        if (ramPopoverOpen) {
+          e.preventDefault();
+          ramPopoverOpen = false;
+          renderRAMPill();
+          return;
+        }
+        if (speedRunOpen) {
+          e.preventDefault();
+          setSpeedRunOpen(false);
+          return;
+        }
+        if (panel.open) {
+          e.preventDefault();
+          closePanel();
+        }
         return;
       }
-      e.preventDefault();
-      closePanel();
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isTypingNow()) return;
+
+      const k = String(e.key || '').toLowerCase();
+      if (k === 's') {
+        e.preventDefault();
+        setSpeedRunOpen(!speedRunOpen);
+        return;
+      }
+      if (!speedRunOpen) return;
+
+      const { list, item } = currentSpeedRunItem();
+      if (k === 'j') {
+        e.preventDefault();
+        if (list.length > 0) {
+          speedRunIndex = stepTriageIndex(speedRunIndex, 1, list.length);
+          renderSpeedRunHud();
+          const cur = currentSpeedRunItem();
+          if (cur.item) focusTriageItem(cur.item);
+        }
+        return;
+      }
+      if (k === 'k') {
+        e.preventDefault();
+        if (list.length > 0) {
+          speedRunIndex = stepTriageIndex(speedRunIndex, -1, list.length);
+          renderSpeedRunHud();
+          const cur = currentSpeedRunItem();
+          if (cur.item) focusTriageItem(cur.item);
+        }
+        return;
+      }
+      if (k === 'a') {
+        e.preventDefault();
+        runSpeedRunDecision('allow');
+        return;
+      }
+      if (k === 'd') {
+        e.preventDefault();
+        runSpeedRunDecision('deny');
+        return;
+      }
+      if (k === 'r') {
+        e.preventDefault();
+        focusQuickReply(item);
+      }
     };
 
     const onVisChange = () => syncPaused();
@@ -2070,32 +2766,53 @@ export default {
       }
     }, 2500);
 
-    const unsub = subscribeCanopyBus(bus, () => {
+    const unsub = subscribeCanopyBus(bus, (_st, kind) => {
+      if (kind === 'ram') {
+        renderRAMPill();
+        return;
+      }
       rebuildWorld(false);
+      renderRAMPill();
+      renderSpeedRunHud();
       renderInspector(false);
       if (listMode) renderAccessibleList();
     });
     const unsubAuthPersonas = bus.subscribe((st, kind) => {
       if (!personasLoadedFromAPI && !personasLoadingFromAPI && !st?.authRequired && (kind === 'auth' || kind === 'state')) {
         if (!bus.state.authRequired && bus.state.revision > 0) {
-      loadPersonas(requestedPack);
-    }
+          loadPersonas(requestedPack);
+          if (!bus.state.systemRam && typeof bus.fetchSystemRAM === 'function') {
+            bus.fetchSystemRAM();
+          }
+          if (panel.open && panel.mode === 'surface' && typeof bus.fetchSurfaces === 'function') {
+            bus.fetchSurfaces(panel.surfaceRoom || '');
+          }
+        }
       }
     });
 
     syncSkinButtons();
     syncLightButtons();
+    syncBriefButton();
     applyVRComfort(vrComfort);
     renderer.resize();
     rebuildWorld(true);
     if (panel.open && panel.mode === 'room' && panel.targetId) {
       bus.fetchRoomView(panel.targetId);
     }
+    if (panel.open && panel.mode === 'surface' && typeof bus.fetchSurfaces === 'function') {
+      bus.fetchSurfaces(panel.surfaceRoom || '');
+    }
+    renderRAMPill();
+    renderSpeedRunHud();
     renderInspector(true);
     renderer.start();
 
     if (!bus.state.authRequired && bus.state.revision > 0) {
       loadPersonas(requestedPack);
+      if (!bus.state.systemRam && typeof bus.fetchSystemRAM === 'function') {
+        bus.fetchSystemRAM();
+      }
     }
 
     getGardenAssets()
@@ -2110,10 +2827,15 @@ export default {
     return () => {
       isMounted = false;
       clearInterval(roomPollTimer);
+      if (panAnimId && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(panAnimId);
+      }
+      speech.stop();
       renderer.stop();
       unsub();
       unsubAuthPersonas();
       if (observer) observer.disconnect();
+      document.removeEventListener('click', onDocClickRam);
       window.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('visibilitychange', onVisChange);
       window.removeEventListener('resize', onResize);

@@ -2209,6 +2209,8 @@ type PostEventOptions struct {
 	ReplyTo          string
 	Model            string
 	Attachments      []string
+	UISurface        map[string]any
+	UIEvent          map[string]any
 	HLCMS            *int64
 }
 
@@ -2327,6 +2329,21 @@ func PostEvent(rdir string, opts PostEventOptions) (RoomEvent, error) {
 		return RoomEvent{}, err
 	}
 
+	var cleanSurface map[string]any
+	if opts.UISurface != nil {
+		cleanSurface, err = ValidateUISurface(opts.UISurface)
+		if err != nil {
+			return RoomEvent{}, err
+		}
+	}
+	var cleanUIEvent map[string]any
+	if opts.UIEvent != nil {
+		cleanUIEvent, err = ValidateUIEvent(opts.UIEvent)
+		if err != nil {
+			return RoomEvent{}, err
+		}
+	}
+
 	var summaryPtr *string
 	if opts.HasSummary || opts.Summary != "" {
 		s := opts.Summary
@@ -2346,11 +2363,21 @@ func PostEvent(rdir string, opts PostEventOptions) (RoomEvent, error) {
 						derived = fmt.Sprintf("Attached %d files", len(cleanAttachments))
 					}
 				}
+				if derived == "" && cleanUIEvent != nil {
+					derived = deriveUIEventSummary(cleanUIEvent)
+				}
+				if derived == "" && cleanSurface != nil {
+					derived = deriveSurfaceSummary(cleanSurface)
+				}
 				if derived != "" {
 					cleanText = opts.Text
 					cleanSummary = derived
 					err = nil
 				}
+			} else if cleanSurface != nil && summaryPtr == nil && strings.TrimSpace(opts.Text) == "" {
+				cleanText = opts.Text
+				cleanSummary = deriveSurfaceSummary(cleanSurface)
+				err = nil
 			}
 		}
 		if err != nil {
@@ -2385,6 +2412,13 @@ func PostEvent(rdir string, opts PostEventOptions) (RoomEvent, error) {
 	}
 	if len(cleanAttachments) > 0 {
 		payload["attachments"] = cleanAttachments
+	}
+	if cleanSurface != nil {
+		payload["ui_surface"] = cleanSurface
+	}
+	if cleanUIEvent != nil {
+		payload["ui_event"] = cleanUIEvent
+		payload["role"] = "user_ui_event"
 	}
 	if kind == "lease" && opts.ReplyTo != "" {
 		payload["prompt_id"] = opts.ReplyTo

@@ -280,7 +280,7 @@ func TestNoStaticFileUsesInlineScriptOrStyle(t *testing.T) {
 func TestEveryFileTheShellNeedsIsEmbedded(t *testing.T) {
 	for _, name := range []string{
 		"index.html", "styles.css",
-		"core/bus.js", "core/grid.js", "core/kyoto_composer.js", "core/media_tray.js", "core/shell.js",
+		"core/bus.js", "core/grid.js", "core/kyoto_composer.js", "core/liquid_surface.js", "core/media_tray.js", "core/shell.js", "core/speedrun.js",
 		"views/workbench.js", "views/approvals.js", "views/rooms.js", "views/fleet.js", "views/canopy.js",
 		"skins/kyoto-garden/skin.json",
 		"skins/kyoto-garden/sprites/sprites.json",
