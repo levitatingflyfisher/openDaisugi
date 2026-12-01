@@ -282,7 +282,12 @@ class _BranchIndex:
                                 continue
                             lvl = obj.get("l")
                             idx = obj.get("i")
-                            if not isinstance(lvl, int) or not isinstance(idx, int) or lvl < 0 or idx < 0:
+                            if (
+                                not isinstance(lvl, int)
+                                or not isinstance(idx, int)
+                                or lvl < 0
+                                or idx < 0
+                            ):
                                 continue
                             txt = obj.get("text")
                             if not isinstance(txt, str):
@@ -333,7 +338,11 @@ class _BranchIndex:
                             if not isinstance(sz, int):
                                 sz = len(txt.encode("utf-8", errors="replace"))
                             date_str = str(obj.get("date") or "")
-                            day = file_day if _DATE_STEM_RE.fullmatch(file_day) else _extract_day(fpath, date_str)
+                            day = (
+                                file_day
+                                if _DATE_STEM_RE.fullmatch(file_day)
+                                else _extract_day(fpath, date_str)
+                            )
                             self.leaves[lid] = {
                                 "id": lid,
                                 "kind": str(obj.get("kind") or "message"),
@@ -576,7 +585,11 @@ def _read_fast_branch_stats(branch_dir: Path) -> tuple[int, str]:
                     if not ln.strip():
                         continue
                     obj, _ = parse_json_safe(ln)
-                    if isinstance(obj, dict) and isinstance(obj.get("text"), str) and obj["text"].strip():
+                    if (
+                        isinstance(obj, dict)
+                        and isinstance(obj.get("text"), str)
+                        and obj["text"].strip()
+                    ):
                         newest = _make_snippet(obj["text"], "", max_chars=200)
                         break
                 if newest:
@@ -686,7 +699,9 @@ def pando_status(
     seen_names: set[str] = set()
     if branches_dir.is_dir():
         try:
-            subdirs = sorted((p for p in branches_dir.iterdir() if p.is_dir()), key=lambda p: p.name)
+            subdirs = sorted(
+                (p for p in branches_dir.iterdir() if p.is_dir()), key=lambda p: p.name
+            )
         except OSError:
             subdirs = []
         for bdir in subdirs:
@@ -771,7 +786,7 @@ def _compute_root_nodes(idx: _BranchIndex) -> list[dict[str, Any]]:
         return out
 
     maximal: list[tuple[int, int]] = []
-    for (lvl, i) in idx.nodes.keys():
+    for lvl, i in idx.nodes.keys():
         if (lvl + 1, i // 2) not in idx.nodes:
             maximal.append((lvl, i))
 
@@ -879,7 +894,11 @@ def pando_node(
     if not isinstance(level, int) or isinstance(level, bool) or level < 0 or level > 30:
         return {"ok": False, "error": "Invalid level (must be integer 0..30).", "status_code": 400}
     if not isinstance(index, int) or isinstance(index, bool) or index < 0:
-        return {"ok": False, "error": "Invalid index (must be non-negative integer).", "status_code": 400}
+        return {
+            "ok": False,
+            "error": "Invalid index (must be non-negative integer).",
+            "status_code": 400,
+        }
 
     branch_dir = resolve_branch_dir(store_dir, clean_branch)
     if branch_dir is None or not branch_dir.is_dir():
@@ -946,7 +965,11 @@ def pando_leaf(
         return {"ok": False, "error": "Invalid Pando branch name.", "status_code": 400}
 
     if not isinstance(leaf_id, int) or isinstance(leaf_id, bool) or leaf_id < 0:
-        return {"ok": False, "error": "Invalid leaf id (must be non-negative integer).", "status_code": 400}
+        return {
+            "ok": False,
+            "error": "Invalid leaf id (must be non-negative integer).",
+            "status_code": 400,
+        }
 
     branch_dir = resolve_branch_dir(store_dir, clean_branch)
     if branch_dir is None or not branch_dir.is_dir():
@@ -1079,7 +1102,9 @@ def pando_search(
                 break
 
     combined = summary_hits + leaf_hits
-    combined.sort(key=lambda pair: (pair[0], 1 if pair[1]["kind"] == "summary" else 0), reverse=True)
+    combined.sort(
+        key=lambda pair: (pair[0], 1 if pair[1]["kind"] == "summary" else 0), reverse=True
+    )
     results = [item for _rank, item in combined[:safe_limit]]
 
     return {

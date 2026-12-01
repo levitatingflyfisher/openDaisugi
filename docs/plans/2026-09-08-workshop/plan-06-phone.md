@@ -7480,9 +7480,7 @@ def main() -> int:
         if second.returncode != 0:
             return 1
 
-        sheet = (
-            REPO / "scripts" / "contact-sheet.sh"
-        )
+        sheet = REPO / "scripts" / "contact-sheet.sh"
         if sheet.exists() and shutil.which("magick"):
             subprocess.run(
                 [

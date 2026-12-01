@@ -20,6 +20,37 @@ import (
 	"time"
 )
 
+func repoSrcDir(t *testing.T) string {
+	t.Helper()
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		return ""
+	}
+	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(thisFile), "..", "..", "..", ".."))
+	return filepath.Join(repoRoot, "src")
+}
+
+func pythonOracleCmd(t *testing.T, pyBin string, args ...string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command(pyBin, args...)
+	if srcDir := repoSrcDir(t); srcDir != "" {
+		env := os.Environ()
+		updated := false
+		for i, kv := range env {
+			if strings.HasPrefix(kv, "PYTHONPATH=") {
+				env[i] = "PYTHONPATH=" + srcDir + string(os.PathListSeparator) + strings.TrimPrefix(kv, "PYTHONPATH=")
+				updated = true
+				break
+			}
+		}
+		if !updated {
+			env = append(env, "PYTHONPATH="+srcDir)
+		}
+		cmd.Env = env
+	}
+	return cmd
+}
+
 func findPythonOracle(t *testing.T) string {
 	t.Helper()
 	if envBin := os.Getenv("OPENDAISUGI_PYTHON"); envBin != "" {
@@ -90,7 +121,7 @@ print(json.dumps({
     "digest": room.digest(),
 }, ensure_ascii=False))
 `
-	out, err := exec.Command(pyBin, "-c", pyScript).CombinedOutput()
+	out, err := pythonOracleCmd(t, pyBin, "-c", pyScript).CombinedOutput()
 	if err != nil {
 		t.Fatalf("python oracle failed: %v\n%s", err, out)
 	}
@@ -337,7 +368,7 @@ with tempfile.TemporaryDirectory() as td:
         "event_json": canonical_json(ev.to_dict()),
     }, ensure_ascii=False))
 `
-	cmd := exec.Command(pyBin, "-c", pyScript)
+	cmd := pythonOracleCmd(t, pyBin, "-c", pyScript)
 	cmd.Stdin = bytes.NewReader(inputsJSON)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -1232,7 +1263,7 @@ func TestLoopbackResidentHTTPRelayAtomicRejectionAndBenchmark(t *testing.T) {
 func runPyWillowCLI(t *testing.T, pyBin string, args ...string) string {
 	t.Helper()
 	full := append([]string{"-m", "opendaisugi.cli", "willow"}, args...)
-	cmd := exec.Command(pyBin, full...)
+	cmd := pythonOracleCmd(t, pyBin, full...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

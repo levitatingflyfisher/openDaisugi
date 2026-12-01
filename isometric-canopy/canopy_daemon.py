@@ -195,7 +195,9 @@ def _summarize_local_willow_room(room_dir: Path) -> dict[str, Any] | None:
     event_files: list[Path] = []
     if events_dir.is_dir():
         try:
-            event_files = sorted(p for p in events_dir.iterdir() if p.is_file() and p.suffix == ".json")
+            event_files = sorted(
+                p for p in events_dir.iterdir() if p.is_file() and p.suffix == ".json"
+            )
         except OSError:
             event_files = []
     if not has_meta and not event_files:
@@ -258,7 +260,9 @@ def _summarize_local_willow_room(room_dir: Path) -> dict[str, Any] | None:
     summary_count = 0
     if summaries_dir.is_dir():
         try:
-            summary_count = sum(1 for p in summaries_dir.iterdir() if p.is_file() and p.suffix == ".json")
+            summary_count = sum(
+                1 for p in summaries_dir.iterdir() if p.is_file() and p.suffix == ".json"
+            )
         except OSError:
             summary_count = 0
 
@@ -341,7 +345,9 @@ _DEMO_POSTS = frozenset(
 
 
 def _demo_answers(route: str) -> bool:
-    return route in _DEMO_POSTS or (route.startswith("/api/chat/job/") and route.endswith("/cancel"))
+    return route in _DEMO_POSTS or (
+        route.startswith("/api/chat/job/") and route.endswith("/cancel")
+    )
 
 
 class CanopyThreadingHTTPServer(ThreadingHTTPServer):
@@ -476,7 +482,13 @@ class CanopyDaemonContext:
                 "ttl_sec": 180,
             },
             "humans": [
-                {"id": "operator", "name": "Operator (You)", "role": "supervisor", "status": "online", "seen_at": utc_now_iso()}
+                {
+                    "id": "operator",
+                    "name": "Operator (You)",
+                    "role": "supervisor",
+                    "status": "online",
+                    "seen_at": utc_now_iso(),
+                }
             ],
         }
 
@@ -524,7 +536,9 @@ class CanopyDaemonContext:
             self._health_meta_ts = time.monotonic()
         return meta
 
-    def _finalize_world_payload(self, world: dict[str, Any]) -> tuple[dict[str, Any], bytes, bytes, str]:
+    def _finalize_world_payload(
+        self, world: dict[str, Any]
+    ) -> tuple[dict[str, Any], bytes, bytes, str]:
         world.setdefault("boxRoots", {})["localBridgeUrl"] = self.base_url
         with self._lock:
             hm = self._health_meta_cache
@@ -538,7 +552,9 @@ class CanopyDaemonContext:
         etag = f'"{hashlib.sha256(raw).hexdigest()[:16]}"'
         return world, raw, gz, etag
 
-    def _store_world_snapshot(self, world: dict[str, Any], *, stamp: float | None = None) -> tuple[bytes, bytes, str]:
+    def _store_world_snapshot(
+        self, world: dict[str, Any], *, stamp: float | None = None
+    ) -> tuple[bytes, bytes, str]:
         world_obj, raw, gz, etag = self._finalize_world_payload(world)
         with self._lock:
             self._world_cache = world_obj
@@ -610,7 +626,9 @@ class CanopyDaemonContext:
             self._voice_status_ts = time.monotonic()
         return payload
 
-    def start_background_warmer(self, *, interval_sec: float = 20.0, seed_fast: bool = True) -> None:
+    def start_background_warmer(
+        self, *, interval_sec: float = 20.0, seed_fast: bool = True
+    ) -> None:
         """Pre-warm all caches immediately (fast non-blocking seed + 20s background live refresh)."""
         if self._health_meta_cache is None:
             try:
@@ -738,7 +756,11 @@ class CanopyDaemonContext:
                 if (
                     str(s.get("repo_id") or "").lower() == low
                     or (target_name and str(s.get("repo_name") or "").lower() == target_name)
-                    or (target_path and rpath and (rpath == target_path or rpath.startswith(target_path + "/")))
+                    or (
+                        target_path
+                        and rpath
+                        and (rpath == target_path or rpath.startswith(target_path + "/"))
+                    )
                     or low in rpath.lower()
                     or low in str(s.get("repo_name") or "").lower()
                     or low in str(s.get("title") or "").lower()
@@ -763,7 +785,9 @@ class CanopyDaemonContext:
             }
         if repo_q:
             world = self.get_world(refresh=False, allow_stale=True)
-            return discover_sessions_for_repo(repo_q, world_entries=world.get("entries", []), home_dir=self.home_dir)
+            return discover_sessions_for_repo(
+                repo_q, world_entries=world.get("entries", []), home_dir=self.home_dir
+            )
         return self._refresh_sessions_sync()
 
     def get_steward_state(self, *, refresh: bool = False) -> dict[str, Any]:
@@ -803,6 +827,7 @@ class CanopyDaemonContext:
         if not refresh and hit is not None:
             ts, val = hit
             if (now - ts) >= ttl_sec:
+
                 def _bg_pando() -> None:
                     fresh = fetcher()
                     with self._lock:
@@ -869,7 +894,9 @@ class CanopyDaemonContext:
                             "id": str(ld.get("id") or "lead"),
                             "name": str(ld.get("label") or ld.get("id") or "Lead"),
                             "harness": str(ld.get("harness") or "sprig"),
-                            "status": "active" if int(ld.get("inbox_pending") or 0) > 0 else "standby",
+                            "status": "active"
+                            if int(ld.get("inbox_pending") or 0) > 0
+                            else "standby",
                             "pando_branch": str(ld.get("pando_branch") or "root"),
                         }
                     )
@@ -878,7 +905,10 @@ class CanopyDaemonContext:
 
     def update_willow_room(self, body: dict[str, Any]) -> dict[str, Any]:
         action = str(body.get("action") or "heartbeat").strip().lower()
-        actor = str(body.get("actor") or body.get("holder") or "Operator (You)").strip()[:64] or "Operator (You)"
+        actor = (
+            str(body.get("actor") or body.get("holder") or "Operator (You)").strip()[:64]
+            or "Operator (You)"
+        )
         actor_type = str(body.get("actor_type") or "human").strip().lower()
         if actor_type not in ("human", "bot"):
             actor_type = "human"
@@ -907,7 +937,13 @@ class CanopyDaemonContext:
                         break
                 if not found and len(self._willow_room["humans"]) < 16:
                     self._willow_room["humans"].append(
-                        {"id": actor.lower().replace(" ", "-"), "name": actor, "role": "collaborator", "status": "online", "seen_at": now_iso}
+                        {
+                            "id": actor.lower().replace(" ", "-"),
+                            "name": actor,
+                            "role": "collaborator",
+                            "status": "online",
+                            "seen_at": now_iso,
+                        }
                     )
         return self.get_willow_room()
 
@@ -929,7 +965,9 @@ class CanopyDaemonContext:
         self._store_world_snapshot(world)
         return self._world_cache  # type: ignore[return-value]
 
-    def get_world_bytes(self, *, refresh: bool = False, allow_stale: bool = True) -> tuple[bytes, bytes, str]:
+    def get_world_bytes(
+        self, *, refresh: bool = False, allow_stale: bool = True
+    ) -> tuple[bytes, bytes, str]:
         """Return pre-serialized (raw_bytes, gzip_bytes, etag) in < 2 ms when cached."""
         now = time.monotonic()
         with self._lock:
@@ -990,7 +1028,9 @@ class CanopyDaemonContext:
             return cached
         return self._refresh_stack_sync()
 
-    def _collect_lens_inputs(self, *, refresh: bool = False) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    def _collect_lens_inputs(
+        self, *, refresh: bool = False
+    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         world = self.get_world(refresh=refresh, allow_stale=not refresh)
         sessions = self.get_sessions(refresh=refresh)
         steward = self.get_steward_state(refresh=refresh)
@@ -1104,7 +1144,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 )
             if self.command == "OPTIONS" or not route.startswith(("/api/", "/ws/")):
                 return True
-            if hmac.compare_digest(self._token(route).encode("utf-8"), ctx.api_token.encode("utf-8")):
+            if hmac.compare_digest(
+                self._token(route).encode("utf-8"), ctx.api_token.encode("utf-8")
+            ):
                 return True
             return self._refuse(
                 HTTPStatus.UNAUTHORIZED,
@@ -1135,14 +1177,25 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 return True
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
-                {"ok": False, "error": "repo_path is not a folder in the workspace root.", "timestamp": utc_now_iso()},
+                {
+                    "ok": False,
+                    "error": "repo_path is not a folder in the workspace root.",
+                    "timestamp": utc_now_iso(),
+                },
             )
             return False
 
         def _stream_chat_job_sse(self, job_id: str, query: dict[str, list[str]]) -> None:
             code, err_msg = ctx.chat_jobs.has_job(job_id)
             if code != 200:
-                self._send_json(code, {"ok": False, "error": err_msg or "Chat job unavailable.", "timestamp": utc_now_iso()})
+                self._send_json(
+                    code,
+                    {
+                        "ok": False,
+                        "error": err_msg or "Chat job unavailable.",
+                        "timestamp": utc_now_iso(),
+                    },
+                )
                 return
 
             last_seq = 0
@@ -1171,7 +1224,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             except (BrokenPipeError, ConnectionResetError, OSError):
                 return
 
-            for ev_name, payload in ctx.chat_jobs.iter_stream_events(job_id, last_seq=last_seq, keepalive_sec=10.0):
+            for ev_name, payload in ctx.chat_jobs.iter_stream_events(
+                job_id, last_seq=last_seq, keepalive_sec=10.0
+            ):
                 try:
                     if ev_name == "keepalive":
                         frame = b": keepalive\n\n"
@@ -1184,8 +1239,7 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                         ).encode("utf-8")
                     elif ev_name == "done" and isinstance(payload, dict):
                         frame = (
-                            f"event: done\n"
-                            f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+                            f"event: done\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
                         ).encode("utf-8")
                     else:
                         continue
@@ -1199,7 +1253,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             return "gzip" in enc
 
         def _send_json(self, status: int, payload: dict[str, Any]) -> None:
-            raw = (json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+            raw = (json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n").encode(
+                "utf-8"
+            )
             use_gzip = len(raw) >= GZIP_MIN_BYTES and self._accepts_gzip()
             body = gzip.compress(raw, compresslevel=5) if use_gzip else raw
             self.send_response(status)
@@ -1322,7 +1378,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 return
 
             accept = ws_accept_key(ws_key)
-            offers = [o.strip() for o in (self.headers.get("Sec-WebSocket-Protocol") or "").split(",")]
+            offers = [
+                o.strip() for o in (self.headers.get("Sec-WebSocket-Protocol") or "").split(",")
+            ]
             chosen = "Sec-WebSocket-Protocol: canopy.v1\r\n" if "canopy.v1" in offers else ""
             resp = (
                 "HTTP/1.1 101 Switching Protocols\r\n"
@@ -1345,7 +1403,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                     "ts": utc_now_iso(),
                     "payload": ctx.v1.get_state(),
                 }
-                self.wfile.write(ws_encode_frame(json.dumps(init_frame, ensure_ascii=False).encode("utf-8")))
+                self.wfile.write(
+                    ws_encode_frame(json.dumps(init_frame, ensure_ascii=False).encode("utf-8"))
+                )
                 self.wfile.flush()
 
                 sock = self.connection
@@ -1357,7 +1417,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                             ev = q.get_nowait()
                         except queue.Empty:
                             break
-                        self.wfile.write(ws_encode_frame(json.dumps(ev, ensure_ascii=False).encode("utf-8")))
+                        self.wfile.write(
+                            ws_encode_frame(json.dumps(ev, ensure_ascii=False).encode("utf-8"))
+                        )
                         self.wfile.flush()
 
                     # Poll inbound socket briefly
@@ -1382,15 +1444,31 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                                 msg = {}
                             mtype = str(msg.get("type") or "").lower()
                             if mtype == "ping":
-                                hb = {"v": 1, "type": "heartbeat", "seq": ctx.v1.get_stream(limit=1)["head_seq"], "ts": utc_now_iso(), "payload": {"pong": True}}
+                                hb = {
+                                    "v": 1,
+                                    "type": "heartbeat",
+                                    "seq": ctx.v1.get_stream(limit=1)["head_seq"],
+                                    "ts": utc_now_iso(),
+                                    "payload": {"pong": True},
+                                }
                                 self.wfile.write(ws_encode_frame(json.dumps(hb).encode("utf-8")))
                                 self.wfile.flush()
                             elif mtype == "subscribe":
                                 since_v = int(msg.get("since") or 0)
                                 backlog = ctx.v1.get_stream(since=since_v, limit=50)
                                 for it in backlog.get("items", []):
-                                    ev = {"v": 1, "type": "stream_item", "seq": it["seq"], "ts": it["ts"], "payload": it}
-                                    self.wfile.write(ws_encode_frame(json.dumps(ev, ensure_ascii=False).encode("utf-8")))
+                                    ev = {
+                                        "v": 1,
+                                        "type": "stream_item",
+                                        "seq": it["seq"],
+                                        "ts": it["ts"],
+                                        "payload": it,
+                                    }
+                                    self.wfile.write(
+                                        ws_encode_frame(
+                                            json.dumps(ev, ensure_ascii=False).encode("utf-8")
+                                        )
+                                    )
                                 self.wfile.flush()
                             elif mtype == "focus" and msg.get("repo"):
                                 ctx.focus_store.update(repo_id=str(msg["repo"]), source="gui")
@@ -1398,7 +1476,13 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                     now = time.monotonic()
                     if now - last_ping >= 20.0:
                         last_ping = now
-                        hb = {"v": 1, "type": "heartbeat", "seq": ctx.v1.get_stream(limit=1)["head_seq"], "ts": utc_now_iso(), "payload": {"alive": True}}
+                        hb = {
+                            "v": 1,
+                            "type": "heartbeat",
+                            "seq": ctx.v1.get_stream(limit=1)["head_seq"],
+                            "ts": utc_now_iso(),
+                            "payload": {"alive": True},
+                        }
                         self.wfile.write(ws_encode_frame(json.dumps(hb).encode("utf-8")))
                         self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError, OSError):
@@ -1406,13 +1490,21 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             finally:
                 ctx.v1.unsubscribe(sub_id)
 
-        def _read_raw_body(self, max_bytes: int) -> tuple[bytes | None, tuple[int, dict[str, Any]] | None]:
+        def _read_raw_body(
+            self, max_bytes: int
+        ) -> tuple[bytes | None, tuple[int, dict[str, Any]] | None]:
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
-                return None, (HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid Content-Length header."})
+                return None, (
+                    HTTPStatus.BAD_REQUEST,
+                    {"ok": False, "error": "Invalid Content-Length header."},
+                )
             if length < 0:
-                return None, (HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Negative Content-Length header."})
+                return None, (
+                    HTTPStatus.BAD_REQUEST,
+                    {"ok": False, "error": "Negative Content-Length header."},
+                )
             if length > max_bytes:
                 return None, (
                     HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
@@ -1421,7 +1513,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             raw = self.rfile.read(length) if length > 0 else b""
             return raw, None
 
-        def _read_json_body(self, max_bytes: int = MAX_HTTP_POST_BYTES) -> tuple[dict[str, Any] | None, tuple[int, dict[str, Any]] | None]:
+        def _read_json_body(
+            self, max_bytes: int = MAX_HTTP_POST_BYTES
+        ) -> tuple[dict[str, Any] | None, tuple[int, dict[str, Any]] | None]:
             raw, err = self._read_raw_body(max_bytes)
             if err is not None:
                 return None, err
@@ -1436,10 +1530,16 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             try:
                 parsed = json.loads(raw.decode("utf-8"))
                 if not isinstance(parsed, dict):
-                    return None, (HTTPStatus.BAD_REQUEST, {"ok": False, "error": "JSON body must be an object."})
+                    return None, (
+                        HTTPStatus.BAD_REQUEST,
+                        {"ok": False, "error": "JSON body must be an object."},
+                    )
                 return parsed, None
             except Exception as exc:
-                return None, (HTTPStatus.BAD_REQUEST, {"ok": False, "error": f"Invalid JSON body: {exc}"})
+                return None, (
+                    HTTPStatus.BAD_REQUEST,
+                    {"ok": False, "error": f"Invalid JSON body: {exc}"},
+                )
 
         def _serve_static(self, raw_path: str) -> None:
             # Strict fail-closed traversal guard BEFORE touching filesystem.
@@ -1450,30 +1550,40 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             rel = raw_path if raw_path not in ("", "/") else "/index.html"
             resolved = resolve_safe_path(ctx.web_dir, rel)
             if resolved is None:
-                self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "Path traversal denied."})
+                self._send_json(
+                    HTTPStatus.FORBIDDEN, {"ok": False, "error": "Path traversal denied."}
+                )
                 return
 
             if resolved.is_dir():
                 resolved = resolve_safe_path(ctx.web_dir, rel.rstrip("/") + "/index.html")
                 if resolved is None:
-                    self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "Path traversal denied."})
+                    self._send_json(
+                        HTTPStatus.FORBIDDEN, {"ok": False, "error": "Path traversal denied."}
+                    )
                     return
 
             if not resolved.is_file():
-                self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Static asset not found."})
+                self._send_json(
+                    HTTPStatus.NOT_FOUND, {"ok": False, "error": "Static asset not found."}
+                )
                 return
 
             # Re-verify realpath after following symlinks to prevent symlink escapes.
             try:
                 resolved.resolve(strict=True).relative_to(ctx.web_dir.resolve(strict=False))
             except Exception:
-                self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "Symlink escape denied."})
+                self._send_json(
+                    HTTPStatus.FORBIDDEN, {"ok": False, "error": "Symlink escape denied."}
+                )
                 return
 
             try:
                 raw_data, gz_data, etag = ctx.get_static_cached(resolved)
             except OSError:
-                self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "Unable to read file."})
+                self._send_json(
+                    HTTPStatus.FORBIDDEN, {"ok": False, "error": "Unable to read file."}
+                )
                 return
 
             ctype, _ = mimetypes.guess_type(str(resolved))
@@ -1543,7 +1653,10 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
 
             if route == "/api/v1/stream":
                 accept_hdr = (self.headers.get("Accept") or "").lower()
-                want_sse = query.get("sse", ["0"])[0].lower() in ("1", "true", "yes") or "text/event-stream" in accept_hdr
+                want_sse = (
+                    query.get("sse", ["0"])[0].lower() in ("1", "true", "yes")
+                    or "text/event-stream" in accept_hdr
+                )
                 if want_sse:
                     self._stream_v1_sse(query)
                     return
@@ -1553,7 +1666,14 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 except ValueError:
                     self._send_json(
                         HTTPStatus.BAD_REQUEST,
-                        {"ok": False, "error": {"code": "invalid_query", "message": "Invalid since or limit.", "warden_verdict": None}},
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "invalid_query",
+                                "message": "Invalid since or limit.",
+                                "warden_verdict": None,
+                            },
+                        },
                     )
                     return
                 payload = ctx.v1.get_stream(
@@ -1573,7 +1693,14 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 if hit is None:
                     self._send_json(
                         HTTPStatus.NOT_FOUND,
-                        {"ok": False, "error": {"code": "attachment_not_found", "message": "Attachment not found.", "warden_verdict": None}},
+                        {
+                            "ok": False,
+                            "error": {
+                                "code": "attachment_not_found",
+                                "message": "Attachment not found.",
+                                "warden_verdict": None,
+                            },
+                        },
                     )
                     return
                 raw_att, mime_att = hit
@@ -1641,7 +1768,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
 
             if route == "/api/willow/rooms":
                 refresh = query.get("refresh", ["0"])[0].lower() in ("1", "true", "yes")
-                self._send_json(HTTPStatus.OK, {"ok": True, "rooms": ctx.get_willow_rooms(refresh=refresh)})
+                self._send_json(
+                    HTTPStatus.OK, {"ok": True, "rooms": ctx.get_willow_rooms(refresh=refresh)}
+                )
                 return
 
             if route == "/api/willow/room":
@@ -1685,7 +1814,11 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                         refresh=refresh,
                     )
                 )
-                status = HTTPStatus.OK if payload.get("ok") else int(payload.pop("status_code", HTTPStatus.BAD_REQUEST))
+                status = (
+                    HTTPStatus.OK
+                    if payload.get("ok")
+                    else int(payload.pop("status_code", HTTPStatus.BAD_REQUEST))
+                )
                 self._send_json(status, payload)
                 return
 
@@ -1698,10 +1831,19 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                     lvl_val = int(lvl_raw)
                     idx_val = int(idx_raw)
                 except ValueError:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid level or index parameter."})
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"ok": False, "error": "Invalid level or index parameter."},
+                    )
                     return
-                payload = pando_node(branch=branch, level=lvl_val, index=idx_val, store=store, home_dir=ctx.home_dir)
-                status = HTTPStatus.OK if payload.get("ok") else int(payload.pop("status_code", HTTPStatus.BAD_REQUEST))
+                payload = pando_node(
+                    branch=branch, level=lvl_val, index=idx_val, store=store, home_dir=ctx.home_dir
+                )
+                status = (
+                    HTTPStatus.OK
+                    if payload.get("ok")
+                    else int(payload.pop("status_code", HTTPStatus.BAD_REQUEST))
+                )
                 self._send_json(status, payload)
                 return
 
@@ -1712,10 +1854,18 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 try:
                     leaf_val = int(id_raw)
                 except ValueError:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid leaf id parameter."})
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid leaf id parameter."}
+                    )
                     return
-                payload = pando_leaf(branch=branch, leaf_id=leaf_val, store=store, home_dir=ctx.home_dir)
-                status = HTTPStatus.OK if payload.get("ok") else int(payload.pop("status_code", HTTPStatus.BAD_REQUEST))
+                payload = pando_leaf(
+                    branch=branch, leaf_id=leaf_val, store=store, home_dir=ctx.home_dir
+                )
+                status = (
+                    HTTPStatus.OK
+                    if payload.get("ok")
+                    else int(payload.pop("status_code", HTTPStatus.BAD_REQUEST))
+                )
                 self._send_json(status, payload)
                 return
 
@@ -1727,10 +1877,18 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 try:
                     lim_val = int(lim_raw)
                 except ValueError:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid limit parameter."})
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid limit parameter."}
+                    )
                     return
-                payload = pando_search(branch=branch, query=q_str, limit=lim_val, store=store, home_dir=ctx.home_dir)
-                status = HTTPStatus.OK if payload.get("ok") else int(payload.pop("status_code", HTTPStatus.BAD_REQUEST))
+                payload = pando_search(
+                    branch=branch, query=q_str, limit=lim_val, store=store, home_dir=ctx.home_dir
+                )
+                status = (
+                    HTTPStatus.OK
+                    if payload.get("ok")
+                    else int(payload.pop("status_code", HTTPStatus.BAD_REQUEST))
+                )
                 self._send_json(status, payload)
                 return
 
@@ -1759,7 +1917,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 try:
                     depth_val = int(depth_raw)
                 except ValueError:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid depth parameter."})
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid depth parameter."}
+                    )
                     return
                 status, payload = ctx.get_pando_cached(
                     f"zoom:{store}:{key}:{depth_val}",
@@ -1785,7 +1945,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             if route.startswith("/api/chat/job/") and route.endswith("/stream"):
                 job_id = route[len("/api/chat/job/") : -len("/stream")].strip("/")
                 if "/" in job_id or not job_id:
-                    self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": f"Unknown API route: {route}"})
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND, {"ok": False, "error": f"Unknown API route: {route}"}
+                    )
                     return
                 self._stream_chat_job_sse(job_id, query)
                 return
@@ -1793,7 +1955,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             if route.startswith("/api/chat/job/"):
                 job_id = route[len("/api/chat/job/") :].strip("/")
                 if "/" in job_id or not job_id:
-                    self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": f"Unknown API route: {route}"})
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND, {"ok": False, "error": f"Unknown API route: {route}"}
+                    )
                     return
                 status, payload = ctx.chat_jobs.get_job(job_id)
                 self._send_json(status, payload)
@@ -1805,7 +1969,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 try:
                     limit_val = int(limit_raw)
                 except ValueError:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid limit parameter."})
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid limit parameter."}
+                    )
                     return
                 payload = ctx.chat_history.read(limit=limit_val, repo_id=repo_filter)
                 self._send_json(HTTPStatus.OK, payload)
@@ -1826,7 +1992,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 return
 
             if route.startswith("/api/"):
-                self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": f"Unknown API route: {route}"})
+                self._send_json(
+                    HTTPStatus.NOT_FOUND, {"ok": False, "error": f"Unknown API route: {route}"}
+                )
                 return
 
             self._serve_static(route)
@@ -1963,7 +2131,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 return
 
             if route == "/api/steward/run-once":
-                status, payload = steward_run_once(state_dir=ctx.steward_state_dir, home_dir=ctx.home_dir)
+                status, payload = steward_run_once(
+                    state_dir=ctx.steward_state_dir, home_dir=ctx.home_dir
+                )
                 ctx.invalidate_lens_cache()
                 self._send_json(status, payload)
                 return
@@ -1990,7 +2160,11 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 if not spoken:
                     self._send_json(
                         HTTPStatus.BAD_REQUEST,
-                        {"ok": False, "error": "No speakable text provided.", "browser_fallback": True},
+                        {
+                            "ok": False,
+                            "error": "No speakable text provided.",
+                            "browser_fallback": True,
+                        },
                     )
                     return
                 if not ctx.enable_local_tts or not ctx.local_tts.available():
@@ -2008,7 +2182,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 voice_id = str(body.get("voice") or "af_heart")
                 speed_val = body.get("speed", 1.05)
                 try:
-                    wav_bytes, meta = ctx.local_tts.synthesize(spoken, voice=voice_id, speed=speed_val)
+                    wav_bytes, meta = ctx.local_tts.synthesize(
+                        spoken, voice=voice_id, speed=speed_val
+                    )
                 except Exception as exc:
                     self._send_json(
                         HTTPStatus.SERVICE_UNAVAILABLE,
@@ -2025,7 +2201,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 self._send_cors_headers()
                 self.send_header("Content-Type", "audio/wav")
                 self.send_header("Cache-Control", "no-store")
-                self.send_header("X-Canopy-TTS-Engine", str(meta.get("engine") or "kokoro-82m-builtin"))
+                self.send_header(
+                    "X-Canopy-TTS-Engine", str(meta.get("engine") or "kokoro-82m-builtin")
+                )
                 self.send_header("X-Canopy-TTS-Voice", str(meta.get("voice") or voice_id))
                 self.send_header("X-Canopy-TTS-Device", str(meta.get("device") or "cpu"))
                 self.send_header("X-Canopy-TTS-Ms", str(meta.get("synth_ms") or 0))
@@ -2098,7 +2276,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
             if route.startswith("/api/chat/job/") and route.endswith("/cancel"):
                 inner = route[len("/api/chat/job/") : -len("/cancel")].strip("/")
                 if "/" in inner or not inner:
-                    self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": f"Unknown POST route: {route}"})
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND, {"ok": False, "error": f"Unknown POST route: {route}"}
+                    )
                     return
                 status, payload = ctx.chat_jobs.cancel_job(inner)
                 self._send_json(status, payload)
@@ -2109,7 +2289,9 @@ def make_handler_class(ctx: CanopyDaemonContext) -> type[BaseHTTPRequestHandler]
                 self._send_json(HTTPStatus.OK, payload)
                 return
 
-            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": f"Unknown POST route: {route}"})
+            self._send_json(
+                HTTPStatus.NOT_FOUND, {"ok": False, "error": f"Unknown POST route: {route}"}
+            )
 
     return CanopyRequestHandler
 
@@ -2164,7 +2346,10 @@ def export_demo_snapshot(
         sample_sessions.extend(h_list)
     sample_sessions.sort(key=lambda s: str(s.get("updated_at") or ""), reverse=True)
 
-    sanitized_sess_payload = {"sessions": sample_sessions[:40], "counts": sess_bundle.get("counts", {})}
+    sanitized_sess_payload = {
+        "sessions": sample_sessions[:40],
+        "counts": sess_bundle.get("counts", {}),
+    }
     colony_proj = build_colony_projection(world, sanitized_sess_payload)
     kanban_proj = build_kanban_projection(world, sanitized_sess_payload)
     discovered_rooms = discover_local_willow_rooms(home_dir=home_dir)
@@ -2213,14 +2398,36 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Canopy Pristine v8.5 Local Daemon.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8096)
-    parser.add_argument("--root", default=str(default_root), help="Workspace folder to scan (any plain folder works)")
-    parser.add_argument("--state-dir", default=None, help="Directory for atomic focus.json and chat_history.jsonl")
+    parser.add_argument(
+        "--root",
+        default=str(default_root),
+        help="Workspace folder to scan (any plain folder works)",
+    )
+    parser.add_argument(
+        "--state-dir", default=None, help="Directory for atomic focus.json and chat_history.jsonl"
+    )
     parser.add_argument("--web-dir", default=str(DEFAULT_WEB_DIR), help="Static PWA directory")
-    parser.add_argument("--steward-state-dir", default=None, help="Optional Steward state dir override")
-    parser.add_argument("--voice-url", default=os.environ.get("CANOPY_VOICE_URL", DEFAULT_VOICE_URL), help="Local daisugi voice server URL")
-    parser.add_argument("--kokoro-url", default=os.environ.get("CANOPY_KOKORO_URL", DEFAULT_KOKORO_URL), help="Optional local Kokoro TTS URL")
-    parser.add_argument("--voice-token", default=None, help="Optional bearer token for local daisugi voice server")
-    parser.add_argument("--chat-cmd", default=None, help="Optional argv-only command for live /api/chat forwarding (shell=False)")
+    parser.add_argument(
+        "--steward-state-dir", default=None, help="Optional Steward state dir override"
+    )
+    parser.add_argument(
+        "--voice-url",
+        default=os.environ.get("CANOPY_VOICE_URL", DEFAULT_VOICE_URL),
+        help="Local daisugi voice server URL",
+    )
+    parser.add_argument(
+        "--kokoro-url",
+        default=os.environ.get("CANOPY_KOKORO_URL", DEFAULT_KOKORO_URL),
+        help="Optional local Kokoro TTS URL",
+    )
+    parser.add_argument(
+        "--voice-token", default=None, help="Optional bearer token for local daisugi voice server"
+    )
+    parser.add_argument(
+        "--chat-cmd",
+        default=None,
+        help="Optional argv-only command for live /api/chat forwarding (shell=False)",
+    )
     parser.add_argument(
         "--default-harness",
         default=os.environ.get("CANOPY_DEFAULT_HARNESS", "auto"),
@@ -2232,15 +2439,54 @@ def main() -> int:
         default=os.environ.get("CANOPY_WARDEN", DEFAULT_WARDEN_MODE),
         help="Warden mode for live turns: enforce (default) | audit | off. A request may ask for a stricter mode, never a weaker one",
     )
-    parser.add_argument("--token", default=os.environ.get("CANOPY_TOKEN"), help="Bearer token that every /api/* and /ws/* request must carry (default: a new one each start)")
-    parser.add_argument("--allow-origin", action="append", default=[], help="Another origin whose pages may call the daemon, such as https://your-host; its host name is also accepted")
-    parser.add_argument("--daisugi-bin", default=os.environ.get("CANOPY_DAISUGI_BIN"), help="The daisugi program that imports into Pando (default: daisugi on PATH)")
-    parser.add_argument("--pando-dir", default=os.environ.get("CANOPY_PANDO_DIR"), help="The data home that holds pando/<store> and rooms (default: $OPENDAISUGI_HOME or ~/.opendaisugi)")
-    parser.add_argument("--sprig-bin", default=os.environ.get("CANOPY_SPRIG_BIN") or os.environ.get("SPRIG_BIN"), help="Optional path to the sprig CLI binary for live chat and multi-wire swarm workers")
-    parser.add_argument("--dry-run", "--sandbox", dest="dry_run", action="store_true", help="Run in zero-API-cost simulated sandbox mode with seeded Kyoto workshop stream, swarm, and multimodal responses")
-    parser.add_argument("--live-agy", action="store_true", help="Enable live Antigravity ConversationService / agy forwarding when ANTIGRAVITY_LS_ADDRESS is present")
-    parser.add_argument("--warm-tts", action="store_true", help="Pre-warm built-in local Kokoro-82M TTS worker on startup")
-    parser.add_argument("--verify-harnesses", action="store_true", help="Verify real installed harness binaries (--help) against build_harness_argv flag contracts and exit")
+    parser.add_argument(
+        "--token",
+        default=os.environ.get("CANOPY_TOKEN"),
+        help="Bearer token that every /api/* and /ws/* request must carry (default: a new one each start)",
+    )
+    parser.add_argument(
+        "--allow-origin",
+        action="append",
+        default=[],
+        help="Another origin whose pages may call the daemon, such as https://your-host; its host name is also accepted",
+    )
+    parser.add_argument(
+        "--daisugi-bin",
+        default=os.environ.get("CANOPY_DAISUGI_BIN"),
+        help="The daisugi program that imports into Pando (default: daisugi on PATH)",
+    )
+    parser.add_argument(
+        "--pando-dir",
+        default=os.environ.get("CANOPY_PANDO_DIR"),
+        help="The data home that holds pando/<store> and rooms (default: $OPENDAISUGI_HOME or ~/.opendaisugi)",
+    )
+    parser.add_argument(
+        "--sprig-bin",
+        default=os.environ.get("CANOPY_SPRIG_BIN") or os.environ.get("SPRIG_BIN"),
+        help="Optional path to the sprig CLI binary for live chat and multi-wire swarm workers",
+    )
+    parser.add_argument(
+        "--dry-run",
+        "--sandbox",
+        dest="dry_run",
+        action="store_true",
+        help="Run in zero-API-cost simulated sandbox mode with seeded Kyoto workshop stream, swarm, and multimodal responses",
+    )
+    parser.add_argument(
+        "--live-agy",
+        action="store_true",
+        help="Enable live Antigravity ConversationService / agy forwarding when ANTIGRAVITY_LS_ADDRESS is present",
+    )
+    parser.add_argument(
+        "--warm-tts",
+        action="store_true",
+        help="Pre-warm built-in local Kokoro-82M TTS worker on startup",
+    )
+    parser.add_argument(
+        "--verify-harnesses",
+        action="store_true",
+        help="Verify real installed harness binaries (--help) against build_harness_argv flag contracts and exit",
+    )
     parser.add_argument(
         "--export-snapshot",
         nargs="?",
@@ -2250,7 +2496,9 @@ def main() -> int:
     )
     args = parser.parse_args()
     if args.token and not (args.token.isascii() and args.token.isprintable()):
-        parser.error("--token / CANOPY_TOKEN must be plain printable ASCII: an HTTP header cannot carry the rest")
+        parser.error(
+            "--token / CANOPY_TOKEN must be plain printable ASCII: an HTTP header cannot carry the rest"
+        )
 
     root_path = Path(args.root).expanduser()
     web_path = Path(args.web_dir).expanduser()
@@ -2275,7 +2523,9 @@ def main() -> int:
         root_dir=root_path,
         web_dir=web_path,
         state_dir=Path(args.state_dir).expanduser() if args.state_dir else None,
-        steward_state_dir=Path(args.steward_state_dir).expanduser() if args.steward_state_dir else None,
+        steward_state_dir=Path(args.steward_state_dir).expanduser()
+        if args.steward_state_dir
+        else None,
         base_url=f"http://{args.host}:{args.port}",
         voice_url=args.voice_url,
         kokoro_url=args.kokoro_url,
@@ -2299,13 +2549,17 @@ def main() -> int:
     mode_tag = "sandbox (--dry-run)" if args.dry_run else "live"
     print(f"Canopy daemon ({mode_tag}) listening on http://{args.host}:{args.port}/")
     page_host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
-    print(f"Open:           http://{page_host}:{args.port}/#token={urllib.parse.quote(ctx.api_token, safe='')}")
+    print(
+        f"Open:           http://{page_host}:{args.port}/#token={urllib.parse.quote(ctx.api_token, safe='')}"
+    )
     print(f"Workspace root: {ctx.root_dir}")
     print(f"Static PWA dir: {ctx.web_dir}")
     print(f"Focus state:    {ctx.focus_store.focus_path}")
     print(f"Chat history:   {ctx.chat_history.history_path}")
     print(f"Harness/Warden: default={ctx.default_harness}, warden={ctx.warden_mode}")
-    print(f"Local TTS:      {'kokoro-82m-builtin' if ctx.local_tts.available() else 'browser-fallback'} (warm_on_boot={bool(args.warm_tts)})")
+    print(
+        f"Local TTS:      {'kokoro-82m-builtin' if ctx.local_tts.available() else 'browser-fallback'} (warm_on_boot={bool(args.warm_tts)})"
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:

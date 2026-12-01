@@ -66,7 +66,9 @@ def synthesize_dry_run(prompt: str) -> dict[str, Any]:
     slug = f"synth-{_slugify(clean_prompt)}"[:60]
 
     # Route to a domain-tailored surface template while injecting the user's exact problem.
-    if any(k in lower for k in ("vendor", "quote", "part", "buy", "budget", "cost", "supplier", "bom")):
+    if any(
+        k in lower for k in ("vendor", "quote", "part", "buy", "budget", "cost", "supplier", "bom")
+    ):
         cap = _extract_budget(clean_prompt)
         opt_a = round(cap * 0.84, 2)
         opt_b = round(cap * 0.96, 2)
@@ -119,9 +121,24 @@ def synthesize_dry_run(prompt: str) -> dict[str, Any]:
                 {
                     "type": "kpi_strip",
                     "items": [
-                        {"label": "Lowest Quote", "value": f"${opt_a:.2f}", "delta": "Option A", "tone": "good"},
-                        {"label": "Spending Cap", "value": f"${cap}", "delta": "Z3 enforced", "tone": "neutral"},
-                        {"label": "Headroom", "value": f"${cap - opt_a:.2f}", "delta": "Remaining", "tone": "good"},
+                        {
+                            "label": "Lowest Quote",
+                            "value": f"${opt_a:.2f}",
+                            "delta": "Option A",
+                            "tone": "good",
+                        },
+                        {
+                            "label": "Spending Cap",
+                            "value": f"${cap}",
+                            "delta": "Z3 enforced",
+                            "tone": "neutral",
+                        },
+                        {
+                            "label": "Headroom",
+                            "value": f"${cap - opt_a:.2f}",
+                            "delta": "Remaining",
+                            "tone": "good",
+                        },
                     ],
                 },
                 {
@@ -162,7 +179,9 @@ def synthesize_dry_run(prompt: str) -> dict[str, Any]:
                 },
             ],
         }
-    elif any(k in lower for k in ("release", "audit", "diff", "deploy", "test", "bug", "pr", "merge")):
+    elif any(
+        k in lower for k in ("release", "audit", "diff", "deploy", "test", "bug", "pr", "merge")
+    ):
         spec = {
             "schema_version": "liquid.v1",
             "surface_id": slug,
@@ -212,9 +231,24 @@ def synthesize_dry_run(prompt: str) -> dict[str, Any]:
                 {
                     "type": "kpi_strip",
                     "items": [
-                        {"label": "Checks Passed", "value": "12 / 12", "delta": "0 regressions", "tone": "good"},
-                        {"label": "Median Verify", "value": "2.9 ms", "delta": "Under 10 ms", "tone": "good"},
-                        {"label": "Open Gates", "value": "1", "delta": "Awaiting sign-off", "tone": "warn"},
+                        {
+                            "label": "Checks Passed",
+                            "value": "12 / 12",
+                            "delta": "0 regressions",
+                            "tone": "good",
+                        },
+                        {
+                            "label": "Median Verify",
+                            "value": "2.9 ms",
+                            "delta": "Under 10 ms",
+                            "tone": "good",
+                        },
+                        {
+                            "label": "Open Gates",
+                            "value": "1",
+                            "delta": "Awaiting sign-off",
+                            "tone": "warn",
+                        },
                     ],
                 },
                 {
@@ -222,7 +256,12 @@ def synthesize_dry_run(prompt: str) -> dict[str, Any]:
                     "heading": "Verification Summary",
                     "columns": [
                         {"key": "check", "label": "Check", "align": "left", "numeric": False},
-                        {"key": "latency_ms", "label": "Time (ms)", "align": "right", "numeric": True},
+                        {
+                            "key": "latency_ms",
+                            "label": "Time (ms)",
+                            "align": "right",
+                            "numeric": True,
+                        },
                         {"key": "status", "label": "Status", "align": "left", "numeric": False},
                     ],
                     "rows": [
@@ -292,18 +331,48 @@ def synthesize_dry_run(prompt: str) -> dict[str, Any]:
                 {
                     "type": "kpi_strip",
                     "items": [
-                        {"label": "Checklist Items", "value": "3", "delta": "1 ready now", "tone": "neutral"},
-                        {"label": "Warden Scope", "value": "Local", "delta": "Non-destructive", "tone": "good"},
-                        {"label": "External Calls", "value": "0", "delta": "Offline safe", "tone": "good"},
+                        {
+                            "label": "Checklist Items",
+                            "value": "3",
+                            "delta": "1 ready now",
+                            "tone": "neutral",
+                        },
+                        {
+                            "label": "Warden Scope",
+                            "value": "Local",
+                            "delta": "Non-destructive",
+                            "tone": "good",
+                        },
+                        {
+                            "label": "External Calls",
+                            "value": "0",
+                            "delta": "Offline safe",
+                            "tone": "good",
+                        },
                     ],
                 },
                 {
                     "type": "checklist",
                     "heading": "Immediate Steps",
                     "items": [
-                        {"id": "s1", "label": "Confirm constraints and target outcome", "owner": "Operator", "checked": True},
-                        {"id": "s2", "label": "Verify inputs before committing action", "owner": "Operator", "checked": False},
-                        {"id": "s3", "label": "Archive short decision summary", "owner": "Operator", "checked": False},
+                        {
+                            "id": "s1",
+                            "label": "Confirm constraints and target outcome",
+                            "owner": "Operator",
+                            "checked": True,
+                        },
+                        {
+                            "id": "s2",
+                            "label": "Verify inputs before committing action",
+                            "owner": "Operator",
+                            "checked": False,
+                        },
+                        {
+                            "id": "s3",
+                            "label": "Archive short decision summary",
+                            "owner": "Operator",
+                            "checked": False,
+                        },
                     ],
                 },
                 {
@@ -342,11 +411,15 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
     start = text.find("{")
     end = text.rfind("}")
     if start == -1 or end == -1 or end <= start:
-        raise LiquidCompileError("synth_parse_error", "$", "Model output did not contain a JSON object.")
+        raise LiquidCompileError(
+            "synth_parse_error", "$", "Model output did not contain a JSON object."
+        )
     try:
         parsed = json.loads(text[start : end + 1])
     except json.JSONDecodeError as exc:
-        raise LiquidCompileError("synth_parse_error", "$", f"Invalid JSON from model: {exc}") from exc
+        raise LiquidCompileError(
+            "synth_parse_error", "$", f"Invalid JSON from model: {exc}"
+        ) from exc
     if not isinstance(parsed, dict):
         raise LiquidCompileError("synth_parse_error", "$", "Parsed JSON root must be an object.")
     return parsed
@@ -356,11 +429,12 @@ def synthesize_via_sprig_gemini(prompt: str, model: str = "gemini-4-neon") -> di
     """Invoke local sprig --wire gemini --json and fail-closed validate the liquid.v1 output."""
     sprig_bin = shutil.which("sprig")
     if not sprig_bin:
-        raise LiquidCompileError("sprig_not_found", "$", "sprig binary not found on PATH for live Gemini synthesis.")
+        raise LiquidCompileError(
+            "sprig_not_found", "$", "sprig binary not found on PATH for live Gemini synthesis."
+        )
 
     full_prompt = (
-        f"{SYSTEM_CONTRACT}\n\n"
-        f"User problem to solve with a liquid.v1 surface:\n{prompt.strip()}\n"
+        f"{SYSTEM_CONTRACT}\n\nUser problem to solve with a liquid.v1 surface:\n{prompt.strip()}\n"
     )
     cmd = [
         sprig_bin,
@@ -385,25 +459,40 @@ def synthesize_via_sprig_gemini(prompt: str, model: str = "gemini-4-neon") -> di
         envelope = json.loads(proc.stdout)
         answer = envelope.get("answer", "")
     except json.JSONDecodeError as exc:
-        raise LiquidCompileError("sprig_parse_error", "$", f"Invalid sprig JSON output: {exc}") from exc
+        raise LiquidCompileError(
+            "sprig_parse_error", "$", f"Invalid sprig JSON output: {exc}"
+        ) from exc
 
     spec = _extract_json_object(str(answer))
     validate_surface(spec)
     return spec
 
 
-def synthesize(prompt: str, *, dry_run: bool = True, model: str = "gemini-4-neon") -> dict[str, Any]:
+def synthesize(
+    prompt: str, *, dry_run: bool = True, model: str = "gemini-4-neon"
+) -> dict[str, Any]:
     if dry_run:
         return synthesize_dry_run(prompt)
     return synthesize_via_sprig_gemini(prompt, model=model)
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Synthesize a validated liquid.v1 UI surface from a prompt.")
+    parser = argparse.ArgumentParser(
+        description="Synthesize a validated liquid.v1 UI surface from a prompt."
+    )
     parser.add_argument("prompt", help="Plain-language problem to solve")
-    parser.add_argument("--dry-run", action="store_true", default=False, help="Run offline deterministic synthesizer ($0)")
-    parser.add_argument("--wire", choices=["gemini", "dryrun"], default="dryrun", help="Synthesis wire")
-    parser.add_argument("--model", default="gemini-4-neon", help="Gemini model when using --wire gemini")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help="Run offline deterministic synthesizer ($0)",
+    )
+    parser.add_argument(
+        "--wire", choices=["gemini", "dryrun"], default="dryrun", help="Synthesis wire"
+    )
+    parser.add_argument(
+        "--model", default="gemini-4-neon", help="Gemini model when using --wire gemini"
+    )
     parser.add_argument("--format", choices=["json", "html"], default="json", help="Output format")
     parser.add_argument("--out", help="Optional output file path")
     args = parser.parse_args(argv)

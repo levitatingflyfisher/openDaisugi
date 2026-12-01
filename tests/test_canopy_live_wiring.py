@@ -5,7 +5,6 @@ from __future__ import annotations
 import http.client
 import json
 import os
-import shutil
 import subprocess
 import sys
 import threading
@@ -115,10 +114,14 @@ def _poll_until(predicate, *, timeout: float = 10.0, interval: float = 0.08):
     return last
 
 
-def _init_git_repo(repo_dir: Path, *, branch: str = "feature/live-test", dirty: bool = False) -> None:
+def _init_git_repo(
+    repo_dir: Path, *, branch: str = "feature/live-test", dirty: bool = False
+) -> None:
     repo_dir.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", "-q", "-b", branch, str(repo_dir)], check=True)
-    subprocess.run(["git", "-C", str(repo_dir), "config", "user.email", "test@example.com"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo_dir), "config", "user.email", "test@example.com"], check=True
+    )
     subprocess.run(["git", "-C", str(repo_dir), "config", "user.name", "Test User"], check=True)
     (repo_dir / "README.md").write_text("# Sample Repo\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo_dir), "add", "README.md"], check=True)
@@ -132,7 +135,9 @@ def _init_git_repo(repo_dir: Path, *, branch: str = "feature/live-test", dirty: 
 # ---------------------------------------------------------------------------
 
 
-def test_live_mode_uninitialized_pando_never_serves_fake_demo_nodes(serve_live, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_live_mode_uninitialized_pando_never_serves_fake_demo_nodes(
+    serve_live, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     empty_bin = tmp_path / "empty-bin"
     empty_bin.mkdir()
     monkeypatch.setenv("PATH", str(empty_bin))
@@ -159,7 +164,9 @@ def test_live_mode_uninitialized_pando_never_serves_fake_demo_nodes(serve_live, 
     assert state["router"]["compiled_pathways"] == 0
 
 
-def test_live_mode_reads_real_pando_store_willow_rooms_and_git_repos(serve_live, tmp_path: Path) -> None:
+def test_live_mode_reads_real_pando_store_willow_rooms_and_git_repos(
+    serve_live, tmp_path: Path
+) -> None:
     ws = tmp_path / "workspace"
     _init_git_repo(ws / "alpha-service", branch="main", dirty=False)
     _init_git_repo(ws / "beta-engine", branch="dev/wiring", dirty=True)
@@ -169,16 +176,22 @@ def test_live_mode_reads_real_pando_store_willow_rooms_and_git_repos(serve_live,
     (store_dir / "main").mkdir(parents=True)
     (store_dir / "tree").mkdir(parents=True)
     (store_dir / "main" / "2026-12-01.jsonl").write_text(
-        json.dumps({"i": 0, "kind": "user", "text": "Verify Pando store reader"}) + "\n"
-        + json.dumps({"i": 1, "kind": "assistant", "text": "Confirmed real on-disk JSONL leaves"}) + "\n",
+        json.dumps({"i": 0, "kind": "user", "text": "Verify Pando store reader"})
+        + "\n"
+        + json.dumps({"i": 1, "kind": "assistant", "text": "Confirmed real on-disk JSONL leaves"})
+        + "\n",
         encoding="utf-8",
     )
     (store_dir / "tree" / "2026-12-01.jsonl").write_text(
-        json.dumps({"l": 0, "i": 0, "text": "L0 summary: Verify Pando store reader"}) + "\n"
-        + json.dumps({"l": 1, "i": 0, "text": "L1 summary: Pando live store verified"}) + "\n",
+        json.dumps({"l": 0, "i": 0, "text": "L0 summary: Verify Pando store reader"})
+        + "\n"
+        + json.dumps({"l": 1, "i": 0, "text": "L1 summary: Pando live store verified"})
+        + "\n",
         encoding="utf-8",
     )
-    (store_dir / "view.json").write_text(json.dumps({"count": 2, "lines": [[1, 0]]}), encoding="utf-8")
+    (store_dir / "view.json").write_text(
+        json.dumps({"count": 2, "lines": [[1, 0]]}), encoding="utf-8"
+    )
 
     # Add a real Willow room on disk
     room_dir = pando_root / "rooms" / "team-sync"
@@ -262,7 +275,9 @@ sys.exit({code})
 
 
 def _tree(root: Path) -> dict[str, bytes]:
-    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+    return {
+        str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()
+    }
 
 
 def _import(port: int, **body) -> tuple[int, dict]:
@@ -270,13 +285,20 @@ def _import(port: int, **body) -> tuple[int, dict]:
 
 
 def test_an_import_goes_through_daisugi_pando(serve_live, tmp_path: Path) -> None:
-    exe, log = _fake_daisugi(tmp_path, "pieces: 3 (new: 2), 2026-12-01 to 2026-12-01\nlogged: 2 messages in store work\n")
+    exe, log = _fake_daisugi(
+        tmp_path, "pieces: 3 (new: 2), 2026-12-01 to 2026-12-01\nlogged: 2 messages in store work\n"
+    )
     ws = tmp_path / "workspace"
     ws.mkdir()
     (ws / "chat.jsonl").write_text(
         json.dumps({"role": "user", "text": "One", "ts": "2026-12-01T00:00:00Z"})
         + "\n"
-        + json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "Two"}]}})
+        + json.dumps(
+            {
+                "type": "user",
+                "message": {"role": "user", "content": [{"type": "text", "text": "Two"}]},
+            }
+        )
         + "\n"
     )
     data = tmp_path / "data"
@@ -303,12 +325,16 @@ def test_an_import_goes_through_daisugi_pando(serve_live, tmp_path: Path) -> Non
     assert not Path(argv[9]).exists()
 
 
-def test_an_import_that_fails_leaves_the_store_alone_and_says_so(serve_live, tmp_path: Path, monkeypatch) -> None:
+def test_an_import_that_fails_leaves_the_store_alone_and_says_so(
+    serve_live, tmp_path: Path, monkeypatch
+) -> None:
     data = tmp_path / "data"
     store = data / "pando" / "work"
     (store / "main").mkdir(parents=True)
     (store / "main" / "2026-12-01.jsonl").write_text('{"id":0,"text":"kept"}\n')
-    (store / "view.json").write_text(json.dumps({"count": 300, "lines": [[0, i] for i in range(300)]}))
+    (store / "view.json").write_text(
+        json.dumps({"count": 300, "lines": [[0, i] for i in range(300)]})
+    )
     before = _tree(data)
     line = {"content": '{"role":"user","text":"new"}'}
 
@@ -380,7 +406,12 @@ def test_a_path_that_turns_into_a_link_is_not_followed(tmp_path: Path) -> None:
 def test_the_real_daisugi_takes_the_import_once(serve_live, tmp_path: Path) -> None:
     data = tmp_path / "data"
     _, port = serve_live(daisugi_bin=str(REAL_DAISUGI), pando_dir=data)
-    body = {"lines": [{"role": w, "text": f"{w} words", "ts": "2026-12-01T00:00:00Z"} for w in ("user", "assistant")]}
+    body = {
+        "lines": [
+            {"role": w, "text": f"{w} words", "ts": "2026-12-01T00:00:00Z"}
+            for w in ("user", "assistant")
+        ]
+    }
     code, res = _import(port, **body)
     assert code == 200, res
     assert (res["imported"], res["skipped"], res["nodes"]) == (2, 0, 2)
@@ -413,7 +444,9 @@ def test_the_real_daisugi_takes_the_import_once(serve_live, tmp_path: Path) -> N
 
 def test_pando_import_blocked_in_demo_mode(serve_live, tmp_path: Path) -> None:
     _, port = serve_live(dry_run=True)
-    code, res = _req(port, "POST", "/api/v1/pando/import", {"from": "jsonl", "content": '{"text": "nope"}\n'})
+    code, res = _req(
+        port, "POST", "/api/v1/pando/import", {"from": "jsonl", "content": '{"text": "nope"}\n'}
+    )
     assert code == 409
     assert res["error"]["code"] == "demo_mode"
 
@@ -480,7 +513,9 @@ sys.stdout.write("logged: 1 message in store work\\n")
 # ---------------------------------------------------------------------------
 
 
-def test_live_swarm_spawns_real_sprig_gemini_dryrun_and_captures_stream(serve_live, tmp_path: Path) -> None:
+def test_live_swarm_spawns_real_sprig_gemini_dryrun_and_captures_stream(
+    serve_live, tmp_path: Path
+) -> None:
     if not (REAL_SPRIG.is_file() and os.access(REAL_SPRIG, os.X_OK)):
         pytest.skip("real sprig binary not built at harness/sprig/build/sprig")
 
@@ -525,12 +560,16 @@ def test_live_swarm_spawns_real_sprig_gemini_dryrun_and_captures_stream(serve_li
 
     _, stream = _req(port, "GET", "/api/v1/stream?room=%23swarm")
     assert any(
-        it["author"] == "swarm:neon-worker" and "[dry-run]" in it["body"] and "check live canopy swarm capture" in it["body"]
+        it["author"] == "swarm:neon-worker"
+        and "[dry-run]" in it["body"]
+        and "check live canopy swarm capture" in it["body"]
         for it in stream["items"]
     )
 
 
-def test_live_swarm_mock_sprig_scrubs_env_and_passes_warden_flags(serve_live, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_live_swarm_mock_sprig_scrubs_env_and_passes_warden_flags(
+    serve_live, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "gem-secret-key")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anth-other-secret")
     monkeypatch.setenv("OPENAI_API_KEY", "oai-other-secret")
@@ -579,14 +618,24 @@ print(json.dumps({{
     assert code == 200, res
 
     done_w = _poll_until(
-        lambda: next((w for w in _req(port, "GET", "/api/v1/swarm")[1]["workers"] if w["name"] == "env-checker" and w["state"] == "done"), None),
+        lambda: next(
+            (
+                w
+                for w in _req(port, "GET", "/api/v1/swarm")[1]["workers"]
+                if w["name"] == "env-checker" and w["state"] == "done"
+            ),
+            None,
+        ),
         timeout=8.0,
     )
     assert done_w is not None
     cap = json.loads(capture.read_text(encoding="utf-8"))
     assert "--wire" in cap["argv"] and cap["argv"][cap["argv"].index("--wire") + 1] == "gemini"
     assert "--warden" in cap["argv"] and cap["argv"][cap["argv"].index("--warden") + 1] == "enforce"
-    assert "--pando-store" in cap["argv"] and cap["argv"][cap["argv"].index("--pando-store") + 1] == "work"
+    assert (
+        "--pando-store" in cap["argv"]
+        and cap["argv"][cap["argv"].index("--pando-store") + 1] == "work"
+    )
     assert "--skill-dir" in cap["argv"]
     # Scrubbed env: only Gemini key kept; Anthropic, OpenAI, and CANOPY_TOKEN scrubbed
     assert cap["env"]["GEMINI_API_KEY"] == "gem-secret-key"
@@ -626,7 +675,14 @@ print(json.dumps({"answer": f"Recovered cleanly on {wire}/{model}", "warden": {"
     )
     assert code == 200, res
     assert _poll_until(
-        lambda: next((w for w in _req(port, "GET", "/api/v1/swarm")[1]["workers"] if w["name"] == "swap-worker" and w["state"] == "done"), None)
+        lambda: next(
+            (
+                w
+                for w in _req(port, "GET", "/api/v1/swarm")[1]["workers"]
+                if w["name"] == "swap-worker" and w["state"] == "done"
+            ),
+            None,
+        )
     )
 
     # 2. Swap to anthropic WITHOUT ANTHROPIC_API_KEY -> MUST fail closed loudly!
@@ -694,7 +750,14 @@ print(json.dumps({"answer": f"Recovered cleanly on {wire}/{model}", "warden": {"
     assert res_rec["worker"]["error_code"] is None
 
     recovered = _poll_until(
-        lambda: next((w for w in _req(port, "GET", "/api/v1/swarm")[1]["workers"] if w["name"] == "swap-worker" and w["state"] == "done"), None),
+        lambda: next(
+            (
+                w
+                for w in _req(port, "GET", "/api/v1/swarm")[1]["workers"]
+                if w["name"] == "swap-worker" and w["state"] == "done"
+            ),
+            None,
+        ),
         timeout=8.0,
     )
     assert recovered is not None
@@ -733,7 +796,14 @@ print('{"answer":"ok"}')
     )
     assert code1 == 200
     denied_w = _poll_until(
-        lambda: next((w for w in _req(port, "GET", "/api/v1/swarm")[1]["workers"] if w["name"] == "warden-hit" and w["state"] == "denied"), None),
+        lambda: next(
+            (
+                w
+                for w in _req(port, "GET", "/api/v1/swarm")[1]["workers"]
+                if w["name"] == "warden-hit" and w["state"] == "denied"
+            ),
+            None,
+        ),
         timeout=8.0,
     )
     assert denied_w is not None
@@ -749,7 +819,14 @@ print('{"answer":"ok"}')
     )
     assert code2 == 200
     quota_w = _poll_until(
-        lambda: next((w for w in _req(port, "GET", "/api/v1/swarm")[1]["workers"] if w["name"] == "quota-hit" and w["state"] == "error"), None),
+        lambda: next(
+            (
+                w
+                for w in _req(port, "GET", "/api/v1/swarm")[1]["workers"]
+                if w["name"] == "quota-hit" and w["state"] == "error"
+            ),
+            None,
+        ),
         timeout=8.0,
     )
     assert quota_w is not None
@@ -788,7 +865,9 @@ time.sleep(60)
     parent_pid = res["worker"]["pid"]
     assert isinstance(parent_pid, int)
 
-    assert _poll_until(lambda: child_pid_file.is_file() and child_pid_file.read_text().strip(), timeout=5.0)
+    assert _poll_until(
+        lambda: child_pid_file.is_file() and child_pid_file.read_text().strip(), timeout=5.0
+    )
     child_pid = int(child_pid_file.read_text().strip())
 
     # Kill worker -> terminates entire process group (parent + child) cleanly
@@ -863,7 +942,14 @@ def test_live_swarm_missing_cli_binary_and_retry_recovery(
     assert code_r == 200, res_r
     assert res_r["ok"] is True
     recovered = _poll_until(
-        lambda: next((w for w in _req(port, "GET", "/api/v1/swarm")[1]["workers"] if w["name"] == "retry-worker" and w["state"] == "done"), None),
+        lambda: next(
+            (
+                w
+                for w in _req(port, "GET", "/api/v1/swarm")[1]["workers"]
+                if w["name"] == "retry-worker" and w["state"] == "done"
+            ),
+            None,
+        ),
         timeout=8.0,
     )
     assert recovered is not None
@@ -875,7 +961,9 @@ def test_live_swarm_missing_cli_binary_and_retry_recovery(
 # ---------------------------------------------------------------------------
 
 
-def _recording_sprig(tmp_path: Path, then: str = 'print(json.dumps({"answer": "ok"}))') -> tuple[Path, Path]:
+def _recording_sprig(
+    tmp_path: Path, then: str = 'print(json.dumps({"answer": "ok"}))'
+) -> tuple[Path, Path]:
     log = tmp_path / "sprig-calls.jsonl"
     exe = _write_exe(
         tmp_path / "rec-bin",
@@ -942,7 +1030,9 @@ def test_a_request_cannot_name_a_hooks_file(serve_live, tmp_path: Path, monkeypa
     assert _swarm(port, name="w")[0] == 200
     assert _worker(port, "w", "done")
     for action in ("spawn", "switch_wire", "retry"):
-        code, res = _swarm(port, action, name="w", wire="gemini", hooks_config=str(ws / "hooks.json"))
+        code, res = _swarm(
+            port, action, name="w", wire="gemini", hooks_config=str(ws / "hooks.json")
+        )
         assert (code, res["error"]["code"]) == (400, "hooks_config_not_allowed")
     assert "--hooks-config" not in log.read_text()
     assert len(log.read_text().splitlines()) == 1
@@ -956,7 +1046,9 @@ def test_a_dry_run_is_never_a_real_run(serve_live, tmp_path: Path, monkeypatch) 
         for wire in ("anthropic", "openai", "local", "claude-code"):
             code, res = _swarm(port, name="w", wire=wire, **{flag: True})
             assert (code, res["error"]["code"]) == (400, "dry_run_unsupported")
-        code, res = _req(port, "POST", "/api/v1/chat", {"prompt": "hi", "wire": "anthropic", flag: True})
+        code, res = _req(
+            port, "POST", "/api/v1/chat", {"prompt": "hi", "wire": "anthropic", flag: True}
+        )
         assert code == 200 and res["warden"]["clause"] == "simulated-dryrun"
     assert not log.exists()
     assert _swarm(port, name="w", wire="gemini", dry_run=True)[0] == 200
@@ -977,7 +1069,9 @@ def test_a_dry_run_is_never_a_real_run(serve_live, tmp_path: Path, monkeypatch) 
         ({"verdict": "allow", "checks": 2}, "enforce", "allow"),
     ],
 )
-def test_an_allow_needs_a_warden_that_checked(serve_live, tmp_path: Path, monkeypatch, warden, mode, want) -> None:
+def test_an_allow_needs_a_warden_that_checked(
+    serve_live, tmp_path: Path, monkeypatch, warden, mode, want
+) -> None:
     _all_keys(monkeypatch)
     answer = {"answer": "ok"} if warden is None else {"answer": "ok", "warden": warden}
     exe, _ = _recording_sprig(tmp_path, f"print({json.dumps(answer)!r})")
@@ -1025,17 +1119,28 @@ def test_workers_have_a_cap_and_a_time_limit(serve_live, tmp_path: Path, monkeyp
         os.kill(res["worker"]["pid"], 0)
 
 
-def test_a_worker_gets_a_short_environment_and_a_known_address(serve_live, tmp_path: Path, monkeypatch) -> None:
+def test_a_worker_gets_a_short_environment_and_a_known_address(
+    serve_live, tmp_path: Path, monkeypatch
+) -> None:
     _all_keys(monkeypatch)
     for key in ("GITHUB_TOKEN", "OPENROUTER_API_KEY", "AWS_SECRET_ACCESS_KEY", "CANOPY_TOKEN"):
         monkeypatch.setenv(key, "CANARY")
-    for_the_warden = {"DAISUGI_FENCED": "landlock", "OPENDAISUGI_LLM_BACKEND": "b", "OPENDAISUGI_LLM_CHECK_MODEL": "m"}
+    for_the_warden = {
+        "DAISUGI_FENCED": "landlock",
+        "OPENDAISUGI_LLM_BACKEND": "b",
+        "OPENDAISUGI_LLM_CHECK_MODEL": "m",
+    }
     for key, value in for_the_warden.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("OPENAI_BASE_URL", "https://models.example/v1")
     exe, log = _recording_sprig(tmp_path)
     _, port = serve_live(sprig_bin=str(exe))
-    for url in ("https://evil.example/v1", "http://localhost@evil.example", "http://127.0.0.1.evil.example", "file:///x"):
+    for url in (
+        "https://evil.example/v1",
+        "http://localhost@evil.example",
+        "http://127.0.0.1.evil.example",
+        "file:///x",
+    ):
         code, res = _swarm(port, name="w", wire="openai", base_url=url)
         assert (code, res["error"]["code"]) == (400, "base_url_not_allowed"), url
     assert not log.exists()
@@ -1051,8 +1156,12 @@ def test_a_worker_gets_a_short_environment_and_a_known_address(serve_live, tmp_p
         assert "GEMINI_API_KEY" not in call["env"] and "ANTHROPIC_API_KEY" not in call["env"]
 
 
-@pytest.mark.parametrize("switch", [{"action": "toggle", "enabled": True}, {"action": "reset"}, {"action": "seed_demo"}])
-def test_the_switch_to_sandbox_mode_stops_live_workers(serve_live, tmp_path: Path, monkeypatch, switch) -> None:
+@pytest.mark.parametrize(
+    "switch", [{"action": "toggle", "enabled": True}, {"action": "reset"}, {"action": "seed_demo"}]
+)
+def test_the_switch_to_sandbox_mode_stops_live_workers(
+    serve_live, tmp_path: Path, monkeypatch, switch
+) -> None:
     _all_keys(monkeypatch)
     exe, _ = _recording_sprig(tmp_path, "time.sleep(60)")
     _, port = serve_live(sprig_bin=str(exe))

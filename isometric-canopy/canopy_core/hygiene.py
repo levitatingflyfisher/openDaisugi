@@ -146,7 +146,9 @@ def resolve_safe_path(root: Path, raw_rel_path: str) -> Path | None:
         return None
 
 
-def read_jsonl_in_root(root: Path, target: Path, *, max_depth: int, max_bytes: int) -> list[tuple[Path, bytes]]:
+def read_jsonl_in_root(
+    root: Path, target: Path, *, max_depth: int, max_bytes: int
+) -> list[tuple[Path, bytes]]:
     """The .jsonl files at or under target, as (path below target, bytes).
 
     Every step below root is opened from the folder before it and no link is
@@ -158,7 +160,9 @@ def read_jsonl_in_root(root: Path, target: Path, *, max_depth: int, max_bytes: i
 
     def read(name: str, dir_fd: int, rel: Path) -> None:
         nonlocal left
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dir_fd)
+        fd = os.open(
+            name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dir_fd
+        )
         with os.fdopen(fd, "rb") as fh:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 return
@@ -173,7 +177,9 @@ def read_jsonl_in_root(root: Path, target: Path, *, max_depth: int, max_bytes: i
     try:
         parts = target.relative_to(root).parts
         for i, part in enumerate(parts):
-            if i == len(parts) - 1 and not stat.S_ISDIR(os.stat(part, dir_fd=fd, follow_symlinks=False).st_mode):
+            if i == len(parts) - 1 and not stat.S_ISDIR(
+                os.stat(part, dir_fd=fd, follow_symlinks=False).st_mode
+            ):
                 read(part, fd, Path(part))
                 return out
             step = os.open(part, folder | os.O_NOFOLLOW, dir_fd=fd)
@@ -183,14 +189,18 @@ def read_jsonl_in_root(root: Path, target: Path, *, max_depth: int, max_bytes: i
             rel = Path(here)
             dirs[:] = sorted(dirs) if len(rel.parts) < max_depth else []
             for name in sorted(names):
-                if name.endswith(".jsonl") and not stat.S_ISLNK(os.stat(name, dir_fd=here_fd, follow_symlinks=False).st_mode):
+                if name.endswith(".jsonl") and not stat.S_ISLNK(
+                    os.stat(name, dir_fd=here_fd, follow_symlinks=False).st_mode
+                ):
                     read(name, here_fd, rel / name)
         return out
     finally:
         os.close(fd)
 
 
-def terminate_process_cleanly(proc: subprocess.Popen[Any] | None, *, grace_sec: float = 0.8) -> bool:
+def terminate_process_cleanly(
+    proc: subprocess.Popen[Any] | None, *, grace_sec: float = 0.8
+) -> bool:
     """Terminate a spawned subprocess (and its process group if started in a new session)."""
     if proc is None:
         return False
@@ -295,7 +305,12 @@ def run_cmd(
             "shell_exec": False,
         }
 
-    if cancel_event is not None or on_proc is not None or on_stdout_line is not None or on_stderr_line is not None:
+    if (
+        cancel_event is not None
+        or on_proc is not None
+        or on_stdout_line is not None
+        or on_stderr_line is not None
+    ):
         if on_stdout_line is not None and "PYTHONUNBUFFERED" not in run_env:
             run_env["PYTHONUNBUFFERED"] = "1"
         try:

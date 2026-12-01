@@ -11,7 +11,6 @@ Zero PTY writes, zero mutations, pure stdlib Python.
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -134,22 +133,19 @@ def load_stateless_registry(
         meta = _read_json_file(sdir / "lead.json")
 
         pando_branch = str(
-            cfg.get("pando_branch")
-            or meta.get("pando_branch")
-            or item.get("pando_branch")
-            or ""
+            cfg.get("pando_branch") or meta.get("pando_branch") or item.get("pando_branch") or ""
         ).strip()
-        pando_store = str(
-            cfg.get("pando_store")
-            or meta.get("pando_store")
-            or item.get("pando_store")
+        pando_store = (
+            str(
+                cfg.get("pando_store")
+                or meta.get("pando_store")
+                or item.get("pando_store")
+                or "work"
+            ).strip()
             or "work"
-        ).strip() or "work"
+        )
         workspace = str(
-            cfg.get("workspace")
-            or meta.get("workspace")
-            or item.get("workspace")
-            or ""
+            cfg.get("workspace") or meta.get("workspace") or item.get("workspace") or ""
         ).strip()
         rules_path_str = str(
             cfg.get("rules")
@@ -157,10 +153,14 @@ def load_stateless_registry(
             or item.get("rules_path")
             or (sdir / "rules.md")
         ).strip()
-        notes_path = Path(str(meta.get("notes_path") or item.get("notes_path") or (sdir / "notes.jsonl"))).expanduser()
+        notes_path = Path(
+            str(meta.get("notes_path") or item.get("notes_path") or (sdir / "notes.jsonl"))
+        ).expanduser()
 
         harness = str(cfg.get("harness") or item.get("harness") or "auto").strip().lower() or "auto"
-        warden_mode = str(cfg.get("warden_mode") or item.get("warden_mode") or "off").strip().lower() or "off"
+        warden_mode = (
+            str(cfg.get("warden_mode") or item.get("warden_mode") or "off").strip().lower() or "off"
+        )
         view_bytes = int(cfg.get("view_bytes") or item.get("view_bytes") or 24576)
         max_turns = int(cfg.get("max_turns") or item.get("max_turns") or 8)
 
@@ -174,8 +174,12 @@ def load_stateless_registry(
                 "id": lid,
                 "name": scrub_text(str(item.get("name") or meta.get("name") or lid.title())),
                 "role": scrub_text(str(item.get("role") or meta.get("role") or "")),
-                "legacy_pane_id": str(item.get("legacy_pane_id") or meta.get("legacy_pane_id") or ""),
-                "legacy_pane_parked": bool(item.get("legacy_pane_id") or meta.get("legacy_pane_id")),
+                "legacy_pane_id": str(
+                    item.get("legacy_pane_id") or meta.get("legacy_pane_id") or ""
+                ),
+                "legacy_pane_parked": bool(
+                    item.get("legacy_pane_id") or meta.get("legacy_pane_id")
+                ),
                 "workspace": workspace,
                 "pando_store": pando_store,
                 "pando_branch": pando_branch,
@@ -191,10 +195,14 @@ def load_stateless_registry(
                 "warden_mode": warden_mode,
                 "view_bytes": view_bytes,
                 "max_turns": max_turns,
-                "wave": int(item.get("wave") if item.get("wave") is not None else meta.get("wave", 0)),
+                "wave": int(
+                    item.get("wave") if item.get("wave") is not None else meta.get("wave", 0)
+                ),
                 "quarter_id": _LEAD_QUARTER_MAP.get(lid, "Q1_PLATFORM"),
                 "mode": str(item.get("mode") or "stateless"),
-                "migrated_at": str(item.get("migrated_at") or reg.get("migrated_at") or "2026-11-28"),
+                "migrated_at": str(
+                    item.get("migrated_at") or reg.get("migrated_at") or "2026-11-28"
+                ),
             }
         )
 
@@ -347,7 +355,11 @@ def summarize_stateless_leads(
     reg = _read_json_file(root / "registry.json")
     raw_leads = reg.get("leads") if isinstance(reg.get("leads"), list) else []
     total = len(raw_leads)
-    migrated = sum(1 for ld in raw_leads if isinstance(ld, dict) and str(ld.get("mode") or "stateless") == "stateless")
+    migrated = sum(
+        1
+        for ld in raw_leads
+        if isinstance(ld, dict) and str(ld.get("mode") or "stateless") == "stateless"
+    )
     ratio = f"{migrated}/{total}" if total else "0/0"
     return {
         "migrated": migrated,
@@ -382,7 +394,9 @@ def probe_stateless_leads(
         pbranch = str(item.get("pando_branch") or "").strip()
         ckey = (pstore, pbranch)
         if ckey not in count_cache:
-            count_cache[ckey] = _fast_pando_branch_count(store=pstore, branch=pbranch, home_dir=home_dir)
+            count_cache[ckey] = _fast_pando_branch_count(
+                store=pstore, branch=pbranch, home_dir=home_dir
+            )
         pmsgs = count_cache[ckey]
         inbox_pending = _count_steward_db_pending(Path(item["state_dir"]))
         wmode = str(item.get("warden_mode") or "off").lower()

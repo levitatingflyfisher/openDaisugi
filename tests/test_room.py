@@ -1698,4 +1698,6 @@ def test_save_room_remote_embedded_credentials_sets_0600(tmp_path: Path) -> None
         branch="willow",
     )
     mode = stat.S_IMODE((rdir / "room.json").stat().st_mode)
-    assert mode == 0o600, f"expected 0600 for room.json with embedded URL credentials, got {oct(mode)}"
+    assert mode == 0o600, (
+        f"expected 0600 for room.json with embedded URL credentials, got {oct(mode)}"
+    )

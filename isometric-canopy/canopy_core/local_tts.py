@@ -31,7 +31,11 @@ import wave
 from pathlib import Path
 from typing import Any
 
-DEFAULT_KOKORO_PYTHON = Path(os.environ.get("CANOPY_KOKORO_PYTHON", "")) if os.environ.get("CANOPY_KOKORO_PYTHON") else Path("/nonexistent/kokoro-python")
+DEFAULT_KOKORO_PYTHON = (
+    Path(os.environ.get("CANOPY_KOKORO_PYTHON", ""))
+    if os.environ.get("CANOPY_KOKORO_PYTHON")
+    else Path("/nonexistent/kokoro-python")
+)
 KOKORO_HF_CACHE_DIR = Path.home() / ".cache" / "huggingface" / "hub" / "models--hexgrad--Kokoro-82M"
 MAX_TTS_TEXT_CHARS = 2000
 
@@ -204,7 +208,13 @@ class LocalKokoroWorker:
 
         script_path = str(Path(__file__).resolve())
         proc = subprocess.Popen(
-            [str(self.python_path), script_path, "--worker", "--voice", normalize_voice_id(default_voice)],
+            [
+                str(self.python_path),
+                script_path,
+                "--worker",
+                "--voice",
+                normalize_voice_id(default_voice),
+            ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -243,7 +253,9 @@ class LocalKokoroWorker:
         reader.join(timeout=self.startup_timeout_sec)
         if reader.is_alive():
             self._terminate_locked()
-            self._last_error = f"Kokoro worker startup timed out after {self.startup_timeout_sec:.0f}s"
+            self._last_error = (
+                f"Kokoro worker startup timed out after {self.startup_timeout_sec:.0f}s"
+            )
             raise RuntimeError(self._last_error)
 
         raw_line = str(result_box.get("line") or "").strip()
@@ -258,7 +270,7 @@ class LocalKokoroWorker:
         except Exception as exc:
             self._terminate_locked()
             self._last_error = f"Invalid Kokoro ready JSON: {exc}"
-            raise RuntimeError(self._last_error)
+            raise RuntimeError(self._last_error) from exc
 
         if not hello.get("ok"):
             self._terminate_locked()
@@ -282,7 +294,9 @@ class LocalKokoroWorker:
         if not clean_text:
             raise ValueError("Empty text for TTS synthesis.")
         if len(clean_text) > MAX_TTS_TEXT_CHARS:
-            clean_text = clean_text[:MAX_TTS_TEXT_CHARS].rsplit(" ", 1)[0] or clean_text[:MAX_TTS_TEXT_CHARS]
+            clean_text = (
+                clean_text[:MAX_TTS_TEXT_CHARS].rsplit(" ", 1)[0] or clean_text[:MAX_TTS_TEXT_CHARS]
+            )
 
         norm_voice = normalize_voice_id(voice)
         norm_speed = normalize_speed(speed)
@@ -317,7 +331,9 @@ class LocalKokoroWorker:
             reader.join(timeout=self.request_timeout_sec)
             if reader.is_alive():
                 self._terminate_locked()
-                self._last_error = f"Kokoro synthesis timed out after {self.request_timeout_sec:.0f}s"
+                self._last_error = (
+                    f"Kokoro synthesis timed out after {self.request_timeout_sec:.0f}s"
+                )
                 raise RuntimeError(self._last_error)
 
             raw_resp = str(out_box.get("line") or "").strip()
@@ -453,18 +469,22 @@ def _run_worker_stdio(initial_voice: str = DEFAULT_VOICE_ID) -> int:
             text = str(req.get("text") or "").strip()
             voice = normalize_voice_id(req.get("voice"))
             speed = normalize_speed(req.get("speed"))
-            lang_code = voice[0] if voice else "a"
             if not text:
                 _emit({"ok": False, "error": "Empty text"})
                 continue
 
             t0 = time.perf_counter()
 
-            def _synth_on(dev: str, use_voice: str) -> list[Any]:
+            def _synth_on(
+                dev: str,
+                use_voice: str,
+                use_text: str = text,
+                use_speed: float = speed,
+            ) -> list[Any]:
                 lc = use_voice[0] if use_voice else "a"
                 p = _get_pipeline(lc, dev)
                 chunks: list[Any] = []
-                for _, _, audio in p(text, voice=use_voice, speed=speed):
+                for _, _, audio in p(use_text, voice=use_voice, speed=use_speed):
                     if audio is not None and len(audio) > 0:
                         chunks.append(audio)
                 return chunks

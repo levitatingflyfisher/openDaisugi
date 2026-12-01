@@ -196,7 +196,17 @@ TEMP_SAVE = re.compile(r"\.[\w.-]+-\d+\.json\.tmp")
 # Keys whose values differ by process or by clock, masked wherever they
 # appear in a reply. Each is a fact about the server process, not a rule of
 # the protocol.
-VOLATILE_KEYS = {"pid", "uptime_s", "ts", "quiet_for", "ended_at"}
+VOLATILE_KEYS = {
+    "pid",
+    "uptime_s",
+    "ts",
+    "quiet_for",
+    "ended_at",
+    "now",
+    "acquired_at",
+    "expires_at",
+    "enqueued_at",
+}
 
 # CP-R-13: keys whose values follow the manifest tick, the process tick or
 # the clock, not the request. Each is masked wherever it appears.
@@ -1640,7 +1650,7 @@ def run_file(
     # Both work dirs have names of one length, so a path wraps at
     # the same column on a terminal in both.
     sides = [
-        Side(name, b, root / f"f{n}" / {"rust": "rs"}.get(name, name), fixtures)
+        Side(name, b, root / f"f{n}" / {"rust": "rs"}.get(name, name) / "w", fixtures)
         for name, b in binaries
     ]
     for i, s in enumerate(sides):
@@ -1654,7 +1664,28 @@ def run_file(
                 s.make_repo()
             s.mask = cf.mask
             s.plugins = [CASES / cf.name.split("/")[1] / d for d in cf.plugins]
-            s.start(cf.config, cf.env)
+            env = list(cf.env)
+            if cf.name == "protocol/allotment.jsonl":
+                # Match Go's internal/proto/conformance_test.go fakeDaisugi:
+                # answer `allotment config --json` with the corpus card.
+                ad = s.work / "allot-bin"
+                ad.mkdir(parents=True, exist_ok=True)
+                os.chmod(ad, 0o700)
+                cfg_out = ad / "allotment-config.json"
+                cfg_out.write_text(
+                    '{"mode":"on","policy":{},"cards":[{"host":"box","gpu":"0","endpoint":"","backend":"ollama","vram_total_mb":10000,"models":[]}]}',
+                    encoding="utf-8",
+                )
+                os.chmod(cfg_out, 0o600)
+                dbin = ad / "daisugi"
+                dbin.write_text(
+                    f"#!/bin/sh\nif [ \"$*\" = 'allotment config --json' ]; then cat '{cfg_out}'; exit 0; fi\n"
+                    'echo "$1 is not in this binary yet." >&2\nexit 2\n',
+                    encoding="utf-8",
+                )
+                os.chmod(dbin, 0o700)
+                env.append(f"COPPICE_DAISUGI_BIN={dbin}")
+            s.start(cf.config, env)
         rows = replay(cf, sides, dump)
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
         rows = [{"file": cf.name, "case": 0, "class": "disagree", "diff": [str(exc)]}]

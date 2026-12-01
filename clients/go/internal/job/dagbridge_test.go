@@ -41,11 +41,12 @@ func TestJobImproveDelegatesNearRepeatsToDAGCompile(t *testing.T) {
 
 	// Overwrite scripts/gather.sh so every run produces a DIFFERENT near-repeat
 	// input (date-dependent ticket ID & varying numbers), not identical bytes!
-	gatherSrc := `#!/usr/bin/env bash
-set -euo pipefail
+	// script() prepends #!/bin/sh, so keep this strictly POSIX sh (dash-safe).
+	gatherSrc := `set -eu
 mkdir -p "data/$1"
 day="${1##*-}"
-n=$((10#$day))
+day="${day#0}"
+n=$((day))
 printf "Ticket %08x has %d items\n" "$((0xa1b20000 + n))" "$n" > "data/$1/numbers.txt"
 `
 	script(t, jobDir, "scripts/gather.sh", gatherSrc)

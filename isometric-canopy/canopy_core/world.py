@@ -24,7 +24,14 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .hygiene import CANOPY_VERSION, is_safe_subpath, run_cmd, scrub_recursive, scrub_text, utc_now_iso
+from .hygiene import (
+    CANOPY_VERSION,
+    is_safe_subpath,
+    run_cmd,
+    scrub_recursive,
+    scrub_text,
+    utc_now_iso,
+)
 
 SPRITES_CATALOG: dict[str, dict[str, str]] = {
     "b01": {
@@ -143,7 +150,9 @@ _OWNER_WORKSHOP_LEADS_SPEC: list[dict[str, Any]] = [
         "pandoKey": "openDaisugi",
         "summary": "Core agentic workshop kernel, formal verification, skills canon, and workspace architecture.",
         "matchNames": {
-            "opendaisugi", "opendaisugi-notes", "skills",
+            "opendaisugi",
+            "opendaisugi-notes",
+            "skills",
             "opendaisugi-worktrees",
         },
     },
@@ -176,7 +185,10 @@ _OWNER_WORKSHOP_LEADS_SPEC: list[dict[str, Any]] = [
         "pandoKey": "steward",
         "summary": "Pure stateless event queue, CI pipelines, host services, security posture, and floor coordination.",
         "matchNames": {
-            "steward", "daisugi-ci", "services", "security-notes",
+            "steward",
+            "daisugi-ci",
+            "services",
+            "security-notes",
         },
     },
     {
@@ -208,7 +220,9 @@ _OWNER_WORKSHOP_LEADS_SPEC: list[dict[str, Any]] = [
         "pandoKey": "media-studio",
         "summary": "Media studio, web portals, narration craft, and publishing pipelines.",
         "matchNames": {
-            "media-studio", "docs-site", "web-portal",
+            "media-studio",
+            "docs-site",
+            "web-portal",
         },
     },
     {
@@ -225,7 +239,11 @@ _OWNER_WORKSHOP_LEADS_SPEC: list[dict[str, Any]] = [
         "pandoKey": "apps",
         "summary": "Local-first application suite, shared conformance libraries, sync engine, and mobile PWA views.",
         "matchNames": {
-            "apps", "web-app", "mobile-app", "desktop-app", "sync-engine",
+            "apps",
+            "web-app",
+            "mobile-app",
+            "desktop-app",
+            "sync-engine",
         },
     },
     {
@@ -257,7 +275,10 @@ _OWNER_WORKSHOP_LEADS_SPEC: list[dict[str, Any]] = [
         "pandoKey": "research-notes",
         "summary": "Frontier AI benchmarks, formal math, simulations, local ML models, and research synthesis.",
         "matchNames": {
-            "research-notes", "benchmarks", "simulations", "models",
+            "research-notes",
+            "benchmarks",
+            "simulations",
+            "models",
         },
     },
     {
@@ -319,7 +340,10 @@ _OWNER_WORKSHOP_LEADS_SPEC: list[dict[str, Any]] = [
         "pandoKey": "archive",
         "summary": "Long-horizon backups, snapshot vaults, and legacy archive preservation.",
         "matchNames": {
-            "archive", "backups", "snapshots", "opendaisugi-backups",
+            "archive",
+            "backups",
+            "snapshots",
+            "opendaisugi-backups",
         },
     },
 ]
@@ -532,7 +556,9 @@ def _read_git_head_fast(path: Path, is_bare: bool) -> tuple[str | None, bool]:
         return None, True
 
 
-def inspect_git_repo(path: Path, *, is_bare: bool = False, fast_only: bool = False) -> dict[str, Any]:
+def inspect_git_repo(
+    path: Path, *, is_bare: bool = False, fast_only: bool = False
+) -> dict[str, Any]:
     """
     Read-only git status & HEAD inspection with bounded timeouts.
     Never crashes on empty, bare, unreadable, or corrupted repositories.
@@ -568,9 +594,25 @@ def inspect_git_repo(path: Path, *, is_bare: bool = False, fast_only: bool = Fal
     # Skip redundant `git rev-parse` subprocess when fast pure-Python HEAD read succeeded.
     if not branch_fast:
         br_cmd = (
-            ["git", "--no-optional-locks", "--git-dir", str(path), "rev-parse", "--abbrev-ref", "HEAD"]
+            [
+                "git",
+                "--no-optional-locks",
+                "--git-dir",
+                str(path),
+                "rev-parse",
+                "--abbrev-ref",
+                "HEAD",
+            ]
             if is_bare
-            else ["git", "--no-optional-locks", "-C", str(path), "rev-parse", "--abbrev-ref", "HEAD"]
+            else [
+                "git",
+                "--no-optional-locks",
+                "-C",
+                str(path),
+                "rev-parse",
+                "--abbrev-ref",
+                "HEAD",
+            ]
         )
         br = run_cmd(br_cmd, timeout=1.2)
         if br["ok"] and br["stdout"].strip():
@@ -604,17 +646,32 @@ def _classify_quarter_and_sprite(
     low = f"{rel_parent}/{name}".lower()
     if any(k in low for k in ("steward", "civic", "council", "govern", "floor", "orchestr")):
         return "Q1_PLATFORM", "b14"
-    if any(k in low for k in ("canopy", "spire", "observatory", "studio", "visual", "xr", "shader")):
+    if any(
+        k in low for k in ("canopy", "spire", "observatory", "studio", "visual", "xr", "shader")
+    ):
         return "Q1_PLATFORM", "b12"
     if any(k in low for k in ("aqueduct", "service", "bridge", "sync", "daemon", "relay", "ci")):
         return "Q1_PLATFORM", "b11"
     if any(k in low for k in ("market", "venture", "book", "press", "shop", "commerce", "store")):
         return "Q3_VENTURES" if "venture" in low else "Q3_LIBRARIES", "b13"
-    if any(k in low for k in ("archive", "backup", "old", "legacy", "worktree", "scratch", "tmp", "sandbox")):
-        return "Q5_ARCHIVE", ("b09" if "worktree" in low else ("b07" if "scratch" in low or "sandbox" in low else "b08"))
-    if any(k in low for k in ("doc", "note", "book", "wiki", "spec", "guide", "skill", "lens", "curriculum")):
+    if any(
+        k in low
+        for k in ("archive", "backup", "old", "legacy", "worktree", "scratch", "tmp", "sandbox")
+    ):
+        return "Q5_ARCHIVE", (
+            "b09"
+            if "worktree" in low
+            else ("b07" if "scratch" in low or "sandbox" in low else "b08")
+        )
+    if any(
+        k in low
+        for k in ("doc", "note", "book", "wiki", "spec", "guide", "skill", "lens", "curriculum")
+    ):
         return "Q3_LIBRARIES", ("b02" if "note" in low else "b04")
-    if any(k in low for k in ("research", "sim", "bench", "ml", "ai", "experiment", "lab", "model", "data")):
+    if any(
+        k in low
+        for k in ("research", "sim", "bench", "ml", "ai", "experiment", "lab", "model", "data")
+    ):
         return "Q4_RESEARCH", "b07"
     if any(k in low for k in ("site", "web", "blog", "landing", "media", "video")):
         return "Q2_APPS", "b05"
@@ -650,7 +707,9 @@ def _classify_quarter_and_sprite(
     return choices[h % len(choices)]
 
 
-def _quarter_slot_generator(quarter_index: int, count: int, pitch: int = 3) -> list[tuple[int, int]]:
+def _quarter_slot_generator(
+    quarter_index: int, count: int, pitch: int = 3
+) -> list[tuple[int, int]]:
     """
     Generate `count` strictly unique `(gx, gy)` lattice coordinates for quarter
     `quarter_index` in `[0..4]` with guaranteed invariants:
@@ -706,7 +765,9 @@ def _quarter_slot_generator(quarter_index: int, count: int, pitch: int = 3) -> l
         if len(pts) < count:
             side = int(side * 1.5) + 4
 
-    pts.sort(key=lambda pt: (math.hypot(pt[0] - cx, pt[1] - cy), abs(pt[0]) + abs(pt[1]), pt[1], pt[0]))
+    pts.sort(
+        key=lambda pt: (math.hypot(pt[0] - cx, pt[1] - cy), abs(pt[0]) + abs(pt[1]), pt[1], pt[0])
+    )
     return pts[:count]
 
 
@@ -717,7 +778,6 @@ def assign_parcels(entries: list[dict[str, Any]], *, pitch: int = 3) -> dict[str
     """
     quarter_order = {
         "Q1_PLATFORM": 0,
-        "Q2_APPS": 1,
         "Q2_APPS": 1,
         "Q3_LIBRARIES": 2,
         "Q3_VENTURES": 2,
@@ -741,14 +801,16 @@ def assign_parcels(entries: list[dict[str, Any]], *, pitch: int = 3) -> dict[str
             ),
         )
         slots = _quarter_slot_generator(q_idx, len(ordered), pitch=pitch)
-        for entry, slot in zip(ordered, slots):
+        for entry, slot in zip(ordered, slots, strict=True):
             eid = str(entry.get("id") or entry.get("jdId"))
             coords[eid] = slot
 
     return coords
 
 
-def _build_developable_parcels(occupied: set[tuple[int, int]], quarters: list[dict[str, Any]], pitch: int = 3) -> list[dict[str, Any]]:
+def _build_developable_parcels(
+    occupied: set[tuple[int, int]], quarters: list[dict[str, Any]], pitch: int = 3
+) -> list[dict[str, Any]]:
     """Generate generous open meadow parcels surrounding occupied quarters (disjoint from occupied)."""
     q_ids = [q["id"] for q in quarters]
     while len(q_ids) < 5:
@@ -784,7 +846,9 @@ def _build_developable_parcels(occupied: set[tuple[int, int]], quarters: list[di
     return parcels
 
 
-def _discover_projects_under_root(root: Path, *, max_depth: int = 2) -> list[tuple[Path, str, bool, bool]]:
+def _discover_projects_under_root(
+    root: Path, *, max_depth: int = 2
+) -> list[tuple[Path, str, bool, bool]]:
     """
     Safely discover git repos and top-level project folders under `root`.
     Handles symlink loops, unreadable directories, broken symlinks, and huge trees.
@@ -955,7 +1019,9 @@ def _build_workshop_leads(
 
         leads_out: list[dict[str, Any]] = []
         for idx, (spec, children) in enumerate(buckets):
-            primary = by_name_low.get(spec["primaryRepo"].lower()) or (children[0] if children else None)
+            primary = by_name_low.get(spec["primaryRepo"].lower()) or (
+                children[0] if children else None
+            )
             git_repos = [c for c in children if (c.get("git") or {}).get("isGitRepo")]
             dirty_repos = [c for c in git_repos if (c.get("git") or {}).get("isDirty")]
             dirty_files = sum(int((c.get("git") or {}).get("dirtyCount") or 0) for c in dirty_repos)
@@ -1002,7 +1068,9 @@ def _build_workshop_leads(
                     "repo_id": primary["id"] if primary else spec["id"],
                     "jdId": primary.get("jdId", f"{idx + 1:02d}") if primary else f"{idx + 1:02d}",
                     "name": spec["name"],
-                    "primaryRepoName": primary.get("name", spec["primaryRepo"]) if primary else spec["primaryRepo"],
+                    "primaryRepoName": primary.get("name", spec["primaryRepo"])
+                    if primary
+                    else spec["primaryRepo"],
                     "path": primary.get("path", "") if primary else "",
                     "existsOnDisk": True,
                     "quarterId": spec["quarterId"],
@@ -1070,7 +1138,20 @@ def _build_workshop_leads(
             top_groups[top_keys[-1]].extend(tail_items)
         sorted_groups = list(top_groups.items())
 
-    sprite_cycle = ["b01", "b03", "b04", "b06", "b07", "b05", "b14", "b12", "b13", "b02", "b09", "b08"]
+    sprite_cycle = [
+        "b01",
+        "b03",
+        "b04",
+        "b06",
+        "b07",
+        "b05",
+        "b14",
+        "b12",
+        "b13",
+        "b02",
+        "b09",
+        "b08",
+    ]
     auto_leads: list[dict[str, Any]] = []
     for idx, (g_key, children) in enumerate(sorted_groups):
         q_id, grp_label = g_key.split("::", 1)
@@ -1156,7 +1237,11 @@ def _load_existing_manifest(
 
     # Ensure every entry has canonical `id` and `repo_id` matching `jdId` / slug.
     for e in entries:
-        eid = str(e.get("id") or e.get("jdId") or _slugify_id(str(e.get("name", "item")), str(e.get("path", ""))))
+        eid = str(
+            e.get("id")
+            or e.get("jdId")
+            or _slugify_id(str(e.get("name", "item")), str(e.get("path", "")))
+        )
         e["id"] = eid
         e["repo_id"] = eid
         if "jdId" not in e:
@@ -1207,7 +1292,9 @@ def _load_existing_manifest(
 
     # Refresh developable parcels so they never collide with pitch=4 coordinates.
     occupied = {(int(e["gx"]), int(e["gy"])) for e in entries}
-    data["developableParcels"] = _build_developable_parcels(occupied, data.get("quarters", []), pitch=4)
+    data["developableParcels"] = _build_developable_parcels(
+        occupied, data.get("quarters", []), pitch=4
+    )
 
     # Build 12 spacious Workshop Lead Estates for default Owner View.
     entry_names_low = {str(e.get("name") or "").lower() for e in entries}
@@ -1270,7 +1357,9 @@ def scan_world(
             chosen_manifest = in_root
 
     if chosen_manifest is not None:
-        loaded = _load_existing_manifest(chosen_manifest, root, include_git=include_git, max_workers=max_workers)
+        loaded = _load_existing_manifest(
+            chosen_manifest, root, include_git=include_git, max_workers=max_workers
+        )
         if loaded is not None:
             return loaded
 
@@ -1417,7 +1506,11 @@ def scan_world(
             "jdBand": q["jdBand"],
             "name": q["name"],
             "totalEntries": len(pts),
-            "gitRepos": sum(1 for e in entries if e["quarterId"] == q["id"] and (e.get("git") or {}).get("isGitRepo")),
+            "gitRepos": sum(
+                1
+                for e in entries
+                if e["quarterId"] == q["id"] and (e.get("git") or {}).get("isGitRepo")
+            ),
         }
 
     developable = _build_developable_parcels(occupied, quarters_out, pitch=3)

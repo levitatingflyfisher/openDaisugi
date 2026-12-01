@@ -178,7 +178,7 @@ pub(super) fn unix_secs() -> i64 {
 }
 
 /// The closed set pane.send_keys accepts.
-fn named_key(k: &str) -> Option<String> {
+pub(super) fn named_key(k: &str) -> Option<String> {
     let s = match k {
         "enter" | "return" => "\r",
         "tab" => "\t",
@@ -222,7 +222,7 @@ fn named_key(k: &str) -> Option<String> {
     Some(s.to_string())
 }
 
-fn key_names() -> String {
+pub(super) fn key_names() -> String {
     let mut out: Vec<String> = [
         "enter",
         "return",
@@ -296,9 +296,18 @@ pub fn register(s: &Arc<Server>) {
     h!(s, "pane.create", handle_pane_create);
     h!(s, "pane.split", handle_pane_create);
     h!(s, "pane.list", handle_pane_list);
-    h!(s, "pane.send_text", handle_send_text);
-    h!(s, "pane.send_keys", handle_send_keys);
-    h!(s, "pane.run", handle_run);
+    let _ = s.handle(
+        "pane.send_text",
+        Server::holdable(Arc::new(|s, c, r| s.handle_send_text(c, r))),
+    );
+    let _ = s.handle(
+        "pane.send_keys",
+        Server::holdable(Arc::new(|s, c, r| s.handle_send_keys(c, r))),
+    );
+    let _ = s.handle(
+        "pane.run",
+        Server::holdable(Arc::new(|s, c, r| s.handle_run(c, r))),
+    );
     h!(s, "pane.read", handle_read);
     h!(s, "pane.resize", handle_resize);
     h!(s, "pane.close", handle_close);
@@ -1517,6 +1526,9 @@ impl Server {
         }
         let code = p.exit_code().unwrap_or(0);
         let _ = self.close_pane(id, Some(code));
+        let _ = self.update_pane(id, |r| {
+            r.ended_by = "exit".to_string();
+        });
         let harness = match self.tree.pane(id) {
             Some(r) if !r.harness.is_empty() => r.harness,
             _ => "shell".into(),
@@ -1627,6 +1639,9 @@ impl Server {
         if p.closed {
             row.push(("ended_at", json!(p.ended_at)));
             row.push(("exit_code", json!(p.exit_code)));
+            if !p.ended_by.is_empty() {
+                row.push(("ended_by", json!(p.ended_by)));
+            }
         }
         if !p.parent_pane.is_empty() {
             row.push(("parent_pane", json!(p.parent_pane)));

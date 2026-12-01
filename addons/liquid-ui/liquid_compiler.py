@@ -142,7 +142,9 @@ def _scan_strings_fail_closed(obj: Any, path: str = "$") -> None:
             _scan_strings_fail_closed(val, f"{path}.{key}")
 
 
-def _require_str(obj: dict[str, Any], key: str, path: str, min_len: int = 1, max_len: int = 400) -> str:
+def _require_str(
+    obj: dict[str, Any], key: str, path: str, min_len: int = 1, max_len: int = 400
+) -> str:
     val = obj.get(key)
     if not isinstance(val, str) or len(val.strip()) < min_len or len(val) > max_len:
         _fail("schema_invalid", f"{path}.{key}", f"Expected string of length {min_len}..{max_len}.")
@@ -169,16 +171,24 @@ def _validate_args_against_schema(
     cleaned: dict[str, Any] = {}
     for key, val in args.items():
         if key not in props:
-            _fail("args_invalid", f"{path}.{key}", f"Undeclared argument '{key}' rejected fail-closed.")
+            _fail(
+                "args_invalid",
+                f"{path}.{key}",
+                f"Undeclared argument '{key}' rejected fail-closed.",
+            )
         spec = props[key]
         expected_type = spec.get("type")
         if expected_type == "string":
             if not isinstance(val, str):
                 _fail("args_invalid", f"{path}.{key}", "Expected string value.")
             if "minLength" in spec and len(val) < int(spec["minLength"]):
-                _fail("args_invalid", f"{path}.{key}", f"Length below minLength {spec['minLength']}.")
+                _fail(
+                    "args_invalid", f"{path}.{key}", f"Length below minLength {spec['minLength']}."
+                )
             if "maxLength" in spec and len(val) > int(spec["maxLength"]):
-                _fail("args_invalid", f"{path}.{key}", f"Length above maxLength {spec['maxLength']}.")
+                _fail(
+                    "args_invalid", f"{path}.{key}", f"Length above maxLength {spec['maxLength']}."
+                )
         elif expected_type == "integer":
             if isinstance(val, bool) or not isinstance(val, int):
                 _fail("args_invalid", f"{path}.{key}", "Expected integer value.")
@@ -200,7 +210,11 @@ def _validate_args_against_schema(
             _fail("schema_invalid", f"{path}.{key}", f"Unsupported schema type '{expected_type}'.")
 
         if "enum" in spec and val not in spec["enum"]:
-            _fail("args_invalid", f"{path}.{key}", f"Value '{val}' not in allowed enum {spec['enum']}.")
+            _fail(
+                "args_invalid",
+                f"{path}.{key}",
+                f"Value '{val}' not in allowed enum {spec['enum']}.",
+            )
         cleaned[key] = val
     return cleaned
 
@@ -246,15 +260,31 @@ def validate_surface(spec: dict[str, Any]) -> dict[str, Any]:
             _fail("schema_invalid", epath, "Envelope must be an object.")
         cap = _require_str(env, "capability", epath, 3, 120)
         if not CAPABILITY_RE.match(cap):
-            _fail("warden_envelope_invalid", f"{epath}.capability", f"Invalid capability tag '{cap}'.")
+            _fail(
+                "warden_envelope_invalid", f"{epath}.capability", f"Invalid capability tag '{cap}'."
+            )
         if cap in envelopes_by_cap:
-            _fail("warden_envelope_duplicate", f"{epath}.capability", f"Duplicate capability '{cap}'.")
+            _fail(
+                "warden_envelope_duplicate", f"{epath}.capability", f"Duplicate capability '{cap}'."
+            )
         tools = env.get("allowed_tools")
-        if not isinstance(tools, list) or not tools or not all(isinstance(t, str) and TOOL_RE.match(t) for t in tools):
-            _fail("warden_envelope_invalid", f"{epath}.allowed_tools", "allowed_tools must be non-empty list of valid tool identifiers.")
+        if (
+            not isinstance(tools, list)
+            or not tools
+            or not all(isinstance(t, str) and TOOL_RE.match(t) for t in tools)
+        ):
+            _fail(
+                "warden_envelope_invalid",
+                f"{epath}.allowed_tools",
+                "allowed_tools must be non-empty list of valid tool identifiers.",
+            )
         _require_str(env, "clause", epath, 3, 240)
         if env.get("mode") not in {"enforce", "dryrun", "audit"}:
-            _fail("warden_envelope_invalid", f"{epath}.mode", "Envelope mode must be enforce, dryrun, or audit.")
+            _fail(
+                "warden_envelope_invalid",
+                f"{epath}.mode",
+                "Envelope mode must be enforce, dryrun, or audit.",
+            )
         envelopes_by_cap[cap] = env
 
     # 2. Validate Declared Actions & Envelope Binding
@@ -297,14 +327,23 @@ def validate_surface(spec: dict[str, Any]) -> dict[str, Any]:
                 f"Tool '{tool}' is not permitted by envelope '{cap}' (allowed: {env['allowed_tools']}).",
             )
         args_schema = act.get("args_schema")
-        if not isinstance(args_schema, dict) or args_schema.get("type") != "object" or not isinstance(args_schema.get("properties"), dict):
+        if (
+            not isinstance(args_schema, dict)
+            or args_schema.get("type") != "object"
+            or not isinstance(args_schema.get("properties"), dict)
+        ):
             _fail(
                 "schema_invalid",
                 f"{apath}.args_schema",
                 f"Action '{aid}' must define an object args_schema with properties.",
             )
         for pname, pspec in args_schema["properties"].items():
-            if not isinstance(pspec, dict) or pspec.get("type") not in {"string", "number", "integer", "boolean"}:
+            if not isinstance(pspec, dict) or pspec.get("type") not in {
+                "string",
+                "number",
+                "integer",
+                "boolean",
+            }:
                 _fail(
                     "schema_invalid",
                     f"{apath}.args_schema.properties.{pname}",
@@ -335,7 +374,11 @@ def validate_surface(spec: dict[str, Any]) -> dict[str, Any]:
         elif btype == "kpi_strip":
             items = blk.get("items")
             if not isinstance(items, list) or not (2 <= len(items) <= 5):
-                _fail("taste_violation", f"{bpath}.items", "kpi_strip must contain 2..5 hairline metrics.")
+                _fail(
+                    "taste_violation",
+                    f"{bpath}.items",
+                    "kpi_strip must contain 2..5 hairline metrics.",
+                )
             for j, item in enumerate(items):
                 if not isinstance(item, dict):
                     _fail("schema_invalid", f"{bpath}.items[{j}]", "KPI item must be an object.")
@@ -365,7 +408,9 @@ def validate_surface(spec: dict[str, Any]) -> dict[str, Any]:
                     _fail("schema_invalid", f"{bpath}.rows[{r_i}]", "Row must be an object.")
                 for ck in col_keys:
                     if ck not in row:
-                        _fail("schema_invalid", f"{bpath}.rows[{r_i}].{ck}", f"Missing column '{ck}'.")
+                        _fail(
+                            "schema_invalid", f"{bpath}.rows[{r_i}].{ck}", f"Missing column '{ck}'."
+                        )
 
         elif btype == "dual_chart":
             _require_str(blk, "heading", bpath, 2, 100)
@@ -375,7 +420,11 @@ def validate_surface(spec: dict[str, Any]) -> dict[str, Any]:
                 if not isinstance(ch, dict):
                     _fail("schema_invalid", cpath, f"Missing {side}.")
                 if ch.get("kind") not in {"sparkline", "bar", "sawtooth"}:
-                    _fail("schema_invalid", f"{cpath}.kind", "Chart kind must be sparkline, bar, or sawtooth.")
+                    _fail(
+                        "schema_invalid",
+                        f"{cpath}.kind",
+                        "Chart kind must be sparkline, bar, or sawtooth.",
+                    )
                 _require_str(ch, "title", cpath, 2, 80)
                 _require_str(ch, "unit", cpath, 0, 24)
                 pts = ch.get("points")
@@ -383,11 +432,21 @@ def validate_surface(spec: dict[str, Any]) -> dict[str, Any]:
                     _fail("schema_invalid", f"{cpath}.points", "Chart requires 2..24 points.")
                 for p_i, pt in enumerate(pts):
                     if not isinstance(pt, dict):
-                        _fail("schema_invalid", f"{cpath}.points[{p_i}]", "Point must be an object.")
+                        _fail(
+                            "schema_invalid", f"{cpath}.points[{p_i}]", "Point must be an object."
+                        )
                     _require_str(pt, "label", f"{cpath}.points[{p_i}]", 1, 36)
                     val = pt.get("value")
-                    if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
-                        _fail("schema_invalid", f"{cpath}.points[{p_i}].value", "Point value must be finite number.")
+                    if (
+                        isinstance(val, bool)
+                        or not isinstance(val, (int, float))
+                        or not math.isfinite(val)
+                    ):
+                        _fail(
+                            "schema_invalid",
+                            f"{cpath}.points[{p_i}].value",
+                            "Point value must be finite number.",
+                        )
 
         elif btype == "diff_view":
             _require_str(blk, "heading", bpath, 2, 100)
@@ -396,19 +455,38 @@ def validate_surface(spec: dict[str, Any]) -> dict[str, Any]:
             if not isinstance(lines, list) or not (1 <= len(lines) <= 80):
                 _fail("schema_invalid", f"{bpath}.lines", "diff_view requires 1..80 lines.")
             for l_i, line in enumerate(lines):
-                if not isinstance(line, dict) or line.get("op") not in {"ctx", "add", "del", "hunk"}:
-                    _fail("schema_invalid", f"{bpath}.lines[{l_i}]", "Diff line op must be ctx, add, del, or hunk.")
+                if not isinstance(line, dict) or line.get("op") not in {
+                    "ctx",
+                    "add",
+                    "del",
+                    "hunk",
+                }:
+                    _fail(
+                        "schema_invalid",
+                        f"{bpath}.lines[{l_i}]",
+                        "Diff line op must be ctx, add, del, or hunk.",
+                    )
                 if not isinstance(line.get("text"), str):
-                    _fail("schema_invalid", f"{bpath}.lines[{l_i}].text", "Diff line text must be string.")
+                    _fail(
+                        "schema_invalid",
+                        f"{bpath}.lines[{l_i}].text",
+                        "Diff line text must be string.",
+                    )
 
         elif btype == "approval_gate":
             _require_str(blk, "heading", bpath, 2, 100)
             aid = _require_str(blk, "action_id", bpath, 2, 64)
             if aid not in actions_by_id:
-                _fail("undeclared_action", f"{bpath}.action_id", f"approval_gate references undeclared action '{aid}'.")
+                _fail(
+                    "undeclared_action",
+                    f"{bpath}.action_id",
+                    f"approval_gate references undeclared action '{aid}'.",
+                )
             _require_str(blk, "reason", bpath, 4, 300)
             default_args = blk.get("default_args")
-            _validate_args_against_schema(default_args, actions_by_id[aid]["args_schema"], f"{bpath}.default_args")
+            _validate_args_against_schema(
+                default_args, actions_by_id[aid]["args_schema"], f"{bpath}.default_args"
+            )
 
         elif btype == "split_compare":
             _require_str(blk, "heading", bpath, 2, 100)
@@ -442,13 +520,21 @@ def validate_surface(spec: dict[str, Any]) -> dict[str, Any]:
                 _require_str(ev, "when", epath, 1, 40)
                 _require_str(ev, "title", epath, 2, 100)
                 if ev.get("status") not in {"done", "active", "pending", "blocked"}:
-                    _fail("schema_invalid", f"{epath}.status", "Event status must be done, active, pending, or blocked.")
+                    _fail(
+                        "schema_invalid",
+                        f"{epath}.status",
+                        "Event status must be done, active, pending, or blocked.",
+                    )
 
         elif btype == "checklist":
             _require_str(blk, "heading", bpath, 2, 100)
             oc_aid = blk.get("on_complete_action_id")
             if oc_aid is not None and oc_aid not in actions_by_id:
-                _fail("undeclared_action", f"{bpath}.on_complete_action_id", f"Undeclared action '{oc_aid}'.")
+                _fail(
+                    "undeclared_action",
+                    f"{bpath}.on_complete_action_id",
+                    f"Undeclared action '{oc_aid}'.",
+                )
             items = blk.get("items")
             if not isinstance(items, list) or not (1 <= len(items) <= 20):
                 _fail("schema_invalid", f"{bpath}.items", "checklist requires 1..20 items.")
@@ -465,7 +551,11 @@ def validate_surface(spec: dict[str, Any]) -> dict[str, Any]:
             _require_str(blk, "heading", bpath, 2, 100)
             aid = _require_str(blk, "action_id", bpath, 2, 64)
             if aid not in actions_by_id:
-                _fail("undeclared_action", f"{bpath}.action_id", f"form_bar references undeclared action '{aid}'.")
+                _fail(
+                    "undeclared_action",
+                    f"{bpath}.action_id",
+                    f"form_bar references undeclared action '{aid}'.",
+                )
             action_props = actions_by_id[aid]["args_schema"]["properties"]
             fields = blk.get("fields")
             if not isinstance(fields, list) or not (1 <= len(fields) <= 6):
@@ -486,15 +576,27 @@ def validate_surface(spec: dict[str, Any]) -> dict[str, Any]:
                 _require_str(field, "label", fpath, 1, 64)
                 itype = field.get("input_type")
                 if itype not in {"text", "number", "select"}:
-                    _fail("schema_invalid", f"{fpath}.input_type", "input_type must be text, number, or select.")
+                    _fail(
+                        "schema_invalid",
+                        f"{fpath}.input_type",
+                        "input_type must be text, number, or select.",
+                    )
                 if itype == "select":
                     opts = field.get("options")
                     if not isinstance(opts, list) or not opts:
-                        _fail("schema_invalid", f"{fpath}.options", "select field requires non-empty options.")
+                        _fail(
+                            "schema_invalid",
+                            f"{fpath}.options",
+                            "select field requires non-empty options.",
+                        )
 
         elif btype == "callout_note":
             if blk.get("tone") not in {"info", "warn", "proof"}:
-                _fail("schema_invalid", f"{bpath}.tone", "callout_note tone must be info, warn, or proof.")
+                _fail(
+                    "schema_invalid",
+                    f"{bpath}.tone",
+                    "callout_note tone must be info, warn, or proof.",
+                )
             _require_str(blk, "label", bpath, 2, 64)
             _require_str(blk, "body", bpath, 4, 360)
 
@@ -523,10 +625,16 @@ def verify_action_invocation(
     """Fail-closed server/runtime check for an interactive Liquid UI action."""
     index = validate_surface(spec)
     if action_id not in index["actions"]:
-        _fail("undeclared_action", f"$.actions.{action_id}", f"Action '{action_id}' is not declared on this surface.")
+        _fail(
+            "undeclared_action",
+            f"$.actions.{action_id}",
+            f"Action '{action_id}' is not declared on this surface.",
+        )
     action = index["actions"][action_id]
     envelope = index["envelopes"][action["warden_envelope"]]
-    cleaned_args = _validate_args_against_schema(args, action["args_schema"], f"$.invoke.{action_id}.args")
+    cleaned_args = _validate_args_against_schema(
+        args, action["args_schema"], f"$.invoke.{action_id}.args"
+    )
     receipt_payload = json.dumps(
         {
             "surface_id": spec["surface_id"],
@@ -575,7 +683,7 @@ def _render_svg_chart(chart: dict[str, Any]) -> str:
     plot_h = height - pad_t - pad_b
 
     parts: list[str] = [
-        f'<figure class="lq-chart">',
+        '<figure class="lq-chart">',
         f'<figcaption class="lq-chart-head"><span class="lq-chart-title">{title}</span>'
         f'<span class="lq-chart-unit">{unit}</span></figcaption>',
         f'<svg class="lq-svg" viewBox="0 0 {width} {height}" role="img" aria-label="{title}">',
@@ -586,7 +694,9 @@ def _render_svg_chart(chart: dict[str, Any]) -> str:
         max_bar = max(v_max, 0.0001)
         row_h = min(28, max(18, int((height - 16) / max(1, len(points)))))
         svg_h = max(120, len(points) * (row_h + 6) + 12)
-        parts[2] = f'<svg class="lq-svg" viewBox="0 0 {width} {svg_h}" role="img" aria-label="{title}">'
+        parts[2] = (
+            f'<svg class="lq-svg" viewBox="0 0 {width} {svg_h}" role="img" aria-label="{title}">'
+        )
         label_w = 132
         val_w = 68
         bar_area = width - label_w - val_w - 16
@@ -628,7 +738,11 @@ def _render_svg_chart(chart: dict[str, Any]) -> str:
         peak_idx = max(range(len(values)), key=lambda i: values[i])
         for idx, (x, y, pt) in enumerate(coords):
             is_hi = bool(pt.get("highlight")) or idx in {0, len(coords) - 1, peak_idx}
-            dot_cls = "lq-svg-dot lq-svg-dot-hi" if pt.get("highlight") or idx == peak_idx else "lq-svg-dot"
+            dot_cls = (
+                "lq-svg-dot lq-svg-dot-hi"
+                if pt.get("highlight") or idx == peak_idx
+                else "lq-svg-dot"
+            )
             if is_hi:
                 parts.append(f'<circle class="{dot_cls}" cx="{x:.1f}" cy="{y:.1f}" r="3.2"/>')
             if idx == 0 or idx == len(coords) - 1 or idx == peak_idx:
@@ -687,7 +801,11 @@ def render_surface_fragment(spec: dict[str, Any], *, headline_tag: str = "h1") -
             for item in blk["items"]:
                 tone = _esc(item.get("tone", "neutral"))
                 delta = item.get("delta")
-                delta_html = f'<span class="lq-kpi-delta lq-tone-{tone}">{_esc(delta)}</span>' if delta else ""
+                delta_html = (
+                    f'<span class="lq-kpi-delta lq-tone-{tone}">{_esc(delta)}</span>'
+                    if delta
+                    else ""
+                )
                 cells.append(
                     f'<div class="lq-kpi-item">'
                     f'<span class="lq-kpi-label">{_esc(item["label"])}</span>'
@@ -723,7 +841,9 @@ def render_surface_fragment(spec: dict[str, Any], *, headline_tag: str = "h1") -
                     align = "right" if col.get("align") == "right" or col.get("numeric") else "left"
                     raw_val = row[col["key"]]
                     cls = f"lq-align-{align}" + (" lq-num" if col.get("numeric") else "")
-                    tds.append(f'<td class="{cls}" data-label="{_esc(col["label"])}">{_esc(raw_val)}</td>')
+                    tds.append(
+                        f'<td class="{cls}" data-label="{_esc(col["label"])}">{_esc(raw_val)}</td>'
+                    )
                 tr_rows.append(f"<tr>{''.join(tds)}</tr>")
             out.append(
                 f'<section class="lq-block lq-ledger" id="{bid}">'
@@ -735,8 +855,8 @@ def render_surface_fragment(spec: dict[str, Any], *, headline_tag: str = "h1") -
                 f"{cap_html}"
                 f'<div class="lq-table-scroll">'
                 f'<table class="lq-table" data-sortable-table="{bid}">'
-                f'<thead><tr>{"".join(th_cells)}</tr></thead>'
-                f'<tbody>{"".join(tr_rows)}</tbody>'
+                f"<thead><tr>{''.join(th_cells)}</tr></thead>"
+                f"<tbody>{''.join(tr_rows)}</tbody>"
                 f"</table></div></section>"
             )
 
@@ -748,8 +868,8 @@ def render_surface_fragment(spec: dict[str, Any], *, headline_tag: str = "h1") -
                 f'<h2 class="lq-sec-head">{_esc(blk["heading"])}</h2>'
                 f"{cap_html}"
                 f'<div class="lq-chart-grid">'
-                f'{_render_svg_chart(blk["left_chart"])}'
-                f'{_render_svg_chart(blk["right_chart"])}'
+                f"{_render_svg_chart(blk['left_chart'])}"
+                f"{_render_svg_chart(blk['right_chart'])}"
                 f"</div></section>"
             )
 
@@ -777,7 +897,7 @@ def render_surface_fragment(spec: dict[str, Any], *, headline_tag: str = "h1") -
                 f"</div>"
                 f"{sum_html}"
                 f'<div class="lq-diff-body" role="region" aria-label="Diff for {_esc(blk["file_label"])}">'
-                f'{"".join(line_html)}</div></section>'
+                f"{''.join(line_html)}</div></section>"
             )
 
         elif btype == "approval_gate":
@@ -795,9 +915,9 @@ def render_surface_fragment(spec: dict[str, Any], *, headline_tag: str = "h1") -
                 f"</div>"
                 f'<p class="lq-prose">{_esc(blk["reason"])}</p>'
                 f'<dl class="lq-proof-dl">'
-                f'<dt>Tool</dt><dd><code>{_esc(act["tool"])}</code></dd>'
-                f'<dt>Z3 Clause</dt><dd><code>{_esc(env["clause"])}</code></dd>'
-                f'<dt>Arguments</dt><dd><code>{args_json}</code></dd>'
+                f"<dt>Tool</dt><dd><code>{_esc(act['tool'])}</code></dd>"
+                f"<dt>Z3 Clause</dt><dd><code>{_esc(env['clause'])}</code></dd>"
+                f"<dt>Arguments</dt><dd><code>{args_json}</code></dd>"
                 f"</dl>"
                 f'<div class="lq-btn-row">'
                 f'<button type="button" class="lq-btn lq-btn-primary" data-gate-decision="approve" '
@@ -815,7 +935,9 @@ def render_surface_fragment(spec: dict[str, Any], *, headline_tag: str = "h1") -
             cols_html = []
             for opt in blk["options"]:
                 rec_cls = " lq-compare-rec" if opt.get("recommended") else ""
-                rec_tag = '<span class="lq-rec-mark">Recommended</span>' if opt.get("recommended") else ""
+                rec_tag = (
+                    '<span class="lq-rec-mark">Recommended</span>' if opt.get("recommended") else ""
+                )
                 facts_html = "".join(
                     f'<div class="lq-fact-row"><dt>{_esc(f["label"])}</dt><dd>{_esc(f["value"])}</dd></div>'
                     for f in opt["facts"]
@@ -839,8 +961,14 @@ def render_surface_fragment(spec: dict[str, Any], *, headline_tag: str = "h1") -
             rows_html = []
             for ev in blk["events"]:
                 status = _esc(ev["status"])
-                actor_html = f'<span class="lq-tl-actor">{_esc(ev["actor"])}</span>' if ev.get("actor") else ""
-                detail_html = f'<p class="lq-tl-detail">{_esc(ev["detail"])}</p>' if ev.get("detail") else ""
+                actor_html = (
+                    f'<span class="lq-tl-actor">{_esc(ev["actor"])}</span>'
+                    if ev.get("actor")
+                    else ""
+                )
+                detail_html = (
+                    f'<p class="lq-tl-detail">{_esc(ev["detail"])}</p>' if ev.get("detail") else ""
+                )
                 rows_html.append(
                     f'<li class="lq-tl-item lq-status-{status}">'
                     f'<span class="lq-tl-when">{_esc(ev["when"])}</span>'
@@ -864,7 +992,11 @@ def render_surface_fragment(spec: dict[str, Any], *, headline_tag: str = "h1") -
             li_html = []
             for item in blk["items"]:
                 chk = " checked" if item["checked"] else ""
-                owner_html = f'<span class="lq-chk-owner">{_esc(item["owner"])}</span>' if item.get("owner") else ""
+                owner_html = (
+                    f'<span class="lq-chk-owner">{_esc(item["owner"])}</span>'
+                    if item.get("owner")
+                    else ""
+                )
                 li_html.append(
                     f'<li class="lq-chk-item">'
                     f'<label class="lq-chk-label">'
@@ -1045,7 +1177,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": exc.to_dict()}, indent=2), file=sys.stderr)
         return 2
     except Exception as exc:
-        print(json.dumps({"ok": False, "error": {"code": "io_or_json", "message": str(exc)}}), file=sys.stderr)
+        print(
+            json.dumps({"ok": False, "error": {"code": "io_or_json", "message": str(exc)}}),
+            file=sys.stderr,
+        )
         return 2
 
 

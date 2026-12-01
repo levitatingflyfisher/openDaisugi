@@ -557,7 +557,9 @@ impl Server {
     /// Confinement decision (fence, fence_rule, sandbox, sandbox_rule) matching
     /// Go's confinementOf so pane.list rows report exact confinement provenance.
     pub(super) fn pane_confinement(&self, rec: &layout::Pane) -> (bool, String, bool, String) {
-        let (fenced, fence_rule) = if rec.fence == "on" {
+        let (fenced, fence_rule) = if rec.fence == "off" {
+            (false, "the operator set this pane's fence off".to_string())
+        } else if rec.fence == "on" {
             (true, "the pane's own fence = on".to_string())
         } else if rec.harness.is_empty() || rec.harness == "shell" {
             (false, "a shell pane is the operator's own".to_string())
@@ -641,8 +643,13 @@ impl Server {
             return Ok(vec![]);
         }
         let Some(path) = found(&bin) else {
+            let why = if bin.contains('/') {
+                format!("{bin}: lstat {bin}: no such file or directory")
+            } else {
+                format!("exec: {}: executable file not found in $PATH", crate::sys::go_quote(&bin))
+            };
             return Err(format!(
-                "this pane starts under daisugi fence, and {bin} is not on PATH. Install daisugi, or set fence = \"off\" in coppice.toml."
+                "this pane starts under daisugi fence, and daisugi cannot run: {why}. Install daisugi, or set fence = \"off\" in coppice.toml."
             ));
         };
         if let Some(msg) = home_folder_refusal(&rec.cwd) {

@@ -24,7 +24,15 @@ type planOutFile struct {
 
 func fenceRun(t *testing.T, d, dir string, env []string, args ...string) (string, error) {
 	t.Helper()
-	c := exec.Command(d, append([]string{"fence"}, args...)...)
+	cmdArgs := []string{"fence"}
+	if !boxHasFullIPC(t) && !slices.Contains(args, "--no-fence") && !slices.Contains(args, "--allow-weak-ipc") {
+		cmdArgs = append(cmdArgs, "--allow-weak-ipc")
+	}
+	cmdArgs = append(cmdArgs, args...)
+	c := exec.Command(d, cmdArgs...)
+	if v := os.Getenv("DAISUGI_FENCE_PROBE"); v != "" {
+		env = append(slices.Clone(env), "DAISUGI_FENCE_PROBE="+v)
+	}
 	c.Env = env
 	c.Dir = dir
 	out, err := c.CombinedOutput()

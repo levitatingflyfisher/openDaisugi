@@ -32,7 +32,14 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from .hygiene import parse_json_safe, run_cmd, scrub_markdown, scrub_stream_delta, scrub_text, utc_now_iso
+from .hygiene import (
+    parse_json_safe,
+    run_cmd,
+    scrub_markdown,
+    scrub_stream_delta,
+    scrub_text,
+    utc_now_iso,
+)
 from .pando_tree import pando_tree, validate_branch, validate_store
 
 DEFAULT_WARDEN_MODE = "enforce"
@@ -44,7 +51,17 @@ DEFAULT_TURN_TIMEOUT_SEC = 600.0
 AGY_HELD = True
 AGY_HELD_REASON = "agy is switched off: no recorded turn proves that agy denies its outward tools"
 
-AUTO_PREFERENCE_ORDER = ("sprig-gemini", "sprig", "claude", "codex", "pi", "omp", "opencode", "sprig-openai", "sprig-anthropic")
+AUTO_PREFERENCE_ORDER = (
+    "sprig-gemini",
+    "sprig",
+    "claude",
+    "codex",
+    "pi",
+    "omp",
+    "opencode",
+    "sprig-openai",
+    "sprig-anthropic",
+)
 _VERIFY_CACHE_TTL_SEC = 600.0
 _VERIFY_CACHE_LOCK = threading.Lock()
 _VERIFY_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -59,7 +76,14 @@ BUILTIN_HARNESSES: dict[str, dict[str, Any]] = {
         "label": "Antigravity (agy)",
         "binary": "agy",
         "argv": ["agy", "--mode", "auto", "--print={prompt}"],
-        "stream_argv": ["agy", "--mode", "auto", "--output-format", "stream-json", "--print={prompt}"],
+        "stream_argv": [
+            "agy",
+            "--mode",
+            "auto",
+            "--output-format",
+            "stream-json",
+            "--print={prompt}",
+        ],
         "stream_mode": "agy_ndjson",
         "model_flag": "--model",
         "prompt_mode": "template",
@@ -302,7 +326,11 @@ class ClaudeStreamParser:
                 if delta.get("type") == "text_delta" and isinstance(delta.get("text"), str):
                     self._emit_delta(delta["text"], on_delta)
             elif inner.get("type") == "content_block_start":
-                cb = inner.get("content_block") if isinstance(inner.get("content_block"), dict) else {}
+                cb = (
+                    inner.get("content_block")
+                    if isinstance(inner.get("content_block"), dict)
+                    else {}
+                )
                 if cb.get("type") == "tool_use":
                     name = str(cb.get("name") or "tool")
                     st = f"Running {name}..."
@@ -369,7 +397,9 @@ def request_warden_mode(body: dict[str, Any], configured: str) -> str:
     raw = body.get("warden") if "warden" in body else body.get("warden_mode")
     if raw is None or raw == "":
         return floor
-    asked = ("enforce" if raw else "off") if isinstance(raw, bool) else normalize_warden_mode(str(raw))
+    asked = (
+        ("enforce" if raw else "off") if isinstance(raw, bool) else normalize_warden_mode(str(raw))
+    )
     return max(floor, asked, key=VALID_WARDEN_MODES.index)
 
 
@@ -614,13 +644,17 @@ def verify_single_harness(
     if spec.get("supports_settings") and "--settings" not in flags:
         flags.append("--settings")
 
-    help_ok, top_help, sub_help = _probe_binary_help(bin_path, subcommand=subcommand, env=env, timeout=timeout)
+    help_ok, top_help, sub_help = _probe_binary_help(
+        bin_path, subcommand=subcommand, env=env, timeout=timeout
+    )
     combined_help = (top_help + "\n" + sub_help).strip()
     notes: list[str] = []
 
     sub_ok: bool | None = None
     if subcommand:
-        sub_ok = bool(re.search(rf"(?<![A-Za-z0-9_-]){re.escape(subcommand)}(?![A-Za-z0-9_-])", top_help)) and bool(sub_help.strip())
+        sub_ok = bool(
+            re.search(rf"(?<![A-Za-z0-9_-]){re.escape(subcommand)}(?![A-Za-z0-9_-])", top_help)
+        ) and bool(sub_help.strip())
         if not sub_ok:
             notes.append(f"subcommand '{subcommand}' not confirmed in --help")
 
@@ -639,15 +673,14 @@ def verify_single_harness(
             and not any(tok == "--print" for tok in stream_argv)
         )
         help_mentions_print = _flag_present_in_help(combined_help, "--print")
-        print_attached_ok = bool(has_attached and not bare_print_present and stream_attached and help_mentions_print)
+        print_attached_ok = bool(
+            has_attached and not bare_print_present and stream_attached and help_mentions_print
+        )
         if not print_attached_ok:
             notes.append("agy must pass --print=<prompt> as an attached value")
 
     contract_ok = bool(
-        help_ok
-        and not missing_flags
-        and (sub_ok is not False)
-        and (print_attached_ok is not False)
+        help_ok and not missing_flags and (sub_ok is not False) and (print_attached_ok is not False)
     )
     if not help_ok:
         notes.append("--help returned empty output")
@@ -675,7 +708,12 @@ def _harness_verify_cache_key(
 ) -> str:
     return json.dumps(
         [
-            (hid, _which_binary(reg[hid]["binary"], env=env) or "", reg[hid]["argv"], reg[hid].get("model_flag"))
+            (
+                hid,
+                _which_binary(reg[hid]["binary"], env=env) or "",
+                reg[hid]["argv"],
+                reg[hid].get("model_flag"),
+            )
             for hid in ordered_ids
         ],
         sort_keys=True,
@@ -688,7 +726,9 @@ def _static_flag_contract_ok(hid: str, spec: dict[str, Any], bin_path: str | Non
     sentinel = "__CANOPY_FLAG_VERIFY_PROMPT__"
     argv, _ = build_harness_argv(spec, sentinel, binary_path=bin_path, warden_mode="off")
     if hid == "agy":
-        return any(tok == f"--print={sentinel}" for tok in argv) and not any(tok == "--print" for tok in argv)
+        return any(tok == f"--print={sentinel}" for tok in argv) and not any(
+            tok == "--print" for tok in argv
+        )
     return bool(argv)
 
 
@@ -811,7 +851,9 @@ def list_harnesses(
         if wait_for_verify:
             contract_report = verify_installed_harnesses(home_dir=home_dir, env=env, use_cache=True)
         else:
-            contract_report = _get_cached_or_trigger_verify(reg, ordered_ids, home_dir=home_dir, env=env)
+            contract_report = _get_cached_or_trigger_verify(
+                reg, ordered_ids, home_dir=home_dir, env=env
+            )
     contract_map = (contract_report or {}).get("harnesses", {})
 
     items: list[dict[str, Any]] = []
@@ -871,7 +913,9 @@ def list_harnesses(
         "default_warden": normalize_warden_mode(warden_mode),
         "installed_count": len(installed_ids),
         "installed_ids": installed_ids,
-        "flag_contract_ok": bool(contract_report["ok"]) if contract_report is not None else static_all_ok,
+        "flag_contract_ok": bool(contract_report["ok"])
+        if contract_report is not None
+        else static_all_ok,
         "flag_contract_source": "binary-help" if contract_report is not None else "static-warming",
         "flag_contract_summary": {
             "checked": contract_report["checked_count"],
@@ -948,14 +992,18 @@ def build_harness_argv(
         warden_meta["enforced"] = wmode == "enforce"
         if spec.get("id") == "sprig-openai":
             src_env = env if env is not None else os.environ
-            oai_url = str(src_env.get("OPENAI_BASE_URL") or src_env.get("SPRIG_LOCAL_BASE_URL") or "").strip()
+            oai_url = str(
+                src_env.get("OPENAI_BASE_URL") or src_env.get("SPRIG_LOCAL_BASE_URL") or ""
+            ).strip()
             if oai_url:
                 extra_flags.extend(["-base-url", oai_url])
 
     if wmode == "enforce" and spec.get("supports_settings"):
         daisugi_bin = _which_binary("daisugi", env=env)
         if daisugi_bin:
-            sres = run_cmd([daisugi_bin, "warden", "settings", "--mode", "enforce"], timeout=3.0, env=env)
+            sres = run_cmd(
+                [daisugi_bin, "warden", "settings", "--mode", "enforce"], timeout=3.0, env=env
+            )
             if sres["ok"] and sres["stdout"].strip():
                 extra_flags.extend(["--settings", sres["stdout"].strip()])
                 warden_meta["enforced"] = True
@@ -1072,7 +1120,9 @@ def _load_recent_chat_turns(
         return []
     turns: list[dict[str, Any]] = []
     try:
-        for line in hist_path.read_text(encoding="utf-8", errors="replace").splitlines()[-limit * 2 :]:
+        for line in hist_path.read_text(encoding="utf-8", errors="replace").splitlines()[
+            -limit * 2 :
+        ]:
             obj, _ = parse_json_safe(line)
             if isinstance(obj, dict) and (obj.get("user_text") or obj.get("reply_text")):
                 turns.append(obj)
@@ -1109,7 +1159,11 @@ def assemble_stateless_prompt(
     sections.append("Context: " + " | ".join(ctx_bits))
 
     if lead_rules.strip():
-        heading = f"## Stateless Lead Rules ({lead_name or lead_id})" if (lead_name or lead_id) else "## Stateless Lead Rules"
+        heading = (
+            f"## Stateless Lead Rules ({lead_name or lead_id})"
+            if (lead_name or lead_id)
+            else "## Stateless Lead Rules"
+        )
         sections.append(heading + "\n" + lead_rules.strip())
 
     if pando_view.strip():
@@ -1218,17 +1272,29 @@ def run_stateless_turn(
     wmode = normalize_warden_mode(warden_mode)
     resolved_id, spec, bin_path = resolve_harness(harness, home_dir=home_dir, env=env)
     if resolved_id is None or spec is None:
-        return False, f"Unknown harness '{harness}'.", {
-            "error": "unknown_harness",
-            "requested_harness": harness,
-            "warden_mode": wmode,
-            "shell_exec": False,
-        }
+        return (
+            False,
+            f"Unknown harness '{harness}'.",
+            {
+                "error": "unknown_harness",
+                "requested_harness": harness,
+                "warden_mode": wmode,
+                "shell_exec": False,
+            },
+        )
 
-    use_stream = bool(stream) if stream is not None else bool(on_delta is not None or on_status is not None)
+    use_stream = (
+        bool(stream) if stream is not None else bool(on_delta is not None or on_status is not None)
+    )
 
     pando_view_text = ""
-    view_meta: dict[str, Any] = {"store": clean_store, "branch": clean_branch, "source": "disabled", "bytes": 0, "truncated": False}
+    view_meta: dict[str, Any] = {
+        "store": clean_store,
+        "branch": clean_branch,
+        "source": "disabled",
+        "bytes": 0,
+        "truncated": False,
+    }
     if include_pando_view:
         pando_view_text, view_meta = fetch_pando_view(
             store=clean_store,
@@ -1264,8 +1330,7 @@ def run_stateless_turn(
         stream=(use_stream and not dry_run),
     )
     redacted_argv = [
-        "<prompt>" if tok == full_prompt else tok.replace(full_prompt, "<prompt>")
-        for tok in argv
+        "<prompt>" if tok == full_prompt else tok.replace(full_prompt, "<prompt>") for tok in argv
     ]
 
     receipt: dict[str, Any] = {
@@ -1312,10 +1377,14 @@ def run_stateless_turn(
     if wmode == "enforce" and not warden_meta["enforced"]:
         receipt["error"] = "warden_not_enforced"
         why = warden_meta.get("note") or f"canopy cannot put '{resolved_id}' under the warden"
-        return False, (
-            f"The turn did not run: the warden must enforce, and {why}. "
-            "Use sprig or claude, or start the daemon with --warden audit."
-        ), receipt
+        return (
+            False,
+            (
+                f"The turn did not run: the warden must enforce, and {why}. "
+                "Use sprig or claude, or start the daemon with --warden audit."
+            ),
+            receipt,
+        )
 
     run_env = dict(env if env is not None else os.environ)
     run_env.update(
@@ -1352,6 +1421,7 @@ def run_stateless_turn(
 
             stdout_line_cb = _on_claude_line
         else:
+
             def _on_raw_line(line: str) -> None:
                 clean = scrub_stream_delta(line)
                 if clean and on_delta is not None:
@@ -1385,7 +1455,13 @@ def run_stateless_turn(
             parsed_err = claude_parser.final_text()
         elif agy_parser is not None:
             parsed_err = agy_parser.final_text()
-        err_msg = (parsed_err or res.get("error") or res["stderr"] or res["stdout"] or f"{resolved_id} exited {res['returncode']}").strip()
+        err_msg = (
+            parsed_err
+            or res.get("error")
+            or res["stderr"]
+            or res["stdout"]
+            or f"{resolved_id} exited {res['returncode']}"
+        ).strip()
         return False, scrub_text(err_msg[:400]), receipt
 
     if agy_parser is not None:

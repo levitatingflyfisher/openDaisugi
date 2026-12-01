@@ -17,7 +17,8 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 
 pytestmark = pytest.mark.skipif(
-    not (sys.platform == "linux" and shutil.which("curl") and shutil.which("bash")), reason="needs Linux, bash and curl"
+    not (sys.platform == "linux" and shutil.which("curl") and shutil.which("bash")),
+    reason="needs Linux, bash and curl",
 )
 
 
@@ -54,7 +55,11 @@ def desktop(tmp_path):
             words = (proc / "cmdline").read_bytes().split(b"\0")
         except (OSError, NotADirectoryError):
             continue
-        if b"--port" in words and str(port).encode() in words and any(w.endswith(b"canopy_daemon.py") for w in words):
+        if (
+            b"--port" in words
+            and str(port).encode() in words
+            and any(w.endswith(b"canopy_daemon.py") for w in words)
+        ):
             os.kill(int(proc.name), signal.SIGTERM)
 
 
@@ -88,7 +93,9 @@ def test_the_launcher_loads_no_module_from_the_folder_it_starts_in(desktop, tmp_
     hostile, ran = tmp_path / "hostile", tmp_path / "planted.ran"
     hostile.mkdir()
     for name in ("secrets", "html", "urllib"):
-        (hostile / f"{name}.py").write_text(f"open({str(ran)!r}, 'a').write('{name} ')\nraise SystemExit(1)\n")
+        (hostile / f"{name}.py").write_text(
+            f"open({str(ran)!r}, 'a').write('{name} ')\nraise SystemExit(1)\n"
+        )
     _, args = launch("--sandbox", cwd=hostile)
     assert not ran.exists(), ran.read_text()
     assert args[0] == f"--app=file://{state / 'canopy-open.html'}"

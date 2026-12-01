@@ -20,7 +20,7 @@
 {"id": "v1", "cli": ["web", "serve", "--tls", "off", "--listen", "{ADDR}", "--qr=false"], "bg": "web"}
 {"id": "$id", "ok": true, "result": {"started": true}}
 {"id": "s1", "http": "GET", "url": "http://{ADDR}/api/voice/status", "headers": {"Authorization": "Bearer pinned-web-token-0001"}, "wait_ms": 8000}
-{"id": "$id", "ok": true, "result": {"status": 200, "body": "{\"ready\":false,\"state\":\"starting\",\"message\":\"Voice is starting. The first start can take a minute. Wait a moment, then press Retry.\",\"action\":\"retry\",\"fetch\":{\"done\":41000000,\"total\":160000000}}\n"}}
+{"id": "$id", "ok": true, "result": {"status": 200, "body": "{\"ready\":false,\"state\":\"starting\",\"message\":\"Voice is starting. The first start can take a minute. Wait a moment, then press Retry.\",\"action\":\"retry\",\"fetch\":{\"done\":41000000,\"total\":160000000},\"max_seconds\":1200,\"partial\":false}\n"}}
 {"id": "g", "write": "{HOME}/fake-voice-go", "text": "go\n"}
 {"id": "$id", "ok": true, "result": {"written": true}}
 #!retry 8000

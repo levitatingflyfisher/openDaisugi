@@ -114,10 +114,10 @@ def build_gallery_html(specs: list[dict[str, Any]], *, live_api: bool = False) -
         '<p class="lq-gallery-lead">Four compiled problem surfaces bound to explicit Z3 Warden envelopes. Zero third-party scripts.</p>\n'
         "</section>\n"
         '<nav class="lq-tab-nav" role="tablist" aria-label="Liquid surfaces">\n'
-        f'{"".join(tabs_html)}\n'
+        f"{''.join(tabs_html)}\n"
         "</nav>\n"
         '<main class="lq-main">\n'
-        f'{"".join(panels_html)}\n'
+        f"{''.join(panels_html)}\n"
         "</main>\n"
         '<section class="lq-block lq-synth-bar" aria-label="Prompt to Liquid surface">\n'
         '<h2 class="lq-sec-head">Synthesize a surface from a prompt</h2>\n'
@@ -176,7 +176,9 @@ def allowed_hosts(bind_host: str, port: int) -> frozenset[str]:
 
 
 class LiquidServerState:
-    def __init__(self, demos_dir: Path = DEMOS_DIR, *, dry_run: bool = True, model: str = "gemini-4-neon") -> None:
+    def __init__(
+        self, demos_dir: Path = DEMOS_DIR, *, dry_run: bool = True, model: str = "gemini-4-neon"
+    ) -> None:
         self.demos_dir = demos_dir
         self.dry_run = dry_run
         self.model = model
@@ -238,7 +240,9 @@ def make_handler(state: LiquidServerState) -> type[BaseHTTPRequestHandler]:
         def _host_ok(self) -> bool:
             if self.headers.get("Host", "") in self._hosts():
                 return True
-            self._refuse(HTTPStatus.FORBIDDEN, "Unknown Host. Open this server by 127.0.0.1 or localhost.")
+            self._refuse(
+                HTTPStatus.FORBIDDEN, "Unknown Host. Open this server by 127.0.0.1 or localhost."
+            )
             return False
 
         def _post_ok(self) -> bool:
@@ -251,7 +255,9 @@ def make_handler(state: LiquidServerState) -> type[BaseHTTPRequestHandler]:
                 return False
             origin = self.headers.get("Origin")
             if origin is not None and origin.removeprefix("http://") not in self._hosts():
-                self._refuse(HTTPStatus.FORBIDDEN, "Requests come from this server's own page only.")
+                self._refuse(
+                    HTTPStatus.FORBIDDEN, "Requests come from this server's own page only."
+                )
                 return False
             return True
 
@@ -260,13 +266,17 @@ def make_handler(state: LiquidServerState) -> type[BaseHTTPRequestHandler]:
                 return
             path = self.path.split("?", 1)[0]
             if path in ("/", "/index.html"):
-                self._send_bytes(HTTPStatus.OK, "text/html; charset=utf-8", state.gallery_html().encode("utf-8"))
+                self._send_bytes(
+                    HTTPStatus.OK, "text/html; charset=utf-8", state.gallery_html().encode("utf-8")
+                )
                 return
             if path == "/liquid_editorial.css":
                 self._send_bytes(HTTPStatus.OK, "text/css; charset=utf-8", CSS_PATH.read_bytes())
                 return
             if path == "/liquid_runtime.js":
-                self._send_bytes(HTTPStatus.OK, "application/javascript; charset=utf-8", JS_PATH.read_bytes())
+                self._send_bytes(
+                    HTTPStatus.OK, "application/javascript; charset=utf-8", JS_PATH.read_bytes()
+                )
                 return
             if path == "/api/liquid/surfaces":
                 self._send_json(
@@ -285,12 +295,20 @@ def make_handler(state: LiquidServerState) -> type[BaseHTTPRequestHandler]:
                 sid = path[len("/surface/") : -len(".html")]
                 spec = state.specs.get(sid)
                 if not spec:
-                    self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": {"code": "not_found", "message": "Unknown surface"}})
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND,
+                        {"ok": False, "error": {"code": "not_found", "message": "Unknown surface"}},
+                    )
                     return
-                doc = compile_surface_document(spec, css_href="/liquid_editorial.css", js_src="/liquid_runtime.js")
+                doc = compile_surface_document(
+                    spec, css_href="/liquid_editorial.css", js_src="/liquid_runtime.js"
+                )
                 self._send_bytes(HTTPStatus.OK, "text/html; charset=utf-8", doc.encode("utf-8"))
                 return
-            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": {"code": "not_found", "message": "Route not found"}})
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                {"ok": False, "error": {"code": "not_found", "message": "Route not found"}},
+            )
 
         def do_POST(self) -> None:
             if not (self._host_ok() and self._post_ok()):
@@ -304,7 +322,9 @@ def make_handler(state: LiquidServerState) -> type[BaseHTTPRequestHandler]:
                     args = body.get("args", {})
                     spec = state.specs.get(sid)
                     if not spec:
-                        raise LiquidCompileError("surface_not_found", "$.surface_id", f"Unknown surface '{sid}'.")
+                        raise LiquidCompileError(
+                            "surface_not_found", "$.surface_id", f"Unknown surface '{sid}'."
+                        )
                     receipt = verify_action_invocation(spec, aid, args)
                     self._send_json(HTTPStatus.OK, receipt)
                 except LiquidCompileError as exc:
@@ -316,7 +336,9 @@ def make_handler(state: LiquidServerState) -> type[BaseHTTPRequestHandler]:
                     body = self._read_json_body()
                     prompt = str(body.get("prompt", "")).strip()
                     if not prompt:
-                        raise LiquidCompileError("bad_request", "$.prompt", "Prompt must not be empty.")
+                        raise LiquidCompileError(
+                            "bad_request", "$.prompt", "Prompt must not be empty."
+                        )
                     spec = synthesize(prompt, dry_run=state.dry_run, model=state.model)
                     index = validate_surface(spec)
                     sid = spec["surface_id"]
@@ -343,7 +365,10 @@ def make_handler(state: LiquidServerState) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": exc.to_dict()})
                 return
 
-            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": {"code": "not_found", "message": "Route not found"}})
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                {"ok": False, "error": {"code": "not_found", "message": "Route not found"}},
+            )
 
     return LiquidHandler
 
@@ -362,12 +387,23 @@ def create_server(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Serve or statically export openDaisugi Liquid UI.")
+    parser = argparse.ArgumentParser(
+        description="Serve or statically export openDaisugi Liquid UI."
+    )
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8098, help="Bind port (default 8098)")
-    parser.add_argument("--live-gemini", action="store_true", help="Use live sprig --wire gemini for /api/liquid/synthesize")
-    parser.add_argument("--model", default="gemini-4-neon", help="Gemini model when --live-gemini is set")
-    parser.add_argument("--export-static", help="Export standalone static playable gallery into this directory and exit")
+    parser.add_argument(
+        "--live-gemini",
+        action="store_true",
+        help="Use live sprig --wire gemini for /api/liquid/synthesize",
+    )
+    parser.add_argument(
+        "--model", default="gemini-4-neon", help="Gemini model when --live-gemini is set"
+    )
+    parser.add_argument(
+        "--export-static",
+        help="Export standalone static playable gallery into this directory and exit",
+    )
     args = parser.parse_args(argv)
 
     if args.export_static:
@@ -376,7 +412,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     server = create_server(args.host, args.port, dry_run=not args.live_gemini, model=args.model)
-    print(f"openDaisugi Liquid UI listening at http://{args.host}:{args.port}/ (dry_run={not args.live_gemini})")
+    print(
+        f"openDaisugi Liquid UI listening at http://{args.host}:{args.port}/ (dry_run={not args.live_gemini})"
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:

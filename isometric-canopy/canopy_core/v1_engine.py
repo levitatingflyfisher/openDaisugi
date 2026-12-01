@@ -17,7 +17,6 @@ Implements the canonical openDaisugi v1 wire contract:
 from __future__ import annotations
 
 import base64
-import datetime as dt
 import errno
 import hashlib
 import json
@@ -25,7 +24,6 @@ import os
 import queue
 import re
 import shutil
-import signal
 import struct
 import subprocess
 import tempfile
@@ -37,7 +35,13 @@ import zlib
 from pathlib import Path
 from typing import Any, Callable
 
-from .hygiene import folder_in_root, read_jsonl_in_root, scrub_recursive, terminate_process_cleanly, utc_now_iso
+from .hygiene import (
+    folder_in_root,
+    read_jsonl_in_root,
+    scrub_recursive,
+    terminate_process_cleanly,
+    utc_now_iso,
+)
 from .pando_tree import validate_branch, validate_store
 from .world import scan_world
 
@@ -68,13 +72,36 @@ WORKER_TIMEOUT_SEC = 15 * 60.0
 # What a worker gets from the daemon's environment, besides its wire's own key.
 WORKER_ENV = frozenset(
     {
-        "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TZ", "TERM", "TMPDIR",
-        "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
-        "SSL_CERT_FILE", "SSL_CERT_DIR",
-        "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
-        "OPENDAISUGI_HOME", "DAISUGI_SWARM_DIR", "DAISUGI_SWARM_WORKER",
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "LANG",
+        "TZ",
+        "TERM",
+        "TMPDIR",
+        "XDG_RUNTIME_DIR",
+        "XDG_DATA_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_STATE_HOME",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "NO_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "no_proxy",
+        "OPENDAISUGI_HOME",
+        "DAISUGI_SWARM_DIR",
+        "DAISUGI_SWARM_WORKER",
         # The warden reads these: whether it is in a fence, and the model it asks.
-        "DAISUGI_FENCED", "OPENDAISUGI_LLM_BACKEND", "OPENDAISUGI_LLM_CHECK_MODEL", "OPENDAISUGI_LLM_TIMEOUT",
+        "DAISUGI_FENCED",
+        "OPENDAISUGI_LLM_BACKEND",
+        "OPENDAISUGI_LLM_CHECK_MODEL",
+        "OPENDAISUGI_LLM_TIMEOUT",
     }
 )
 WIRE_ENV: dict[str, tuple[str, ...]] = {
@@ -212,7 +239,9 @@ def _make_demo_png_bytes(width: int = 240, height: int = 140) -> bytes:
 
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     idat = zlib.compress(bytes(raw), level=6)
-    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
+    return (
+        b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
+    )
 
 
 def _short_hash(seed: str) -> str:
@@ -423,13 +452,28 @@ class CanopyV1Engine:
         self._repos: list[dict[str, Any]] = _build_default_repos() if self.dry_run else []
         self._rooms_meta: dict[str, dict[str, Any]] = (
             {
-                "#main": {"id": "#main", "kind": "singleplayer", "peers": 1, "label": "Main Stream"},
+                "#main": {
+                    "id": "#main",
+                    "kind": "singleplayer",
+                    "peers": 1,
+                    "label": "Main Stream",
+                },
                 "#swarm": {"id": "#swarm", "kind": "swarm", "peers": 4, "label": "Swarm Board"},
-                "#family": {"id": "#family", "kind": "multiplayer", "peers": 2, "label": "Shared Room"},
+                "#family": {
+                    "id": "#family",
+                    "kind": "multiplayer",
+                    "peers": 2,
+                    "label": "Shared Room",
+                },
             }
             if self.dry_run
             else {
-                "#main": {"id": "#main", "kind": "singleplayer", "peers": 1, "label": "Main Stream"},
+                "#main": {
+                    "id": "#main",
+                    "kind": "singleplayer",
+                    "peers": 1,
+                    "label": "Main Stream",
+                },
                 "#swarm": {"id": "#swarm", "kind": "swarm", "peers": 1, "label": "Swarm Board"},
             }
         )
@@ -451,7 +495,9 @@ class CanopyV1Engine:
         self._seq += 1
         return self._seq
 
-    def _broadcast_unlocked(self, ev_type: str, payload: dict[str, Any], seq: int | None = None) -> None:
+    def _broadcast_unlocked(
+        self, ev_type: str, payload: dict[str, Any], seq: int | None = None
+    ) -> None:
         frame = {
             "v": 1,
             "type": ev_type,
@@ -613,9 +659,19 @@ class CanopyV1Engine:
             self._cache_hit_pct = 87.55
             self._repos = _build_default_repos()
             self._rooms_meta = {
-                "#main": {"id": "#main", "kind": "singleplayer", "peers": 1, "label": "Main Stream"},
+                "#main": {
+                    "id": "#main",
+                    "kind": "singleplayer",
+                    "peers": 1,
+                    "label": "Main Stream",
+                },
                 "#swarm": {"id": "#swarm", "kind": "swarm", "peers": 4, "label": "Swarm Board"},
-                "#family": {"id": "#family", "kind": "multiplayer", "peers": 2, "label": "Shared Room"},
+                "#family": {
+                    "id": "#family",
+                    "kind": "multiplayer",
+                    "peers": 2,
+                    "label": "Shared Room",
+                },
             }
 
             demo_png = _make_demo_png_bytes()
@@ -945,8 +1001,8 @@ class CanopyV1Engine:
                     "Warden paused `sprig policy write envelopes/default.json` because the target path modifies an "
                     "active runtime policy envelope.\n\n"
                     "```diff\n"
-                    "+ allow_read: [\"./src/**\", \"./tests/**\"]\n"
-                    "+ deny_write: [\".env\", \"~/.ssh/**\"]\n"
+                    '+ allow_read: ["./src/**", "./tests/**"]\n'
+                    '+ deny_write: [".env", "~/.ssh/**"]\n'
                     "```\n\n"
                     "Z3 subsumption check confirmed the proposed policy is strictly narrower than the ceiling. Approve to commit or deny to keep dry-run only."
                 ),
@@ -1039,10 +1095,7 @@ class CanopyV1Engine:
     def _dir_has_pando_store(path: Path) -> bool:
         if not path.is_dir():
             return False
-        return any(
-            (path / marker).exists()
-            for marker in ("main", "tree", "view.json", "branches")
-        )
+        return any((path / marker).exists() for marker in ("main", "tree", "view.json", "branches"))
 
     def _resolve_pando_locations(self, store: str = "work") -> tuple[Path, Path, bool]:
         """(data home, store folder, whether the store exists), as ``daisugi pando`` finds them."""
@@ -1077,7 +1130,10 @@ class CanopyV1Engine:
         recent_leaves: list[dict[str, Any]] = []
         main_dir = branch_dir / "main"
         if main_dir.is_dir():
-            for fpath in sorted((p for p in main_dir.iterdir() if p.is_file() and p.suffix == ".jsonl"), key=lambda p: p.name):
+            for fpath in sorted(
+                (p for p in main_dir.iterdir() if p.is_file() and p.suffix == ".jsonl"),
+                key=lambda p: p.name,
+            ):
                 try:
                     with fpath.open("r", encoding="utf-8", errors="replace") as fh:
                         for raw_line in fh:
@@ -1092,7 +1148,12 @@ class CanopyV1Engine:
                             except json.JSONDecodeError:
                                 obj = {"text": line}
                             if isinstance(obj, dict):
-                                txt = str(obj.get("text") or obj.get("content") or obj.get("summary") or "").strip()
+                                txt = str(
+                                    obj.get("text")
+                                    or obj.get("content")
+                                    or obj.get("summary")
+                                    or ""
+                                ).strip()
                                 idx = obj.get("i", leaf_count - 1)
                                 recent_leaves.append({"index": idx, "text": txt, "day": fpath.stem})
                                 if len(recent_leaves) > 12:
@@ -1103,7 +1164,10 @@ class CanopyV1Engine:
         summary_nodes: dict[tuple[int, int], dict[str, Any]] = {}
         tree_dir = branch_dir / "tree"
         if tree_dir.is_dir():
-            for fpath in sorted((p for p in tree_dir.iterdir() if p.is_file() and p.suffix == ".jsonl"), key=lambda p: p.name):
+            for fpath in sorted(
+                (p for p in tree_dir.iterdir() if p.is_file() and p.suffix == ".jsonl"),
+                key=lambda p: p.name,
+            ):
                 try:
                     with fpath.open("r", encoding="utf-8", errors="replace") as fh:
                         for raw_line in fh:
@@ -1120,9 +1184,19 @@ class CanopyV1Engine:
                                 continue
                             lvl = obj.get("l")
                             idx = obj.get("i")
-                            if isinstance(lvl, int) and isinstance(idx, int) and lvl >= 0 and idx >= 0:
+                            if (
+                                isinstance(lvl, int)
+                                and isinstance(idx, int)
+                                and lvl >= 0
+                                and idx >= 0
+                            ):
                                 txt = str(obj.get("text") or "").strip()
-                                summary_nodes[(lvl, idx)] = {"level": lvl, "index": idx, "text": txt, "day": fpath.stem}
+                                summary_nodes[(lvl, idx)] = {
+                                    "level": lvl,
+                                    "index": idx,
+                                    "text": txt,
+                                    "day": fpath.stem,
+                                }
                 except OSError:
                     continue
 
@@ -1141,14 +1215,19 @@ class CanopyV1Engine:
         branch_hash = hasher.hexdigest()[:12]
         children: list[dict[str, Any]] = []
         if summary_nodes:
-            ordered_summaries = sorted(summary_nodes.values(), key=lambda n: (-n["level"], -n["index"]))[:8]
+            ordered_summaries = sorted(
+                summary_nodes.values(), key=lambda n: (-n["level"], -n["index"])
+            )[:8]
             for sn in ordered_summaries:
                 children.append(
                     {
                         "path": f"/pando/{store}/{branch_name}/L{sn['level']}-{sn['index']}",
-                        "hash": _short_hash(f"{branch_hash}:L{sn['level']}:{sn['index']}:{sn['text']}"),
+                        "hash": _short_hash(
+                            f"{branch_hash}:L{sn['level']}:{sn['index']}:{sn['text']}"
+                        ),
                         "nodes": 1 << min(sn["level"], 20),
-                        "summary": sn["text"][:240] or f"Summary node L{sn['level']}[{sn['index']}]",
+                        "summary": sn["text"][:240]
+                        or f"Summary node L{sn['level']}[{sn['index']}]",
                         "provenance": provenance,
                     }
                 )
@@ -1209,7 +1288,9 @@ class CanopyV1Engine:
                 event_files: list[Path] = []
                 if events_dir.is_dir():
                     try:
-                        event_files = sorted(p for p in events_dir.iterdir() if p.is_file() and p.suffix == ".json")
+                        event_files = sorted(
+                            p for p in events_dir.iterdir() if p.is_file() and p.suffix == ".json"
+                        )
                     except OSError:
                         event_files = []
                 if not meta_path.is_file() and not event_files:
@@ -1230,7 +1311,11 @@ class CanopyV1Engine:
                 participants: set[str] = set()
                 parsed_events: list[dict[str, Any]] = []
                 latest_summary = ""
-                last_activity = int(meta.get("created_ms") or 0) if isinstance(meta.get("created_ms"), int) else 0
+                last_activity = (
+                    int(meta.get("created_ms") or 0)
+                    if isinstance(meta.get("created_ms"), int)
+                    else 0
+                )
                 rhash = hashlib.sha256(room_name.encode("utf-8"))
                 for ev_path in event_files[-40:]:
                     try:
@@ -1280,7 +1365,9 @@ class CanopyV1Engine:
         rooms.sort(key=lambda r: (-int(r.get("last_activity") or 0), str(r.get("name") or "")))
         return rooms
 
-    def _read_live_pando_state(self, *, store: str = "work", ingest_willow: bool = True) -> dict[str, Any]:
+    def _read_live_pando_state(
+        self, *, store: str = "work", ingest_willow: bool = True
+    ) -> dict[str, Any]:
         """Read REAL live Pando summary trees and Willow room events; never returns fake demo nodes."""
         clean_store = validate_store(store) or "work"
         data_dir, store_dir, store_exists = self._resolve_pando_locations(clean_store)
@@ -1307,7 +1394,9 @@ class CanopyV1Engine:
             branches_dir = store_dir / "branches"
             if branches_dir.is_dir():
                 try:
-                    subdirs = sorted((p for p in branches_dir.iterdir() if p.is_dir()), key=lambda p: p.name)
+                    subdirs = sorted(
+                        (p for p in branches_dir.iterdir() if p.is_dir()), key=lambda p: p.name
+                    )
                 except OSError:
                     subdirs = []
                 for bdir in subdirs:
@@ -1335,7 +1424,8 @@ class CanopyV1Engine:
                     "path": f"/rooms/{wr['name']}",
                     "hash": wr["hash"],
                     "nodes": int(wr["event_count"]),
-                    "summary": wr.get("latest_summary") or f"Willow room #{wr['name']} ({wr['event_count']} events)",
+                    "summary": wr.get("latest_summary")
+                    or f"Willow room #{wr['name']} ({wr['event_count']} events)",
                     "provenance": "pando-store",
                     "children": [
                         {
@@ -1393,7 +1483,9 @@ class CanopyV1Engine:
             ],
         }
 
-    def _extract_transcript_entries_from_obj(self, obj: Any, *, source_label: str) -> list[dict[str, str]]:
+    def _extract_transcript_entries_from_obj(
+        self, obj: Any, *, source_label: str
+    ) -> list[dict[str, str]]:
         """Normalize one JSONL transcript object (Antigravity/Sprig/Claude/generic) into verbatim entries."""
         if not isinstance(obj, dict):
             return []
@@ -1406,7 +1498,15 @@ class CanopyV1Engine:
             role = str(msg.get("role") or obj.get("type") or "user").strip().lower()
             content = msg.get("content")
             if isinstance(content, str) and content.strip():
-                entries.append({"role": role, "kind": role, "text": content.strip(), "ts": ts, "source": source_label})
+                entries.append(
+                    {
+                        "role": role,
+                        "kind": role,
+                        "text": content.strip(),
+                        "ts": ts,
+                        "source": source_label,
+                    }
+                )
             elif isinstance(content, list):
                 parts: list[str] = []
                 for block in content:
@@ -1417,7 +1517,15 @@ class CanopyV1Engine:
                         if btxt:
                             parts.append(btxt)
                 if parts:
-                    entries.append({"role": role, "kind": role, "text": "\n".join(parts), "ts": ts, "source": source_label})
+                    entries.append(
+                        {
+                            "role": role,
+                            "kind": role,
+                            "text": "\n".join(parts),
+                            "ts": ts,
+                            "source": source_label,
+                        }
+                    )
             if entries:
                 return entries
 
@@ -1426,9 +1534,25 @@ class CanopyV1Engine:
             p_txt = str(obj.get("prompt") or "").strip()
             a_txt = str(obj.get("answer") or "").strip()
             if p_txt:
-                entries.append({"role": "user", "kind": "user", "text": p_txt, "ts": ts, "source": source_label})
+                entries.append(
+                    {
+                        "role": "user",
+                        "kind": "user",
+                        "text": p_txt,
+                        "ts": ts,
+                        "source": source_label,
+                    }
+                )
             if a_txt:
-                entries.append({"role": "assistant", "kind": "assistant", "text": a_txt, "ts": ts, "source": source_label})
+                entries.append(
+                    {
+                        "role": "assistant",
+                        "kind": "assistant",
+                        "text": a_txt,
+                        "ts": ts,
+                        "source": source_label,
+                    }
+                )
             if entries:
                 return entries
 
@@ -1442,12 +1566,19 @@ class CanopyV1Engine:
             text = "\n".join(
                 str(b.get("text") if isinstance(b, dict) else b).strip()
                 for b in text
-                if (isinstance(b, dict) and str(b.get("text") or "").strip()) or (isinstance(b, str) and b.strip())
+                if (isinstance(b, dict) and str(b.get("text") or "").strip())
+                or (isinstance(b, str) and b.strip())
             )
         text_s = str(text or "").strip()
         if text_s:
-            role = str(obj.get("role") or obj.get("author") or obj.get("kind") or "note").strip().lower()
-            entries.append({"role": role, "kind": role, "text": text_s, "ts": ts, "source": source_label})
+            role = (
+                str(obj.get("role") or obj.get("author") or obj.get("kind") or "note")
+                .strip()
+                .lower()
+            )
+            entries.append(
+                {"role": role, "kind": role, "text": text_s, "ts": ts, "source": source_label}
+            )
         return entries
 
     def _import_path(self, raw: str) -> Path | None:
@@ -1496,7 +1627,10 @@ class CanopyV1Engine:
             )
         source = str(body.get("from") or body.get("source") or "jsonl").strip().lower()
         if source not in ("jsonl", "claude"):
-            return 400, _error("invalid_import_source", f"Unsupported import source '{source}'. Use jsonl or claude.")
+            return 400, _error(
+                "invalid_import_source",
+                f"Unsupported import source '{source}'. Use jsonl or claude.",
+            )
         store = validate_store(str(body.get("store") or "work"))
         if store is None:
             return 400, _error("invalid_store", "Invalid Pando store name.")
@@ -1512,11 +1646,19 @@ class CanopyV1Engine:
         if raw_path:
             target = self._import_path(raw_path)
             if target is None:
-                return 400, _error("path_outside_root", "The import path must exist inside the workspace folder.")
+                return 400, _error(
+                    "path_outside_root", "The import path must exist inside the workspace folder."
+                )
         elif not lines:
-            return 400, _error("missing_import_source", "Provide a path in the workspace, or the transcript's text.")
+            return 400, _error(
+                "missing_import_source",
+                "Provide a path in the workspace, or the transcript's text.",
+            )
         if source == "claude" and (target is None or not target.is_dir()):
-            return 400, _error("invalid_path", "A claude import needs a folder of Claude Code chats in the workspace.")
+            return 400, _error(
+                "invalid_path",
+                "A claude import needs a folder of Claude Code chats in the workspace.",
+            )
         if source == "claude" and branch != "root":
             return 400, _error("invalid_branch", "Only a jsonl import can go to a branch.")
 
@@ -1541,7 +1683,10 @@ class CanopyV1Engine:
             except OSError as exc:
                 if exc.errno == errno.EFBIG:
                     limit = MAX_IMPORT_BYTES // (1024 * 1024)
-                    return 413, _error("import_too_large", f"The transcripts are over {limit} MiB. Import a smaller folder.")
+                    return 413, _error(
+                        "import_too_large",
+                        f"The transcripts are over {limit} MiB. Import a smaller folder.",
+                    )
                 return 400, _error("unreadable_path", f"Cannot read the transcript: {exc.strerror}")
         # The folder is private to this user. The importer reads only what is in it.
         with tempfile.TemporaryDirectory(prefix="canopy-import-") as tmp:
@@ -1557,24 +1702,40 @@ class CanopyV1Engine:
             else:
                 pieces = self._pieces_from(lines, "inline")
                 for rel, data in files:
-                    pieces += self._pieces_from(data.decode("utf-8", errors="replace").splitlines(), rel.name)
+                    pieces += self._pieces_from(
+                        data.decode("utf-8", errors="replace").splitlines(), rel.name
+                    )
                 if not pieces:
                     return 400, _error("empty_import", "No messages were found in the transcript.")
                 pieces_file = Path(tmp) / "pieces.jsonl"
-                pieces_file.write_text("".join(json.dumps(p) + "\n" for p in pieces), encoding="utf-8")
+                pieces_file.write_text(
+                    "".join(json.dumps(p) + "\n" for p in pieces), encoding="utf-8"
+                )
                 argv += ["--pieces", str(pieces_file)]
                 if branch != "root":
                     argv += ["--branch", branch]
             try:
                 proc = subprocess.run(
-                    argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False
+                    argv,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    check=False,
                 )
             except subprocess.TimeoutExpired:
-                return 504, _error("pando_import_timeout", "The Pando import took more than 60 seconds. Run it again: it goes on where it stopped.")
+                return 504, _error(
+                    "pando_import_timeout",
+                    "The Pando import took more than 60 seconds. Run it again: it goes on where it stopped.",
+                )
             except OSError as exc:
-                return 503, _error("pando_unavailable", f"Cannot run the daisugi program: {exc.strerror}")
+                return 503, _error(
+                    "pando_unavailable", f"Cannot run the daisugi program: {exc.strerror}"
+                )
         if proc.returncode != 0:
-            why = (proc.stderr or proc.stdout).strip() or f"daisugi pando import exited {proc.returncode}"
+            why = (
+                proc.stderr or proc.stdout
+            ).strip() or f"daisugi pando import exited {proc.returncode}"
             return 502, _error("pando_import_failed", why[:320])
 
         out = proc.stdout
@@ -1625,7 +1786,10 @@ class CanopyV1Engine:
                 world = self._world_provider()
             else:
                 now = time.monotonic()
-                if self._direct_world_cache is not None and (now - self._direct_world_cache[0]) < 5.0:
+                if (
+                    self._direct_world_cache is not None
+                    and (now - self._direct_world_cache[0]) < 5.0
+                ):
                     world = self._direct_world_cache[1]
                 else:
                     world = scan_world(self.root_dir, include_git=True)
@@ -1639,7 +1803,7 @@ class CanopyV1Engine:
             for idx, e in enumerate(entries[:24]):
                 if not isinstance(e, dict):
                     continue
-                rid = str(e.get("name") or e.get("id") or f"repo-{idx+1}")
+                rid = str(e.get("name") or e.get("id") or f"repo-{idx + 1}")
                 git_info = e.get("git") if isinstance(e.get("git"), dict) else {}
                 is_git = bool(git_info.get("isGitRepo") or e.get("kind") == "git-repo")
                 dirty = bool(
@@ -1656,15 +1820,18 @@ class CanopyV1Engine:
                 live_workers = sum(
                     1
                     for w in self._workers
-                    if str(w.get("repo") or "").lower() == rid.lower() and w.get("state") == "working"
+                    if str(w.get("repo") or "").lower() == rid.lower()
+                    and w.get("state") == "working"
                 )
                 agents = max(int(e.get("activeAgents") or e.get("sessionCount") or 0), live_workers)
                 raw_prov = str(e.get("provenance") or e.get("status_source") or "").strip().lower()
                 if raw_prov in ("warden-hook", "pane-poll"):
                     provenance = raw_prov
                     raw_status = str(e.get("status") or "").strip().lower()
-                    status = raw_status if raw_status in ("idle", "working", "blocked", "done", "unknown") else (
-                        "working" if agents > 0 else "idle"
+                    status = (
+                        raw_status
+                        if raw_status in ("idle", "working", "blocked", "done", "unknown")
+                        else ("working" if agents > 0 else "idle")
                     )
                 elif live_workers > 0:
                     provenance = "canopy-worker"
@@ -1690,7 +1857,12 @@ class CanopyV1Engine:
                         "x": gx,
                         "y": gy,
                         "pavilion": styles[idx % len(styles)],
-                        "summary": str(e.get("summary") or e.get("subtitle") or e.get("kind") or "Local repository"),
+                        "summary": str(
+                            e.get("summary")
+                            or e.get("subtitle")
+                            or e.get("kind")
+                            or "Local repository"
+                        ),
                     }
                 )
             return repos
@@ -1850,8 +2022,12 @@ class CanopyV1Engine:
                     "repo": str(body.get("repo") or "openDaisugi")[:64],
                     "title": str(body.get("title") or "Workshop Note")[:120],
                     "body": str(body.get("body") or "")[:600],
-                    "x": max(8, min(420, int(body.get("x") or (24 + (len(self._notes) * 34) % 240)))),
-                    "y": max(8, min(260, int(body.get("y") or (20 + (len(self._notes) * 28) % 160)))),
+                    "x": max(
+                        8, min(420, int(body.get("x") or (24 + (len(self._notes) * 34) % 240)))
+                    ),
+                    "y": max(
+                        8, min(260, int(body.get("y") or (20 + (len(self._notes) * 28) % 160)))
+                    ),
                     "tone": str(body.get("tone") or "ivory")[:24],
                 }
                 self._notes.append(note_out)
@@ -1864,19 +2040,31 @@ class CanopyV1Engine:
         if not raw_b64:
             return 400, {
                 "ok": False,
-                "error": {"code": "empty_attachment", "message": "Missing data_b64 payload.", "warden_verdict": None},
+                "error": {
+                    "code": "empty_attachment",
+                    "message": "Missing data_b64 payload.",
+                    "warden_verdict": None,
+                },
             }
         try:
             raw, mime = _parse_data_b64(raw_b64, fallback_mime=mime_hint)
         except Exception as exc:
             return 400, {
                 "ok": False,
-                "error": {"code": "invalid_base64", "message": f"Unable to decode base64: {exc}", "warden_verdict": None},
+                "error": {
+                    "code": "invalid_base64",
+                    "message": f"Unable to decode base64: {exc}",
+                    "warden_verdict": None,
+                },
             }
         if not raw:
             return 400, {
                 "ok": False,
-                "error": {"code": "empty_attachment", "message": "Decoded attachment is empty.", "warden_verdict": None},
+                "error": {
+                    "code": "empty_attachment",
+                    "message": "Decoded attachment is empty.",
+                    "warden_verdict": None,
+                },
             }
         if len(raw) > MAX_MULTIMODAL_BYTES:
             return 413, {
@@ -1890,7 +2078,11 @@ class CanopyV1Engine:
         if mime not in ALLOWED_MULTIMODAL_MIMES:
             return 400, {
                 "ok": False,
-                "error": {"code": "unsupported_mime", "message": f"Unsupported MIME type: {mime}", "warden_verdict": None},
+                "error": {
+                    "code": "unsupported_mime",
+                    "message": f"Unsupported MIME type: {mime}",
+                    "warden_verdict": None,
+                },
             }
         with self._lock:
             meta = self._store_attachment_unlocked(
@@ -1902,7 +2094,9 @@ class CanopyV1Engine:
 
         chat_result = None
         if bool(body.get("dispatch")):
-            prompt = str(body.get("prompt") or "").strip() or f"Inspect attached {mime} ({filename})."
+            prompt = (
+                str(body.get("prompt") or "").strip() or f"Inspect attached {mime} ({filename})."
+            )
             status_c, chat_result = self.handle_chat(
                 {
                     "prompt": prompt,
@@ -2045,11 +2239,36 @@ class CanopyV1Engine:
         snippet = (stderr or stdout or f"sprig exited with code {returncode}").strip()[:360]
         if returncode == 3 or ("warden" in low and ("deny" in low or "denied" in low)):
             return "warden_denied", snippet or "Action denied by Warden."
-        if any(tok in low for tok in ("429", "quota", "rate limit", "rate_limit", "resource_exhausted", "too many requests")):
+        if any(
+            tok in low
+            for tok in (
+                "429",
+                "quota",
+                "rate limit",
+                "rate_limit",
+                "resource_exhausted",
+                "too many requests",
+            )
+        ):
             return "quota_exceeded", snippet or "Provider quota or rate limit exceeded."
-        if any(tok in low for tok in ("missing_api_key", "api key", "api_key", "unauthorized", "401", "authentication_error", "invalid x-api-key")):
+        if any(
+            tok in low
+            for tok in (
+                "missing_api_key",
+                "api key",
+                "api_key",
+                "unauthorized",
+                "401",
+                "authentication_error",
+                "invalid x-api-key",
+            )
+        ):
             return "missing_api_key", snippet or "Missing or rejected provider API key."
-        if returncode == 127 or ("executable file not found" in low) or ("no such file" in low and "binary" in low):
+        if (
+            returncode == 127
+            or ("executable file not found" in low)
+            or ("no such file" in low and "binary" in low)
+        ):
             return "binary_not_found", snippet or "Required CLI binary not found."
         return "worker_failed", snippet or f"Worker exited with code {returncode}."
 
@@ -2065,7 +2284,9 @@ class CanopyV1Engine:
         attachments: list[tuple[dict[str, Any], bytes]],
     ) -> tuple[int, dict[str, Any]]:
         """Invoke live `sprig --wire <wire>` fail-closed; never fabricates allow on error."""
-        norm_wire, norm_model, norm_base = normalize_wire_spec(wire, model=model, default_wire="gemini")
+        norm_wire, norm_model, norm_base = normalize_wire_spec(
+            wire, model=model, default_wire="gemini"
+        )
         if norm_wire is None:
             return 400, {
                 "ok": False,
@@ -2075,12 +2296,16 @@ class CanopyV1Engine:
                     "warden_verdict": None,
                 },
             }
-        sprig_bin, err_code, err_msg = self._validate_wire_prereqs(norm_wire, base_url=norm_base, sprig_dry_run=False)
+        sprig_bin, err_code, err_msg = self._validate_wire_prereqs(
+            norm_wire, base_url=norm_base, sprig_dry_run=False
+        )
         if err_code is not None or not sprig_bin:
             return 503, {
                 "ok": False,
                 "error": {
-                    "code": "sprig_unavailable" if (err_code == "binary_not_found" and not sprig_bin) else (err_code or "sprig_unavailable"),
+                    "code": "sprig_unavailable"
+                    if (err_code == "binary_not_found" and not sprig_bin)
+                    else (err_code or "sprig_unavailable"),
                     "message": err_msg or "Live sprig binary unavailable.",
                     "warden_verdict": None,
                 },
@@ -2113,11 +2338,17 @@ class CanopyV1Engine:
                 argv.extend(["--skill-dir", str(skills_dir)])
             # The swarm's file-ownership hook denies every write when no swarm
             # is set, so it runs only with one.
-            in_swarm = os.environ.get("DAISUGI_SWARM_DIR") and os.environ.get("DAISUGI_SWARM_WORKER")
+            in_swarm = os.environ.get("DAISUGI_SWARM_DIR") and os.environ.get(
+                "DAISUGI_SWARM_WORKER"
+            )
             if in_swarm and hooks_cfg.is_file():
                 argv.extend(["--hooks-config", str(hooks_cfg)])
             for meta, raw in attachments[:4]:
-                ext = ".png" if "png" in meta["mime_type"] else (".wav" if "wav" in meta["mime_type"] else ".bin")
+                ext = (
+                    ".png"
+                    if "png" in meta["mime_type"]
+                    else (".wav" if "wav" in meta["mime_type"] else ".bin")
+                )
                 tf = tempfile.NamedTemporaryFile(prefix="canopy-att-", suffix=ext, delete=False)
                 tf.write(raw)
                 tf.close()
@@ -2140,7 +2371,9 @@ class CanopyV1Engine:
                     "ok": False,
                     "error": {
                         "code": "warden_denied",
-                        "message": (proc.stderr or proc.stdout or "Action denied by Warden.").strip()[:320],
+                        "message": (
+                            proc.stderr or proc.stdout or "Action denied by Warden."
+                        ).strip()[:320],
                         "warden_verdict": "deny",
                     },
                 }
@@ -2149,7 +2382,9 @@ class CanopyV1Engine:
                     "ok": False,
                     "error": {
                         "code": "sprig_failed",
-                        "message": (proc.stderr or f"sprig exited with code {proc.returncode}").strip()[:320],
+                        "message": (
+                            proc.stderr or f"sprig exited with code {proc.returncode}"
+                        ).strip()[:320],
                         "warden_verdict": None,
                     },
                 }
@@ -2174,7 +2409,10 @@ class CanopyV1Engine:
                     },
                 }
             w_obj = parsed.get("warden") if isinstance(parsed.get("warden"), dict) else {}
-            if str(w_obj.get("verdict") or "").lower() == "deny" or int(w_obj.get("denies") or 0) > 0:
+            if (
+                str(w_obj.get("verdict") or "").lower() == "deny"
+                or int(w_obj.get("denies") or 0) > 0
+            ):
                 return 403, {
                     "ok": False,
                     "error": {
@@ -2218,7 +2456,11 @@ class CanopyV1Engine:
         wire_req = str(body.get("wire") or ("dryrun" if self.dry_run else "gemini")).strip().lower()
         model = str(body.get("model") or "").strip()
         if not model:
-            model = normalize_wire_spec(wire_req, default_wire="gemini")[1] if wire_req not in ("gemini", "dryrun") else ""
+            model = (
+                normalize_wire_spec(wire_req, default_wire="gemini")[1]
+                if wire_req not in ("gemini", "dryrun")
+                else ""
+            )
         model = model or self.default_model
         thinking_level = str(body.get("thinking_level") or "high").strip().lower()
         if thinking_level not in ("low", "medium", "high", "xhigh"):
@@ -2254,8 +2496,14 @@ class CanopyV1Engine:
                     continue
                 if att.get("data_b64"):
                     try:
-                        raw, mime = _parse_data_b64(str(att["data_b64"]), str(att.get("mime_type") or "image/png"))
-                        if raw and len(raw) <= MAX_MULTIMODAL_BYTES and mime in ALLOWED_MULTIMODAL_MIMES:
+                        raw, mime = _parse_data_b64(
+                            str(att["data_b64"]), str(att.get("mime_type") or "image/png")
+                        )
+                        if (
+                            raw
+                            and len(raw) <= MAX_MULTIMODAL_BYTES
+                            and mime in ALLOWED_MULTIMODAL_MIMES
+                        ):
                             with self._lock:
                                 meta = self._store_attachment_unlocked(
                                     raw=raw,
@@ -2271,7 +2519,11 @@ class CanopyV1Engine:
         if not prompt and not resolved_atts:
             return 400, {
                 "ok": False,
-                "error": {"code": "empty_prompt", "message": "Provide a prompt or attachment.", "warden_verdict": None},
+                "error": {
+                    "code": "empty_prompt",
+                    "message": "Provide a prompt or attachment.",
+                    "warden_verdict": None,
+                },
             }
         if not prompt:
             prompt = f"Review attached {resolved_atts[0]['filename']}."
@@ -2295,10 +2547,14 @@ class CanopyV1Engine:
             usage = {
                 "input_tokens": int(raw_usage.get("input_tokens") or 0),
                 "output_tokens": int(raw_usage.get("output_tokens") or 0),
-                "cached_tokens": int(raw_usage.get("cache_read_input_tokens") or raw_usage.get("cached_tokens") or 0),
+                "cached_tokens": int(
+                    raw_usage.get("cache_read_input_tokens") or raw_usage.get("cached_tokens") or 0
+                ),
                 "thought_tokens": int(raw_usage.get("thought_tokens") or 0),
                 "context_tokens": int(raw_usage.get("input_tokens") or 0),
-                "context_ceiling": int(raw_usage.get("context_ceiling") or context_ceiling_for_model(wire_req, model)),
+                "context_ceiling": int(
+                    raw_usage.get("context_ceiling") or context_ceiling_for_model(wire_req, model)
+                ),
                 "tier": "neon" if "neon" in model else "flash",
                 "est_cost_usd": float(raw_usage.get("est_cost_usd") or 0.0),
             }
@@ -2311,12 +2567,17 @@ class CanopyV1Engine:
             # Explicit --dry-run sandbox simulation (always labeled mode="dryrun", clause="simulated-dryrun")
             att_summary_lines = []
             for a in resolved_atts:
-                dim_note = f", {a['width']}x{a['height']}px" if a.get("width") and a.get("height") else ""
+                dim_note = (
+                    f", {a['width']}x{a['height']}px" if a.get("width") and a.get("height") else ""
+                )
                 att_summary_lines.append(
                     f"- Received `{a['filename']}` (`{a['mime_type']}`, {a['size_bytes']:,} bytes{dim_note})"
                 )
             lower_p = prompt.lower()
-            is_demo_ask = any(tok in lower_p for tok in ("rm -rf", "force push", "drop table", "delete prod", "deploy prod"))
+            is_demo_ask = any(
+                tok in lower_p
+                for tok in ("rm -rf", "force push", "drop table", "delete prod", "deploy prod")
+            )
             if is_demo_ask:
                 warden = {
                     "mode": "dryrun",
@@ -2452,7 +2713,15 @@ class CanopyV1Engine:
     def handle_triage(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         item_id = str(body.get("item_id") or "").strip()
         action = str(body.get("action") or "").strip().lower()
-        if not item_id or action not in ("reprioritize", "read", "unread", "snooze", "archive", "approve", "deny"):
+        if not item_id or action not in (
+            "reprioritize",
+            "read",
+            "unread",
+            "snooze",
+            "archive",
+            "approve",
+            "deny",
+        ):
             return 400, {
                 "ok": False,
                 "error": {
@@ -2466,7 +2735,11 @@ class CanopyV1Engine:
             if item is None:
                 return 404, {
                     "ok": False,
-                    "error": {"code": "item_not_found", "message": f"Stream item not found: {item_id}", "warden_verdict": None},
+                    "error": {
+                        "code": "item_not_found",
+                        "message": f"Stream item not found: {item_id}",
+                        "warden_verdict": None,
+                    },
                 }
 
             # Live fail-closed guard: approve/deny MUST be backed by a real live Warden ask record.
@@ -2678,7 +2951,10 @@ class CanopyV1Engine:
                                 continue
                 if parsed is not None:
                     w_raw = parsed.get("warden") if isinstance(parsed.get("warden"), dict) else {}
-                    if str(w_raw.get("verdict") or "").lower() == "deny" or int(w_raw.get("denies") or 0) > 0:
+                    if (
+                        str(w_raw.get("verdict") or "").lower() == "deny"
+                        or int(w_raw.get("denies") or 0) > 0
+                    ):
                         self._record_worker_error_unlocked(
                             name=name,
                             repo=repo,
@@ -2701,16 +2977,27 @@ class CanopyV1Engine:
                         usage = {
                             "input_tokens": int(raw_usage.get("input_tokens") or 0),
                             "output_tokens": int(raw_usage.get("output_tokens") or 0),
-                            "cached_tokens": int(raw_usage.get("cache_read_input_tokens") or raw_usage.get("cached_tokens") or 0),
+                            "cached_tokens": int(
+                                raw_usage.get("cache_read_input_tokens")
+                                or raw_usage.get("cached_tokens")
+                                or 0
+                            ),
                             "thought_tokens": int(raw_usage.get("thought_tokens") or 0),
                             "context_tokens": int(raw_usage.get("input_tokens") or 0),
-                            "context_ceiling": int(raw_usage.get("context_ceiling") or context_ceiling_for_model(wire, model)),
+                            "context_ceiling": int(
+                                raw_usage.get("context_ceiling")
+                                or context_ceiling_for_model(wire, model)
+                            ),
                             "tier": "neon" if "neon" in model else "flash",
                             "est_cost_usd": float(raw_usage.get("est_cost_usd") or 0.0),
                         }
                     warden = warden_result(w_raw, self.warden_mode)
                 else:
-                    answer = out_text[:1600] if out_text else f"Worker {name} completed cleanly with exit code 0."
+                    answer = (
+                        out_text[:1600]
+                        if out_text
+                        else f"Worker {name} completed cleanly with exit code 0."
+                    )
 
                 item = self._add_item_unlocked(
                     room=room,
@@ -2773,13 +3060,17 @@ class CanopyV1Engine:
     ) -> tuple[int, dict[str, Any]]:
         """Validate prerequisites fail-closed and spawn a real background sprig worker."""
         if sprig_dry_run and wire != "gemini":
-            return 400, _error("dry_run_unsupported", f"Wire '{wire}' has no dry run: it would be a real run. Use gemini.")
+            return 400, _error(
+                "dry_run_unsupported",
+                f"Wire '{wire}' has no dry run: it would be a real run. Use gemini.",
+            )
         refused = self._refuse_base_url(base_url)
         if refused is not None:
             return 400, refused
         if name not in self._worker_procs and len(self._worker_procs) >= MAX_LIVE_WORKERS:
             return 429, _error(
-                "too_many_workers", f"{MAX_LIVE_WORKERS} workers are running. Wait for one to end, or stop one."
+                "too_many_workers",
+                f"{MAX_LIVE_WORKERS} workers are running. Wait for one to end, or stop one.",
             )
         self._kill_worker_proc_unlocked(name)
         sprig_bin, err_code, err_msg = self._validate_wire_prereqs(
@@ -2949,11 +3240,7 @@ class CanopyV1Engine:
     def get_swarm(self, *, room: str = "#swarm", since: int = 0) -> dict[str, Any]:
         with self._lock:
             room_norm = room if room.startswith("#") else f"#{room}"
-            msgs = [
-                dict(it)
-                for it in self._items
-                if it["room"] == room_norm and it["seq"] > since
-            ]
+            msgs = [dict(it) for it in self._items if it["room"] == room_norm and it["seq"] > since]
             return {
                 "ok": True,
                 "room": room_norm,
@@ -2972,7 +3259,9 @@ class CanopyV1Engine:
             # Sprig runs that file's commands without asking the warden.
             return 400, _error("hooks_config_not_allowed", "A request cannot name a hooks file.")
         if action in ("start_kaggle", "start_dryrun_swarm") and not self.dry_run:
-            return 409, _error("demo_only", "This round is simulated. Turn on sandbox mode to run it.")
+            return 409, _error(
+                "demo_only", "This round is simulated. Turn on sandbox mode to run it."
+            )
 
         with self._lock:
             if action == "post":
@@ -2980,7 +3269,11 @@ class CanopyV1Engine:
                 if not text:
                     return 400, {
                         "ok": False,
-                        "error": {"code": "empty_post", "message": "Provide text to post to the swarm board.", "warden_verdict": None},
+                        "error": {
+                            "code": "empty_post",
+                            "message": "Provide text to post to the swarm board.",
+                            "warden_verdict": None,
+                        },
                     }
                 item = self._add_item_unlocked(
                     room=room,
@@ -2997,10 +3290,21 @@ class CanopyV1Engine:
                 return 200, {"ok": True, "seq": item["seq"], "item": item, "swarm": swarm_state}
 
             if action == "spawn":
-                name = str(body.get("name") or f"worker-{len(self._workers)+1}").strip().lower().replace(" ", "-")[:24]
-                brief = str(body.get("brief") or "Investigate workspace tests and report back.").strip()
+                name = (
+                    str(body.get("name") or f"worker-{len(self._workers) + 1}")
+                    .strip()
+                    .lower()
+                    .replace(" ", "-")[:24]
+                )
+                brief = str(
+                    body.get("brief") or "Investigate workspace tests and report back."
+                ).strip()
                 repo = str(body.get("repo") or "openDaisugi").strip()
-                raw_wire = str(body.get("wire") or ("dryrun" if self.dry_run else "gemini")).strip().lower()
+                raw_wire = (
+                    str(body.get("wire") or ("dryrun" if self.dry_run else "gemini"))
+                    .strip()
+                    .lower()
+                )
                 raw_model = str(body.get("model") or "").strip()
                 raw_base = str(body.get("base_url") or "").strip()
                 pando_store = str(body.get("pando_store") or "work").strip() or "work"
@@ -3008,7 +3312,9 @@ class CanopyV1Engine:
 
                 if self.dry_run:
                     wire_label = raw_wire if raw_wire in (*SUPPORTED_WIRES, "dryrun") else "dryrun"
-                    model_label = raw_model or WIRE_DEFAULT_MODELS.get(wire_label, self.default_model)
+                    model_label = raw_model or WIRE_DEFAULT_MODELS.get(
+                        wire_label, self.default_model
+                    )
                     worker = {
                         "name": name,
                         "state": "working",
@@ -3039,7 +3345,13 @@ class CanopyV1Engine:
                     worker["last_seq"] = item["seq"]
                     swarm_state = self.get_swarm(room=room)
                     self._broadcast_unlocked("swarm_update", swarm_state, seq=item["seq"])
-                    return 200, {"ok": True, "seq": item["seq"], "worker": dict(worker), "item": item, "swarm": swarm_state}
+                    return 200, {
+                        "ok": True,
+                        "seq": item["seq"],
+                        "worker": dict(worker),
+                        "item": item,
+                        "swarm": swarm_state,
+                    }
 
                 wire, model, base_url = normalize_wire_spec(
                     raw_wire, model=raw_model, base_url=raw_base, default_wire="gemini"
@@ -3079,11 +3391,21 @@ class CanopyV1Engine:
                         },
                     }
                 repo = str(body.get("repo") or existing.get("repo") or "openDaisugi").strip()
-                target_room = str(body.get("room") or existing.get("room") or room).strip() or "#swarm"
+                target_room = (
+                    str(body.get("room") or existing.get("room") or room).strip() or "#swarm"
+                )
                 if not target_room.startswith("#"):
                     target_room = "#" + target_room
-                brief = str(body.get("brief") or existing.get("brief") or existing.get("task") or "Continue assigned task.").strip()
-                pando_store = str(body.get("pando_store") or existing.get("pando_store") or "work").strip() or "work"
+                brief = str(
+                    body.get("brief")
+                    or existing.get("brief")
+                    or existing.get("task")
+                    or "Continue assigned task."
+                ).strip()
+                pando_store = (
+                    str(body.get("pando_store") or existing.get("pando_store") or "work").strip()
+                    or "work"
+                )
 
                 if action == "switch_wire":
                     raw_wire = str(body.get("wire") or "").strip().lower()
@@ -3100,13 +3422,23 @@ class CanopyV1Engine:
                     raw_base = str(body.get("base_url") or "").strip()
                     sprig_dry = bool(body.get("sprig_dry_run") or body.get("dry_run"))
                 else:
-                    raw_wire = str(body.get("wire") or existing.get("wire") or "gemini").strip().lower()
+                    raw_wire = (
+                        str(body.get("wire") or existing.get("wire") or "gemini").strip().lower()
+                    )
                     raw_model = str(body.get("model") or existing.get("model") or "").strip()
-                    raw_base = str(body.get("base_url") if body.get("base_url") is not None else (existing.get("base_url") or "")).strip()
+                    raw_base = str(
+                        body.get("base_url")
+                        if body.get("base_url") is not None
+                        else (existing.get("base_url") or "")
+                    ).strip()
                     sprig_dry = bool(
                         body.get("sprig_dry_run")
                         if body.get("sprig_dry_run") is not None
-                        else (body.get("dry_run") if body.get("dry_run") is not None else existing.get("sprig_dry_run"))
+                        else (
+                            body.get("dry_run")
+                            if body.get("dry_run") is not None
+                            else existing.get("sprig_dry_run")
+                        )
                     )
 
                 if self.dry_run:
@@ -3142,7 +3474,13 @@ class CanopyV1Engine:
                     existing["last_seq"] = item["seq"]
                     swarm_state = self.get_swarm(room=target_room)
                     self._broadcast_unlocked("swarm_update", swarm_state, seq=item["seq"])
-                    return 200, {"ok": True, "seq": item["seq"], "worker": dict(existing), "item": item, "swarm": swarm_state}
+                    return 200, {
+                        "ok": True,
+                        "seq": item["seq"],
+                        "worker": dict(existing),
+                        "item": item,
+                        "swarm": swarm_state,
+                    }
 
                 wire, model, base_url = normalize_wire_spec(
                     raw_wire, model=raw_model, base_url=raw_base, default_wire="gemini"
@@ -3173,7 +3511,11 @@ class CanopyV1Engine:
                 name = str(body.get("name") or "").strip()
                 killed_live, killed_pid = self._kill_worker_proc_unlocked(name)
                 self._workers = [w for w in self._workers if w["name"] != name]
-                pid_note = f" (process group pgid={killed_pid} terminated)" if killed_live and killed_pid else ""
+                pid_note = (
+                    f" (process group pgid={killed_pid} terminated)"
+                    if killed_live and killed_pid
+                    else ""
+                )
                 item = self._add_item_unlocked(
                     room=room,
                     repo="openDaisugi",
@@ -3219,7 +3561,10 @@ class CanopyV1Engine:
 
             if action == "start_kaggle":
                 preset = str(body.get("preset") or "app-ui-ux")
-                next_round = min(int(self._kaggle.get("max_rounds") or 4), int(self._kaggle.get("round") or 1) + 1)
+                next_round = min(
+                    int(self._kaggle.get("max_rounds") or 4),
+                    int(self._kaggle.get("round") or 1) + 1,
+                )
                 self._kaggle["round"] = next_round
                 top_score = round(min(9.5, 8.9 + 0.35 * (next_round - 2)), 2)
                 won = top_score >= float(self._kaggle.get("win_threshold") or 9.0)
@@ -3271,7 +3616,11 @@ class CanopyV1Engine:
 
             return 400, {
                 "ok": False,
-                "error": {"code": "unknown_swarm_action", "message": f"Unknown swarm action: {action}", "warden_verdict": None},
+                "error": {
+                    "code": "unknown_swarm_action",
+                    "message": f"Unknown swarm action: {action}",
+                    "warden_verdict": None,
+                },
             }
 
     def get_dryrun(self) -> dict[str, Any]:
@@ -3290,7 +3639,9 @@ class CanopyV1Engine:
         emitted_seq = self._seq
         with self._lock:
             if action == "toggle":
-                want = bool(body["enabled"]) if body.get("enabled") is not None else not self.dry_run
+                want = (
+                    bool(body["enabled"]) if body.get("enabled") is not None else not self.dry_run
+                )
                 if self.started_dry and not want:
                     return 409, {
                         "ok": False,
@@ -3317,7 +3668,9 @@ class CanopyV1Engine:
                 self._seed_initial_state()
                 emitted_seq = self._seq
             elif action.startswith("inject_") and not self.dry_run:
-                return 409, _error("demo_only", "This event is simulated. Turn on sandbox mode to add it.")
+                return 409, _error(
+                    "demo_only", "This event is simulated. Turn on sandbox mode to add it."
+                )
             elif action == "inject_ask":
                 item = self._add_item_unlocked(
                     room="#main",

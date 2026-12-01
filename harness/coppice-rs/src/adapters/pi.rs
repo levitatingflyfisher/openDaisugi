@@ -388,6 +388,50 @@ impl Proc for PiProc {
     fn pids(&self) -> Vec<i32> {
         vec![self.0.pid]
     }
+
+    fn answerer(&self) -> bool {
+        true
+    }
+
+    fn owns_ask(&self, id: &str) -> bool {
+        let s = self.0.st.lock().unwrap_or_else(|e| e.into_inner());
+        if s.pending_id.is_empty() || s.pending_id != id {
+            return false;
+        }
+        if let Some(u) = s.pending_until {
+            if SystemTime::now() > u {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn answer(&self, id: &str, allow: bool, _reason: &str) -> Result<(), String> {
+        self.0.stopped_err()?;
+        let method = {
+            let mut s = self.0.st.lock().unwrap_or_else(|e| e.into_inner());
+            if s.pending_id.is_empty() || s.pending_id != id {
+                return Err(format!("pi has no open ask {id}"));
+            }
+            if let Some(u) = s.pending_until {
+                if SystemTime::now() > u {
+                    s.clear_pending();
+                    return Err(format!("pi ask {id} has expired"));
+                }
+            }
+            let m = s.pending_method.clone();
+            s.clear_pending();
+            m
+        };
+        let resp = if method == "confirm" {
+            json!({"confirmed": allow, "id": id, "type": "extension_ui_response"})
+        } else if !allow {
+            json!({"cancelled": true, "id": id, "type": "extension_ui_response"})
+        } else {
+            return Err(format!("ask {id} requires a typed answer"));
+        };
+        self.0.send(&resp)
+    }
 }
 
 #[cfg(test)]

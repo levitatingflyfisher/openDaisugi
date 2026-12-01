@@ -22,6 +22,7 @@ env:
 jobs:
   coppice:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: harness/coppice
@@ -111,6 +112,7 @@ jobs:
   # too, not just coppice-only changes. No cgo, no cache beyond setup-go.
   sprig:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: harness/sprig

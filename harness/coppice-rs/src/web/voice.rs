@@ -17,20 +17,56 @@ pub const MAX_VOICE_CLIP_BYTES: usize = 64 << 20;
 /// reads it from /health.
 pub const VOICE_MAX_CLIP_SECONDS: f64 = 1200.0;
 
+/// Capabilities the voice server advertises on /health.
+struct VoiceHealth {
+    max_seconds: f64,
+    partial: bool,
+    partial_engine: String,
+    partial_known: bool,
+}
+
+/// The longest clip and partial capabilities the voice server at `target`
+/// advertises on /health.
+fn voice_health(target: Option<&Target>) -> VoiceHealth {
+    let fallback = VoiceHealth {
+        max_seconds: VOICE_MAX_CLIP_SECONDS,
+        partial: false,
+        partial_engine: String::new(),
+        partial_known: false,
+    };
+    let Some(t) = target else { return fallback };
+    let url = format!("{}/health", t.url.trim_end_matches('/'));
+    let Ok(r) = super::client::send("GET", &url, &[], b"", std::time::Duration::from_secs(2)) else {
+        return fallback;
+    };
+    let Ok(v) = serde_json::from_slice::<Value>(&r.body) else {
+        return fallback;
+    };
+    let max_seconds = v
+        .get("max_seconds")
+        .and_then(Value::as_f64)
+        .filter(|n| *n > 0.0)
+        .unwrap_or(VOICE_MAX_CLIP_SECONDS);
+    let partial = v.get("partial").and_then(Value::as_bool).unwrap_or(false);
+    let partial_engine = v
+        .get("partial_engine")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    VoiceHealth {
+        max_seconds,
+        partial,
+        partial_engine,
+        partial_known: true,
+    }
+}
+
 /// The longest clip the voice server at `target` takes, from its /health
 /// reply. It falls back to `VOICE_MAX_CLIP_SECONDS` when the server does not
 /// answer or does not name a cap.
+#[cfg(test)]
 fn voice_cap(target: Option<&Target>) -> f64 {
-    let Some(t) = target else { return VOICE_MAX_CLIP_SECONDS };
-    let url = format!("{}/health", t.url.trim_end_matches('/'));
-    let Ok(r) = super::client::send("GET", &url, &[], b"", std::time::Duration::from_secs(2)) else {
-        return VOICE_MAX_CLIP_SECONDS;
-    };
-    serde_json::from_slice::<Value>(&r.body)
-        .ok()
-        .and_then(|v| v.get("max_seconds").and_then(Value::as_f64))
-        .filter(|n| *n > 0.0)
-        .unwrap_or(VOICE_MAX_CLIP_SECONDS)
+    voice_health(target).max_seconds
 }
 
 /// What the page learns about voice.
@@ -46,6 +82,9 @@ pub struct State {
     pub fetch: Option<Value>,
     /// The longest clip the voice server takes, in seconds.
     pub max_seconds: f64,
+    pub partial: bool,
+    pub partial_engine: String,
+    pub partial_known: bool,
 }
 
 impl State {
@@ -71,6 +110,13 @@ impl State {
             pairs.push(("max_seconds", json!(self.max_seconds as u64)));
         } else {
             pairs.push(("max_seconds", json!(self.max_seconds)));
+        }
+        pairs.push(("partial", json!(self.partial)));
+        if !self.partial_engine.is_empty() {
+            pairs.push(("partial_engine", json!(self.partial_engine)));
+        }
+        if self.partial_known {
+            pairs.push(("partial_known", json!(true)));
         }
         crate::gojson::obj(pairs)
     }
@@ -263,13 +309,21 @@ impl Server {
 
     pub fn handle_voice_status(&self, _req: &Request, resp: &mut Response) {
         let (mut st, target) = self.voice_now("voice.status").unwrap_or_default_state();
-        st.max_seconds = voice_cap(target.as_ref());
+        let h = voice_health(target.as_ref());
+        st.max_seconds = h.max_seconds;
+        st.partial = h.partial;
+        st.partial_engine = h.partial_engine;
+        st.partial_known = h.partial_known;
         write_json(resp, 200, &st.json());
     }
 
     pub fn handle_voice_retry(&self, _req: &Request, resp: &mut Response) {
         let (mut st, target) = self.voice_now("voice.start").unwrap_or_default_state();
-        st.max_seconds = voice_cap(target.as_ref());
+        let h = voice_health(target.as_ref());
+        st.max_seconds = h.max_seconds;
+        st.partial = h.partial;
+        st.partial_engine = h.partial_engine;
+        st.partial_known = h.partial_known;
         write_json(resp, 200, &st.json());
     }
 

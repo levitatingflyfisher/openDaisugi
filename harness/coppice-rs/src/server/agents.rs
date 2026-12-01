@@ -31,7 +31,7 @@ pub fn register(s: &Arc<Server>) {
     let _ = s.handle("agent.get", Arc::new(|s, c, r| s.handle_agent_get(c, r)));
     let _ = s.handle(
         "agent.prompt",
-        Arc::new(|s, c, r| s.handle_agent_prompt(c, r)),
+        Server::holdable(Arc::new(|s, c, r| s.handle_agent_prompt(c, r))),
     );
     let _ = s.handle("agent.wait", Arc::new(|s, c, r| s.handle_agent_wait(c, r)));
     let _ = s.handle("agent.read", Arc::new(|s, c, r| s.handle_agent_read(c, r)));

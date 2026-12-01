@@ -1,14 +1,10 @@
-# The floor on a terminal, 80 columns by 36 rows: no room for a window
-# beside the rail, so Space peeks. The floor runs in a pane of a second
-# scratch server (the alt server), so its own pane is not on the roster
-# it draws; it reaches the case's server by the explicit socket. Each
-# "screen" is a checkpoint: the floor's screen as the alt server's
-# libghostty-vt draws it, plain text and cursor, clocks masked (CP-R-41).
-# No pane prints anything, so no state follows the pty's timing. Every
-# harness is a fake; no real agent runs. Pane ids on the case's server:
-# w1:p1 shell, w1:p2 ask, w1:p3 kid, w1:p4 trust, w1:p5 short, made late
-# so it ends at one known point, and alive past a poll, so the floor sees
-# it live before it ends.
+# The Calm TUI on a narrow terminal, 80 columns by 36 rows: sidebar hidden by
+# default, inline approval cards above the composer, ^G cycling approvals,
+# ^Y/^N answering approvals (Enter never approves), ^B toggling the 24-col
+# CONVERSATIONS sidebar, ^K command/switcher palette, slash commands, stop
+# confirmation, ended panes, ^N new conversation, and ^Q detach.
+# Every harness is a fake; no real agent runs. Pane ids on the case's server:
+# w1:p1 shell, w1:p2 ask, w1:p3 kid, w1:p4 trust, w1:p5 short.
 #!config default = "sh"
 #!config projects = ["{WORK}/gone"]
 #!config [harness.sh]
@@ -38,268 +34,105 @@
 {"id": "$id", "ok": true, "result": {"code": 0}}
 {"id": "roster", "screen": "w1:p1", "alt": true, "until": "2 need you"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-# shift-tab goes to a pane that needs you, and Space peeks at it.
-{"id": "k1", "cli": ["pane", "send-keys", "w1:p1", "shift+tab"], "alt": true}
+# Plain Enter on an empty composer NEVER approves a pending approval.
+{"id": "k0", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "need1", "screen": "w1:p1", "alt": true, "until": "\u203a e2e ask"}
+{"id": "enter-safe", "screen": "w1:p1", "alt": true, "until": "Enter never approves"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k2", "cli": ["pane", "send-keys", "w1:p1", "space"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "peek-ask", "screen": "w1:p1", "alt": true, "until": "Deny is the default."}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-# n denies the ask from the peek.
-{"id": "k3", "cli": ["pane", "send-text", "w1:p1", "n", "--no-enter"], "alt": true}
+# ctrl-n denies the held ask from the inline approval card.
+{"id": "k1", "cli": ["pane", "send-keys", "w1:p1", "ctrl+n"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
 {"id": "denied", "screen": "w1:p1", "alt": true, "until": "no pending ask"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k4", "cli": ["pane", "send-keys", "w1:p1", "shift+tab"], "alt": true}
+# ctrl-g jumps to the next conversation needing you (e2e trust); ctrl-y trusts it.
+{"id": "k2", "cli": ["pane", "send-keys", "w1:p1", "ctrl+g"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k5", "cli": ["pane", "send-keys", "w1:p1", "space"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "peek-trust", "screen": "w1:p1", "alt": true, "until": "Claude asks to trust this folder."}
+{"id": "need-trust", "screen": "w1:p1", "alt": true, "until": "TRUST WORKSPACE"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k6", "cli": ["pane", "send-text", "w1:p1", "y", "--no-enter"], "alt": true}
+{"id": "k3", "cli": ["pane", "send-keys", "w1:p1", "ctrl+y"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
 {"id": "settle1", "sleep": 6500}
 {"id": "$id", "ok": true, "result": {"slept": true}}
-{"id": "trusted", "screen": "w1:p1", "alt": true, "until": "Trusted the folder. Claude starts."}
+{"id": "trusted", "screen": "w1:p1", "alt": true, "until": "Trusted workspace."}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-# A key that means nothing on the rail says how to type a line.
-{"id": "k7", "cli": ["pane", "send-text", "w1:p1", "q", "--no-enter"], "alt": true}
+# ctrl-b toggles the 24-col CONVERSATIONS sidebar open at 80 cols.
+{"id": "k4", "cli": ["pane", "send-keys", "w1:p1", "ctrl+b"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "hint", "screen": "w1:p1", "alt": true, "until": "That key does nothing on the rail."}
+{"id": "sidebar-on", "screen": "w1:p1", "alt": true, "until": "CONVERSATIONS"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-# N opens the picker. A pinned project whose directory is gone draws dim with
-# (missing); its row starts nothing, and x takes it off the list.
-{"id": "pk1", "cli": ["pane", "send-text", "w1:p1", "N", "--no-enter"], "alt": true}
+# ctrl-k opens the command/switcher palette; typing "kid" + Enter switches to kid.
+{"id": "k5", "cli": ["pane", "send-keys", "w1:p1", "ctrl+k"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "pick-gone", "screen": "w1:p1", "alt": true, "until": "gone (missing)"}
+{"id": "palette-open", "screen": "w1:p1", "alt": true, "until": "Switch conversation or run command"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "pick-foot", "screen": "w1:p1", "alt": true, "until": "1-9, 0 or Enter starts sh there"}
+{"id": "k6", "cli": ["pane", "send-text", "w1:p1", "kid", "--no-enter"], "alt": true}
+{"id": "$id", "ok": true, "result": {"code": 0}}
+{"id": "k7", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
+{"id": "$id", "ok": true, "result": {"code": 0}}
+{"id": "on-kid", "screen": "w1:p1", "alt": true, "until": "coppice \u00b7 kid"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "pk2", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
+# /rename renames the active conversation.
+{"id": "k8", "cli": ["pane", "send-text", "w1:p1", "/rename kid2", "--no-enter"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "pick-missing", "screen": "w1:p1", "alt": true, "until": "gone is missing. x removes it from the list."}
+{"id": "k9", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
+{"id": "$id", "ok": true, "result": {"code": 0}}
+{"id": "renamed", "screen": "w1:p1", "alt": true, "until": "coppice \u00b7 kid2"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "pk3", "cli": ["pane", "send-text", "w1:p1", "x", "--no-enter"], "alt": true}
+# ctrl-w asks before stopping a conversation; Esc keeps it.
+{"id": "k10", "cli": ["pane", "send-keys", "w1:p1", "ctrl+w"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "pick-removed", "screen": "w1:p1", "alt": true, "until": "Removed gone from the list."}
+{"id": "stop-ask", "screen": "w1:p1", "alt": true, "until": "Stop kid2? Enter stops it, Esc keeps it."}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "pk4", "cli": ["pane", "send-keys", "w1:p1", "esc"], "alt": true}
+{"id": "k11", "cli": ["pane", "send-keys", "w1:p1", "esc"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "pick-closed", "screen": "w1:p1", "alt": true, "until": "Enter go in  1-9 to window"}
+{"id": "stop-kept", "screen": "w1:p1", "alt": true, "until": "^K switch/cmd"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-# Up to the group header, then Space folds it and Space opens it.
-{"id": "k8", "cli": ["pane", "send-keys", "w1:p1", "up"], "alt": true}
+# Explicit /slash commands in the composer.
+{"id": "k12", "cli": ["pane", "send-text", "w1:p1", "/layout grid", "--no-enter"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k9", "cli": ["pane", "send-keys", "w1:p1", "up"], "alt": true}
+{"id": "k13", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k10", "cli": ["pane", "send-keys", "w1:p1", "up"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k11", "cli": ["pane", "send-keys", "w1:p1", "up"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k12", "cli": ["pane", "send-keys", "w1:p1", "up"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "header", "screen": "w1:p1", "alt": true, "until": "Enter or Space folds the group"}
+{"id": "layout-bad", "screen": "w1:p1", "alt": true, "until": "layout is one, focus, or all"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k13", "cli": ["pane", "send-keys", "w1:p1", "space"], "alt": true}
+{"id": "k14", "cli": ["pane", "send-text", "w1:p1", "/layout one", "--no-enter"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "folded", "screen": "w1:p1", "alt": true, "until": "Enter or Space opens the group"}
+{"id": "k15", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
+{"id": "$id", "ok": true, "result": {"code": 0}}
+{"id": "layout-one", "screen": "w1:p1", "alt": true, "until": "Message active conversation"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k14", "cli": ["pane", "send-keys", "w1:p1", "space"], "alt": true}
+#!tree
+{"id": "k16", "cli": ["pane", "send-text", "w1:p1", "/bogus", "--no-enter"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "unfolded", "screen": "w1:p1", "alt": true, "until": "Enter or Space folds the group"}
+{"id": "k17", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
+{"id": "$id", "ok": true, "result": {"code": 0}}
+{"id": "unknown-cmd", "screen": "w1:p1", "alt": true, "until": "Unknown command /bogus. Press ^K for commands."}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-# r renames the row under the cursor.
-{"id": "k15", "cli": ["pane", "send-keys", "w1:p1", "down"], "alt": true}
+# /journal opens the session journal; Esc closes it.
+{"id": "k18", "cli": ["pane", "send-text", "w1:p1", "/journal", "--no-enter"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k16", "cli": ["pane", "send-text", "w1:p1", "r", "--no-enter"], "alt": true}
+{"id": "k19", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "rename", "screen": "w1:p1", "alt": true, "until": "Enter renames  Esc keeps the name"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k17", "cli": ["pane", "send-text", "w1:p1", "2", "--no-enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k18", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "renamed", "screen": "w1:p1", "alt": true, "until": "kid2"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-# ctrl-w asks before it stops an agent; Esc keeps it.
-{"id": "k19", "cli": ["pane", "send-keys", "w1:p1", "ctrl+w"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "stop-ask", "screen": "w1:p1", "alt": true, "until": "Enter stops it, Esc keeps it."}
+{"id": "journal-open", "screen": "w1:p1", "alt": true, "until": "Esc close journal"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
 {"id": "k20", "cli": ["pane", "send-keys", "w1:p1", "esc"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "stop-kept", "screen": "w1:p1", "alt": true, "until": "Enter go in"}
+{"id": "journal-closed", "screen": "w1:p1", "alt": true, "until": "^K switch/cmd"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-# The words on the prompt line.
-{"id": "k21", "cli": ["pane", "send-keys", "w1:p1", "ctrl+t"], "alt": true}
+# ctrl-n starts a new default conversation near the active workspace; ctrl-w + Enter stops it.
+{"id": "k21", "cli": ["pane", "send-keys", "w1:p1", "ctrl+n"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k22", "cli": ["pane", "send-text", "w1:p1", "steward", "--no-enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "typed", "screen": "w1:p1", "alt": true, "until": "\u203a steward"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k23", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "steward", "screen": "w1:p1", "alt": true, "until": "no steward yet."}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k24", "cli": ["pane", "send-keys", "w1:p1", "ctrl+t"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k25", "cli": ["pane", "send-text", "w1:p1", "layout grid", "--no-enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k26", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "layout-bad", "screen": "w1:p1", "alt": true, "until": "layout is all, focus, or one"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k27", "cli": ["pane", "send-keys", "w1:p1", "ctrl+t"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k28", "cli": ["pane", "send-text", "w1:p1", "layout one", "--no-enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k29", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k30", "cli": ["pane", "send-keys", "w1:p1", "ctrl+t"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k31", "cli": ["pane", "send-text", "w1:p1", "lock", "--no-enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k32", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k33", "cli": ["pane", "send-keys", "w1:p1", "ctrl+t"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k34", "cli": ["pane", "send-text", "w1:p1", "swap 1 2", "--no-enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k35", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "swap-locked", "screen": "w1:p1", "alt": true, "until": "swap needs slot numbers"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k36", "cli": ["pane", "send-keys", "w1:p1", "ctrl+t"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k37", "cli": ["pane", "send-text", "w1:p1", "rotate", "--no-enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k38", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "rotate-locked", "screen": "w1:p1", "alt": true, "until": "Layout is locked. Type unlock first."}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-#!tree
-{"id": "k39", "cli": ["pane", "send-keys", "w1:p1", "ctrl+t"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k40", "cli": ["pane", "send-text", "w1:p1", "unlock", "--no-enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k41", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k42", "cli": ["pane", "send-keys", "w1:p1", "ctrl+t"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k43", "cli": ["pane", "send-text", "w1:p1", "layout focus", "--no-enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k44", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k45", "cli": ["pane", "send-keys", "w1:p1", "ctrl+t"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k46", "cli": ["pane", "send-text", "w1:p1", "read w1:p9", "--no-enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k47", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "read-none", "screen": "w1:p1", "alt": true, "until": "no pane w1:p9. Run: list"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-# tree opens the task tree; Enter pushes the roster into the task.
-{"id": "k48", "cli": ["pane", "send-keys", "w1:p1", "ctrl+t"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k49", "cli": ["pane", "send-text", "w1:p1", "tree", "--no-enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k50", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "tree", "screen": "w1:p1", "alt": true, "until": "Enter goes into the task"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k51", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "pushed", "screen": "w1:p1", "alt": true, "until": "coppice \u203a build"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k52", "cli": ["pane", "send-keys", "w1:p1", "ctrl+t"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k53", "cli": ["pane", "send-text", "w1:p1", "steward", "--no-enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k54", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "task-steward", "screen": "w1:p1", "alt": true, "until": "no steward for build"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k55", "cli": ["pane", "send-keys", "w1:p1", "esc"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "popped", "screen": "w1:p1", "alt": true, "until": "coppice \u00b7 2 need you"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-# N opens the project picker; Esc closes it.
-{"id": "k56", "cli": ["pane", "send-text", "w1:p1", "N", "--no-enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "picker", "screen": "w1:p1", "alt": true, "until": "Up Down move  Esc closes"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k57", "cli": ["pane", "send-keys", "w1:p1", "esc"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-# The agent that ended on its own: the ended line, then Recent.
-{"id": "p5", "cmd": "pane.create", "cwd": "{START}", "cmd_argv": ["/bin/sh", "-c", "sleep 4; exit 3"], "label": "short"}
-{"id": "$id", "ok": true, "result": {"pane": "$short"}}
-{"id": "poll-ended", "sleep": 2500}
-{"id": "$id", "ok": true, "result": {"slept": true}}
-{"id": "ended", "screen": "w1:p1", "alt": true, "until": "short ended (exit 3)"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k58", "cli": ["pane", "send-keys", "w1:p1", "down"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k59", "cli": ["pane", "send-keys", "w1:p1", "down"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k60", "cli": ["pane", "send-keys", "w1:p1", "down"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k61", "cli": ["pane", "send-keys", "w1:p1", "down"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k62", "cli": ["pane", "send-keys", "w1:p1", "down"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k63", "cli": ["pane", "send-keys", "w1:p1", "down"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k64", "cli": ["pane", "send-keys", "w1:p1", "down"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k65", "cli": ["pane", "send-keys", "w1:p1", "down"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "fold", "screen": "w1:p1", "alt": true, "until": "Enter opens Recent"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k66", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "recent", "screen": "w1:p1", "alt": true, "until": "Clear all"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k67", "cli": ["pane", "send-keys", "w1:p1", "down"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k68", "cli": ["pane", "send-keys", "w1:p1", "down"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k69", "cli": ["pane", "send-keys", "w1:p1", "down"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "ended-row", "screen": "w1:p1", "alt": true, "until": "Enter resume  ctrl-w forget"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k70", "cli": ["pane", "send-keys", "w1:p1", "ctrl+w"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "forgot", "screen": "w1:p1", "alt": true, "until": "Enter go in"}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-# n starts the default harness near the row under the cursor.
-{"id": "k71", "cli": ["pane", "send-keys", "w1:p1", "up"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k72", "cli": ["pane", "send-keys", "w1:p1", "up"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k73", "cli": ["pane", "send-keys", "w1:p1", "up"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "k74", "cli": ["pane", "send-text", "w1:p1", "n", "--no-enter"], "alt": true}
-{"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "poll-new", "sleep": 2500}
-{"id": "$id", "ok": true, "result": {"slept": true}}
 {"id": "new", "screen": "w1:p1", "alt": true, "until": "Started sh-"}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "new-tail", "screen": "w1:p1", "alt": true, "until": "Enter goes in."}
-{"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k75", "cli": ["pane", "send-keys", "w1:p1", "ctrl+w"], "alt": true}
+{"id": "k22", "cli": ["pane", "send-keys", "w1:p1", "ctrl+w"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
 {"id": "stop-new", "screen": "w1:p1", "alt": true, "until": "Enter stops it, Esc keeps it."}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k76", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
+{"id": "k23", "cli": ["pane", "send-keys", "w1:p1", "enter"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-{"id": "poll-stopped", "sleep": 2500}
-{"id": "$id", "ok": true, "result": {"slept": true}}
 {"id": "stopped", "screen": "w1:p1", "alt": true, "until": "stopped."}
 {"id": "$id", "ok": true, "result": {"rows": "*"}}
-{"id": "k77", "cli": ["pane", "send-keys", "w1:p1", "ctrl+c"], "alt": true}
+# ctrl-q detaches cleanly.
+{"id": "k24", "cli": ["pane", "send-keys", "w1:p1", "ctrl+q"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
 {"id": "z", "cli": ["server", "stop"], "alt": true}
 {"id": "$id", "ok": true, "result": {"code": 0}}
-

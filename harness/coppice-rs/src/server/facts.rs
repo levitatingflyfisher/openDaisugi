@@ -131,6 +131,7 @@ struct TailSnap {
     ok: bool,
     refused: bool,
     sum: Tokens,
+    last_context: i64,
     model: String,
     verdict: Option<WardenFact>,
     mode: String,
@@ -153,6 +154,7 @@ pub struct Tailer {
     refused: bool,
     ok: bool,
     sum: Tokens,
+    last_context: i64,
     model: String,
     by_id: HashMap<String, Tokens>,
     ids: VecDeque<String>,
@@ -271,6 +273,7 @@ impl Tailer {
             refused: false,
             ok: false,
             sum: Tokens::default(),
+            last_context: 0,
             model: String::new(),
             by_id: HashMap::new(),
             ids: VecDeque::new(),
@@ -287,6 +290,7 @@ impl Tailer {
             ok: self.ok,
             refused: self.refused,
             sum: self.sum,
+            last_context: self.last_context,
             model: self.model.clone(),
             verdict: self.verdict.clone(),
             mode: self.mode.clone(),
@@ -302,6 +306,7 @@ impl Tailer {
         self.off = 0;
         self.skipping = false;
         self.sum = Tokens::default();
+        self.last_context = 0;
         self.model.clear();
         self.by_id.clear();
         self.ids.clear();
@@ -500,6 +505,10 @@ impl Tailer {
 
     /// Adds one entry's usage. An id counted already replaces its count.
     fn count(&mut self, id: &str, u: Tokens) {
+        let ctx = u.fresh + u.cache_read + u.cache_write;
+        if ctx > 0 {
+            self.last_context = ctx;
+        }
         if id.is_empty() {
             self.sum.add(u);
             return;
@@ -651,6 +660,25 @@ struct FactsView {
     mode: String,
     verdict: Option<WardenFact>,
     seen: Option<f64>,
+    context_tokens: i64,
+    context_ceiling: i64,
+    context_status: String,
+}
+
+const DEFAULT_CONTEXT_CEILING: i64 = 150_000;
+
+fn context_status_of(tokens: i64, ceiling: i64) -> &'static str {
+    if ceiling <= 0 || tokens <= 0 {
+        return "ok";
+    }
+    if tokens >= ceiling {
+        return "exceeded";
+    }
+    let warn_at = ((ceiling * 80) / 100).max(1);
+    if tokens >= warn_at {
+        return "warn";
+    }
+    "ok"
 }
 
 /// The facts of every pane, and which pane reads each transcript, under
@@ -1594,8 +1622,17 @@ impl Server {
             verdict: g.verdict.clone(),
             seen: g.seen,
             tokens: g.tokens(),
+            context_tokens: 0,
+            context_ceiling: 0,
+            context_status: String::new(),
         };
         if let Some(e) = g.files.get(&g.path) {
+            if e.snap.last_context > 0 {
+                let ceiling = DEFAULT_CONTEXT_CEILING;
+                v.context_tokens = e.snap.last_context;
+                v.context_ceiling = ceiling;
+                v.context_status = context_status_of(e.snap.last_context, ceiling).to_string();
+            }
             if e.kind == Kind::Sprig {
                 if v.mode.is_empty() {
                     v.mode = e.snap.mode.clone();
@@ -1664,6 +1701,15 @@ impl Server {
         }
         if let Some(t) = v.tokens {
             row.push(("tokens", t.to_value()));
+        }
+        if v.context_tokens > 0 {
+            row.push(("context_tokens", json!(v.context_tokens)));
+            if v.context_ceiling > 0 {
+                row.push(("context_ceiling", json!(v.context_ceiling)));
+            }
+            if !v.context_status.is_empty() {
+                row.push(("context_status", json!(v.context_status)));
+            }
         }
     }
 

@@ -136,7 +136,13 @@ def test_a_token_no_header_can_carry_is_refused_at_start(monkeypatch, capsys):
 def test_another_site_is_refused_even_with_the_token(serve):
     _, port = serve(allowed_origins=["https://canopy.example"])
     own = f"http://127.0.0.1:{port}"
-    for origin in ("https://evil.example", "null", "http://127.0.0.1:1", "http://localhost", own + ".evil.example"):
+    for origin in (
+        "https://evil.example",
+        "null",
+        "http://127.0.0.1:1",
+        "http://localhost",
+        own + ".evil.example",
+    ):
         for method in ("GET", "POST", "OPTIONS"):
             status, headers, _ = ask(port, method, "/api/health", Origin=origin)
             assert status == 403 and "Access-Control-Allow-Origin" not in headers, (method, origin)
@@ -162,7 +168,13 @@ def test_a_form_cannot_post_json(serve):
     _, port = serve()
     for ctype in ("text/plain", "application/x-www-form-urlencoded", "multipart/form-data"):
         assert ask(port, "POST", "/api/v1/chat", {"prompt": "x"}, Content_Type=ctype)[0] == 415
-    ok = ask(port, "POST", "/api/v1/chat", {"prompt": "x"}, Content_Type="application/json; charset=utf-8")
+    ok = ask(
+        port,
+        "POST",
+        "/api/v1/chat",
+        {"prompt": "x"},
+        Content_Type="application/json; charset=utf-8",
+    )
     assert ok[0] == 200
 
 
@@ -171,7 +183,9 @@ def test_a_refused_body_is_not_read_as_the_next_request(serve):
     inner = b"GET /api/health HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer x\r\n\r\n"
     with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
         sock.sendall(
-            b"POST /api/v1/chat HTTP/1.1\r\nHost: localhost\r\nContent-Length: %d\r\n\r\n" % len(inner) + inner
+            b"POST /api/v1/chat HTTP/1.1\r\nHost: localhost\r\nContent-Length: %d\r\n\r\n"
+            % len(inner)
+            + inner
         )
         got = b""
         try:
@@ -183,7 +197,11 @@ def test_a_refused_body_is_not_read_as_the_next_request(serve):
 
 
 def websocket(port, protocols=None, **headers):
-    sent = {"Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="}
+    sent = {
+        "Upgrade": "websocket",
+        "Connection": "Upgrade",
+        "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+    }
     if protocols:
         sent["Sec-WebSocket-Protocol"] = protocols
     lines = [f"Host: 127.0.0.1:{port}", *(f"{k}: {v}" for k, v in {**sent, **headers}.items())]
@@ -211,7 +229,10 @@ def test_a_request_cannot_leave_demo_mode(serve, bin_dir, tmp_path, monkeypatch)
     status, _, raw = ask(port, "POST", "/api/v1/dryrun", {"action": "toggle", "enabled": False})
     assert status == 409 and json.loads(raw)["error"]["code"] == "started_in_sandbox"
     assert ask(port, "POST", "/api/v1/dryrun", {"action": "toggle"})[0] == 409
-    assert ask(port, "POST", "/api/v1/chat", {"prompt": "x", "dry_run": False, "wire": "gemini"})[0] == 200
+    assert (
+        ask(port, "POST", "/api/v1/chat", {"prompt": "x", "dry_run": False, "wire": "gemini"})[0]
+        == 200
+    )
     assert calls(log) == []
 
 
@@ -226,9 +247,15 @@ def test_a_live_turn_runs_under_the_daemons_warden(serve, bin_dir, tmp_path, mon
     assert ask(port, "POST", "/api/v1/dryrun", {"action": "toggle", "enabled": True})[0] == 200
     assert ask(port, "POST", "/api/v1/dryrun", {"action": "toggle", "enabled": False})[0] == 200
     root = str(tmp_path / "root")
-    for repo, folder in (("repo", root + "/repo"), ("../outside", root), (str(tmp_path / "outside"), root)):
+    for repo, folder in (
+        ("repo", root + "/repo"),
+        ("../outside", root),
+        (str(tmp_path / "outside"), root),
+    ):
         log.unlink(missing_ok=True)
-        status, _, raw = ask(port, "POST", "/api/v1/chat", {"prompt": "--warden=off", "repo": repo, "warden": "off"})
+        status, _, raw = ask(
+            port, "POST", "/api/v1/chat", {"prompt": "--warden=off", "repo": repo, "warden": "off"}
+        )
         assert status == 200, raw
         [[cwd, argv]] = calls(log)
         assert cwd == folder
@@ -242,7 +269,13 @@ def test_the_older_chat_route_keeps_the_warden_and_the_root(serve, bin_dir, tmp_
     program(bin_dir, "sprig", log, "hi")
     _, port = serve(dry_run=False)
     turn = {"target_type": "repo", "message": "x", "harness": "sprig", "include_pando_view": False}
-    for asked in ({"warden": "off"}, {"warden": False}, {"warden_mode": "audit"}, {"warden": "nonsense"}, {}):
+    for asked in (
+        {"warden": "off"},
+        {"warden": False},
+        {"warden_mode": "audit"},
+        {"warden": "nonsense"},
+        {},
+    ):
         log.unlink(missing_ok=True)
         status, _, raw = ask(port, "POST", "/api/chat", {**turn, **asked})
         assert status == 200, raw
@@ -251,7 +284,9 @@ def test_the_older_chat_route_keeps_the_warden_and_the_root(serve, bin_dir, tmp_
     log.unlink()
     for extra in ({}, {"async": True}):
         for path in (str(tmp_path), "/", str(tmp_path / "root" / ".."), "~"):
-            assert ask(port, "POST", "/api/chat", {**turn, **extra, "repo_path": path})[0] == 400, path
+            assert ask(port, "POST", "/api/chat", {**turn, **extra, "repo_path": path})[0] == 400, (
+                path
+            )
     assert calls(log) == []
 
 
@@ -266,7 +301,9 @@ def test_a_harness_the_warden_cannot_hold_does_not_run(bin_dir, tmp_path):
         ok, why, receipt = run_stateless_turn("x", harness=name, include_pando_view=False)
         assert not ok and receipt["error"] == "warden_not_enforced", why
     assert calls(log) == []
-    ok, _, _ = run_stateless_turn("x", harness="codex", warden_mode="audit", include_pando_view=False)
+    ok, _, _ = run_stateless_turn(
+        "x", harness="codex", warden_mode="audit", include_pando_view=False
+    )
     assert ok and len(calls(log)) == 1
 
 
@@ -308,7 +345,10 @@ def test_demo_mode_starts_no_program(serve, bin_dir, tmp_path, monkeypatch, star
         ):
             status, _, raw = ask(port, "POST", path, body)
             assert status == 409 and json.loads(raw)["error"]["code"] == "demo_mode", path
-    assert ask(port, "POST", "/api/v1/chat", {"prompt": "x", "dry_run": False, "wire": "gemini"})[0] == 200
+    assert (
+        ask(port, "POST", "/api/v1/chat", {"prompt": "x", "dry_run": False, "wire": "gemini"})[0]
+        == 200
+    )
     assert ask(port, "POST", "/api/focus", {"repo_id": "r"})[0] == 200
     assert calls(log) == []
 

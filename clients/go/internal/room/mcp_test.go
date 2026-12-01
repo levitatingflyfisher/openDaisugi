@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -748,7 +747,7 @@ print(json.dumps({
     "toolNames": [t["name"] for t in list_r["result"]["tools"]],
 }, ensure_ascii=False))
 `
-	pyOut, err := exec.Command(pyBin, "-c", pyScript).CombinedOutput()
+	pyOut, err := pythonOracleCmd(t, pyBin, "-c", pyScript).CombinedOutput()
 	if err != nil {
 		t.Fatalf("python room_mcp oracle failed: %v\n%s", err, pyOut)
 	}

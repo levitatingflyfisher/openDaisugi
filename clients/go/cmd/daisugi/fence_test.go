@@ -1191,7 +1191,12 @@ func TestAFencedStepRunsUnderThePanesPlan(t *testing.T) {
 		req := `{"v":1,"kind":"shell","dry_run":false,"step":{"id":"a","type":"shell","command":` +
 			strconv.Quote(command) + `},"envelope":{"generated_by":"g","task":"t","permissions":{"shell":true}},` +
 			`"timeout_s":30,"max_output_bytes":10000}`
-		cmd := exec.Command(bin, "fence", "--plan-from", file, "--", bin, "mcp", "fenced-step")
+		args := []string{"fence"}
+		if !fenceKernel(t) {
+			args = append(args, "--allow-weak-ipc")
+		}
+		args = append(args, "--plan-from", file, "--", bin, "mcp", "fenced-step")
+		cmd := exec.Command(bin, args...)
 		cmd.Dir = w.ws
 		cmd.Env = w.env()
 		cmd.Stdin = strings.NewReader(req)

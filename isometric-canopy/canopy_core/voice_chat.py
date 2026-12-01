@@ -144,7 +144,9 @@ def _probe_daisugi_voice_http(
     ok, status, data, err = _http_get_json_fast(f"{base}/status", timeout=timeout, headers=headers)
     probed_endpoint = "/status"
     if not ok and status in (404, 405):
-        ok, status, data, err = _http_get_json_fast(f"{base}/health", timeout=timeout, headers=headers)
+        ok, status, data, err = _http_get_json_fast(
+            f"{base}/health", timeout=timeout, headers=headers
+        )
         probed_endpoint = "/health"
 
     if not ok:
@@ -160,7 +162,9 @@ def _probe_daisugi_voice_http(
     engine = "daisugi-voice"
     partial_streaming = False
     if isinstance(data, dict):
-        engine = str(data.get("engine") or data.get("model") or data.get("stt_engine") or "parakeet-v2")
+        engine = str(
+            data.get("engine") or data.get("model") or data.get("stt_engine") or "parakeet-v2"
+        )
         partial_streaming = bool(
             data.get("partial_streaming")
             or data.get("partial")
@@ -220,7 +224,9 @@ def _probe_kokoro_tts_http(
     }
 
 
-_FENCED_CODE_RE = re.compile(r"```[^\n]*\n[\s\S]*?```|```[\s\S]*?$|~~~[^\n]*\n[\s\S]*?~~~", re.MULTILINE)
+_FENCED_CODE_RE = re.compile(
+    r"```[^\n]*\n[\s\S]*?```|```[\s\S]*?$|~~~[^\n]*\n[\s\S]*?~~~", re.MULTILINE
+)
 _MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
 _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _BARE_URL_RE = re.compile(r"https?://([^\s<>)\]]+)", re.IGNORECASE)
@@ -498,7 +504,9 @@ def proxy_voice_audio(
                     "ok": False,
                     "offline": False,
                     "browser_fallback": True,
-                    "error": scrub_text(f"daisugi voice returned HTTP {exc2.code}: {err_txt[:200]}"),
+                    "error": scrub_text(
+                        f"daisugi voice returned HTTP {exc2.code}: {err_txt[:200]}"
+                    ),
                     "setup_hint": "daisugi voice serve",
                     "timestamp": utc_now_iso(),
                 }
@@ -783,7 +791,9 @@ def _forward_via_chat_cmd(
         "command": argv + ["--", "<message>"],
     }
     if not res["ok"]:
-        err_txt = scrub_text((res["stderr"] or res.get("error") or "chat command failed").strip()[:300])
+        err_txt = scrub_text(
+            (res["stderr"] or res.get("error") or "chat command failed").strip()[:300]
+        )
         return False, err_txt, receipt
 
     stdout = res["stdout"].strip()
@@ -862,35 +872,56 @@ def _forward_via_antigravity_ls(
                 if use_stream and on_status is not None:
                     on_status("Streaming via agy conversation...")
                 res = run_cmd(
-                    [agy_bin, "--conversation", session_id, "--output-format", fmt, f"--print={message}"],
+                    [
+                        agy_bin,
+                        "--conversation",
+                        session_id,
+                        "--output-format",
+                        fmt,
+                        f"--print={message}",
+                    ],
                     timeout=turn_timeout,
                     cwd=repo_path if repo_path and Path(repo_path).is_dir() else None,
                     env=dict(src_env),
                     cancel_event=cancel_event,
                     on_proc=on_proc,
                     on_stdout_line=(
-                        (lambda ln: agy_parser.feed_line(ln, on_delta=on_delta, on_status=on_status))  # type: ignore[union-attr]
+                        (
+                            lambda ln: agy_parser.feed_line(
+                                ln, on_delta=on_delta, on_status=on_status
+                            )
+                        )  # type: ignore[union-attr]
                         if agy_parser is not None
                         else None
                     ),
                 )
                 if res["ok"]:
-                    reply_out = (agy_parser.final_text() if agy_parser is not None else "") or scrub_markdown(res["stdout"])
+                    reply_out = (
+                        agy_parser.final_text() if agy_parser is not None else ""
+                    ) or scrub_markdown(res["stdout"])
                     if reply_out:
-                        return True, reply_out, {
-                            "transport": "agy-cli-conversation",
-                            "conversation_id": session_id,
-                            "run_state": run_state,
-                            "shell_exec": False,
-                            "elapsed_ms": res["elapsed_ms"],
-                        }
+                        return (
+                            True,
+                            reply_out,
+                            {
+                                "transport": "agy-cli-conversation",
+                                "conversation_id": session_id,
+                                "run_state": run_state,
+                                "shell_exec": False,
+                                "elapsed_ms": res["elapsed_ms"],
+                            },
+                        )
             # Otherwise report live ConversationService state honestly.
-            return False, "", {
-                "available": True,
-                "conversation_id": session_id,
-                "run_state": run_state,
-                "summary": summary,
-            }
+            return (
+                False,
+                "",
+                {
+                    "available": True,
+                    "conversation_id": session_id,
+                    "run_state": run_state,
+                    "summary": summary,
+                },
+            )
 
     # Create a new live conversation when explicitly requested (session_id == "new" or empty).
     create_body: dict[str, Any] = {
@@ -909,12 +940,16 @@ def _forward_via_antigravity_ls(
     conv = created.get("conversation") if isinstance(created.get("conversation"), dict) else created
     cid = str(conv.get("id") or "")
     reply = f"Started live Antigravity conversation {cid[:12] or 'session'} on {repo_name or 'workspace'}."
-    return True, scrub_text(reply), {
-        "transport": "antigravity-conversation-service",
-        "conversation_id": cid,
-        "ls_address": ls_addr,
-        "shell_exec": False,
-    }
+    return (
+        True,
+        scrub_text(reply),
+        {
+            "transport": "antigravity-conversation-service",
+            "conversation_id": cid,
+            "ls_address": ls_addr,
+            "shell_exec": False,
+        },
+    )
 
 
 def _summarize_steward_reply_context(
@@ -938,7 +973,13 @@ def _summarize_steward_reply_context(
     for entry in reversed(ledger[-10:]):
         if not isinstance(entry, dict):
             continue
-        txt = str(entry.get("summary") or entry.get("outcome") or entry.get("body") or entry.get("result") or "").strip()
+        txt = str(
+            entry.get("summary")
+            or entry.get("outcome")
+            or entry.get("body")
+            or entry.get("result")
+            or ""
+        ).strip()
         if not txt:
             continue
         if request_id and request_id in json.dumps(entry, ensure_ascii=False):
@@ -987,16 +1028,32 @@ def handle_chat_turn(
       4. Stateless Pure Steward queue (`daisugi steward send`) when `harness == "steward"`
     """
     if not isinstance(body, dict):
-        return 400, {"ok": False, "error": "Request body must be a JSON object.", "timestamp": utc_now_iso()}
+        return 400, {
+            "ok": False,
+            "error": "Request body must be a JSON object.",
+            "timestamp": utc_now_iso(),
+        }
 
     raw_msg = body.get("message")
     if not isinstance(raw_msg, str):
-        return 400, {"ok": False, "error": "Field 'message' is required and must be a string.", "timestamp": utc_now_iso()}
+        return 400, {
+            "ok": False,
+            "error": "Field 'message' is required and must be a string.",
+            "timestamp": utc_now_iso(),
+        }
     if "\x00" in raw_msg:
-        return 400, {"ok": False, "error": "Field 'message' must not contain null bytes.", "timestamp": utc_now_iso()}
+        return 400, {
+            "ok": False,
+            "error": "Field 'message' must not contain null bytes.",
+            "timestamp": utc_now_iso(),
+        }
     message = raw_msg.strip()
     if not message:
-        return 400, {"ok": False, "error": "Field 'message' must be non-empty.", "timestamp": utc_now_iso()}
+        return 400, {
+            "ok": False,
+            "error": "Field 'message' must be non-empty.",
+            "timestamp": utc_now_iso(),
+        }
 
     raw_msg_bytes = len(message.encode("utf-8"))
     if raw_msg_bytes >= HARD_STEWARD_CAP_BYTES or raw_msg_bytes > MAX_SEND_BYTES:
@@ -1015,7 +1072,9 @@ def handle_chat_turn(
     if target_type not in VALID_TARGET_TYPES:
         target_type = "steward"
 
-    repo_id = str(body.get("repo_id") or body.get("project_id") or "").replace("\x00", "").strip()[:64]
+    repo_id = (
+        str(body.get("repo_id") or body.get("project_id") or "").replace("\x00", "").strip()[:64]
+    )
     lead_id_req = str(body.get("lead_id") or "").replace("\x00", "").strip()[:64]
     session_id = str(body.get("session_id") or "").replace("\x00", "").strip()[:128]
     raw_harness = str(body.get("harness") or "").replace("\x00", "").strip().lower()[:32]
@@ -1075,7 +1134,11 @@ def handle_chat_turn(
         if not repo_id:
             repo_id = lead_id
         lead_branch = str(matched_lead.get("pando_branch") or "").strip()
-        if lead_branch and (raw_branch is None or str(raw_branch).strip().lower() in ("", "root", "main") or lead_id_req):
+        if lead_branch and (
+            raw_branch is None
+            or str(raw_branch).strip().lower() in ("", "root", "main")
+            or lead_id_req
+        ):
             vb = validate_branch(lead_branch)
             if vb is not None:
                 clean_branch = vb
@@ -1338,7 +1401,9 @@ def handle_chat_turn(
         dup_note = " (idempotent duplicate)" if st_res.get("duplicate") else ""
         reply_parts = [f"Queued for Steward ({req_id}) on {repo_label}{dup_note}."]
         if session_id:
-            reply_parts.append(f"Context tagged for {effective_harness or 'session'} {session_id[:16]}.")
+            reply_parts.append(
+                f"Context tagged for {effective_harness or 'session'} {session_id[:16]}."
+            )
         if ctx_info["latest_ledger"]:
             reply_parts.append(f"Latest ledger: {ctx_info['latest_ledger']}")
         else:
@@ -1428,7 +1493,9 @@ def handle_chat_turn(
         }
 
     # Real error from steward_send (e.g. non-zero exit code).
-    err_reply = scrub_text(st_res.get("error") or st_res.get("stderr") or "Steward dispatch failed.")
+    err_reply = scrub_text(
+        st_res.get("error") or st_res.get("stderr") or "Steward dispatch failed."
+    )
     return st_code, {
         "ok": False,
         "mode": "steward-error",
@@ -1467,46 +1534,106 @@ def validate_chat_request(
       - resolves display harness and warden mode immediately for HTTP 202 metadata
     """
     if not isinstance(body, dict):
-        return False, (400, {"ok": False, "error": "Request body must be a JSON object.", "timestamp": utc_now_iso()}), {}
+        return (
+            False,
+            (
+                400,
+                {
+                    "ok": False,
+                    "error": "Request body must be a JSON object.",
+                    "timestamp": utc_now_iso(),
+                },
+            ),
+            {},
+        )
 
     raw_msg = body.get("message")
     if not isinstance(raw_msg, str):
-        return False, (400, {"ok": False, "error": "Field 'message' is required and must be a string.", "timestamp": utc_now_iso()}), {}
+        return (
+            False,
+            (
+                400,
+                {
+                    "ok": False,
+                    "error": "Field 'message' is required and must be a string.",
+                    "timestamp": utc_now_iso(),
+                },
+            ),
+            {},
+        )
     if "\x00" in raw_msg:
-        return False, (400, {"ok": False, "error": "Field 'message' must not contain null bytes.", "timestamp": utc_now_iso()}), {}
+        return (
+            False,
+            (
+                400,
+                {
+                    "ok": False,
+                    "error": "Field 'message' must not contain null bytes.",
+                    "timestamp": utc_now_iso(),
+                },
+            ),
+            {},
+        )
     message = raw_msg.strip()
     if not message:
-        return False, (400, {"ok": False, "error": "Field 'message' must be non-empty.", "timestamp": utc_now_iso()}), {}
+        return (
+            False,
+            (
+                400,
+                {
+                    "ok": False,
+                    "error": "Field 'message' must be non-empty.",
+                    "timestamp": utc_now_iso(),
+                },
+            ),
+            {},
+        )
 
     raw_msg_bytes = len(message.encode("utf-8"))
     if raw_msg_bytes >= HARD_STEWARD_CAP_BYTES or raw_msg_bytes > MAX_SEND_BYTES:
-        return False, (
-            400,
-            {
-                "ok": False,
-                "error": (
-                    f"Message is {raw_msg_bytes} bytes, exceeding Canopy's strict < 7168-byte cap "
-                    f"(enforced limit: {MAX_SEND_BYTES} bytes)."
-                ),
-                "max_bytes": MAX_SEND_BYTES,
-                "hard_cap_bytes": HARD_STEWARD_CAP_BYTES,
-                "timestamp": utc_now_iso(),
-            },
-        ), {}
+        return (
+            False,
+            (
+                400,
+                {
+                    "ok": False,
+                    "error": (
+                        f"Message is {raw_msg_bytes} bytes, exceeding Canopy's strict < 7168-byte cap "
+                        f"(enforced limit: {MAX_SEND_BYTES} bytes)."
+                    ),
+                    "max_bytes": MAX_SEND_BYTES,
+                    "hard_cap_bytes": HARD_STEWARD_CAP_BYTES,
+                    "timestamp": utc_now_iso(),
+                },
+            ),
+            {},
+        )
 
-    clean_branch = validate_branch(str(body.get("branch")) if body.get("branch") is not None else "root")
+    clean_branch = validate_branch(
+        str(body.get("branch")) if body.get("branch") is not None else "root"
+    )
     if clean_branch is None:
-        return False, (400, {"ok": False, "error": "Invalid Pando branch name.", "timestamp": utc_now_iso()}), {}
+        return (
+            False,
+            (400, {"ok": False, "error": "Invalid Pando branch name.", "timestamp": utc_now_iso()}),
+            {},
+        )
 
     clean_store = validate_store(str(body.get("store") or "work"))
     if clean_store is None:
-        return False, (400, {"ok": False, "error": "Invalid Pando store name.", "timestamp": utc_now_iso()}), {}
+        return (
+            False,
+            (400, {"ok": False, "error": "Invalid Pando store name.", "timestamp": utc_now_iso()}),
+            {},
+        )
 
     target_type = str(body.get("target_type") or "steward").strip().lower()
     if target_type not in VALID_TARGET_TYPES:
         target_type = "steward"
 
-    repo_id = str(body.get("repo_id") or body.get("project_id") or "").replace("\x00", "").strip()[:64]
+    repo_id = (
+        str(body.get("repo_id") or body.get("project_id") or "").replace("\x00", "").strip()[:64]
+    )
     session_id = str(body.get("session_id") or "").replace("\x00", "").strip()[:128]
     raw_harness = str(body.get("harness") or "").replace("\x00", "").strip().lower()[:32]
     effective_harness = raw_harness or str(default_harness or "auto").strip().lower() or "auto"
@@ -1530,28 +1657,36 @@ def validate_chat_request(
     try:
         build_steward_payload(steward_req_body)
     except ValueError as exc:
-        return False, (
-            400,
-            {
-                "ok": False,
-                "error": str(exc),
-                "max_bytes": MAX_SEND_BYTES,
-                "hard_cap_bytes": HARD_STEWARD_CAP_BYTES,
-                "timestamp": utc_now_iso(),
-            },
-        ), {}
+        return (
+            False,
+            (
+                400,
+                {
+                    "ok": False,
+                    "error": str(exc),
+                    "max_bytes": MAX_SEND_BYTES,
+                    "hard_cap_bytes": HARD_STEWARD_CAP_BYTES,
+                    "timestamp": utc_now_iso(),
+                },
+            ),
+            {},
+        )
 
     resolved_h, _spec, _bin = resolve_harness(effective_harness, home_dir=home_dir, env=env)
-    return True, None, {
-        "request_id": req_id,
-        "target_type": target_type,
-        "repo_id": repo_id,
-        "requested_harness": effective_harness,
-        "resolved_harness": resolved_h or effective_harness,
-        "warden_mode": warden_mode,
-        "branch": clean_branch,
-        "store": clean_store,
-    }
+    return (
+        True,
+        None,
+        {
+            "request_id": req_id,
+            "target_type": target_type,
+            "repo_id": repo_id,
+            "requested_harness": effective_harness,
+            "resolved_harness": resolved_h or effective_harness,
+            "warden_mode": warden_mode,
+            "branch": clean_branch,
+            "store": clean_store,
+        },
+    )
 
 
 class ChatJobManager:
@@ -1852,7 +1987,11 @@ class ChatJobManager:
         with self._lock:
             rec = self._jobs.get(clean_id)
         if rec is None:
-            return 404, {"ok": False, "error": f"Chat job not found: {clean_id}", "timestamp": utc_now_iso()}
+            return 404, {
+                "ok": False,
+                "error": f"Chat job not found: {clean_id}",
+                "timestamp": utc_now_iso(),
+            }
 
         with rec["cond"]:
             payload = self._snapshot_unlocked(rec)
@@ -1895,7 +2034,12 @@ class ChatJobManager:
                     if pending:
                         cursor = int(pending[-1]["seq"])
 
-                if not pending and not sent_initial_status and cursor == 0 and rec["status"] == "running":
+                if (
+                    not pending
+                    and not sent_initial_status
+                    and cursor == 0
+                    and rec["status"] == "running"
+                ):
                     sent_initial_status = True
                     init_status = {
                         "seq": 0,
@@ -1951,7 +2095,11 @@ class ChatJobManager:
         with self._lock:
             rec = self._jobs.get(clean_id)
         if rec is None:
-            return 404, {"ok": False, "error": f"Chat job not found: {clean_id}", "timestamp": utc_now_iso()}
+            return 404, {
+                "ok": False,
+                "error": f"Chat job not found: {clean_id}",
+                "timestamp": utc_now_iso(),
+            }
 
         proc_to_kill: subprocess.Popen[str] | None = None
         with rec["cond"]:

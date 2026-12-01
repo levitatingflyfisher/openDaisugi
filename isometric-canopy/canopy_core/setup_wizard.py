@@ -211,7 +211,9 @@ def build_stack_wiring(
                     "store_present": store_exists,
                     **({"telemetry_only": True} if omp_telemetry_only else {}),
                 },
-                "setup_commands": spec["wire_cmds"] if installed else [spec["install_hint"]] + spec["wire_cmds"],
+                "setup_commands": spec["wire_cmds"]
+                if installed
+                else [spec["install_hint"]] + spec["wire_cmds"],
                 "verify_command": f"ls -la {spath}",
             }
         )
@@ -231,12 +233,18 @@ def build_stack_wiring(
             "optional": True,
             "installed": tmux_installed,
             "wired": tmux_active,
-            "status": "active" if tmux_active else ("available_unwired" if tmux_installed else "not_installed"),
+            "status": "active"
+            if tmux_active
+            else ("available_unwired" if tmux_installed else "not_installed"),
             "session_count": len(tmux_sessions),
             "summary": (
                 f"{len(tmux_sessions)} live tmux panes detected."
                 if tmux_active
-                else ("tmux installed; no active server running." if tmux_installed else "Not installed (optional).")
+                else (
+                    "tmux installed; no active server running."
+                    if tmux_installed
+                    else "Not installed (optional)."
+                )
             ),
             "why_it_helps": "Shows live terminal panes per repo with 1-click `tmux attach` commands.",
             "detected_details": tmux_diag,
@@ -260,12 +268,18 @@ def build_stack_wiring(
             "optional": True,
             "installed": coppice_installed,
             "wired": coppice_active,
-            "status": "active" if coppice_active else ("available_unwired" if coppice_installed else "not_installed"),
+            "status": "active"
+            if coppice_active
+            else ("available_unwired" if coppice_installed else "not_installed"),
             "session_count": len(coppice_sessions),
             "summary": (
                 f"{len(coppice_sessions)} live coppice panes detected."
                 if coppice_active
-                else ("coppice installed; start server to manage panes." if coppice_installed else "Not installed (optional).")
+                else (
+                    "coppice installed; start server to manage panes."
+                    if coppice_installed
+                    else "Not installed (optional)."
+                )
             ),
             "why_it_helps": "Pairs with Canopy's Terminal Shadow for seamless keyboard-first GUI <-> TUI switching.",
             "detected_details": coppice_diag,
@@ -288,7 +302,11 @@ def build_stack_wiring(
         "status": (
             "active"
             if any_l1_active
-            else ("available_unwired" if any(m["installed"] for m in harness_modules) else "not_installed")
+            else (
+                "available_unwired"
+                if any(m["installed"] for m in harness_modules)
+                else "not_installed"
+            )
         ),
         "summary": f"{sum(1 for m in harness_modules if m['wired'])}/{len(harness_modules)} harness stores active.",
         "why_it_helps": "Auto-discovers agy, omp, pi, claude, codex, opencode, tmux, and coppice threads read-only.",
@@ -301,7 +319,11 @@ def build_stack_wiring(
 
     # L2: Warden
     warden = probe_warden(home_dir=base_home, env=env, timeout=1.8)
-    l2_status = "active" if warden.get("wired") else ("available_unwired" if daisugi_bin else "not_installed")
+    l2_status = (
+        "active"
+        if warden.get("wired")
+        else ("available_unwired" if daisugi_bin else "not_installed")
+    )
     l2_module = {
         "id": "l2_warden",
         "level": "L2",
@@ -313,7 +335,11 @@ def build_stack_wiring(
         "summary": (
             f"Warden initialized ({warden.get('dir_info', {}).get('envelopes_count', 0)} envelopes)."
             if warden.get("wired")
-            else ("daisugi installed; run `daisugi warden init` to wire envelopes." if daisugi_bin else "daisugi not installed (optional).")
+            else (
+                "daisugi installed; run `daisugi warden init` to wire envelopes."
+                if daisugi_bin
+                else "daisugi not installed (optional)."
+            )
         ),
         "why_it_helps": "Verifies agent tool calls against declarative envelopes in audit or enforce mode.",
         "detected_details": warden,
@@ -327,7 +353,11 @@ def build_stack_wiring(
 
     # L3: Pando R2
     pando = probe_pando(home_dir=base_home, env=env)
-    l3_status = "active" if pando.get("wired") else ("available_unwired" if daisugi_bin else "not_installed")
+    l3_status = (
+        "active"
+        if pando.get("wired")
+        else ("available_unwired" if daisugi_bin else "not_installed")
+    )
     pando_msgs = (pando.get("status") or {}).get("messages", 0)
     l3_module = {
         "id": "l3_pando",
@@ -340,7 +370,11 @@ def build_stack_wiring(
         "summary": (
             f"Store '{pando.get('store', 'work')}' active ({pando_msgs} messages, {pando.get('pending_total', 0)} pending)."
             if pando.get("wired")
-            else ("daisugi installed; run `daisugi pando follow --once` to start memory tree." if daisugi_bin else "daisugi not installed (optional).")
+            else (
+                "daisugi installed; run `daisugi pando follow --once` to start memory tree."
+                if daisugi_bin
+                else "daisugi not installed (optional)."
+            )
         ),
         "why_it_helps": "Verbatim hierarchical conversation memory with O(log N) zoom drill-down into exact history.",
         "detected_details": pando,
@@ -353,9 +387,15 @@ def build_stack_wiring(
     }
 
     # L4: Pure Steward
-    steward_cfg = inspect_steward_config(Path(steward_state_dir) if steward_state_dir else None, home_dir=base_home)
-    steward_wired = bool(daisugi_bin) and (steward_cfg["db_present"] or steward_cfg["config_present"])
-    l4_status = "active" if steward_wired else ("available_unwired" if daisugi_bin else "not_installed")
+    steward_cfg = inspect_steward_config(
+        Path(steward_state_dir) if steward_state_dir else None, home_dir=base_home
+    )
+    steward_wired = bool(daisugi_bin) and (
+        steward_cfg["db_present"] or steward_cfg["config_present"]
+    )
+    l4_status = (
+        "active" if steward_wired else ("available_unwired" if daisugi_bin else "not_installed")
+    )
     l4_module = {
         "id": "l4_steward",
         "level": "L4",
@@ -367,14 +407,18 @@ def build_stack_wiring(
         "summary": (
             f"Steward store active (run_once_ready={steward_cfg['run_once_ready']})."
             if steward_wired
-            else ("daisugi installed; create steward/config.json to wire run-once." if daisugi_bin else "daisugi not installed (optional).")
+            else (
+                "daisugi installed; create steward/config.json to wire run-once."
+                if daisugi_bin
+                else "daisugi not installed (optional)."
+            )
         ),
         "why_it_helps": "Stateless idempotent inbox/ledger/cost dispatch capped strictly under 7 KiB per message.",
         "detected_details": steward_cfg,
         "setup_commands": [
             f"mkdir -p {steward_cfg['state_dir']}",
             "daisugi steward inbox --all --json",
-            "daisugi steward send --from canopy --source owner --request-id hello-1 -- \"Status check\"",
+            'daisugi steward send --from canopy --source owner --request-id hello-1 -- "Status check"',
         ],
         "verify_command": "daisugi steward inbox --all --json",
     }
@@ -468,7 +512,16 @@ def preview_setup_action(
             "note": "Read-only follow logs transcripts without paid model calls until you run tend.",
         }
 
-    if mid in ("harness_pi", "pi", "harness_omp", "omp", "harness_claude", "claude", "harness_agy", "agy"):
+    if mid in (
+        "harness_pi",
+        "pi",
+        "harness_omp",
+        "omp",
+        "harness_claude",
+        "claude",
+        "harness_agy",
+        "agy",
+    ):
         short = mid.replace("harness_", "")
         cmds_map = {
             "pi": [f"cd {root} && pi", "pi --resume"],

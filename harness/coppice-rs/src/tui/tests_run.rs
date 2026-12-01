@@ -1,10 +1,6 @@
-//! Go's Run tests, ported: the floor driven end to end against a Rust
-//! server in this process, on its own scratch socket and data dir. Keys
-//! come from a channel that closes after the script, as Go's tests read a
-//! strings.Reader to EOF.
+//! End-to-end Calm TUI `run` tests against an in-process Rust coppice server.
 
 use std::io::Write;
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -12,11 +8,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+use super::keys::table;
+use super::model::stop_question;
 use super::render::strip_sgr;
-use super::run::{call, params, run, FloorErr, Options};
+use super::run::{call, params, run, FloorErr, Options, SYNC_BEGIN};
 use crate::server::{self, Server};
 
-/// A server on a scratch socket, closed when dropped.
 struct TestServer {
     srv: Arc<Server>,
     sock: PathBuf,
@@ -67,7 +64,6 @@ fn raw_call(
     call(sock, cmd, p).unwrap_or_else(|e| panic!("{cmd}: {}", e.text()))
 }
 
-/// A pty pane running argv, once it has drawn something.
 fn create_shell_pane(s: &TestServer, argv: &[&str]) -> String {
     let res = raw_call(
         &s.sock,
@@ -96,7 +92,6 @@ fn create_shell_pane(s: &TestServer, argv: &[&str]) -> String {
     panic!("pane {id} never drew anything");
 }
 
-/// What the floor wrote.
 #[derive(Clone, Default)]
 struct Out(Arc<Mutex<Vec<u8>>>);
 
@@ -116,7 +111,6 @@ impl Out {
     }
 }
 
-/// Runs the floor on keys, then their end, at cols by rows.
 fn run_floor(
     sock: &std::path::Path,
     keys: &[&str],
@@ -151,127 +145,63 @@ fn run_floor(
     (out.text(), res)
 }
 
-/// The frames of an output: each starts with the cursor home.
 fn split_frames(s: &str) -> Vec<String> {
-    let mut parts: Vec<String> = s.split("\x1b[H").map(String::from).collect();
-    if !parts.is_empty() && (parts[0].is_empty() || parts[0] == "\x1b[2J") {
+    let mut parts: Vec<String> = s.split(SYNC_BEGIN).map(String::from).collect();
+    if !parts.is_empty() && parts[0].is_empty() {
         parts.remove(0);
     }
     parts
 }
 
-fn last_frame(s: &str) -> String {
-    split_frames(s).pop().unwrap_or_default()
-}
-
-/// The name on the one cursor row of a frame.
-fn marked_row(frame: &str) -> String {
-    let mut found = Vec::new();
-    for l in strip_sgr(frame).split("\r\n") {
-        let l = l.trim_start_matches("\x1b[K");
-        if let Some(rest) = l.strip_prefix("  › ") {
-            let fs: Vec<&str> = rest.split_whitespace().collect();
-            let name = if fs.len() > 1 && fs[0].len() == 1 && fs[0] >= "1" && fs[0] <= "9" {
-                fs[1]
-            } else {
-                fs.first().copied().unwrap_or("")
-            };
-            found.push(name.to_string());
-        }
-    }
-    assert_eq!(found.len(), 1, "{found:?} in {frame:?}");
-    found.remove(0)
-}
-
 #[test]
-fn the_first_frame_lists_the_pane_and_the_bar() {
+fn the_first_frame_renders_calm_bar_conversation_and_footer() {
     let s = new_test_server("first");
     let id = create_shell_pane(&s, &["sh", "-c", "echo hello; sleep 30"]);
-    let (out, res) = run_floor(&s.sock, &["\x03"], 80, 24, "");
+    let (out, res) = run_floor(&s.sock, &["\x11"], 120, 24, "");
     res.unwrap();
-    let first = strip_sgr(&split_frames(&out)[0]);
+    let frames = split_frames(&out);
+    assert!(!frames.is_empty());
+    let first = strip_sgr(&frames[0]);
     assert!(
-        first.contains("coppice ·") && first.contains(&id),
+        first.contains("coppice ·") && first.contains(" · all clear"),
         "{first}"
     );
-    assert!(first.contains("working") || first.contains("idle"));
-    for b in super::keys::without_mode(super::keys::table()) {
-        assert!(first.contains(&format!("{} {}", b.keys, b.help)), "{first}");
+    assert!(first.contains(&id), "{first}");
+    for b in table() {
+        assert!(
+            first.contains(&format!("{} {}", b.keys, b.help)),
+            "missing {} {}: {first}",
+            b.keys,
+            b.help
+        );
     }
 }
 
 #[test]
-fn q_is_text_only_after_ctrl_t_and_ctrl_c_and_the_end_return_ok() {
-    let s = new_test_server("q");
-    let (out, res) = run_floor(&s.sock, &["q", "\x14q", "\x03"], 80, 24, "");
+fn typing_in_conversation_focus_goes_to_composer_and_backspace_deletes() {
+    let s = new_test_server("composer");
+    create_shell_pane(&s, &["sh", "-c", "echo ready; sleep 30"]);
+    let (out, res) = run_floor(&s.sock, &["ab", "\x7f", "\x11"], 120, 24, "");
     res.unwrap();
-    assert!(out.contains("Nothing running. Enter opens claude."));
-    let frames = split_frames(&out);
-    assert!(frames.len() >= 3);
-    assert!(strip_sgr(&frames[1]).contains(super::rail::RAIL_HINT));
-    assert!(strip_sgr(&last_frame(&out)).contains("› q"));
-    run_floor(&s.sock, &[], 80, 24, "").1.unwrap();
+    let stripped = strip_sgr(&out);
+    assert!(stripped.contains("› ab"), "{stripped}");
+    assert!(stripped.contains("› a "), "{stripped}");
 }
 
 #[test]
-fn space_opens_the_peek_and_esc_closes_it() {
-    let s = new_test_server("peek");
-    create_shell_pane(&s, &["sh", "-c", "echo hello; sleep 30"]);
-    let (out, res) = run_floor(&s.sock, &[" ", "\x1b", "\x03"], 80, 24, "");
+fn ctrl_k_opens_palette_and_esc_closes_it() {
+    let s = new_test_server("palette");
+    create_shell_pane(&s, &["sh", "-c", "echo ready; sleep 30"]);
+    let (out, res) = run_floor(&s.sock, &["\x0b", "\x1b", "\x11"], 120, 24, "");
     res.unwrap();
-    let frames = split_frames(&out);
-    assert!(frames.len() >= 3);
-    assert!(frames[1..].iter().any(|f| f.contains("hello")));
-    assert!(!frames.last().unwrap().contains("hello"));
-}
-
-#[test]
-fn the_down_arrow_moves_the_cursor() {
-    let s = new_test_server("down");
-    create_shell_pane(&s, &["sh", "-c", "echo one; sleep 30"]);
-    create_shell_pane(&s, &["sh", "-c", "echo two; sleep 30"]);
-    let (out, res) = run_floor(&s.sock, &["\x1b[B", "\x1b[B", "\x03"], 80, 24, "");
-    res.unwrap();
-    let frames = split_frames(&out);
-    assert_ne!(marked_row(&frames[0]), marked_row(frames.last().unwrap()));
-}
-
-#[test]
-fn close_at_the_prompt_closes_the_pane() {
-    let s = new_test_server("close");
-    let id = create_shell_pane(&s, &["sh", "-c", "echo hello; sleep 30"]);
-    let (out, res) = run_floor(&s.sock, &[&format!("\x14close {id}\r"), "\x03"], 80, 24, "");
-    res.unwrap();
-    let last = strip_sgr(&last_frame(&out));
-    assert!(
-        !last.contains(&id) && last.contains("Nothing running."),
-        "{last}"
-    );
-}
-
-#[test]
-fn talk_with_no_default_harness_says_how_to_set_one() {
-    let s = new_test_server("talk");
-    let (out, res) = run_floor(&s.sock, &["\x14hello there\r", "\x03"], 80, 24, "");
-    res.unwrap();
-    let last = strip_sgr(&last_frame(&out));
-    assert!(last.contains("no default harness"), "{last}");
-    assert!(!last.contains("› hello there"));
-}
-
-#[test]
-fn the_prompt_echoes_and_backspace_deletes_a_rune() {
-    let s = new_test_server("echo");
-    let (out, res) = run_floor(&s.sock, &["\x14ab", "\x7f", "\x03"], 80, 24, "");
-    res.unwrap();
-    assert!(strip_sgr(&last_frame(&out)).contains("› a "));
+    assert!(strip_sgr(&out).contains("Switch conversation or run command"));
 }
 
 #[test]
 fn ctrl_w_asks_esc_keeps_and_enter_stops() {
     let s = new_test_server("stop");
     let id = create_shell_pane(&s, &["sh", "-c", "echo hello; sleep 30"]);
-    run_floor(&s.sock, &["\x17", "\x1b", "\x03"], 80, 24, "")
+    run_floor(&s.sock, &["\x17", "\x1b", "\x11"], 80, 24, "")
         .1
         .unwrap();
     let list = raw_call(&s.sock, "pane.list", None);
@@ -280,52 +210,24 @@ fn ctrl_w_asks_esc_keeps_and_enter_stops() {
         .unwrap()
         .iter()
         .any(|p| p["id"] == json!(id)));
-    let (out, res) = run_floor(&s.sock, &["\x17", "\r", "\x03"], 80, 24, "");
+
+    let (out, res) = run_floor(&s.sock, &["\x17", "\r", "\x11"], 80, 24, "");
     res.unwrap();
-    assert!(strip_sgr(&out).contains(&format!("› {}", super::model::stop_question(&id))));
-    let last = strip_sgr(&last_frame(&out));
+    let stripped = strip_sgr(&out);
     assert!(
-        last.contains("Nothing running.") && !last.contains("Recent") && !last.contains("ended")
+        stripped.contains(&format!("› {}", stop_question(&id))),
+        "{stripped}"
     );
+    assert!(stripped.contains("No active conversation."), "{stripped}");
 }
 
 #[test]
-fn the_lock_and_the_layout_round_trip_through_floor_json() {
-    let s = new_test_server("floorjson");
-    let dir = s.dir.join("fj");
-    std::fs::create_dir_all(&dir).unwrap();
-    let d = dir.display().to_string();
-    run_floor(&s.sock, &["\x14lock\r", "\x03"], 200, 40, &d)
-        .1
-        .unwrap();
-    assert_eq!(
-        std::fs::read_to_string(dir.join("floor.json")).unwrap(),
-        r#"{"layout":"focus","locked":true}"#
-    );
-    let (out, _) = run_floor(&s.sock, &["\x14swap 1 2\r", "\x03"], 200, 40, &d);
-    assert!(out.contains("Layout is locked. Type unlock first."));
-    run_floor(
-        &s.sock,
-        &["\x14unlock\r", "\x14layout one\r", "\x03"],
-        200,
-        40,
-        &d,
-    )
-    .1
-    .unwrap();
-    let (out, _) = run_floor(&s.sock, &["\x14swap 1 2\r", "\x03"], 200, 40, &d);
-    assert!(out.contains("swap needs slot numbers from 1 to 1"));
-    std::fs::write(dir.join("floor.json"), "{not json").unwrap();
-    let (out, _) = run_floor(&s.sock, &["\x14swap 1 2\r", "\x03"], 200, 40, &d);
-    assert!(!out.contains("swap needs") && !out.contains("locked"));
-}
-
-#[test]
-fn a_server_that_stops_and_no_server_are_server_gone() {
+fn server_gone_and_missing_socket_return_gone() {
     let dir = scratch("none");
-    let (_, res) = run_floor(&dir.join("none.sock"), &["\x03"], 80, 24, "");
+    let (_, res) = run_floor(&dir.join("none.sock"), &["\x11"], 80, 24, "");
     assert!(matches!(res, Err(FloorErr::Gone(_))), "{res:?}");
     let _ = std::fs::remove_dir_all(&dir);
+
     let s = new_test_server("gone");
     let (tx, rx) = mpsc::channel::<Option<u8>>();
     let sock = s.sock.clone();
@@ -356,9 +258,9 @@ fn a_server_that_stops_and_no_server_are_server_gone() {
 }
 
 #[test]
-fn a_wide_floor_opens_with_the_agent_that_needs_you_typing() {
-    let s = new_test_server("start");
-    let a = create_shell_pane(&s, &["sh", "-c", "echo one; sleep 30"]);
+fn wide_floor_opens_on_needs_you_with_inline_approval_and_no_raw_lock() {
+    let s = new_test_server("needs");
+    let _a = create_shell_pane(&s, &["sh", "-c", "echo one; sleep 30"]);
     let b = create_shell_pane(&s, &["sh", "-c", "echo two; sleep 30"]);
     raw_call(
         &s.sock,
@@ -373,13 +275,12 @@ fn a_wide_floor_opens_with_the_agent_that_needs_you_typing() {
             ),
         ]),
     );
-    let (out, res) = run_floor(&s.sock, &["\x03"], 200, 40, "");
+    let (out, res) = run_floor(&s.sock, &["\x11"], 140, 30, "");
     res.unwrap();
     let first = strip_sgr(&split_frames(&out)[0]);
-    assert!(first.contains(&format!("1› {b}")), "{first}");
-    assert!(first.contains("typing here"), "{first}");
-    assert!(first.contains(&format!("2  {a}")), "{first}");
-    // The keys went to the window, so ctrl-c reached the pane, and the
-    // floor ended with the keys.
-    let _ = UnixStream::connect(&s.sock);
+    assert!(first.contains("CONVERSATIONS"), "{first}");
+    assert!(first.contains("APPROVAL NEEDED"), "{first}");
+    assert!(first.contains("Bash: ls"), "{first}");
+    assert!(first.contains("^Y allow once"), "{first}");
+    assert!(!first.contains("RAW TERMINAL"), "{first}");
 }

@@ -3202,9 +3202,7 @@ class CanopyBridge:
         self.wire = wire
         self.dry_run = dry_run
         self.default_repo = default_repo
-        self.repo_path = (
-            str(repo_path) if repo_path is not None else f"~/workspace/{default_repo}"
-        )
+        self.repo_path = str(repo_path) if repo_path is not None else f"~/workspace/{default_repo}"
         self.envelope = envelope
         self.pando = TaelinPandoStore(store_name=store_name, max_future_skew_us=max_future_skew_us)
         self.willow = WillowRoomSync(peer_id=peer_id, max_future_skew_us=max_future_skew_us)

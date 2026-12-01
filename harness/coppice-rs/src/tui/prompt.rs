@@ -1,5 +1,4 @@
-//! The prompt line: plumbing the floor runs itself, or talk meant for a
-//! steward; and floor.json, the layout and the lock between runs.
+//! Slash commands for the composer and floor.json layout state.
 
 use std::io::Write;
 use std::path::Path;
@@ -8,43 +7,32 @@ use serde_json::Value;
 
 use crate::tiles::{Layout, ERR_LOCKED};
 
-/// What a prompt line is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Plumbing,
-    TalkLine,
-}
-
-/// The harness names a prompt line may open by name.
+/// The harness names a slash command or palette action may open.
+#[allow(dead_code)]
 pub const HARNESSES: &[&str] = &["claude", "codex", "pi", "sprig", "opencode"];
 
-/// The plumbing verbs the prompt line answers to.
-pub const VERBS: &[&str] = &[
-    "list", "read", "close", "open", "swap", "rotate", "reset", "lock", "unlock", "layout", "tree",
-    "zoom", "steward",
-];
-
-/// The label of the pane "steward <harness>" opens.
+/// The label of the pane started as an agent helper.
+#[allow(dead_code)]
 pub const STEWARD_LABEL: &str = "steward";
 
-/// The one line that makes a pane the steward.
+/// The line that promotes an agent pane with its skill page.
 #[cfg(test)]
+#[allow(dead_code)]
 pub const PROMOTION_LINE: &str =
     "Run: coppice skill steward. Follow it. You are the steward of this floor. Say ready.";
 
-/// The line that makes a pane the steward of one task.
+/// The promotion line for a task-scoped helper pane.
+#[allow(dead_code)]
 pub fn task_promotion_line(task: &str) -> String {
     format!(
         "Run: coppice skill steward. Follow it. You are the steward of task {task}. Its panes' asks come to you first. Say ready."
     )
 }
 
-pub const NO_STEWARD_ANSWER: &str =
-    "no steward yet. Say a sentence and one starts, or type: steward claude";
-
-pub const LOCKED_MESSAGE: &str = "Layout is locked. Type unlock first.";
-pub const SWAP_NEEDS_MESSAGE: &str = "swap needs two slot numbers, as in swap 1 2";
-pub const LAYOUT_NEEDS_MESSAGE: &str = "layout is all, focus, or one";
+pub const LOCKED_MESSAGE: &str = "Layout is locked. Run /unlock first.";
+#[allow(dead_code)]
+pub const SWAP_NEEDS_MESSAGE: &str = "swap needs two slot numbers, as in /swap 1 2";
+pub const LAYOUT_NEEDS_MESSAGE: &str = "layout is one, focus, or all";
 
 /// The file under the data dir that keeps the layout and the lock.
 pub const FLOOR_FILE: &str = "floor.json";
@@ -54,17 +42,18 @@ pub fn parse_layout(name: &str) -> Option<Layout> {
     Layout::parse(name)
 }
 
-/// Reads the layout and the lock from floor.json under data_dir. A
-/// missing or unreadable file, or no data dir, is focus and unlocked.
+/// Reads the layout and the lock from floor.json under data_dir.
+/// The default layout is Layout::One (1 conversation = 1 full viewport).
+/// Splits are strictly opt-in via the ctrl-k palette or /split.
 pub fn read_floor_state(data_dir: &str) -> (Layout, bool) {
     if data_dir.is_empty() {
-        return (Layout::Focus, false);
+        return (Layout::One, false);
     }
     let Ok(b) = std::fs::read(Path::new(data_dir).join(FLOOR_FILE)) else {
-        return (Layout::Focus, false);
+        return (Layout::One, false);
     };
     let Ok(v) = serde_json::from_slice::<Value>(&b) else {
-        return (Layout::Focus, false);
+        return (Layout::One, false);
     };
     let (mut layout, mut locked) = (String::new(), false);
     match &v {
@@ -73,17 +62,17 @@ pub fn read_floor_state(data_dir: &str) -> (Layout, bool) {
             match m.get("layout") {
                 None | Some(Value::Null) => {}
                 Some(Value::String(x)) => layout = x.clone(),
-                Some(_) => return (Layout::Focus, false),
+                Some(_) => return (Layout::One, false),
             }
             match m.get("locked") {
                 None | Some(Value::Null) => {}
                 Some(Value::Bool(x)) => locked = *x,
-                Some(_) => return (Layout::Focus, false),
+                Some(_) => return (Layout::One, false),
             }
         }
-        _ => return (Layout::Focus, false),
+        _ => return (Layout::One, false),
     }
-    (parse_layout(&layout).unwrap_or(Layout::Focus), locked)
+    (parse_layout(&layout).unwrap_or(Layout::One), locked)
 }
 
 /// Writes the layout and the lock to floor.json under data_dir, through a
@@ -151,29 +140,14 @@ pub fn tiles_message(err: Result<(), String>) -> String {
     }
 }
 
-/// Caps a verb-led plumbing line.
-const PLUMBING_WORDS: usize = 4;
-
-/// Tells plumbing from talk.
-pub fn classify(line: &str, harnesses: &[&str]) -> Kind {
-    let words: Vec<&str> = line.split_whitespace().collect();
-    if words.is_empty() {
-        return Kind::TalkLine;
-    }
-    if harnesses.contains(&words[0]) {
-        return Kind::Plumbing;
-    }
-    if VERBS.contains(&words[0]) && words.len() <= PLUMBING_WORDS {
-        return Kind::Plumbing;
-    }
-    Kind::TalkLine
-}
-
-/// classify that also knows the view ids.
-pub fn classify_with(line: &str, harnesses: &[&str], views: &[String]) -> Kind {
-    let words: Vec<&str> = line.split_whitespace().collect();
-    if words.len() == 1 && views.iter().any(|v| v == words[0]) {
-        return Kind::Plumbing;
-    }
-    classify(line, harnesses)
+/// Parses an explicit /command line from the composer.
+/// Bare words (without a leading '/') are ALWAYS conversation text, never
+/// ambiguously parsed as plumbing commands.
+pub fn parse_slash_command(line: &str) -> Option<(String, Vec<String>)> {
+    let s = line.trim();
+    let rest = s.strip_prefix('/')?;
+    let mut fields = rest.split_whitespace();
+    let cmd = fields.next()?.to_lowercase();
+    let args = fields.map(|x| x.to_string()).collect();
+    Some((cmd, args))
 }

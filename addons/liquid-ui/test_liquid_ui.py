@@ -30,7 +30,9 @@ import synthesize_liquid as syn
 
 
 def _base_spec() -> dict[str, Any]:
-    return json.loads((ADDON_DIR / "demos" / "01_release_readiness.json").read_text(encoding="utf-8"))
+    return json.loads(
+        (ADDON_DIR / "demos" / "01_release_readiness.json").read_text(encoding="utf-8")
+    )
 
 
 def test_schema_file_lists_all_twelve_primitives() -> None:
@@ -158,7 +160,9 @@ def test_form_bar_undeclared_field_rejected() -> None:
     spec = json.loads((ADDON_DIR / "demos" / "02_vendor_sourcing.json").read_text(encoding="utf-8"))
     for blk in spec["blocks"]:
         if blk["type"] == "form_bar":
-            blk["fields"].append({"name": "secret_override", "label": "Sneak", "input_type": "text"})
+            blk["fields"].append(
+                {"name": "secret_override", "label": "Sneak", "input_type": "text"}
+            )
     with pytest.raises(lc.LiquidCompileError) as exc:
         lc.validate_surface(spec)
     assert exc.value.code == "args_invalid"
@@ -201,7 +205,9 @@ def test_dry_run_synthesizer_produces_valid_compiled_surfaces(prompt: str) -> No
     assert "https://" not in html_doc
 
 
-def test_live_gemini_synthesizer_rejects_malicious_model_output(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_live_gemini_synthesizer_rejects_malicious_model_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     malicious = copy.deepcopy(_base_spec())
     malicious["blocks"][0]["summary"] = "Click <script>evil()</script>"
 
@@ -280,7 +286,9 @@ def test_preview_server_and_static_export(tmp_path: Path) -> None:
         # Synthesize endpoint -> 200 validated surface
         req_synth = urllib.request.Request(
             f"{base}/api/liquid/synthesize",
-            data=json.dumps({"prompt": "Compare two UPS battery quotes under $320"}).encode("utf-8"),
+            data=json.dumps({"prompt": "Compare two UPS battery quotes under $320"}).encode(
+                "utf-8"
+            ),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
@@ -307,7 +315,9 @@ def test_js_syntax_and_zero_em_dashes_in_addon() -> None:
         if path.is_file() and path.suffix in {".py", ".json", ".css", ".js", ".md"}:
             text = path.read_text(encoding="utf-8")
             assert "\u2014" not in text, f"Em-dash found in {path.relative_to(ADDON_DIR)}"
-            assert not re.search(r"/home/[a-z]+/", text), f"Absolute home path leaked in {path.name}"
+            assert not re.search(r"/home/[a-z]+/", text), (
+                f"Absolute home path leaked in {path.name}"
+            )
 
 
 def _post(base: str, path: str, body: bytes, headers: dict[str, str]) -> int:
@@ -338,18 +348,58 @@ def test_a_post_that_is_not_json_is_refused(dry_server) -> None:
     """A web page can send text/plain to any address without asking first."""
     base, port = dry_server
     assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {"Content-Type": "text/plain"}) == 415
-    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {"Content-Type": "application/x-www-form-urlencoded"}) == 415
+    assert (
+        _post(
+            base,
+            "/api/liquid/synthesize",
+            SYNTH_BODY,
+            {"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        == 415
+    )
 
 
 def test_a_post_from_another_origin_is_refused(dry_server) -> None:
     base, port = dry_server
     json_h = {"Content-Type": "application/json"}
-    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {**json_h, "Origin": "https://attacker.example"}) == 403
+    assert (
+        _post(
+            base,
+            "/api/liquid/synthesize",
+            SYNTH_BODY,
+            {**json_h, "Origin": "https://attacker.example"},
+        )
+        == 403
+    )
     assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {**json_h, "Origin": "null"}) == 403
-    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {**json_h, "Origin": f"http://127.0.0.1:{port + 1}"}) == 403
+    assert (
+        _post(
+            base,
+            "/api/liquid/synthesize",
+            SYNTH_BODY,
+            {**json_h, "Origin": f"http://127.0.0.1:{port + 1}"},
+        )
+        == 403
+    )
     # The server's own page, by either loopback name, and a program that sends no Origin.
-    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {**json_h, "Origin": f"http://127.0.0.1:{port}"}) == 200
-    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {**json_h, "Origin": f"http://localhost:{port}"}) == 200
+    assert (
+        _post(
+            base,
+            "/api/liquid/synthesize",
+            SYNTH_BODY,
+            {**json_h, "Origin": f"http://127.0.0.1:{port}"},
+        )
+        == 200
+    )
+    assert (
+        _post(
+            base,
+            "/api/liquid/synthesize",
+            SYNTH_BODY,
+            {**json_h, "Origin": f"http://localhost:{port}"},
+        )
+        == 200
+    )
     assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, json_h) == 200
 
 
@@ -361,7 +411,15 @@ def test_a_foreign_host_is_refused(dry_server) -> None:
     with pytest.raises(urllib.error.HTTPError) as err:
         urllib.request.urlopen(req)
     assert err.value.code == 403
-    assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, {"Content-Type": "application/json", **foreign}) == 403
+    assert (
+        _post(
+            base,
+            "/api/liquid/synthesize",
+            SYNTH_BODY,
+            {"Content-Type": "application/json", **foreign},
+        )
+        == 403
+    )
     # The test of the review: every check failing at once still gets no surface.
     bad = {"Content-Type": "text/plain", "Origin": "https://attacker.example", **foreign}
     assert _post(base, "/api/liquid/synthesize", SYNTH_BODY, bad) == 403
@@ -397,9 +455,16 @@ def test_synthesized_surfaces_are_bounded(monkeypatch: pytest.MonkeyPatch) -> No
     thread.start()
     try:
         base = f"http://127.0.0.1:{server.server_address[1]}"
-        for prompt in ("Compare two UPS battery quotes", "Rank three router models", "Plan a lab rack move"):
+        for prompt in (
+            "Compare two UPS battery quotes",
+            "Rank three router models",
+            "Plan a lab rack move",
+        ):
             body = json.dumps({"prompt": prompt}).encode("utf-8")
-            assert _post(base, "/api/liquid/synthesize", body, {"Content-Type": "application/json"}) == 200
+            assert (
+                _post(base, "/api/liquid/synthesize", body, {"Content-Type": "application/json"})
+                == 200
+            )
         st = server.liquid_state
         assert len(st.synthesized) == 2
         assert len(st.specs) == len(st.demo_order) + 2

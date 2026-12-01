@@ -2061,7 +2061,10 @@ def sync_git(
             )
             if has_ref.returncode != 0:
                 has_fh = _run_git(
-                    cache_dir, ["rev-parse", "--verify", "FETCH_HEAD"], check=False, ceiling_dir=ceiling
+                    cache_dir,
+                    ["rev-parse", "--verify", "FETCH_HEAD"],
+                    check=False,
+                    ceiling_dir=ceiling,
                 )
                 if has_fh.returncode != 0:
                     raise RoomError(f"git fetch succeeded but ref {ref} is missing")
@@ -2085,9 +2088,7 @@ def sync_git(
             check=False,
             ceiling_dir=ceiling,
         )
-        orphan = _run_git(
-            cache_dir, ["checkout", "--orphan", br], check=False, ceiling_dir=ceiling
-        )
+        orphan = _run_git(cache_dir, ["checkout", "--orphan", br], check=False, ceiling_dir=ceiling)
         if orphan.returncode != 0:
             raise RoomError(
                 f"git checkout --orphan failed: {orphan.stderr.strip() or orphan.stdout.strip()}"

@@ -23,7 +23,6 @@ from __future__ import annotations
 import argparse
 import curses
 import datetime as dt
-import hashlib
 import json
 import os
 import re
@@ -56,6 +55,7 @@ if str(_SCRIPT_DIR) not in sys.path:
 # ---------------------------------------------------------------------------
 # Time, String Hygiene, Display Width & Path Safety Helpers
 # ---------------------------------------------------------------------------
+
 
 def utc_now_iso() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -197,8 +197,16 @@ def run_argv(
         return {
             "ok": False,
             "returncode": -1,
-            "stdout": (exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")),
-            "stderr": (exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")),
+            "stdout": (
+                exc.stdout.decode("utf-8", "replace")
+                if isinstance(exc.stdout, bytes)
+                else (exc.stdout or "")
+            ),
+            "stderr": (
+                exc.stderr.decode("utf-8", "replace")
+                if isinstance(exc.stderr, bytes)
+                else (exc.stderr or "")
+            ),
             "timed_out": True,
             "error": f"timed out after {timeout:.1f}s",
         }
@@ -259,6 +267,7 @@ def default_state_dir() -> Path:
 # ---------------------------------------------------------------------------
 # Canonical Lossless Focus Contract (GUI <-> Coppice Terminal Shadow)
 # ---------------------------------------------------------------------------
+
 
 def normalize_focus_dict(raw: Any, default_source: str = "tui") -> dict[str, Any]:
     if not isinstance(raw, dict):
@@ -336,6 +345,7 @@ def write_focus_file(state_dir: Path, payload: dict[str, Any]) -> dict[str, Any]
 # ---------------------------------------------------------------------------
 # Standalone L0-L4 Fallback Engine (Used if `canopy_core` is unavailable)
 # ---------------------------------------------------------------------------
+
 
 def _read_bounded_text(path: Path, limit: int = MAX_READ_BYTES) -> str:
     try:
@@ -447,7 +457,11 @@ def _classify_quarter(name: str, repo_path: Path) -> tuple[str, str]:
         return "30-39", "Apps & Web"
     if any(k in lower for k in ("bench", "test", "fuzz", "script", "tool", "skill", "cli")):
         return "40-49", "Tools & Infra"
-    if (repo_path / "Cargo.toml").exists() or (repo_path / "go.mod").exists() or (repo_path / "pyproject.toml").exists():
+    if (
+        (repo_path / "Cargo.toml").exists()
+        or (repo_path / "go.mod").exists()
+        or (repo_path / "pyproject.toml").exists()
+    ):
         return "10-19", "Core Systems"
     return "50-59", "Workspace"
 
@@ -520,11 +534,13 @@ def _standalone_scan_world(root_dir: Path) -> dict[str, Any]:
             proj["gx"] = origin_x + local_x
             proj["gy"] = origin_y + local_y
             projects.append(proj)
-        quarters_out.append({
-            "id": qid,
-            "name": quarter_names[qid],
-            "count": len(items),
-        })
+        quarters_out.append(
+            {
+                "id": qid,
+                "name": quarter_names[qid],
+                "count": len(items),
+            }
+        )
 
     return {
         "root": str(root_dir.resolve(strict=False)),
@@ -588,20 +604,24 @@ def _standalone_discover_sessions(projects: list[dict[str, Any]]) -> list[dict[s
                             break
             try:
                 mtime = cdir.stat().st_mtime
-                updated = dt.datetime.fromtimestamp(mtime, tz=dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                updated = dt.datetime.fromtimestamp(mtime, tz=dt.timezone.utc).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                )
             except Exception:
                 updated = ""
-            sessions.append({
-                "id": cid,
-                "harness": "agy",
-                "repo_id": matched_proj["id"] if matched_proj else "",
-                "repo_path": matched_proj["path"] if matched_proj else "",
-                "title": title,
-                "updated_at": updated,
-                "resume_cmd": f"agy --conversation {cid}",
-                "deep_ref": f"conversation://{cid}",
-                "state": "active",
-            })
+            sessions.append(
+                {
+                    "id": cid,
+                    "harness": "agy",
+                    "repo_id": matched_proj["id"] if matched_proj else "",
+                    "repo_path": matched_proj["path"] if matched_proj else "",
+                    "title": title,
+                    "updated_at": updated,
+                    "resume_cmd": f"agy --conversation {cid}",
+                    "deep_ref": f"conversation://{cid}",
+                    "state": "active",
+                }
+            )
 
     # 2. oh-my-pi (`omp`): ~/.omp/agent/agent.db (strictly read-only SQLite URI)
     omp_db = home / ".omp" / "agent" / "agent.db"
@@ -610,14 +630,28 @@ def _standalone_discover_sessions(projects: list[dict[str, Any]]) -> list[dict[s
         try:
             uri = f"file:{urllib.parse.quote(str(omp_db))}?mode=ro&immutable=1"
             con = sqlite3.connect(uri, uri=True, timeout=0.5)
-            tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            tables = {
+                r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
             if "sessions" in tables:
                 cols = [r[1] for r in con.execute("PRAGMA table_info(sessions)")]
                 col_set = set(cols)
                 id_col = "id" if "id" in col_set else cols[0]
-                cwd_col = next((c for c in ("cwd", "workspace", "path", "project_path", "dir") if c in col_set), None)
-                title_col = next((c for c in ("title", "name", "summary", "prompt") if c in col_set), None)
-                ts_col = next((c for c in ("updated_at", "created_at", "last_used_at", "ts") if c in col_set), None)
+                cwd_col = next(
+                    (
+                        c
+                        for c in ("cwd", "workspace", "path", "project_path", "dir")
+                        if c in col_set
+                    ),
+                    None,
+                )
+                title_col = next(
+                    (c for c in ("title", "name", "summary", "prompt") if c in col_set), None
+                )
+                ts_col = next(
+                    (c for c in ("updated_at", "created_at", "last_used_at", "ts") if c in col_set),
+                    None,
+                )
                 sel = [id_col]
                 if cwd_col:
                     sel.append(cwd_col)
@@ -637,16 +671,18 @@ def _standalone_discover_sessions(projects: list[dict[str, Any]]) -> list[dict[s
                         idx += 1
                     ts_val = row[idx] if ts_col else ""
                     proj = _match_path_to_project(cwd_val, projects)
-                    sessions.append({
-                        "id": sid,
-                        "harness": "omp",
-                        "repo_id": proj["id"] if proj else "",
-                        "repo_path": proj["path"] if proj else cwd_val,
-                        "title": sanitize_cell(title_val) or f"omp session {sid[:8]}",
-                        "updated_at": str(ts_val) if ts_val else "",
-                        "resume_cmd": f"omp --resume {sid}",
-                        "state": "idle",
-                    })
+                    sessions.append(
+                        {
+                            "id": sid,
+                            "harness": "omp",
+                            "repo_id": proj["id"] if proj else "",
+                            "repo_path": proj["path"] if proj else cwd_val,
+                            "title": sanitize_cell(title_val) or f"omp session {sid[:8]}",
+                            "updated_at": str(ts_val) if ts_val else "",
+                            "resume_cmd": f"omp --resume {sid}",
+                            "state": "idle",
+                        }
+                    )
         except Exception:
             pass
         finally:
@@ -666,7 +702,11 @@ def _standalone_discover_sessions(projects: list[dict[str, Any]]) -> list[dict[s
                 decoded_path = "/" + folder.name.strip("-").replace("-", "/")
                 proj = _match_path_to_project(decoded_path, projects)
                 files = sorted(
-                    (f for f in folder.iterdir() if f.is_file() and f.suffix in (".jsonl", ".json")),
+                    (
+                        f
+                        for f in folder.iterdir()
+                        if f.is_file() and f.suffix in (".jsonl", ".json")
+                    ),
                     key=lambda p: p.stat().st_mtime,
                     reverse=True,
                 )[:10]
@@ -687,19 +727,25 @@ def _standalone_discover_sessions(projects: list[dict[str, Any]]) -> list[dict[s
                             continue
                     matched = _match_path_to_project(cwd_from_file, projects) or proj
                     try:
-                        updated = dt.datetime.fromtimestamp(sf.stat().st_mtime, tz=dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                        updated = dt.datetime.fromtimestamp(
+                            sf.stat().st_mtime, tz=dt.timezone.utc
+                        ).strftime("%Y-%m-%dT%H:%M:%SZ")
                     except Exception:
                         updated = ""
-                    sessions.append({
-                        "id": sid,
-                        "harness": "pi",
-                        "repo_id": matched["id"] if matched else "",
-                        "repo_path": matched["path"] if matched else (cwd_from_file or decoded_path),
-                        "title": sanitize_cell(title),
-                        "updated_at": updated,
-                        "resume_cmd": f"pi --resume {sid}",
-                        "state": "idle",
-                    })
+                    sessions.append(
+                        {
+                            "id": sid,
+                            "harness": "pi",
+                            "repo_id": matched["id"] if matched else "",
+                            "repo_path": matched["path"]
+                            if matched
+                            else (cwd_from_file or decoded_path),
+                            "title": sanitize_cell(title),
+                            "updated_at": updated,
+                            "resume_cmd": f"pi --resume {sid}",
+                            "state": "idle",
+                        }
+                    )
         except Exception:
             pass
 
@@ -707,7 +753,9 @@ def _standalone_discover_sessions(projects: list[dict[str, Any]]) -> list[dict[s
     claude_dir = home / ".claude" / "projects"
     if claude_dir.is_dir():
         try:
-            for pdir in sorted(claude_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)[:40]:
+            for pdir in sorted(claude_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)[
+                :40
+            ]:
                 if not pdir.is_dir():
                     continue
                 proj_match = None
@@ -738,19 +786,23 @@ def _standalone_discover_sessions(projects: list[dict[str, Any]]) -> list[dict[s
                             continue
                     matched = _match_path_to_project(cwd_found, projects) or proj_match
                     try:
-                        updated = dt.datetime.fromtimestamp(jf.stat().st_mtime, tz=dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                        updated = dt.datetime.fromtimestamp(
+                            jf.stat().st_mtime, tz=dt.timezone.utc
+                        ).strftime("%Y-%m-%dT%H:%M:%SZ")
                     except Exception:
                         updated = ""
-                    sessions.append({
-                        "id": sid,
-                        "harness": "claude",
-                        "repo_id": matched["id"] if matched else "",
-                        "repo_path": matched["path"] if matched else cwd_found,
-                        "title": sanitize_cell(title),
-                        "updated_at": updated,
-                        "resume_cmd": f"claude --resume {sid}",
-                        "state": "idle",
-                    })
+                    sessions.append(
+                        {
+                            "id": sid,
+                            "harness": "claude",
+                            "repo_id": matched["id"] if matched else "",
+                            "repo_path": matched["path"] if matched else cwd_found,
+                            "title": sanitize_cell(title),
+                            "updated_at": updated,
+                            "resume_cmd": f"claude --resume {sid}",
+                            "state": "idle",
+                        }
+                    )
         except Exception:
             pass
 
@@ -758,7 +810,13 @@ def _standalone_discover_sessions(projects: list[dict[str, Any]]) -> list[dict[s
     tmux_bin = find_binary("tmux")
     if tmux_bin:
         res = run_argv(
-            [tmux_bin, "list-panes", "-a", "-F", "#{session_name}:#{window_index}.#{pane_index}\t#{pane_current_path}\t#{pane_current_command}"],
+            [
+                tmux_bin,
+                "list-panes",
+                "-a",
+                "-F",
+                "#{session_name}:#{window_index}.#{pane_index}\t#{pane_current_path}\t#{pane_current_command}",
+            ],
             timeout=1.5,
         )
         if res["ok"]:
@@ -769,16 +827,18 @@ def _standalone_discover_sessions(projects: list[dict[str, Any]]) -> list[dict[s
                 pane_id, pane_cwd = parts[0], parts[1]
                 pane_cmd = parts[2] if len(parts) >= 3 else "shell"
                 matched = _match_path_to_project(pane_cwd, projects)
-                sessions.append({
-                    "id": pane_id,
-                    "harness": "tmux",
-                    "repo_id": matched["id"] if matched else "",
-                    "repo_path": matched["path"] if matched else pane_cwd,
-                    "title": f"tmux {pane_id} ({pane_cmd})",
-                    "updated_at": utc_now_iso(),
-                    "resume_cmd": f"tmux attach -t {pane_id.split(':')[0]}",
-                    "state": "working",
-                })
+                sessions.append(
+                    {
+                        "id": pane_id,
+                        "harness": "tmux",
+                        "repo_id": matched["id"] if matched else "",
+                        "repo_path": matched["path"] if matched else pane_cwd,
+                        "title": f"tmux {pane_id} ({pane_cmd})",
+                        "updated_at": utc_now_iso(),
+                        "resume_cmd": f"tmux attach -t {pane_id.split(':')[0]}",
+                        "state": "working",
+                    }
+                )
 
     # 6. Live `coppice` panes (strictly read-only probe)
     coppice_bin = find_binary("coppice")
@@ -794,16 +854,20 @@ def _standalone_discover_sessions(projects: list[dict[str, Any]]) -> list[dict[s
                     pid = str(row.get("id") or row.get("pane") or "")
                     pcwd = str(row.get("workspace") or row.get("cwd") or "")
                     matched = _match_path_to_project(pcwd, projects)
-                    sessions.append({
-                        "id": pid or "pane",
-                        "harness": "coppice",
-                        "repo_id": matched["id"] if matched else "",
-                        "repo_path": matched["path"] if matched else pcwd,
-                        "title": str(row.get("label") or row.get("harness") or f"coppice {pid}"),
-                        "updated_at": str(row.get("updated_at") or utc_now_iso()),
-                        "resume_cmd": f"coppice attach {pid}" if pid else "coppice",
-                        "state": str(row.get("state") or "unknown"),
-                    })
+                    sessions.append(
+                        {
+                            "id": pid or "pane",
+                            "harness": "coppice",
+                            "repo_id": matched["id"] if matched else "",
+                            "repo_path": matched["path"] if matched else pcwd,
+                            "title": str(
+                                row.get("label") or row.get("harness") or f"coppice {pid}"
+                            ),
+                            "updated_at": str(row.get("updated_at") or utc_now_iso()),
+                            "resume_cmd": f"coppice attach {pid}" if pid else "coppice",
+                            "state": str(row.get("state") or "unknown"),
+                        }
+                    )
             except Exception:
                 pass
 
@@ -851,7 +915,9 @@ def _standalone_probe_stack(root_dir: Path, sessions: list[dict[str, Any]]) -> d
 
     any_l1_active = any(v["status"] == "active" for v in harness_status.values())
     any_l1_avail = any(v["status"] == "available_unwired" for v in harness_status.values())
-    l1_state = "active" if any_l1_active else ("available_unwired" if any_l1_avail else "not_installed")
+    l1_state = (
+        "active" if any_l1_active else ("available_unwired" if any_l1_avail else "not_installed")
+    )
 
     # L2 Warden, L3 Pando, L4 Steward
     warden_state = "not_installed"
@@ -923,7 +989,10 @@ def _standalone_probe_stack(root_dir: Path, sessions: list[dict[str, Any]]) -> d
 # Unified Data Provider: HTTP Daemon -> canopy_core -> Standalone Fallback
 # ---------------------------------------------------------------------------
 
-def _http_json(url: str, *, method: str = "GET", body: dict[str, Any] | None = None, timeout: float = 2.0) -> tuple[bool, Any]:
+
+def _http_json(
+    url: str, *, method: str = "GET", body: dict[str, Any] | None = None, timeout: float = 2.0
+) -> tuple[bool, Any]:
     data = None
     headers = {"Accept": "application/json"}
     token = os.environ.get("CANOPY_TOKEN", "").strip()
@@ -941,9 +1010,13 @@ def _http_json(url: str, *, method: str = "GET", body: dict[str, Any] | None = N
         return False, {"error": str(exc)}
 
 
-def _normalize_project(raw: dict[str, Any], quarter_lookup: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+def _normalize_project(
+    raw: dict[str, Any], quarter_lookup: dict[str, dict[str, Any]] | None = None
+) -> dict[str, Any]:
     """Normalize schema variations between canopy_core (camelCase), daemon, and fallback."""
-    pid = str(raw.get("id") or raw.get("repo_id") or slugify_repo_id(str(raw.get("name") or "repo")))
+    pid = str(
+        raw.get("id") or raw.get("repo_id") or slugify_repo_id(str(raw.get("name") or "repo"))
+    )
     name = str(raw.get("name") or pid)
     path = str(raw.get("path") or raw.get("repo_path") or "")
     git_block = raw.get("git") if isinstance(raw.get("git"), dict) else {}
@@ -1013,9 +1086,13 @@ def _normalize_session(raw: dict[str, Any]) -> dict[str, Any]:
         "harness": harness,
         "repo_id": str(raw.get("repo_id") or raw.get("project_id") or ""),
         "repo_path": str(raw.get("repo_path") or raw.get("cwd") or raw.get("workspace") or ""),
-        "title": sanitize_cell(raw.get("title") or raw.get("summary") or raw.get("preview") or f"{harness} {sid[:8]}"),
+        "title": sanitize_cell(
+            raw.get("title") or raw.get("summary") or raw.get("preview") or f"{harness} {sid[:8]}"
+        ),
         "updated_at": str(raw.get("updated_at") or raw.get("timestamp") or ""),
-        "resume_cmd": str(raw.get("resume_cmd") or raw.get("resume_command") or raw.get("command") or ""),
+        "resume_cmd": str(
+            raw.get("resume_cmd") or raw.get("resume_command") or raw.get("command") or ""
+        ),
         "deep_ref": str(raw.get("deep_ref") or raw.get("uri") or ""),
         "state": str(raw.get("state") or "idle"),
     }
@@ -1030,29 +1107,50 @@ def _normalize_stack(raw: Any, root_dir: Path) -> dict[str, Any]:
         for k, v in layers_raw.items():
             if isinstance(v, dict):
                 cmds = v.get("commands") or v.get("setup_commands") or []
-                layers.append({
-                    "id": str(v.get("level") or v.get("id") or k),
-                    "module_id": str(v.get("id") or k),
-                    "name": str(v.get("name") or k),
-                    "status": str(v.get("status") or "not_installed"),
-                    "summary": str(v.get("summary") or ""),
-                    "why": str(v.get("why_it_helps") or v.get("why") or v.get("description") or ""),
-                    "setup_cmd": str(v.get("setup_cmd") or v.get("setup") or (cmds[0] if isinstance(cmds, list) and cmds else "")),
-                })
+                layers.append(
+                    {
+                        "id": str(v.get("level") or v.get("id") or k),
+                        "module_id": str(v.get("id") or k),
+                        "name": str(v.get("name") or k),
+                        "status": str(v.get("status") or "not_installed"),
+                        "summary": str(v.get("summary") or ""),
+                        "why": str(
+                            v.get("why_it_helps") or v.get("why") or v.get("description") or ""
+                        ),
+                        "setup_cmd": str(
+                            v.get("setup_cmd")
+                            or v.get("setup")
+                            or (cmds[0] if isinstance(cmds, list) and cmds else "")
+                        ),
+                    }
+                )
     elif isinstance(layers_raw, list):
         for item in layers_raw:
             if isinstance(item, dict):
                 cmds = item.get("commands") or item.get("setup_commands") or []
-                cmd_str = str(item.get("setup_cmd") or item.get("setup") or (cmds[0] if isinstance(cmds, list) and cmds else ""))
-                layers.append({
-                    "id": str(item.get("level") or item.get("layer") or item.get("id") or "L?"),
-                    "module_id": str(item.get("id") or item.get("level") or "layer"),
-                    "name": str(item.get("name") or item.get("title") or item.get("id") or "Layer"),
-                    "status": str(item.get("status") or "not_installed"),
-                    "summary": str(item.get("summary") or ""),
-                    "why": str(item.get("why_it_helps") or item.get("why") or item.get("description") or ""),
-                    "setup_cmd": cmd_str,
-                })
+                cmd_str = str(
+                    item.get("setup_cmd")
+                    or item.get("setup")
+                    or (cmds[0] if isinstance(cmds, list) and cmds else "")
+                )
+                layers.append(
+                    {
+                        "id": str(item.get("level") or item.get("layer") or item.get("id") or "L?"),
+                        "module_id": str(item.get("id") or item.get("level") or "layer"),
+                        "name": str(
+                            item.get("name") or item.get("title") or item.get("id") or "Layer"
+                        ),
+                        "status": str(item.get("status") or "not_installed"),
+                        "summary": str(item.get("summary") or ""),
+                        "why": str(
+                            item.get("why_it_helps")
+                            or item.get("why")
+                            or item.get("description")
+                            or ""
+                        ),
+                        "setup_cmd": cmd_str,
+                    }
+                )
     if not layers:
         return _standalone_probe_stack(root_dir, [])
     raw_harnesses = raw.get("harnesses")
@@ -1062,7 +1160,9 @@ def _normalize_stack(raw: Any, root_dir: Path) -> dict[str, Any]:
     elif isinstance(raw_harnesses, list):
         for hitem in raw_harnesses:
             if isinstance(hitem, dict):
-                key = str(hitem.get("binary") or hitem.get("harness") or hitem.get("id") or "").replace("harness_", "")
+                key = str(
+                    hitem.get("binary") or hitem.get("harness") or hitem.get("id") or ""
+                ).replace("harness_", "")
                 if key:
                     harnesses[key] = {
                         "status": str(hitem.get("status") or "not_installed"),
@@ -1172,8 +1272,16 @@ class CanopyDataProvider:
                     "name": str(q.get("name") or band),
                     "count": int(q.get("buildingCount", q.get("count", 0)) or 0),
                 }
-        raw_projects = raw.get("entries") or raw.get("projects") or raw.get("buildings") or raw.get("repos") or []
-        projects = [_normalize_project(p, quarter_lookup) for p in raw_projects if isinstance(p, dict)]
+        raw_projects = (
+            raw.get("entries")
+            or raw.get("projects")
+            or raw.get("buildings")
+            or raw.get("repos")
+            or []
+        )
+        projects = [
+            _normalize_project(p, quarter_lookup) for p in raw_projects if isinstance(p, dict)
+        ]
         for p in projects:
             qid = p["quarter_id"]
             if qid not in quarters_map:
@@ -1191,12 +1299,18 @@ class CanopyDataProvider:
             "scanned_at": str(raw.get("generatedAt") or raw.get("scanned_at") or utc_now_iso()),
         }
 
-    def load_sessions(self, projects: list[dict[str, Any]], repo_id: str | None = None) -> list[dict[str, Any]]:
+    def load_sessions(
+        self, projects: list[dict[str, Any]], repo_id: str | None = None
+    ) -> list[dict[str, Any]]:
         if self._daemon_live and self.daemon_url:
             q = f"?repo={urllib.parse.quote(repo_id)}" if repo_id else ""
             ok, data = _http_json(f"{self.daemon_url}/api/sessions{q}", timeout=3.0)
             if ok:
-                rows = data if isinstance(data, list) else (data.get("sessions", []) if isinstance(data, dict) else [])
+                rows = (
+                    data
+                    if isinstance(data, list)
+                    else (data.get("sessions", []) if isinstance(data, dict) else [])
+                )
                 return [_normalize_session(s) for s in rows if isinstance(s, dict)]
 
         amod = self._core_mods.get("adapters")
@@ -1208,11 +1322,21 @@ class CanopyDataProvider:
                         proj["id"] if proj else repo_id,
                         world_entries=projects,
                     )
-                    rows = res if isinstance(res, list) else (res.get("sessions", []) if isinstance(res, dict) else [])
+                    rows = (
+                        res
+                        if isinstance(res, list)
+                        else (res.get("sessions", []) if isinstance(res, dict) else [])
+                    )
                     return [_normalize_session(s) for s in rows if isinstance(s, dict)]
                 except Exception:
                     pass
-            for fn_name in ("discover_all_sessions", "discover_sessions", "list_sessions", "scan_sessions", "get_sessions"):
+            for fn_name in (
+                "discover_all_sessions",
+                "discover_sessions",
+                "list_sessions",
+                "scan_sessions",
+                "get_sessions",
+            ):
                 fn = getattr(amod, fn_name, None)
                 if callable(fn):
                     for call_args in (
@@ -1224,7 +1348,11 @@ class CanopyDataProvider:
                     ):
                         try:
                             res = fn(*call_args[0], **call_args[1])
-                            rows = res if isinstance(res, list) else (res.get("sessions", []) if isinstance(res, dict) else [])
+                            rows = (
+                                res
+                                if isinstance(res, list)
+                                else (res.get("sessions", []) if isinstance(res, dict) else [])
+                            )
                             norm = [_normalize_session(s) for s in rows if isinstance(s, dict)]
                             if repo_id:
                                 norm = self._filter_sessions_for_repo(norm, projects, repo_id)
@@ -1252,7 +1380,9 @@ class CanopyDataProvider:
         for s in sessions:
             s_rid = str(s.get("repo_id") or "").lower()
             s_path = os.path.normpath(str(s.get("repo_path") or "")) if s.get("repo_path") else ""
-            if s_rid == target_id or (target_path and (s_path == target_path or s_path.startswith(target_path + os.sep))):
+            if s_rid == target_id or (
+                target_path and (s_path == target_path or s_path.startswith(target_path + os.sep))
+            ):
                 out.append(s)
         return out
 
@@ -1269,7 +1399,12 @@ class CanopyDataProvider:
                 h = str(s.get("harness") or "")
                 if h:
                     counts[h] = counts.get(h, 0) + 1
-            for fn_name in ("build_stack_wiring", "probe_stack", "inspect_stack", "get_stack_wiring"):
+            for fn_name in (
+                "build_stack_wiring",
+                "probe_stack",
+                "inspect_stack",
+                "get_stack_wiring",
+            ):
                 fn = getattr(smod, fn_name, None)
                 if callable(fn):
                     for call_args in (
@@ -1325,9 +1460,13 @@ class CanopyDataProvider:
             store_cls = getattr(fmod, "FocusStore", None)
             if store_cls is not None:
                 try:
-                    res = store_cls(self.state_dir).write(payload, source=str(payload.get("source") or "tui"))
+                    res = store_cls(self.state_dir).write(
+                        payload, source=str(payload.get("source") or "tui")
+                    )
                     if isinstance(res, dict):
-                        written = normalize_focus_dict(res, default_source=str(payload.get("source") or "tui"))
+                        written = normalize_focus_dict(
+                            res, default_source=str(payload.get("source") or "tui")
+                        )
                 except Exception:
                     pass
             if written is None:
@@ -1337,7 +1476,9 @@ class CanopyDataProvider:
                         try:
                             res = fn(self.state_dir, payload)
                             if isinstance(res, dict):
-                                written = normalize_focus_dict(res, default_source=str(payload.get("source") or "tui"))
+                                written = normalize_focus_dict(
+                                    res, default_source=str(payload.get("source") or "tui")
+                                )
                                 break
                         except Exception:
                             pass
@@ -1461,7 +1602,11 @@ class CanopyDataProvider:
         q_low = q.lower()
         q_norm = os.path.normpath(q)
         for p in projects:
-            if p["id"].lower() == q_low or p["name"].lower() == q_low or os.path.normpath(p["path"]) == q_norm:
+            if (
+                p["id"].lower() == q_low
+                or p["name"].lower() == q_low
+                or os.path.normpath(p["path"]) == q_norm
+            ):
                 return p
         for p in projects:
             if q_low in p["id"].lower() or q_low in p["name"].lower():
@@ -1472,6 +1617,7 @@ class CanopyDataProvider:
 # ---------------------------------------------------------------------------
 # Pure Layout & Swiss-Terminal Renderer (Shared by `--render-ansi` and TUI)
 # ---------------------------------------------------------------------------
+
 
 class ANSI:
     RESET = "\x1b[0m"
@@ -1520,9 +1666,14 @@ class ShadowState:
             pid = p["id"].lower()
             ppath = os.path.normpath(p["path"]) if p.get("path") else ""
             matched = sum(
-                1 for s in self.sessions
+                1
+                for s in self.sessions
                 if str(s.get("repo_id") or "").lower() == pid
-                or (ppath and s.get("repo_path") and os.path.normpath(str(s["repo_path"])).startswith(ppath))
+                or (
+                    ppath
+                    and s.get("repo_path")
+                    and os.path.normpath(str(s["repo_path"])).startswith(ppath)
+                )
             )
             p["session_count"] = matched
         self.stack = self.provider.load_stack(self.sessions)
@@ -1534,8 +1685,12 @@ class ShadowState:
             return self.projects
         q = self.search_query.strip().lower()
         return [
-            p for p in self.projects
-            if q in p["name"].lower() or q in p["id"].lower() or q in p["quarter_name"].lower() or q in p["branch"].lower()
+            p
+            for p in self.projects
+            if q in p["name"].lower()
+            or q in p["id"].lower()
+            or q in p["quarter_name"].lower()
+            or q in p["branch"].lower()
         ]
 
     def current_project(self) -> dict[str, Any] | None:
@@ -1553,9 +1708,14 @@ class ShadowState:
         pid = proj["id"].lower()
         ppath = os.path.normpath(proj["path"]) if proj.get("path") else ""
         matched = [
-            s for s in self.sessions
+            s
+            for s in self.sessions
             if str(s.get("repo_id") or "").lower() == pid
-            or (ppath and s.get("repo_path") and os.path.normpath(str(s["repo_path"])).startswith(ppath))
+            or (
+                ppath
+                and s.get("repo_path")
+                and os.path.normpath(str(s["repo_path"])).startswith(ppath)
+            )
         ]
         return matched
 
@@ -1590,7 +1750,9 @@ class ShadowState:
         self.search_query = ""
         found_idx = -1
         for i, p in enumerate(self.projects):
-            if target_id and (p["id"].lower() == target_id.lower() or p["name"].lower() == target_id.lower()):
+            if target_id and (
+                p["id"].lower() == target_id.lower() or p["name"].lower() == target_id.lower()
+            ):
                 found_idx = i
                 break
             if target_path and os.path.normpath(p["path"]) == os.path.normpath(target_path):
@@ -1658,8 +1820,14 @@ def _build_box(
         return [pad_text(title, max(1, width))] * max(1, height)
     inner_w = width - 2
     inner_h = height - 2
-    tl, tr, bl, br, hz, vt = ("┏", "┓", "┗", "┛", "━", "┃") if focused else ("┌", "┐", "└", "┘", "─", "│")
-    b_col = (ANSI.FG_CYAN + ANSI.BOLD) if (focused and use_color) else (ANSI.FG_MUTED if use_color else "")
+    tl, tr, bl, br, hz, vt = (
+        ("┏", "┓", "┗", "┛", "━", "┃") if focused else ("┌", "┐", "└", "┘", "─", "│")
+    )
+    b_col = (
+        (ANSI.FG_CYAN + ANSI.BOLD)
+        if (focused and use_color)
+        else (ANSI.FG_MUTED if use_color else "")
+    )
     rst = ANSI.RESET if use_color else ""
 
     title_txt = clip_text(f" {title} ", max(0, inner_w - 2))
@@ -1684,10 +1852,18 @@ def _build_box(
     return out
 
 
-def _compose_left_lines(state: ShadowState, inner_w: int, inner_h: int, use_color: bool) -> list[tuple[str, str]]:
+def _compose_left_lines(
+    state: ShadowState, inner_w: int, inner_h: int, use_color: bool
+) -> list[tuple[str, str]]:
     lines: list[tuple[str, str]] = []
-    search_prefix = f"/{state.search_query}_" if state.searching else (f"Filter: {state.search_query}" if state.search_query else "Search: press /")
-    lines.append((search_prefix, ANSI.FG_CYAN if (state.searching or state.search_query) else ANSI.FG_MUTED))
+    search_prefix = (
+        f"/{state.search_query}_"
+        if state.searching
+        else (f"Filter: {state.search_query}" if state.search_query else "Search: press /")
+    )
+    lines.append(
+        (search_prefix, ANSI.FG_CYAN if (state.searching or state.search_query) else ANSI.FG_MUTED)
+    )
 
     fprojs = state.filtered_projects()
     if not fprojs:
@@ -1700,7 +1876,9 @@ def _compose_left_lines(state: ShadowState, inner_w: int, inner_h: int, use_colo
     for idx, p in enumerate(fprojs):
         qkey = f"{p['quarter_id']} {p['quarter_name']}"
         if qkey != last_q:
-            rows.append((f"[{p['quarter_id']}] {p['quarter_name']}", ANSI.FG_ACCENT + ANSI.BOLD, -1))
+            rows.append(
+                (f"[{p['quarter_id']}] {p['quarter_name']}", ANSI.FG_ACCENT + ANSI.BOLD, -1)
+            )
             last_q = qkey
         if p["is_git"]:
             dot = "●" if p["dirty"] else "✓"
@@ -1713,18 +1891,26 @@ def _compose_left_lines(state: ShadowState, inner_w: int, inner_h: int, use_colo
         cursor = ">" if idx == state.selected_project_idx else " "
         name_budget = max(4, inner_w - len(badge) - 4)
         row_txt = f"{cursor}{dot} {clip_text(p['name'], name_budget)}{badge}"
-        style = (ANSI.BG_SELECT + ANSI.BOLD + dot_style) if idx == state.selected_project_idx else dot_style
+        style = (
+            (ANSI.BG_SELECT + ANSI.BOLD + dot_style)
+            if idx == state.selected_project_idx
+            else dot_style
+        )
         rows.append((row_txt, style, idx))
 
     avail = max(1, inner_h - len(lines))
-    sel_row = next((r_i for r_i, (_, _, pi) in enumerate(rows) if pi == state.selected_project_idx), 0)
+    sel_row = next(
+        (r_i for r_i, (_, _, pi) in enumerate(rows) if pi == state.selected_project_idx), 0
+    )
     start = max(0, min(sel_row - avail // 2, max(0, len(rows) - avail)))
     for txt, st, _ in rows[start : start + avail]:
         lines.append((txt, st))
     return lines
 
 
-def _compose_center_lines(state: ShadowState, inner_w: int, inner_h: int, use_color: bool) -> list[tuple[str, str]]:
+def _compose_center_lines(
+    state: ShadowState, inner_w: int, inner_h: int, use_color: bool
+) -> list[tuple[str, str]]:
     lines: list[tuple[str, str]] = []
     proj = state.current_project()
     if not proj:
@@ -1733,12 +1919,18 @@ def _compose_center_lines(state: ShadowState, inner_w: int, inner_h: int, use_co
 
     # Project header block
     git_tag = (
-        f"● dirty ({proj['dirty_count']})" if proj["dirty"]
+        f"● dirty ({proj['dirty_count']})"
+        if proj["dirty"]
         else ("✓ clean" if proj["is_git"] else "○ plain dir")
     )
     branch_str = proj["branch"] or "no-git"
     lines.append((f"{proj['name']}  parcel ({proj['gx']},{proj['gy']})", ANSI.BOLD + ANSI.FG_PAPER))
-    lines.append((f"git: {branch_str}  {git_tag}  {proj['last_commit']}", ANSI.FG_AMBER if proj["dirty"] else ANSI.FG_GREEN))
+    lines.append(
+        (
+            f"git: {branch_str}  {git_tag}  {proj['last_commit']}",
+            ANSI.FG_AMBER if proj["dirty"] else ANSI.FG_GREEN,
+        )
+    )
     if proj.get("last_commit_subject"):
         lines.append((f"tip: {proj['last_commit_subject']}", ANSI.FG_MUTED))
     lines.append((f"path: {proj['path']}", ANSI.FG_MUTED))
@@ -1746,13 +1938,17 @@ def _compose_center_lines(state: ShadowState, inner_w: int, inner_h: int, use_co
 
     # Sessions section
     csess = state.current_sessions()
-    lines.append((f"Sessions ({len(csess)})  [r:resume  z:pando  s:steward]", ANSI.FG_CYAN + ANSI.BOLD))
+    lines.append(
+        (f"Sessions ({len(csess)})  [r:resume  z:pando  s:steward]", ANSI.FG_CYAN + ANSI.BOLD)
+    )
     if not csess:
         lines.append(("  No active L1 harness sessions for this repo.", ANSI.FG_MUTED))
         lines.append(("  L0 works standalone; wire pi/omp/agy/claude with w.", ANSI.FG_MUTED))
     else:
         max_rows = max(2, inner_h - len(lines) - 3)
-        start = max(0, min(state.selected_session_idx - max_rows // 2, max(0, len(csess) - max_rows)))
+        start = max(
+            0, min(state.selected_session_idx - max_rows // 2, max(0, len(csess) - max_rows))
+        )
         for idx in range(start, min(len(csess), start + max_rows)):
             s = csess[idx]
             cur = ">" if idx == state.selected_session_idx else " "
@@ -1760,20 +1956,31 @@ def _compose_center_lines(state: ShadowState, inner_w: int, inner_h: int, use_co
             tag = f"[{s['harness']}]"
             title_budget = max(6, inner_w - len(tag) - len(age) - 5)
             row = f"{cur}{tag} {clip_text(s['title'], title_budget)} {age}"
-            style = (ANSI.BG_SELECT + ANSI.BOLD + ANSI.FG_CYAN) if idx == state.selected_session_idx else ANSI.FG_PAPER
+            style = (
+                (ANSI.BG_SELECT + ANSI.BOLD + ANSI.FG_CYAN)
+                if idx == state.selected_session_idx
+                else ANSI.FG_PAPER
+            )
             lines.append((row, style))
 
         sel_s = state.current_session()
         if sel_s and len(lines) < inner_h - 1:
             lines.append(("-" * max(1, inner_w), ANSI.FG_MUTED))
-            lines.append((f"Resume: {sel_s.get('resume_cmd') or sel_s.get('deep_ref') or sel_s['id']}", ANSI.FG_ACCENT))
+            lines.append(
+                (
+                    f"Resume: {sel_s.get('resume_cmd') or sel_s.get('deep_ref') or sel_s['id']}",
+                    ANSI.FG_ACCENT,
+                )
+            )
             if sel_s.get("deep_ref") and len(lines) < inner_h:
                 lines.append((f"Ref:    {sel_s['deep_ref']}", ANSI.FG_MUTED))
 
     return lines
 
 
-def _compose_right_lines(state: ShadowState, inner_w: int, inner_h: int, use_color: bool, compact: bool = False) -> list[tuple[str, str]]:
+def _compose_right_lines(
+    state: ShadowState, inner_w: int, inner_h: int, use_color: bool, compact: bool = False
+) -> list[tuple[str, str]]:
     lines: list[tuple[str, str]] = []
     layers = state.stack.get("layers") or []
     if compact:
@@ -1785,8 +1992,12 @@ def _compose_right_lines(state: ShadowState, inner_w: int, inner_h: int, use_col
         lines.append(("Stack: " + "  ".join(pills) + "   [w:Setup Helper]", ANSI.FG_PAPER))
         link = build_gui_deep_link(
             {
-                "repo_id": state.current_project()["id"] if state.current_project() else state.focus.get("repo_id", ""),
-                "session_id": state.current_session()["id"] if state.current_session() else state.focus.get("session_id", ""),
+                "repo_id": state.current_project()["id"]
+                if state.current_project()
+                else state.focus.get("repo_id", ""),
+                "session_id": state.current_session()["id"]
+                if state.current_session()
+                else state.focus.get("session_id", ""),
             },
             state.provider.gui_url,
         )
@@ -1796,7 +2007,11 @@ def _compose_right_lines(state: ShadowState, inner_w: int, inner_h: int, use_col
     lines.append(("Modular Stack (L0..L4)  [w:Wire]", ANSI.FG_ACCENT + ANSI.BOLD))
     for idx, lay in enumerate(layers):
         icon, label = _layer_badge(str(lay.get("status") or ""))
-        style = ANSI.FG_GREEN if label == "active" else (ANSI.FG_AMBER if label == "unwired" else ANSI.FG_MUTED)
+        style = (
+            ANSI.FG_GREEN
+            if label == "active"
+            else (ANSI.FG_AMBER if label == "unwired" else ANSI.FG_MUTED)
+        )
         if state.active_pane == 2 and idx == state.selected_layer_idx:
             style = ANSI.BG_SELECT + ANSI.BOLD + style
         name_budget = max(4, inner_w - len(lay["id"]) - len(label) - 5)
@@ -1806,9 +2021,22 @@ def _compose_right_lines(state: ShadowState, inner_w: int, inner_h: int, use_col
     harnesses = state.stack.get("harnesses") or {}
     if harnesses and len(lines) < inner_h - 4:
         lines.append(("-" * max(1, inner_w), ANSI.FG_MUTED))
-        active_h = [f"{k}({v.get('sessions', 0)})" for k, v in harnesses.items() if isinstance(v, dict) and v.get("status") == "active"]
-        avail_h = [k for k, v in harnesses.items() if isinstance(v, dict) and v.get("status") == "available_unwired"]
-        lines.append((f"Active L1: {', '.join(active_h) or 'none'}", ANSI.FG_GREEN if active_h else ANSI.FG_MUTED))
+        active_h = [
+            f"{k}({v.get('sessions', 0)})"
+            for k, v in harnesses.items()
+            if isinstance(v, dict) and v.get("status") == "active"
+        ]
+        avail_h = [
+            k
+            for k, v in harnesses.items()
+            if isinstance(v, dict) and v.get("status") == "available_unwired"
+        ]
+        lines.append(
+            (
+                f"Active L1: {', '.join(active_h) or 'none'}",
+                ANSI.FG_GREEN if active_h else ANSI.FG_MUTED,
+            )
+        )
         if avail_h and len(lines) < inner_h - 3:
             lines.append((f"Ready L1:  {', '.join(avail_h)}", ANSI.FG_AMBER))
 
@@ -1825,7 +2053,12 @@ def _compose_right_lines(state: ShadowState, inner_w: int, inner_h: int, use_col
         lines.append(("GUI Handoff [g] / Sync [y]", ANSI.FG_CYAN + ANSI.BOLD))
         lines.append((link, ANSI.FG_PAPER))
         if state.focus.get("repo_id") and len(lines) < inner_h:
-            lines.append((f"Last focus ({state.focus.get('source', '-')}): {state.focus['repo_id']}", ANSI.FG_MUTED))
+            lines.append(
+                (
+                    f"Last focus ({state.focus.get('source', '-')}): {state.focus['repo_id']}",
+                    ANSI.FG_MUTED,
+                )
+            )
     return lines
 
 
@@ -1842,8 +2075,7 @@ def render_ansi_frame(
 
     dirty_total = sum(1 for p in state.projects if p.get("dirty"))
     active_layers = [
-        str(l.get("id")) for l in (state.stack.get("layers") or [])
-        if l.get("status") == "active"
+        str(l.get("id")) for l in (state.stack.get("layers") or []) if l.get("status") == "active"
     ]
     layer_str = ",".join(active_layers) or "L0"
 
@@ -1859,7 +2091,11 @@ def render_ansi_frame(
         hdr_left = clip_text(hdr_left, max(14, cols - display_width(hdr_right) - 1))
         gap = max(1, cols - display_width(hdr_left) - display_width(hdr_right))
     hdr_plain = clip_text(hdr_left + (" " * gap) + hdr_right, cols)
-    hdr_line = f"{ANSI.BG_HEADER}{ANSI.BOLD}{ANSI.FG_PAPER}{pad_text(hdr_plain, cols)}{ANSI.RESET}" if use_color else pad_text(hdr_plain, cols)
+    hdr_line = (
+        f"{ANSI.BG_HEADER}{ANSI.BOLD}{ANSI.FG_PAPER}{pad_text(hdr_plain, cols)}{ANSI.RESET}"
+        if use_color
+        else pad_text(hdr_plain, cols)
+    )
 
     # Bottom 2 lines: Status feedback + Keybinding Ramp
     status_plain = pad_text(f" {state.status_message}", cols)
@@ -1869,7 +2105,9 @@ def render_ansi_frame(
     else:
         keys_raw = " j/k:nav Tab:pane /:find r:res z:pando s:send w:wire g:GUI y:sync q:quit"
     keys_plain = pad_text(keys_raw, cols)
-    keys_line = f"{ANSI.BG_HEADER}{ANSI.FG_PAPER}{keys_plain}{ANSI.RESET}" if use_color else keys_plain
+    keys_line = (
+        f"{ANSI.BG_HEADER}{ANSI.FG_PAPER}{keys_plain}{ANSI.RESET}" if use_color else keys_plain
+    )
 
     body_h = max(8, rows - 3)
     body_lines: list[str] = []
@@ -1947,8 +2185,13 @@ def render_ansi_frame(
 # Clipboard Helper (Best-Effort, Never Fails)
 # ---------------------------------------------------------------------------
 
+
 def try_copy_clipboard(text: str) -> bool:
-    for cmd in (["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]):
+    for cmd in (
+        ["wl-copy"],
+        ["xclip", "-selection", "clipboard"],
+        ["xsel", "--clipboard", "--input"],
+    ):
         b = find_binary(cmd[0])
         if not b:
             continue
@@ -1972,7 +2215,10 @@ def try_copy_clipboard(text: str) -> bool:
 # Interactive Curses TUI
 # ---------------------------------------------------------------------------
 
-def _curses_prompt(stdscr: Any, prompt: str, initial: str = "", byte_limit: int | None = None) -> str | None:
+
+def _curses_prompt(
+    stdscr: Any, prompt: str, initial: str = "", byte_limit: int | None = None
+) -> str | None:
     rows, cols = stdscr.getmaxyx()
     buf = list(initial)
     curses.curs_set(1)
@@ -2012,7 +2258,13 @@ def _curses_overlay(stdscr: Any, title: str, body_lines: list[str]) -> None:
     top = max(1, (rows - box_h) // 2)
     left = max(1, (cols - box_w) // 2)
     inner_w = box_w - 2
-    border_top = "┏━ " + clip_text(title, inner_w - 4) + " " + ("━" * max(0, inner_w - display_width(clip_text(title, inner_w - 4)) - 3)) + "┓"
+    border_top = (
+        "┏━ "
+        + clip_text(title, inner_w - 4)
+        + " "
+        + ("━" * max(0, inner_w - display_width(clip_text(title, inner_w - 4)) - 3))
+        + "┓"
+    )
     border_bot = "┗" + ("━" * inner_w) + "┛"
     try:
         stdscr.addstr(top, left, clip_text(border_top, box_w), curses.A_BOLD)
@@ -2102,7 +2354,11 @@ def _run_curses_loop(stdscr: Any, state: ShadowState) -> str | None:
                 state.search_query = query
                 state.selected_project_idx = 0
                 state._clamp_indices()
-                state.status_message = f"Filter: '{query}' ({len(state.filtered_projects())} matches)" if query else "Filter cleared."
+                state.status_message = (
+                    f"Filter: '{query}' ({len(state.filtered_projects())} matches)"
+                    if query
+                    else "Filter cleared."
+                )
         elif ch == 27:  # ESC clears filter
             if state.search_query:
                 state.search_query = ""
@@ -2110,7 +2366,9 @@ def _run_curses_loop(stdscr: Any, state: ShadowState) -> str | None:
                 state.status_message = "Filter cleared."
         elif ch == ord("R"):
             state.refresh()
-            state.status_message = f"Refreshed {len(state.projects)} repos and {len(state.sessions)} sessions."
+            state.status_message = (
+                f"Refreshed {len(state.projects)} repos and {len(state.sessions)} sessions."
+            )
         elif ch == ord("g"):
             _, link = state.handoff_to_gui()
             copied = try_copy_clipboard(link)
@@ -2121,7 +2379,9 @@ def _run_curses_loop(stdscr: Any, state: ShadowState) -> str | None:
         elif ch == ord("r"):
             sess = state.current_session()
             if not sess:
-                state.status_message = "No session selected for this project. Press w to wire L1 harnesses."
+                state.status_message = (
+                    "No session selected for this project. Press w to wire L1 harnesses."
+                )
             else:
                 cmd = sess.get("resume_cmd") or sess.get("deep_ref") or sess["id"]
                 copied = try_copy_clipboard(cmd)
@@ -2146,7 +2406,9 @@ def _run_curses_loop(stdscr: Any, state: ShadowState) -> str | None:
                 res = state.provider.pando_zoom(key, depth=1)
                 if res.get("ok"):
                     out_lines = (res.get("stdout") or "(empty zoom response)").splitlines()[:24]
-                    state.focus = state.provider.write_focus({**state.focus, "pando_key": key, "source": "tui"})
+                    state.focus = state.provider.write_focus(
+                        {**state.focus, "pando_key": key, "source": "tui"}
+                    )
                     _curses_overlay(stdscr, f"Pando Zoom: {key}", out_lines)
                     state.status_message = f"Pando zoom loaded for {key}"
                 else:
@@ -2160,11 +2422,15 @@ def _run_curses_loop(stdscr: Any, state: ShadowState) -> str | None:
         elif ch == ord("s"):
             proj = state.current_project()
             repo_id = proj["id"] if proj else ""
-            msg_text = _curses_prompt(stdscr, f"Steward send [{repo_id or 'global'}]: ", "", byte_limit=MAX_STEWARD_BYTES)
+            msg_text = _curses_prompt(
+                stdscr, f"Steward send [{repo_id or 'global'}]: ", "", byte_limit=MAX_STEWARD_BYTES
+            )
             if msg_text is not None:
                 res = state.provider.steward_send(msg_text, repo_id=repo_id)
                 if res.get("ok"):
-                    state.status_message = f"Steward sent ({res.get('bytes', 0)} B, req={res.get('request_id', '')})"
+                    state.status_message = (
+                        f"Steward sent ({res.get('bytes', 0)} B, req={res.get('request_id', '')})"
+                    )
                 else:
                     state.status_message = f"Steward: {res.get('error', 'not wired')}"
         elif ch == ord("?"):
@@ -2188,6 +2454,7 @@ def _run_curses_loop(stdscr: Any, state: ShadowState) -> str | None:
 # Non-Interactive Scriptable CLI Output Formatters
 # ---------------------------------------------------------------------------
 
+
 def _use_stdout_color(no_color_flag: bool, force_ansi: bool = False) -> bool:
     if no_color_flag:
         return False
@@ -2200,7 +2467,9 @@ def _use_stdout_color(no_color_flag: bool, force_ansi: bool = False) -> bool:
     return sys.stdout.isatty()
 
 
-def _print_list_human(world: dict[str, Any], projects: list[dict[str, Any]], use_color: bool) -> None:
+def _print_list_human(
+    world: dict[str, Any], projects: list[dict[str, Any]], use_color: bool
+) -> None:
     print(f"Canopy Atlas: {world.get('root')}  ({len(projects)} projects)")
     print(f"{'QUARTER':<10} {'PARCEL':<9} {'ST':<3} {'PROJECT':<28} {'BRANCH':<16} {'SESS':>4}")
     print("-" * 76)
@@ -2208,12 +2477,18 @@ def _print_list_human(world: dict[str, Any], projects: list[dict[str, Any]], use
         if p["is_git"]:
             dot = "●" if p["dirty"] else "✓"
             if use_color:
-                dot = (ANSI.FG_AMBER + dot + ANSI.RESET) if p["dirty"] else (ANSI.FG_GREEN + dot + ANSI.RESET)
+                dot = (
+                    (ANSI.FG_AMBER + dot + ANSI.RESET)
+                    if p["dirty"]
+                    else (ANSI.FG_GREEN + dot + ANSI.RESET)
+                )
         else:
             dot = "○"
         parcel = f"({p['gx']},{p['gy']})"
         branch = clip_text(p["branch"] or "-", 16)
-        print(f"{p['quarter_id']:<10} {parcel:<9} {dot}  {clip_text(p['name'], 28):<28} {branch:<16} {p.get('session_count', 0):>4}")
+        print(
+            f"{p['quarter_id']:<10} {parcel:<9} {dot}  {clip_text(p['name'], 28):<28} {branch:<16} {p.get('session_count', 0):>4}"
+        )
 
 
 def _print_stack_human(stack: dict[str, Any], use_color: bool) -> None:
@@ -2222,7 +2497,11 @@ def _print_stack_human(stack: dict[str, Any], use_color: bool) -> None:
     for lay in stack.get("layers") or []:
         icon, label = _layer_badge(str(lay.get("status") or ""))
         if use_color:
-            col = ANSI.FG_GREEN if label == "active" else (ANSI.FG_AMBER if label == "unwired" else ANSI.FG_MUTED)
+            col = (
+                ANSI.FG_GREEN
+                if label == "active"
+                else (ANSI.FG_AMBER if label == "unwired" else ANSI.FG_MUTED)
+            )
             tag = f"{col}{icon} {label:<8}{ANSI.RESET}"
         else:
             tag = f"{icon} {label:<8}"
@@ -2253,7 +2532,9 @@ def _print_sessions_human(repo_query: str, sessions: list[dict[str, Any]]) -> No
     print("-" * 78)
     for s in sessions:
         age = relative_age(s.get("updated_at"))
-        print(f"{s['harness']:<10} {age:<5} {clip_text(s['id'], 22):<22} {clip_text(s['title'], 38)}")
+        print(
+            f"{s['harness']:<10} {age:<5} {clip_text(s['id'], 22):<22} {clip_text(s['title'], 38)}"
+        )
         if s.get("resume_cmd"):
             print(f"           resume: {s['resume_cmd']}")
 
@@ -2261,6 +2542,7 @@ def _print_sessions_human(repo_query: str, sessions: list[dict[str, Any]]) -> No
 # ---------------------------------------------------------------------------
 # Argument Parsing & Entrypoint
 # ---------------------------------------------------------------------------
+
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -2277,33 +2559,130 @@ def build_arg_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--version", action="version", version=f"canopy-tui / coppice_shadow {VERSION}")
-    parser.add_argument("--root", type=str, default=None, help="Workspace folder to scan (any plain folder of repos).")
-    parser.add_argument("--state-dir", type=str, default=None, help="Isolated state directory for focus.json.")
-    parser.add_argument("--daemon", type=str, default=None, help="Running canopy_daemon.py URL (e.g. http://127.0.0.1:8096). Set CANOPY_TOKEN to the daemon's token.")
-    parser.add_argument("--gui-url", type=str, default=None, help="Base GUI URL for deep-links (default http://127.0.0.1:8096).")
-    parser.add_argument("--offline", action="store_true", help="Do not probe HTTP daemon; use direct canopy_core / standalone mode.")
+    parser.add_argument(
+        "--version", action="version", version=f"canopy-tui / coppice_shadow {VERSION}"
+    )
+    parser.add_argument(
+        "--root",
+        type=str,
+        default=None,
+        help="Workspace folder to scan (any plain folder of repos).",
+    )
+    parser.add_argument(
+        "--state-dir", type=str, default=None, help="Isolated state directory for focus.json."
+    )
+    parser.add_argument(
+        "--daemon",
+        type=str,
+        default=None,
+        help="Running canopy_daemon.py URL (e.g. http://127.0.0.1:8096). Set CANOPY_TOKEN to the daemon's token.",
+    )
+    parser.add_argument(
+        "--gui-url",
+        type=str,
+        default=None,
+        help="Base GUI URL for deep-links (default http://127.0.0.1:8096).",
+    )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Do not probe HTTP daemon; use direct canopy_core / standalone mode.",
+    )
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON on stdout.")
     parser.add_argument("--no-color", action="store_true", help="Disable ANSI color codes.")
 
     # Non-interactive scriptable modes (intentionally composable, never mutually exclusive).
-    parser.add_argument("--list", action="store_true", help="List discovered quarters, projects, git status, and parcels.")
-    parser.add_argument("--stack", action="store_true", help="Show L0-L4 modular stack wiring status and setup suggestions.")
-    parser.add_argument("--sessions", metavar="REPO", type=str, default=None, help="List discovered L1 harness sessions for REPO.")
-    parser.add_argument("--focus", metavar="REPO", type=str, default=None, help="Atomically write focus.json for REPO and emit GUI deep-link.")
-    parser.add_argument("--session", metavar="ID", type=str, default="", help="Session ID to pair with --focus.")
-    parser.add_argument("--harness", metavar="NAME", type=str, default="", help="Harness name (pi/omp/agy/claude/codex/opencode/tmux) for --focus.")
-    parser.add_argument("--pando-key", metavar="KEY", type=str, default="", help="Optional Pando memory key for --focus.")
-    parser.add_argument("--sync-from-gui", action="store_true", help="Read focus.json written by GUI and jump to that exact repo/session.")
-    parser.add_argument("--render-ansi", action="store_true", help="Render static ANSI snapshot of the 3-pane TUI to stdout.")
-    parser.add_argument("--cols", type=int, default=120, help="Column width for --render-ansi (default 120, supports 80+).")
-    parser.add_argument("--rows", type=int, default=36, help="Row height for --render-ansi (default 36, supports 24+).")
-    parser.add_argument("--pando-zoom", metavar="KEY", type=str, default=None, help="Run read-only Pando R2 verbatim zoom for KEY.")
+    parser.add_argument(
+        "--list",
+        action="store_true",
+        help="List discovered quarters, projects, git status, and parcels.",
+    )
+    parser.add_argument(
+        "--stack",
+        action="store_true",
+        help="Show L0-L4 modular stack wiring status and setup suggestions.",
+    )
+    parser.add_argument(
+        "--sessions",
+        metavar="REPO",
+        type=str,
+        default=None,
+        help="List discovered L1 harness sessions for REPO.",
+    )
+    parser.add_argument(
+        "--focus",
+        metavar="REPO",
+        type=str,
+        default=None,
+        help="Atomically write focus.json for REPO and emit GUI deep-link.",
+    )
+    parser.add_argument(
+        "--session", metavar="ID", type=str, default="", help="Session ID to pair with --focus."
+    )
+    parser.add_argument(
+        "--harness",
+        metavar="NAME",
+        type=str,
+        default="",
+        help="Harness name (pi/omp/agy/claude/codex/opencode/tmux) for --focus.",
+    )
+    parser.add_argument(
+        "--pando-key",
+        metavar="KEY",
+        type=str,
+        default="",
+        help="Optional Pando memory key for --focus.",
+    )
+    parser.add_argument(
+        "--sync-from-gui",
+        action="store_true",
+        help="Read focus.json written by GUI and jump to that exact repo/session.",
+    )
+    parser.add_argument(
+        "--render-ansi",
+        action="store_true",
+        help="Render static ANSI snapshot of the 3-pane TUI to stdout.",
+    )
+    parser.add_argument(
+        "--cols",
+        type=int,
+        default=120,
+        help="Column width for --render-ansi (default 120, supports 80+).",
+    )
+    parser.add_argument(
+        "--rows",
+        type=int,
+        default=36,
+        help="Row height for --render-ansi (default 36, supports 24+).",
+    )
+    parser.add_argument(
+        "--pando-zoom",
+        metavar="KEY",
+        type=str,
+        default=None,
+        help="Run read-only Pando R2 verbatim zoom for KEY.",
+    )
     parser.add_argument("--depth", type=int, default=1, help="Depth parameter for --pando-zoom.")
-    parser.add_argument("--steward-send", metavar="TEXT", type=str, default=None, help="Stateless Pure Steward send (strict <= 7168 B cap).")
-    parser.add_argument("--request-id", type=str, default=None, help="Optional idempotency key for --steward-send.")
-    parser.add_argument("--dry-run", action="store_true", help="Validate and print command without dispatching for --steward-send.")
-    parser.add_argument("--interactive", action="store_true", help="Launch interactive TUI even after --sync-from-gui or --focus.")
+    parser.add_argument(
+        "--steward-send",
+        metavar="TEXT",
+        type=str,
+        default=None,
+        help="Stateless Pure Steward send (strict <= 7168 B cap).",
+    )
+    parser.add_argument(
+        "--request-id", type=str, default=None, help="Optional idempotency key for --steward-send."
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Validate and print command without dispatching for --steward-send.",
+    )
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="Launch interactive TUI even after --sync-from-gui or --focus.",
+    )
     return parser
 
 
@@ -2324,23 +2703,32 @@ def main(argv: list[str] | None = None) -> int:
         offline=args.offline,
     )
 
-    non_interactive = any([
-        args.list,
-        args.stack,
-        args.sessions is not None,
-        args.focus is not None,
-        args.sync_from_gui,
-        args.render_ansi,
-        args.pando_zoom is not None,
-        args.steward_send is not None,
-    ])
+    non_interactive = any(
+        [
+            args.list,
+            args.stack,
+            args.sessions is not None,
+            args.focus is not None,
+            args.sync_from_gui,
+            args.render_ansi,
+            args.pando_zoom is not None,
+            args.steward_send is not None,
+        ]
+    )
 
     if not non_interactive:
         state = ShadowState(provider)
         state.select_by_focus(state.focus)
         if not sys.stdin.isatty() or not sys.stdout.isatty():
             # Graceful non-TTY fallback instead of crashing curses!
-            print(render_ansi_frame(state, cols=args.cols, rows=args.rows, use_color=_use_stdout_color(args.no_color, force_ansi=False)))
+            print(
+                render_ansi_frame(
+                    state,
+                    cols=args.cols,
+                    rows=args.rows,
+                    use_color=_use_stdout_color(args.no_color, force_ansi=False),
+                )
+            )
             return 0
         curses.wrapper(_run_curses_loop, state)
         return 0
@@ -2412,15 +2800,17 @@ def main(argv: list[str] | None = None) -> int:
                 if s["id"] == args.session:
                     harness = s["harness"]
                     break
-        written = provider.write_focus({
-            "version": 1,
-            "repo_id": repo_id,
-            "repo_path": repo_path,
-            "harness": harness,
-            "session_id": args.session,
-            "pando_key": args.pando_key,
-            "source": "tui",
-        })
+        written = provider.write_focus(
+            {
+                "version": 1,
+                "repo_id": repo_id,
+                "repo_path": repo_path,
+                "harness": harness,
+                "session_id": args.session,
+                "pando_key": args.pando_key,
+                "source": "tui",
+            }
+        )
         deep_link = build_gui_deep_link(written, provider.gui_url)
         out = {
             "ok": True,
@@ -2433,7 +2823,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.json:
             print(json.dumps(out, indent=2, ensure_ascii=False))
         else:
-            print(f"Focused: {written['repo_id']}" + (f" (session {written['session_id']})" if written["session_id"] else ""))
+            print(
+                f"Focused: {written['repo_id']}"
+                + (f" (session {written['session_id']})" if written["session_id"] else "")
+            )
             print(f"Deep-link: {deep_link}")
             print(f"State: {state_dir / 'focus.json'}")
         if args.interactive and sys.stdin.isatty() and sys.stdout.isatty():
@@ -2446,7 +2839,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.sync_from_gui:
         w = ensure_world()
         focus = provider.read_focus()
-        proj = provider.resolve_project(w["projects"], focus.get("repo_id") or focus.get("repo_path") or "")
+        proj = provider.resolve_project(
+            w["projects"], focus.get("repo_id") or focus.get("repo_path") or ""
+        )
         sess_obj = None
         if proj and focus.get("session_id"):
             for s in provider.load_sessions(w["projects"], repo_id=proj["id"]):
@@ -2472,11 +2867,15 @@ def main(argv: list[str] | None = None) -> int:
             if not synced:
                 print(f"No focus recorded yet at {state_dir / 'focus.json'}")
             else:
-                print(f"Synced from {focus.get('source', 'gui')}: repo={focus.get('repo_id') or '-'}"
-                      + (f" session={focus['session_id']}" if focus.get("session_id") else "")
-                      + (f" harness={focus['harness']}" if focus.get("harness") else ""))
+                print(
+                    f"Synced from {focus.get('source', 'gui')}: repo={focus.get('repo_id') or '-'}"
+                    + (f" session={focus['session_id']}" if focus.get("session_id") else "")
+                    + (f" harness={focus['harness']}" if focus.get("harness") else "")
+                )
                 if proj:
-                    print(f"Project: {proj['name']} ({proj['path']}) parcel=({proj['gx']},{proj['gy']})")
+                    print(
+                        f"Project: {proj['name']} ({proj['path']}) parcel=({proj['gx']},{proj['gy']})"
+                    )
                 if sess_obj and sess_obj.get("resume_cmd"):
                     print(f"Resume:  {sess_obj['resume_cmd']}")
                 print(f"GUI URL: {deep_link}")

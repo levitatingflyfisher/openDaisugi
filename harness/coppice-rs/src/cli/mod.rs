@@ -92,6 +92,9 @@ pub const USAGE: &str = "coppice: panes, agents and their state, on one machine.
   coppice agent allow PANE ASK --scope task    allow an undoable ask for the task
   coppice floor note TEXT                  print one line on the floor
   coppice floor talk TEXT                  say TEXT to the floor's steward; starts one if none runs
+  coppice timer add --label L --at HH:MM TEXT   send TEXT to the pane labelled L every day
+  coppice timer add --label L --every 30m|--in 2h TEXT   or at an interval, or once
+  coppice timer list|remove ID             the server keeps timers; they last past any pane
   coppice skill steward                    print the page that makes a pane the steward
   coppice backup [FILE]                    Pando R2 log, layout and config in one .tgz
   coppice restore FILE [--force]           put it back; stop the server first
@@ -1663,9 +1666,37 @@ fn print_human(group: &str, verb: &str, res: &Map<String, Value>) {
                 );
                 if m.get("closed").and_then(Value::as_bool) == Some(true) {
                     line.push_str(" closed");
+                    if let Some(by) = m.get("ended_by").and_then(Value::as_str) {
+                        if !by.is_empty() {
+                            line.push_str(&format!(" ({by})"));
+                        }
+                    }
+                    if m.get("held").and_then(Value::as_bool) == Some(true) {
+                        line.push_str(" held");
+                    }
+                }
+                if let Some(n) = m.get("shells") {
+                    line.push_str(&format!(" shells={}", gofmt::v(n, 0)));
+                }
+                if let Some(f) = m.get("fence") {
+                    line.push_str(&format!(
+                        " fence {} ({}), sandbox {} ({})",
+                        gofmt::v(f, 0),
+                        gofmt::v(&or_dash(m.get("fence_rule")), 0),
+                        gofmt::v(&or_dash(m.get("sandbox")), 0),
+                        gofmt::v(&or_dash(m.get("sandbox_rule")), 0),
+                    ));
                 }
                 s.push_str(&line);
                 s.push('\n');
+            }
+            for k in ["unconfined", "unsandboxed"] {
+                if let Some(note) = res.get(k).and_then(Value::as_str) {
+                    if !note.is_empty() {
+                        s.push_str(note);
+                        s.push('\n');
+                    }
+                }
             }
             out(&s);
             return;
@@ -1716,6 +1747,9 @@ fn status_text(res: &Map<String, Value>) -> String {
             }
         }
     }
+    if let Some(Value::Object(m)) = res.get("memory") {
+        b.push_str(&memory_text(m));
+    }
     if let Some(Value::Array(ws)) = res.get("detection_warnings") {
         if !ws.is_empty() {
             b.push_str("\nagent detection warnings:\n");
@@ -1724,6 +1758,50 @@ fn status_text(res: &Map<String, Value>) -> String {
             }
         }
     }
+    b
+}
+
+fn memory_text(m: &Map<String, Value>) -> String {
+    let mut b = String::new();
+    let on = |k: &str| m.get(k).and_then(Value::as_bool) == Some(true);
+    let od = |k: &str| gofmt::v(&or_dash(m.get(k)), 0);
+    if on("pane_scopes") {
+        b.push_str(&format!(
+            "memory: each pane in its own scope (high {}, max {}, swap {})\n",
+            od("pane_high"),
+            od("pane_max"),
+            od("pane_swap_max")
+        ));
+    } else {
+        b.push_str("memory: panes share the server's cgroup; one kill for memory takes every pane. Set [memory] pane_scope = \"on\".\n");
+    }
+    if on("recover_auto") {
+        b.push_str("recovery: ended panes come back by themselves\n");
+    } else {
+        b.push_str("recovery: off; an ended pane waits for pane resume\n");
+    }
+    if let Some(r) = m.get("recovery").and_then(Value::as_str) {
+        if !r.is_empty() {
+            b.push_str(&format!("recovery after the last restart: {r}\n"));
+        }
+    }
+    if on("pressure_held") {
+        b.push_str("MEMORY PRESSURE: over the warning level; no heavy job is granted\n");
+    }
+    if let Some(Value::Array(held)) = m.get("held_panes") {
+        if !held.is_empty() {
+            let names: Vec<String> = held.iter().map(|h| gofmt::v(h, 0)).collect();
+            b.push_str(&format!(
+                "held down after three kills for memory: {}\n",
+                names.join(", ")
+            ));
+        }
+    }
+    b.push_str(&format!(
+        "{} timers, {} kept prompts\n",
+        gofmt::number(m.get("timers")),
+        gofmt::number(m.get("kept_prompts"))
+    ));
     b
 }
 

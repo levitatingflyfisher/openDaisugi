@@ -42,9 +42,7 @@ GEMINI_CACHED_READ_RATE = 0.05
 GEMINI_UNCACHED_INPUT_RATE = 1.00
 
 # Subword-calibrated regex tokenizer (pure stdlib, deterministic across hosts).
-_TOKEN_RE = re.compile(
-    r"[A-Za-z_][A-Za-z0-9_]{0,7}|[0-9]{1,4}|[^\sA-Za-z0-9_]{1,2}"
-)
+_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,7}|[0-9]{1,4}|[^\sA-Za-z0-9_]{1,2}")
 
 
 def count_tokens(text: str) -> int:
@@ -67,9 +65,7 @@ def common_prefix_str(a: str, b: str) -> str:
     return a[:lo]
 
 
-def effective_billed_input(
-    prompt: str, prev_prompt: str
-) -> tuple[int, int, int, float]:
+def effective_billed_input(prompt: str, prev_prompt: str) -> tuple[int, int, int, float]:
     """Compute (total_tokens, cached_tokens, fresh_tokens, effective_billed)."""
     total = count_tokens(prompt)
     if not prev_prompt:
@@ -78,10 +74,7 @@ def effective_billed_input(
     prefix_tok = count_tokens(prefix)
     cached = 0 if prefix_tok < GEMINI_CACHE_FLOOR_TOKENS else min(prefix_tok, total)
     fresh = total - cached
-    billed = (
-        fresh * GEMINI_UNCACHED_INPUT_RATE
-        + cached * GEMINI_CACHED_READ_RATE
-    )
+    billed = fresh * GEMINI_UNCACHED_INPUT_RATE + cached * GEMINI_CACHED_READ_RATE
     return total, cached, fresh, billed
 
 
@@ -112,12 +105,18 @@ NEEDLES: tuple[Needle, ...] = (
     Needle("N02", 6, "error_code", "ERR_ENVELOPE_DRIFT_0x4B2A", "Turn-6 envelope error code"),
     Needle("N03", 10, "constant", "MAX_KV_LEASE_MS = 47850", "Turn-10 KV lease constant"),
     Needle("N04", 14, "file_line", "internal/warden/z3_bounds.go:418", "Turn-14 Z3 bounds line"),
-    Needle("N05", 17, "checksum", "sha256:c81e728d9d4c2f636f067f89cc14862c", "Turn-17 manifest digest"),
+    Needle(
+        "N05", 17, "checksum", "sha256:c81e728d9d4c2f636f067f89cc14862c", "Turn-17 manifest digest"
+    ),
     Needle("N06", 24, "metric", "p99_heal_budget_us = 1342.75", "Turn-24 heal budget constant"),
     Needle("N07", 29, "commit_hash", "commit 3a71d9c044ef8219", "Turn-29 bisect commit hash"),
     Needle("N08", 34, "error_code", "ERR_PREFIX_HASH_MISMATCH_0x91E4", "Turn-34 prefix hash error"),
-    Needle("N09", 39, "symbol", "harness/sprig/tool_fold.go::ExpandRange", "Turn-39 tool_fold symbol"),
-    Needle("N10", 44, "constant", "TREE_VIEW_FLOOR_BYTES = 65536", "Turn-44 PandoR2 floor constant"),
+    Needle(
+        "N09", 39, "symbol", "harness/sprig/tool_fold.go::ExpandRange", "Turn-39 tool_fold symbol"
+    ),
+    Needle(
+        "N10", 44, "constant", "TREE_VIEW_FLOOR_BYTES = 65536", "Turn-44 PandoR2 floor constant"
+    ),
     Needle("N11", 50, "nonce", "WILLOW_EPOCH_NONCE_7741F9", "Turn-50 Willow epoch nonce"),
     Needle("N12", 52, "file_line", "clients/go/pando/view.go:184", "Turn-52 viewStep merge line"),
 )
@@ -140,9 +139,7 @@ def _subtask_for_turn(turn: int) -> tuple[int, str]:
     return len(SUBTASKS), SUBTASKS[-1][2]
 
 
-def _build_tool_output(
-    turn: int, tool_name: str, subtask_name: str, needle: Needle | None
-) -> str:
+def _build_tool_output(turn: int, tool_name: str, subtask_name: str, needle: Needle | None) -> str:
     """Generate a realistic mix of compact edits/reads (24-35 lines) and
     verbose logs/diffs (110-210 lines) matching real coding-agent traffic."""
     # ~40% of turns are focused reads/diffs under Sprig's 36-line fold threshold;
@@ -167,7 +164,7 @@ def _build_tool_output(
     lines: list[str] = [
         f"=== {tool_name} target={mod} task={subtask_name} turn={turn:02d} ===",
         f"header: scanning module {mod} with strict Z3 envelope verification enabled",
-        f"header: baseline_cases=4274 prefix_lock=strict view_floor_bytes=65536",
+        "header: baseline_cases=4274 prefix_lock=strict view_floor_bytes=65536",
     ]
     needle_line = line_count // 2
     for i in range(1, line_count + 1):
@@ -190,20 +187,16 @@ def _build_tool_output(
             )
         elif tool_name == "read_file":
             lines.append(
-                f"{i:4d}:   state.RecordMetric(\"{subtask_name}.step_{i}\", "
-                f"hashToken(\"{h}\"), cfg.ViewMinBytes, cfg.HardCeiling) // invariant check {i}"
+                f'{i:4d}:   state.RecordMetric("{subtask_name}.step_{i}", '
+                f'hashToken("{h}"), cfg.ViewMinBytes, cfg.HardCeiling) // invariant check {i}'
             )
         else:
             lines.append(
                 f"{mod}:{i:04d}: match token={h} symbol=ApplyPolicy_{turn}_{i % 17} "
                 f"scope={subtask_name} cache_prefix=stable"
             )
-    lines.append(
-        f"summary: {tool_name} completed lines={line_count} exit=0 target={mod}"
-    )
-    lines.append(
-        f"tail: verified_invariants={12 + (turn % 7)} warnings=0 turn={turn:02d}"
-    )
+    lines.append(f"summary: {tool_name} completed lines={line_count} exit=0 target={mod}")
+    lines.append(f"tail: verified_invariants={12 + (turn % 7)} warnings=0 turn={turn:02d}")
     return "\n".join(lines)
 
 
@@ -586,9 +579,7 @@ def run_normal(turns: list[TranscriptTurn]) -> dict[str, Any]:
         cum_billed += billed
         cum_raw += total
         cum_cached += cached
-        planted, recalled, rec_planted, ret_12 = _eval_needles_direct(
-            history, tr.turn, lost_ids
-        )
+        planted, recalled, rec_planted, ret_12 = _eval_needles_direct(history, tr.turn, lost_ids)
         series.append(
             {
                 "turn": tr.turn,
@@ -649,9 +640,7 @@ def run_autocompact(
             compactions += 1
             dropped = active_turns[:-keep_recent_turns]
             kept = active_turns[-keep_recent_turns:]
-            summary_input_tokens = count_tokens(
-                "".join(_format_raw_turn(x) for x in dropped)
-            )
+            summary_input_tokens = count_tokens("".join(_format_raw_turn(x) for x in dropped))
             summaries.append(_lossy_summarize(dropped))
             active_turns = kept
 
@@ -704,9 +693,7 @@ def run_autocompact(
             cum_billed += billed
             cum_raw += total
             cum_cached += cached
-            planted, recalled, rec_planted, ret_12 = _eval_needles_direct(
-                prompt, tr.turn, lost_ids
-            )
+            planted, recalled, rec_planted, ret_12 = _eval_needles_direct(prompt, tr.turn, lost_ids)
             series.append(
                 {
                     "turn": tr.turn,
@@ -1164,16 +1151,12 @@ def sync_site_js(payload: dict[str, Any]) -> bool:
     if not SITE_JS_PATH.is_file():
         return False
     text = SITE_JS_PATH.read_text(encoding="utf-8")
-    pattern = re.compile(
-        r"/\* BENCH_DATA_START \*/[\s\S]*?/\* BENCH_DATA_END \*/"
-    )
+    pattern = re.compile(r"/\* BENCH_DATA_START \*/[\s\S]*?/\* BENCH_DATA_END \*/")
     if not pattern.search(text):
         return False
     compact_json = json.dumps(_compact_site_payload(payload), separators=(",", ":"))
     replacement = (
-        "/* BENCH_DATA_START */\n  var DATA = "
-        + compact_json
-        + ";\n  /* BENCH_DATA_END */"
+        "/* BENCH_DATA_START */\n  var DATA = " + compact_json + ";\n  /* BENCH_DATA_END */"
     )
     updated = pattern.sub(lambda _m: replacement, text, count=1)
     SITE_JS_PATH.write_text(updated, encoding="utf-8", newline="\n")

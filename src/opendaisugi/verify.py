@@ -515,8 +515,7 @@ def _check_awk_command(
                     Violation(
                         stage="permissions",
                         message=(
-                            f"Step '{step_id}' {head_base} script file '{sf}' "
-                            f"uses disallowed {bad}"
+                            f"Step '{step_id}' {head_base} script file '{sf}' uses disallowed {bad}"
                         ),
                         detail={"step": step_id, "awk_primitive": bad, "script_file": sf},
                     )
@@ -1271,7 +1270,11 @@ def check_permissions(
                                                 f"Step '{step.id}' network host '{dhost}' not in "
                                                 f"network_hosts allowlist {perms.network_hosts}"
                                             ),
-                                            detail={"step": step.id, "host": dhost, "url": step.url},
+                                            detail={
+                                                "step": step.id,
+                                                "host": dhost,
+                                                "url": step.url,
+                                            },
                                         )
                                     )
                                     break

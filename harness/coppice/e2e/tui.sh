@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
-# tui.sh: the TUI check. run.sh starts the server, makes the panes and puts
-# a warden ask on "e2e ask"; this script runs the coppice TUI inside a coppice
-# pane. The server's own virtual terminal is then the screen, and
-# `coppice pane read` returns its text. Each screen read is saved to
-# $E2E_DIR/shots/tui-*.txt. Three runs: 80x36, where no window fits and Space
-# opens a peek, 100x36, where the rail is 6 columns wide and one window
-# takes keys, and 120x36, where the steward's chat is the window.
+# tui.sh: the December Calm TUI end-to-end check. run.sh starts the server,
+# makes the panes ("e2e shell", "e2e ask" with a held warden ask, and
+# "e2e trust" on Claude's trust screen); this script runs the coppice TUI
+# inside a coppice pane so the server's own virtual terminal is the screen
+# read back by `coppice pane read`. Each screen read is saved to
+# $E2E_DIR/shots/tui-*.txt.
+# Three runs:
+#   1. 80x36 (narrow): sidebar auto-hidden, inline approval cards cycled via ^G,
+#      and sidebar toggled open via ^B showing all three conversations.
+#   2. 120x36 (wide): 24-col CONVERSATIONS sidebar auto-shown, ^K palette switch
+#      to "e2e shell", composer send + ^T raw terminal mode + ctrl-] return.
+#   3. 120x36 (steward chat via alt server): switch to steward via ^K, verify
+#      steward reply, send a message from the composer, and see the answer.
 set -euo pipefail
 : "${COPPICE_BIN:?run tui.sh through run.sh}" "${sock:?}" "${E2E_DIR:?}"
 cop() { "$COPPICE_BIN" --socket "$sock" --data-dir "$E2E_DIR/data" "$@"; }
@@ -27,10 +33,6 @@ start_tui() {
 }
 trap '[ -z "$tui" ] || hcop pane close "$tui" >/dev/null 2>&1 || true' EXIT
 
-# 80 columns leaves no room for a window beside the rail, so Space opens a
-# peek, which is where the TUI shows an ask's answers and the trust screen's.
-start_tui 80
-
 # expect NAME REGEX: read the TUI's screen until a line matches REGEX
 # (grep -E), for up to 15 seconds. The last screen read is saved as
 # tui-NAME.txt either way.
@@ -49,79 +51,97 @@ expect() {
   return 1
 }
 
-expect roster "e2e shell" || true
-for label in "e2e ask" "e2e trust"; do
-  grep -q "$label" "$shots/tui-roster.txt" || { echo "FAIL tui: roster: no $label"; failed=1; }
-done
+# --- Run 1: 80x36 (narrow width, sidebar hidden by default) ---
+start_tui 80
 
-# The rail names both needs once the server has read the trust screen.
-expect needs "2 need you" || true
+# Wait until both needs (the held ask and the trust screen) are counted in the top bar.
+expect narrow-needs "2 need you" || true
+if grep -q "CONVERSATIONS" "$shots/tui-narrow-needs.txt"; then
+  echo "FAIL tui: sidebar should be hidden by default at 80 cols"; failed=1
+else
+  echo "ok   tui: sidebar is hidden by default at 80 cols"
+fi
 
-# shift-tab moves the cursor to the next pane that needs you, and Space
-# peeks at it. The two that need you are the held ask and the trust
-# screen, in either order, so each peek is read for either one's lines.
+# Initial conversation is one of the two needing approval, showing an inline card
+# and the approval footer. Cycling once with ^G visits the other one.
 seen=""
-# Each key waits for the screen it causes, since a key that lands while
-# the TUI is still drawing the last one's answer can be read differently.
-for step in 1 2; do
-  hcop pane send-keys "$tui" shift+tab >/dev/null
-  sleep 0.5
-  hcop pane send-keys "$tui" space >/dev/null
-  expect "peek-$step" "Deny is the default|Claude asks to trust this folder" || true
-  seen="$seen
-$(cat "$shots/tui-peek-$step.txt")"
-  hcop pane send-keys "$tui" esc >/dev/null
-  for _ in $(seq 1 30); do
-    hcop pane read "$tui" | grep -q '^peek ' || break
-    sleep 0.2
-  done
-done
-if grep -q "y allow once  t allow for this task  n deny" <<<"$seen"; then
-  echo "ok   tui: the peek on the held ask shows Deny is the default and its keys"
+expect approval-1 "APPROVAL NEEDED|TRUST WORKSPACE" || true
+seen="$(cat "$shots/tui-approval-1.txt")"
+hcop pane send-keys "$tui" ctrl+g >/dev/null
+sleep 0.4
+expect approval-2 "APPROVAL NEEDED|TRUST WORKSPACE" || true
+seen="$seen
+$(cat "$shots/tui-approval-2.txt")"
+
+if grep -q "APPROVAL NEEDED" <<<"$seen" && grep -q "git push origin main" <<<"$seen"; then
+  echo "ok   tui: inline APPROVAL NEEDED card surfaces the held ask (git push origin main)"
 else
-  echo "FAIL tui: no peek showed the held ask's keys"; failed=1
+  echo "FAIL tui: inline APPROVAL NEEDED card did not show git push origin main"; failed=1
 fi
-if grep -q "y trust this folder  n not now" <<<"$seen"; then
-  echo "ok   tui: the peek on the trust screen shows its keys"
+if grep -q "TRUST WORKSPACE" <<<"$seen" && grep -q "Asks to trust this folder" <<<"$seen"; then
+  echo "ok   tui: inline TRUST WORKSPACE card surfaces the trust screen"
 else
-  echo "FAIL tui: no peek showed the trust screen's keys"; failed=1
+  echo "FAIL tui: inline TRUST WORKSPACE card did not show trust screen"; failed=1
+fi
+if grep -q '\^Y allow once   \^N deny' <<<"$seen"; then
+  echo "ok   tui: approval footer shows ^Y allow once and ^N deny"
+else
+  echo "FAIL tui: approval footer missing ^Y allow once / ^N deny"; failed=1
 fi
 
-# 100 columns: the rail is a strip of 6 columns a row and one window of 80
-# columns shows beside it. The floor opens with an agent that needs you in
-# that window; the leave key, then the rail keys, move to the shell, and
-# Enter puts it in the window, where what is typed reaches the shell.
+# ^B toggles the 24-col CONVERSATIONS sidebar open even at 80 cols.
+hcop pane send-keys "$tui" ctrl+b >/dev/null
+expect narrow-sidebar "CONVERSATIONS" || true
+for label in "e2e shell" "e2e ask" "e2e trust"; do
+  if ! grep -q "$label" "$shots/tui-narrow-sidebar.txt"; then
+    echo "FAIL tui: narrow sidebar missing $label; see $shots/tui-narrow-sidebar.txt"
+    failed=1
+  fi
+done
+
+# --- Run 2: 120x36 (wide width >= 110, sidebar auto-shown) ---
 hcop pane close "$tui" >/dev/null 2>&1 || true
-start_tui 100
-expect slim-open "typing here" || true
-hcop pane send-keys "$tui" ctrl+space >/dev/null
-expect slim-rail "Enter go in" || true
-for _ in 1 2 3 4 5 6 7 8; do
-  hcop pane send-keys "$tui" up >/dev/null
-  sleep 0.2
-done
-hcop pane send-keys "$tui" down >/dev/null
-expect slim-cursor "coppice . e2e shell" || true
-hcop pane send-keys "$tui" enter >/dev/null
-expect slim-shell "e2e shell .*typing here" || true
-if grep -Eq '1●e1 [│┃]' "$shots/tui-slim-shell.txt"; then
-  echo "ok   tui: the slim rail draws the shell as 6 columns, then the window"
-else
-  echo "FAIL tui: no slim row for the shell; the screen is in $shots/tui-slim-shell.txt"; failed=1
-fi
-hcop pane send-text "$tui" "echo slim-typed-$$" --no-enter >/dev/null
-hcop pane send-keys "$tui" enter >/dev/null
-expect slim-typed "[│┃]slim-typed-$$ *\$" || true
+start_tui 120
 
-# 120 columns: the chat is a window. The floor's steward is fake-steward.sh
-# (the claude table). Once it has replied, a floor that opens fills the
-# chat window first, with the reply in it and an input line of its own. A
-# line typed there goes to the steward through floor.talk, and its next
-# reply shows in the same window. The server treats a process in one of
-# its own panes as a pane, and a pane may not read the chat or talk to the
-# steward, so this floor runs in a pane of a second server and speaks to
-# the first as the operator. The steward is closed after, so the web check
-# starts its own.
+expect wide-sidebar "CONVERSATIONS" || true
+expect wide-needs "2 need you" || true
+for label in "e2e shell" "e2e ask" "e2e trust"; do
+  if ! grep -q "$label" "$shots/tui-wide-needs.txt"; then
+    echo "FAIL tui: wide sidebar missing $label; see $shots/tui-wide-needs.txt"
+    failed=1
+  fi
+done
+echo "ok   tui: wide 120-col sidebar shows all 3 panes and 2 need you"
+
+# Switch to "e2e shell" via the ^K command/switcher palette.
+hcop pane send-keys "$tui" ctrl+k >/dev/null
+expect palette-open "Switch conversation or run command" || true
+hcop pane send-text "$tui" "e2e shell" --no-enter >/dev/null
+sleep 0.3
+hcop pane send-keys "$tui" enter >/dev/null
+expect shell-active "coppice · e2e shell" || true
+expect shell-composer "Message active conversation and press Enter" || true
+
+# Send a command through the Conversation Focus composer.
+hcop pane send-text "$tui" "echo tui-typed-$$" --no-enter >/dev/null
+sleep 0.2
+hcop pane send-keys "$tui" enter >/dev/null
+expect shell-typed "tui-typed-$$" || true
+
+# Toggle Raw Terminal mode via ^T, type directly into the PTY, then exit with ctrl-].
+hcop pane send-keys "$tui" ctrl+t >/dev/null
+expect raw-mode "RAW TERMINAL" || true
+hcop pane send-text "$tui" "echo tui-raw-$$" --no-enter >/dev/null
+hcop pane send-keys "$tui" enter >/dev/null
+expect raw-typed "tui-raw-$$" || true
+hcop pane send-text "$tui" $'\x1d' --no-enter >/dev/null
+expect raw-exit '\^K switch/cmd' || true
+
+# --- Run 3: 120x36 steward chat via alt server ---
+# The server treats a process in one of its own panes as a pane, and a pane
+# may not read floor.chat or call floor.talk, so this TUI runs in a pane of
+# a second server and speaks to the first as the operator. The steward is
+# closed afterwards so the web check starts its own.
 hcop pane close "$tui" >/dev/null 2>&1 || true
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 rpc() { node "$here/rpc.mjs" "$sock" call "$1" "$2"; }
@@ -131,6 +151,7 @@ for _ in $(seq 1 100); do
   rpc floor.chat '{}' | grep -q "I can see e2e shell" && break
   sleep 0.3
 done
+
 alt_sock="$E2E_DIR/run/alt.sock"
 alt_data="$E2E_DIR/alt-data"
 mkdir -p "$alt_data"
@@ -143,51 +164,46 @@ for _ in $(seq 1 100); do
   hcop server status >/dev/null 2>&1 && break
   sleep 0.1
 done
+
 start_tui 120
-# The chat takes a window the way an agent does: a free one. The agents that
-# need you fill first, so the one window holds one of them and the steward's
-# rail row says it holds a reply. The leave key and the down arrow move to
-# that row, and Enter puts the chat in the window.
-expect chat-mark "steward +claude +reply" || true
-hcop pane send-keys "$tui" ctrl+space >/dev/null
-for _ in $(seq 1 12); do
-  hcop pane read "$tui" > "$shots/tui-chat-cursor.txt" 2>&1 || true
-  grep -Eq "^ +› .*steward +claude" "$shots/tui-chat-cursor.txt" && break
-  hcop pane send-keys "$tui" down >/dev/null
-  sleep 0.3
-done
+expect chat-sidebar "steward" || true
+
+# Switch to the steward conversation using the ^K palette.
+hcop pane send-keys "$tui" ctrl+k >/dev/null
+expect chat-palette "Switch conversation or run command" || true
+hcop pane send-text "$tui" "steward" --no-enter >/dev/null
+sleep 0.3
 hcop pane send-keys "$tui" enter >/dev/null
 expect chat-reply "steward Ready. I can see e2e shell" || true
-if grep -q "Tell the steward. Type and press Enter." "$shots/tui-chat-reply.txt" && grep -Eq "Screen +×" "$shots/tui-chat-reply.txt"; then
-  echo "ok   tui: the chat window has its own line and the Screen word"
+if grep -q "Message active conversation and press Enter" "$shots/tui-chat-reply.txt"; then
+  echo "ok   tui: steward chat viewport shows initial reply and composer"
 else
-  echo "FAIL tui: no chat line or Screen word; the screen is in $shots/tui-chat-reply.txt"; failed=1
+  echo "FAIL tui: steward chat missing composer; see $shots/tui-chat-reply.txt"; failed=1
 fi
+
 hcop pane send-text "$tui" "tell e2e shell hi-$$" --no-enter >/dev/null
+sleep 0.2
 hcop pane send-keys "$tui" enter >/dev/null
 expect chat-sent "you tell e2e shell hi-$$" || true
-# The page line already drew one "Got it", so the answer to this line is the second.
+
+# The initial boot exchange already drew one "Got it", so the answer to our
+# composer line is the second occurrence. Wait up to 21s so the background
+# snapshot poll picks up the steward's reply.
 answered=0
-for _ in $(seq 1 50); do
+for _ in $(seq 1 70); do
   hcop pane read "$tui" > "$shots/tui-chat-answer.txt" 2>&1 || true
-  if [ "$(grep -c "steward Got it. I asked e2e shell to look." "$shots/tui-chat-answer.txt")" -ge 2 ]; then answered=1; break; fi
+  if [ "$(grep -c "steward Got it. I asked e2e shell to look." "$shots/tui-chat-answer.txt")" -ge 2 ]; then
+    answered=1
+    break
+  fi
   sleep 0.3
 done
 if [ "$answered" = 1 ]; then
-  echo "ok   tui: the steward's answer to the typed line shows in the chat window"
+  echo "ok   tui: the steward's answer to the composer line shows in the chat viewport"
 else
   echo "FAIL tui: no second steward answer; the screen is in $shots/tui-chat-answer.txt"; failed=1
 fi
-# Tab in the chat line shows the steward's terminal, with the Chat word in
-# its header to come back, and what is typed then reaches the terminal as
-# keys, not the chat line.
-hcop pane send-keys "$tui" tab >/dev/null
-expect chat-screen "Chat +×" || true
-if grep -q "Tell the steward. Type and press Enter." "$shots/tui-chat-screen.txt"; then
-  echo "FAIL tui: the chat line stayed over the steward's terminal after Tab"; failed=1
-fi
-hcop pane send-text "$tui" "tabbed-$$" --no-enter >/dev/null
-expect chat-tabbed "tabbed-$$" || true
+
 hcop pane close "$tui" >/dev/null 2>&1 || true
 tui=""
 hcop server stop >/dev/null 2>&1 || true

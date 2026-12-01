@@ -212,7 +212,11 @@ def test_each_tile_opens_a_picture_that_exists():
     # Sawtooth appears exactly once, right inside the top showcase before #check
     assert index.count('id="sawtooth"') == 1
     assert index.count('id="pando-sawtooth-root"') == 1
-    assert index.index('<div class="map"') < index.index('<section id="sawtooth"') < index.index('<section id="check"')
+    assert (
+        index.index('<div class="map"')
+        < index.index('<section id="sawtooth"')
+        < index.index('<section id="check"')
+    )
     for ref in re.findall(r'<use href="#(dg-[^"]+)"', index):
         assert index.count(f'id="{ref}"') == 1, ref
 
@@ -341,12 +345,18 @@ def test_the_first_screen():
     assert "## The Rust build" in start_here and "DAISUGI_PORT=rust" not in start_here
     assert len(start_here.split()) < 650, len(start_here.split())
     css = (SITE / "assets" / "site.css").read_text(encoding="utf-8")
-    assert ".halves{" in css and "repeat(4,minmax(0,1fr))" in css and "repeat(2,minmax(0,1fr))" in css
+    assert (
+        ".halves{" in css and "repeat(4,minmax(0,1fr))" in css and "repeat(2,minmax(0,1fr))" in css
+    )
     assert ".hero .beat{max-width:none}" in css, "desktop hero beat must not orphan-wrap"
     kicker_sz = float(re.search(r"\.half \.kicker\{font-size:([\d.]+)rem", css).group(1))
     h2_sz = float(re.search(r"\.half h2\{font-size:([\d.]+)rem", css).group(1))
-    assert kicker_sz > h2_sz, f"column kicker ({kicker_sz}rem) must lead larger than h2 ({h2_sz}rem)"
-    assert ".half h2{font-size:1.02rem;line-height:1.34;min-height:2.8em" in css, "desktop columns align visual tops"
+    assert kicker_sz > h2_sz, (
+        f"column kicker ({kicker_sz}rem) must lead larger than h2 ({h2_sz}rem)"
+    )
+    assert ".half h2{font-size:1.02rem;line-height:1.34;min-height:2.8em" in css, (
+        "desktop columns align visual tops"
+    )
 
 
 def test_the_six_pictures_follow_the_first_screen():

@@ -1,5 +1,6 @@
-//! The screen model of the floor: what the roster shows and nothing about
-//! how it is drawn.
+//! The screen model of the Calm TUI: one focused conversation viewport,
+//! an optional responsive 24-column Conversation List sidebar, an optional
+//! inline Approval card, the ctrl-k Palette overlay, and opt-in Raw Terminal.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -11,6 +12,7 @@ use crate::textwidth;
 use crate::tiles::Tiles;
 
 use super::facts::Facts;
+use super::palette::PaletteView;
 use super::stackline::stack_text;
 use super::tree::{new_tree_view, TaskRow, TreeView};
 
@@ -52,6 +54,8 @@ pub struct Row {
     /// the owner set the agent to watching.
     pub mode: String,
     pub marker: String,
+    /// Raw pending approval request from pane.list or state events.
+    pub ask: Option<Obj>,
 }
 
 /// The tier of an ask the operator allows with one key.
@@ -150,6 +154,7 @@ pub fn strings_of(m: &Obj, key: &str) -> Vec<String> {
 }
 
 /// What every action on a subagent row says.
+#[allow(dead_code)]
 pub const CHILD_MESSAGE: &str = "a subagent lives inside its parent. Enter on the parent.";
 
 fn child_id(parent: &str, child: &str) -> String {
@@ -164,24 +169,23 @@ pub struct Section {
     pub rows: Vec<Row>,
 }
 
-/// The open detail view on one pane.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct PeekView {
+/// Inline permission request displayed directly above the active conversation's
+/// composer. ctrl-y allows once, ctrl-n denies, and plain Enter NEVER approves.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ApprovalCard {
     pub pane: String,
     pub label: String,
-    pub text: String,
-    pub ask: String,
-    pub tool: String,
-    pub verdict: String,
-    pub rule: i64,
-    pub has_warden: bool,
     pub ask_id: String,
+    pub tool: String,
+    pub summary: String,
+    pub scope: String,
+    pub reason: String,
     pub tier: String,
     pub trust: bool,
 }
 
-impl PeekView {
-    /// What the operator types to allow a permanent ask.
+impl ApprovalCard {
+    /// Returns the confirmation name for a permanent approval.
     pub fn name(&self) -> String {
         if !self.label.is_empty() {
             return self.label.clone();
@@ -189,14 +193,10 @@ impl PeekView {
         self.pane.clone()
     }
 
+    /// True when the approval tier is permanent.
     pub fn permanent(&self) -> bool {
         self.tier != TIER_UNDOABLE
     }
-}
-
-/// Whether the peek shows an ask the operator can answer.
-pub fn answerable(p: &Option<PeekView>) -> bool {
-    p.as_ref().is_some_and(|p| !p.ask_id.is_empty())
 }
 
 /// A pane size in cells.
@@ -204,24 +204,6 @@ pub fn answerable(p: &Option<PeekView>) -> bool {
 pub struct Size {
     pub cols: i64,
     pub rows: i64,
-}
-
-/// The open project picker.
-#[derive(Clone, Debug, Default)]
-pub struct Picker {
-    pub projects: Vec<Project>,
-    pub cursor: i64,
-}
-
-/// One row of project.list.
-#[derive(Clone, Debug, Default)]
-pub struct Project {
-    pub path: String,
-    pub name: String,
-    pub pinned: bool,
-    /// True when the directory is gone. The picker draws the row dim, and
-    /// x removes it from the list.
-    pub missing: bool,
 }
 
 /// What the status line says once, after a start that found agents which
@@ -244,8 +226,7 @@ pub fn dir_base(dir: &str) -> String {
 }
 
 /// The status line after a new agent: its name, the directory, and why
-/// that directory when it was not the selected agent's. `where_` names the
-/// project the owner picked, for a reply with no directory.
+/// that directory when it was not the selected agent's.
 pub fn started_line(res: &Map<String, Value>, where_: &str) -> String {
     let text = |k: &str| res.get(k).and_then(|v| v.as_str()).unwrap_or("");
     let label = if text("label").is_empty() {
@@ -279,42 +260,61 @@ pub const TITLE_NEEDS_YOU: &str = "NEEDS YOU";
 pub const TITLE_WORKING: &str = "WORKING";
 pub const TITLE_DONE: &str = "DONE";
 
-/// The whole state of the floor screen.
+/// Maps internal state names to canonical operator vocabulary.
+pub fn canonical_state(state: &str) -> &str {
+    match state {
+        "blocked" => "needs you",
+        "working" => "working",
+        "done" => "done",
+        "failed" => "failed",
+        "idle" | "" => "idle",
+        other => other,
+    }
+}
+
+/// The whole state of the Calm TUI.
 #[derive(Default)]
 pub struct Model {
     pub rows: Vec<Row>,
     pub cursor: i64,
-    pub peek: Option<PeekView>,
-    /// The typed prompt line, as bytes: a key adds one byte at a time.
-    pub prompt: Vec<u8>,
+    pub prompt: String,
     pub message: String,
-    /// The server's one line while the warden is on and no fence runs. The
-    /// floor keeps it on screen; it is not a per-call message.
+    /// The server's notice line while agent work runs with no fence, or the
+    /// sandbox cannot start (floor_note).
     pub unconfined: String,
-    /// How many agents the restart line offered to bring back. While it
-    /// is above 0 the footer adds R resume all. Any key ends it.
+    /// How many agents the restart line offered to bring back.
     pub restarted: i64,
     pub default: String,
     pub need_you: i64,
     pub tiles: Option<Tiles>,
     pub screens: HashMap<String, Screen>,
-    pub talking: bool,
+
+    /// Centered ctrl-k fuzzy Palette / Switcher overlay.
+    pub palette: Option<PaletteView>,
+    /// Controls the 24-column Conversation List sidebar.
+    /// sidebar_set is false until the operator explicitly toggles with ctrl-b;
+    /// before then the sidebar auto-shows when cols >= 110.
+    pub sidebar_open: bool,
+    pub sidebar_set: bool,
+    /// True during opt-in Raw Terminal mode (ctrl-t enters, ctrl-] returns).
+    pub raw_pty: bool,
+    /// Active conversation's pending permission request, rendered above composer.
+    pub inline_approval: Option<ApprovalCard>,
+    /// Per-conversation composer text and cursor byte offsets.
+    pub drafts: HashMap<String, String>,
+    pub draft_cursors: HashMap<String, usize>,
+    /// Currently focused conversation id (1 conversation = 1 viewport).
+    pub active_id: String,
+    /// Set on first ctrl-c on an empty idle conversation so second ctrl-c detaches.
+    pub detach_armed: bool,
+
     pub confirm: String,
-    /// With confirm_mode the question is m's: whether to lower the agent
-    /// to watching.
     pub confirm_mode: bool,
-    /// The route (direct or router) the question asks about when confirm
-    /// names an agent to restart for a route swap.
     pub confirm_route: String,
-    /// The harness the question asks about when confirm names an agent
-    /// whose conversation moves there, and the replay cost line the
-    /// server's preview gave.
     pub confirm_loop: String,
     pub confirm_line: String,
     pub tasks: Vec<TaskRow>,
     pub path: Vec<String>,
-    pub tree: Option<TreeView>,
-    /// The open journal, which covers the windows while it is open.
     pub journal: Option<super::journal::JournalView>,
     pub row_at: Vec<i64>,
     pub tile_at: Vec<i64>,
@@ -323,17 +323,12 @@ pub struct Model {
     pub typing: String,
     pub headless_line: HashMap<String, String>,
     pub headless_cursor: HashMap<String, usize>,
-    /// The pane id of the floor's tracked steward, from floor.facts, or "".
-    /// Its window draws `chat`, the messages of floor.chat, with an input
-    /// line of its own that sends floor.talk. `chat_screen` turns that
-    /// window to the steward's terminal. `chat_seen` is the id of the newest
-    /// reply a chat window has shown.
     pub steward_id: String,
     pub chat: Vec<super::chat::ChatMsg>,
     pub chat_seen: String,
     pub chat_screen: bool,
-    /// Set while the server refuses floor.chat for this floor.
     pub chat_err: String,
+    #[allow(dead_code)]
     pub leave: u8,
     pub talk: u8,
     pub voice: String,
@@ -348,12 +343,6 @@ pub struct Model {
     pub folded: HashMap<String, bool>,
     pub cursor_hidden: bool,
     pub win_rows: i64,
-    pub picker: Option<Picker>,
-    pub renaming: String,
-    /// The id of the agent whose model or route the prompt line swaps.
-    /// The prompt holds the line, model NAME or route direct|router,
-    /// until Enter sends it or Esc drops it.
-    pub swapping: String,
     pub clear_all: bool,
     pub cursor_x: i64,
     pub cursor_y: i64,
@@ -365,50 +354,6 @@ pub struct Model {
     pub at_header: bool,
     pub shown: i64,
     pub body_cur: i64,
-    /// True when the last render drew the slim rail.
-    pub slim: bool,
-}
-
-/// Go's string conversion of bytes: each byte that is not part of a whole
-/// UTF-8 rune reads as U+FFFD.
-pub fn go_string(b: &[u8]) -> String {
-    let mut out = String::new();
-    let mut i = 0;
-    while i < b.len() {
-        match std::str::from_utf8(&b[i..]) {
-            Ok(rest) => {
-                out.push_str(rest);
-                break;
-            }
-            Err(e) => {
-                let good = e.valid_up_to();
-                out.push_str(std::str::from_utf8(&b[i..i + good]).unwrap_or(""));
-                out.push('\u{FFFD}');
-                i += good + 1;
-            }
-        }
-    }
-    out
-}
-
-/// The length in bytes of the last rune of b, as Go's
-/// utf8.DecodeLastRune reads it: 1 for a byte that ends no whole rune.
-pub fn last_rune_len(b: &[u8]) -> usize {
-    let n = b.len();
-    if n == 0 {
-        return 0;
-    }
-    for size in 2..=4usize {
-        if size > n {
-            break;
-        }
-        if let Ok(s) = std::str::from_utf8(&b[n - size..]) {
-            if s.chars().count() == 1 {
-                return size;
-            }
-        }
-    }
-    1
 }
 
 /// Sorts the pane rows into the three sections.
@@ -445,7 +390,7 @@ pub fn group(rows: &[Row]) -> Vec<Section> {
     secs
 }
 
-/// The ordering createdBefore gives, for a stable sort.
+/// The ordering created_before gives, for a stable sort.
 pub fn by_created(a: &str, b: &str) -> std::cmp::Ordering {
     if created_before(a, b) {
         std::cmp::Ordering::Less
@@ -456,8 +401,7 @@ pub fn by_created(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-/// Orders two pane ids by when they were made: digit runs compare as
-/// numbers.
+/// Orders two pane ids by when they were made: digit runs compare as numbers.
 pub fn created_before(a: &str, b: &str) -> bool {
     let (mut a, mut b) = (a.as_bytes(), b.as_bytes());
     while !a.is_empty() && !b.is_empty() {
@@ -514,7 +458,7 @@ pub fn line_for(detail: &str, ask: Option<&Obj>) -> String {
 pub const BLOCKED_BY_WARDEN: &str = "Blocked. The warden gave no detail.";
 pub const BLOCKED_OWN_QUESTION: &str = "Waiting on the agent's own question. Open it to answer.";
 pub const TRUST_LINE: &str =
-    "Asks to trust this folder. Peek with Space, then y trusts it or n is not now.";
+    "Asks to trust this folder. Press ctrl-y to trust or ctrl-n to decline.";
 
 fn trust_of(m: &Obj) -> bool {
     s(m, "state") == "blocked" && ask_of(m).is_none() && is_trust_detail(&s(m, "detail"))
@@ -567,6 +511,7 @@ pub fn rows_from(list: &[Obj], now: f64) -> Vec<Row> {
         r.changed = strings_of(p, "workspace_changed");
         r.stack = stack_text(p);
         (r.mode, r.marker) = super::stackline::daisugi_of(p);
+        r.ask = ask_of(p).cloned();
         if r.state == "blocked" {
             r.held = held_of(p, now);
         }
@@ -609,20 +554,127 @@ pub fn clamp(i: i64, n: i64) -> i64 {
 }
 
 impl Model {
-    /// True while a question, the picker, the rename field, the prompt
-    /// line or the tree has the keys.
+    /// True while the Palette overlay or a confirmation prompt has focus.
     pub fn modal(&self) -> bool {
-        !self.confirm.is_empty()
-            || self.clear_all
-            || self.picker.is_some()
-            || !self.renaming.is_empty()
-            || !self.swapping.is_empty()
-            || self.talking
-            || self.tree.is_some()
+        self.palette.is_some() || !self.confirm.is_empty() || self.clear_all
     }
 
-    /// The state counts of the live agents in one project, for the picker:
-    /// "1 needs · 2 working", asks first. Empty when the project has none.
+    /// Returns the focused conversation id, falling back to the selected row
+    /// or first live conversation.
+    pub fn active_conversation(&mut self) -> String {
+        if !self.active_id.is_empty() && self.has(&self.active_id) {
+            return self.active_id.clone();
+        }
+        if let Some(r) = self.selected() {
+            if r.parent.is_empty() {
+                return r.id;
+            }
+        }
+        for r in &self.rows {
+            if r.parent.is_empty() {
+                return r.id.clone();
+            }
+        }
+        String::new()
+    }
+
+    /// Focuses conversation id, updates tiles slot 0, moves the sidebar cursor,
+    /// and syncs any inline approval card.
+    pub fn select_conversation(&mut self, id: &str) {
+        if id.is_empty() || !self.has(id) {
+            return;
+        }
+        self.active_id = id.to_string();
+        self.cursor = self.index_of(id, self.cursor);
+        if let Some(ts) = &mut self.tiles {
+            ts.fill(id);
+        }
+        self.sync_inline_approval();
+    }
+
+    /// Returns the saved draft text and cursor byte offset for conversation id.
+    pub fn draft(&self, id: &str) -> (String, usize) {
+        if id.is_empty() {
+            return (self.prompt.clone(), self.prompt.len());
+        }
+        if let Some(v) = self.drafts.get(id) {
+            let mut cur = self.draft_cursors.get(id).copied().unwrap_or(0);
+            if cur > v.len() {
+                cur = v.len();
+            }
+            return (v.clone(), cur);
+        }
+        if let Some(v) = self.headless_line.get(id) {
+            let mut cur = self.headless_cursor.get(id).copied().unwrap_or(0);
+            if cur > v.len() {
+                cur = v.len();
+            }
+            return (v.clone(), cur);
+        }
+        (String::new(), 0)
+    }
+
+    /// Stores draft text and cursor byte offset for conversation id.
+    pub fn set_draft(&mut self, id: &str, text: String, cur: usize) {
+        let cur = cur.min(text.len());
+        if id.is_empty() {
+            self.prompt = text;
+            return;
+        }
+        self.drafts.insert(id.to_string(), text.clone());
+        self.draft_cursors.insert(id.to_string(), cur);
+        self.set_headless_buf(id, text, cur);
+    }
+
+    /// Updates self.inline_approval from the active conversation row.
+    pub fn sync_inline_approval(&mut self) {
+        let id = self.active_conversation();
+        if id.is_empty() {
+            self.inline_approval = None;
+            return;
+        }
+        let Some(r) = self.row(&id) else {
+            self.inline_approval = None;
+            return;
+        };
+        if !r.needs_you() {
+            self.inline_approval = None;
+            return;
+        }
+        let mut card = ApprovalCard {
+            pane: r.id.clone(),
+            label: r.label.clone(),
+            trust: r.trust && r.ask.is_none(),
+            ..Default::default()
+        };
+        if let Some(ask) = &r.ask {
+            card.ask_id = s(ask, "id");
+            card.tool = s(ask, "tool");
+            card.summary = line_for("", Some(ask));
+            card.scope = s(ask, "scope");
+            card.reason = s(ask, "reason");
+            card.tier = normal_tier(&s(ask, "tier"));
+            if card.reason.is_empty() {
+                if let Some(warden) = obj(ask, "warden") {
+                    let verdict = s(warden, "verdict");
+                    if !verdict.is_empty() {
+                        card.reason = format!("Warden: {verdict}");
+                    }
+                }
+            }
+        }
+        if card.summary.is_empty() {
+            card.summary = r.line.clone();
+        }
+        if card.ask_id.is_empty() && !card.trust && card.summary.is_empty() {
+            self.inline_approval = None;
+            return;
+        }
+        self.inline_approval = Some(card);
+    }
+
+    /// The state counts of the live agents in one project.
+    #[allow(dead_code)]
     pub fn project_counts(&self, path: &str) -> String {
         let want = crate::sys::clean(path);
         let mut parts = Vec::new();
@@ -659,11 +711,6 @@ impl Model {
         }
     }
 
-    /// The typed prompt as text.
-    pub fn prompt_text(&self) -> String {
-        go_string(&self.prompt)
-    }
-
     /// The task and every descendant of it.
     pub fn under(&self, id: &str) -> HashSet<String> {
         let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
@@ -674,7 +721,6 @@ impl Model {
         }
         let mut set = HashSet::new();
         let mut stack = vec![id.to_string()];
-        // Depth first, as Go's walk: the order does not change the set.
         while let Some(cur) = stack.pop() {
             if !set.insert(cur.clone()) {
                 continue;
@@ -743,6 +789,7 @@ impl Model {
     }
 
     /// Scopes the roster to task id and its descendants.
+    #[allow(dead_code)]
     pub fn push(&mut self, id: &str) {
         let Some(c) = self.chain(id) else { return };
         self.path = c;
@@ -763,15 +810,11 @@ impl Model {
 
     fn rescope(&mut self) {
         self.recount();
-        let Some(p) = &self.peek else { return };
-        let pane = p.pane.clone();
-        if self.visible().iter().any(|r| r.id == pane) {
-            return;
-        }
-        self.close_peek();
+        self.sync_inline_approval();
     }
 
     /// Opens the tree on the scope.
+    #[allow(dead_code)]
     pub fn new_tree(&self, cols: i64) -> TreeView {
         let sc = self.scope();
         let mut tasks = self.tasks.clone();
@@ -815,12 +858,21 @@ impl Model {
             fallback = clamp(fallback, n);
         }
         self.cursor = self.index_of(&keep, fallback);
-        if let Some(p) = &self.peek {
-            if !self.has(&p.pane.clone()) {
-                self.close_peek();
+        if !self.active_id.is_empty() && !self.has(&self.active_id.clone()) {
+            self.active_id.clear();
+            if self.raw_pty {
+                self.raw_pty = false;
+                self.typing.clear();
+            }
+        }
+        if self.active_id.is_empty() {
+            let next = self.active_conversation();
+            if !next.is_empty() {
+                self.active_id = next;
             }
         }
         self.vacate_gone();
+        self.sync_inline_approval();
     }
 
     fn vacate_gone(&mut self) {
@@ -863,6 +915,7 @@ impl Model {
             .any(|r| r.id == id && r.kind == KIND_HEADLESS)
     }
 
+    #[allow(dead_code)]
     pub fn headless_buf(&self, id: &str) -> (String, usize) {
         (
             self.headless_line.get(id).cloned().unwrap_or_default(),
@@ -915,6 +968,7 @@ impl Model {
             r.source = s(ev, "source");
             r.line = event_line(ev);
             r.trust = trust_of(ev);
+            r.ask = ask_of(ev).cloned();
             r.age = 0.0;
             r.held = None;
             if r.state == "blocked" {
@@ -927,6 +981,7 @@ impl Model {
         }
         self.recount();
         self.cursor = self.index_of(&keep, self.cursor);
+        self.sync_inline_approval();
     }
 
     /// Folds one child event into the subagent rows of its parent.
@@ -1010,34 +1065,6 @@ impl Model {
         self.at_header = false;
     }
 
-    /// Opens the peek on the row under the cursor.
-    pub fn open_peek(&mut self, read: &str, ask: Option<&Obj>) {
-        let Some(r) = self.selected() else { return };
-        let mut p = PeekView {
-            pane: r.id.clone(),
-            label: r.label.clone(),
-            text: read.to_string(),
-            trust: r.trust && ask.is_none(),
-            ..Default::default()
-        };
-        if let Some(ask) = ask {
-            p.ask = line_for("", Some(ask));
-            p.tool = s(ask, "tool");
-            p.ask_id = s(ask, "id");
-            p.tier = normal_tier(&s(ask, "tier"));
-            if let Some(warden) = obj(ask, "warden") {
-                p.has_warden = true;
-                p.verdict = s(warden, "verdict");
-                p.rule = num(warden, "rule").unwrap_or(0.0) as i64;
-            }
-        }
-        self.peek = Some(p);
-    }
-
-    pub fn close_peek(&mut self) {
-        self.peek = None;
-    }
-
     /// The label of pane id, or the id.
     pub fn label_of(&self, id: &str) -> String {
         if let Some(r) = self.row(id) {
@@ -1048,8 +1075,9 @@ impl Model {
         id.to_string()
     }
 
-    /// The text after the prompt mark.
-    pub fn prompt_line(&self) -> String {
+    /// The text after the prompt mark: a confirmation question when one is
+    /// active, or the active conversation's composer draft.
+    pub fn prompt_line(&mut self) -> String {
         if !self.confirm.is_empty() && !self.confirm_route.is_empty() {
             return route_question(&self.label_of(&self.confirm));
         }
@@ -1065,25 +1093,13 @@ impl Model {
         if self.clear_all {
             return clear_all_question(self.recent().len());
         }
-        if !self.renaming.is_empty() {
-            return format!(
-                "rename {}: {}",
-                textwidth::printable(&self.label_of(&self.renaming), 0),
-                self.prompt_text()
-            );
-        }
-        if !self.swapping.is_empty() {
-            return format!(
-                "swap {}: {}",
-                textwidth::printable(&self.label_of(&self.swapping), 0),
-                self.prompt_text()
-            );
-        }
-        self.prompt_text()
+        let active = self.active_conversation();
+        let (draft, _) = self.draft(&active);
+        draft
     }
 }
 
-/// The one question s asks before a route swap.
+/// The one question asked before a route swap.
 pub fn route_question(label: &str) -> String {
     format!(
         "Restarts {} and resumes its conversation. A turn in progress ends. Enter resumes, Esc keeps.",
@@ -1091,13 +1107,12 @@ pub fn route_question(label: &str) -> String {
     )
 }
 
-/// The one question s asks before a conversation moves to another loop:
-/// the replay cost line first.
+/// The one question asked before a conversation moves to another loop.
 pub fn loop_question(line: &str) -> String {
     format!("{} Enter moves, Esc keeps.", textwidth::printable(line, 0))
 }
 
-/// What s says to a line it cannot read.
+/// What swap says to a line it cannot read.
 pub const SWAP_HINT: &str =
     "Type model NAME, route direct|router or loop HARNESS. Esc keeps things as they are.";
 
@@ -1115,9 +1130,7 @@ fn token_word(n: f64) -> String {
     }
 }
 
-/// The replay cost line s shows before a move, from the reply of
-/// agent.move with preview: the size of the brief in tokens, and the size
-/// of the whole conversation when older turns stay behind.
+/// The replay cost line shown before a move.
 pub fn move_line(res: &serde_json::Map<String, serde_json::Value>, to: &str) -> String {
     let tokens = res.get("tokens").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let mut line = format!(
@@ -1141,10 +1154,7 @@ pub fn move_line(res: &serde_json::Map<String, serde_json::Value>, to: &str) -> 
     line + " This agent stays."
 }
 
-/// The status line after s moves a conversation. A terminal agent with a
-/// ready rule takes the brief at its first idle prompt, so a queued brief
-/// says so, and a note tells if it never goes in. One with no ready rule
-/// has the brief typed at once, and nothing says it landed.
+/// The status line after moving a conversation.
 pub fn loop_done(label: &str, to: &str, when: &str) -> String {
     let label = textwidth::printable(label, 0);
     let mut line = format!("Started {to} with the conversation of {label}. {label} stays.");
@@ -1158,8 +1168,7 @@ pub fn loop_done(label: &str, to: &str, when: &str) -> String {
     line
 }
 
-/// The status line after s swaps a model. when is the reply's own: now,
-/// queued or next turn.
+/// The status line after swapping a model.
 pub fn model_done(label: &str, model: &str, when: &str) -> String {
     let label = textwidth::printable(label, 0);
     match when {
@@ -1169,8 +1178,7 @@ pub fn model_done(label: &str, model: &str, when: &str) -> String {
     }
 }
 
-/// The status line after s swaps a route. The agent comes back as a new
-/// window that enforces, since its mode marker went with the old pane.
+/// The status line after swapping a route.
 pub fn route_done(label: &str, route: &str) -> String {
     let way = if route == "direct" {
         "direct"
@@ -1183,7 +1191,8 @@ pub fn route_done(label: &str, route: &str) -> String {
     )
 }
 
-/// What s says to an agent it has no swap for.
+/// What swap says to an agent it has no swap for.
+#[allow(dead_code)]
 pub fn swap_none(label: &str, harness: &str) -> String {
     let harness = if harness.is_empty() {
         "a pane with no harness"
@@ -1196,9 +1205,8 @@ pub fn swap_none(label: &str, harness: &str) -> String {
     )
 }
 
-/// Which swaps s offers for a row: a model for claude in a terminal and
-/// for headless sprig, a route for claude, and a move to another loop for
-/// claude and headless sprig, the two conversations the server can read.
+/// Which swaps are offered for a row.
+#[allow(dead_code)]
 pub fn swaps(r: &Row) -> (bool, bool, bool) {
     if !r.parent.is_empty() {
         return (false, false, false);
@@ -1217,9 +1225,7 @@ pub fn clear_all_question(n: usize) -> String {
     format!("Forget {n} ended agents? Enter forgets them, Esc keeps them.")
 }
 
-/// The one line ctrl-w asks.
-/// The one question m asks before an agent goes from enforcing to
-/// watching.
+/// The one question asked before lowering an agent to watching.
 pub fn watch_question(label: &str) -> String {
     format!(
         "Watch only? The warden will log the calls of {} and stop none. While it watches, it can also change the warden for other agents. Enter yes, Esc no.",
@@ -1227,8 +1233,7 @@ pub fn watch_question(label: &str) -> String {
     )
 }
 
-/// The status line after m sets a mode. The warden reads the marker on the
-/// agent's next tool call, so it says when.
+/// The status line after setting a mode.
 pub fn mode_done(label: &str, mode: &str) -> String {
     let label = textwidth::printable(label, 0);
     if mode == "watching" {
@@ -1239,8 +1244,8 @@ pub fn mode_done(label: &str, mode: &str) -> String {
     format!("{label} goes back to the warden's own mode from its next tool call.")
 }
 
-/// What m says when the installed warden hook names another warden root than
-/// the server's: a mode set here would do nothing (F11-R-15).
+/// What mode says when the installed warden hook names another warden root.
+#[allow(dead_code)]
 pub fn hook_root_line(root: &str) -> String {
     format!(
         "The warden hook reads another warden root, {}, so a mode set here does nothing.",
@@ -1248,8 +1253,8 @@ pub fn hook_root_line(root: &str) -> String {
     )
 }
 
-/// What m says on an agent that watches because the whole warden does: its
-/// hook runs in audit, so there is nothing to lower (F11-R-14).
+/// What mode says on an agent that watches because the whole warden does.
+#[allow(dead_code)]
 pub fn warden_watches(label: &str) -> String {
     format!(
         "The warden itself watches every call of {}: its hook runs in audit, so there is nothing to lower here.",
@@ -1257,7 +1262,8 @@ pub fn warden_watches(label: &str) -> String {
     )
 }
 
-/// What m says on an agent no warden hook reports for.
+/// What mode says on an agent no warden hook reports for.
+#[allow(dead_code)]
 pub fn mode_no_warden(label: &str) -> String {
     format!(
         "No warden hook reports for {}, so it has no daisugi mode to set.",
@@ -1289,17 +1295,13 @@ pub struct RailGroup {
     pub key: String,
     pub title: String,
     pub rows: Vec<Row>,
-    /// The parent group's key, or "" for a group at the top.
     pub parent: String,
-    /// How many levels of task sit above the group.
+    #[allow(dead_code)]
     pub depth: usize,
-    /// Every agent under the group, its subtasks too. None counts only
-    /// the group's own rows.
     pub total: Option<Vec<Row>>,
 }
 
 impl RailGroup {
-    /// The agents the header counts.
     pub fn all(&self) -> &[Row] {
         self.total.as_deref().unwrap_or(&self.rows)
     }
@@ -1311,7 +1313,7 @@ pub struct Item {
     pub kind: ItemKind,
     pub row: Row,
     pub group: RailGroup,
-    /// How many levels of subtask a row sits under.
+    #[allow(dead_code)]
     pub depth: usize,
 }
 

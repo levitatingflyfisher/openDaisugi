@@ -87,7 +87,9 @@ def _epoch_to_iso(val: Any) -> str:
         return ""
 
 
-def _read_head_tail(path: Path, head_bytes: int = _MAX_HEAD_BYTES, tail_bytes: int = _MAX_TAIL_BYTES) -> tuple[str, str]:
+def _read_head_tail(
+    path: Path, head_bytes: int = _MAX_HEAD_BYTES, tail_bytes: int = _MAX_TAIL_BYTES
+) -> tuple[str, str]:
     """
     Bounded read of the beginning and end of a file.
     Prevents OOM or stalls on 50 MB+ transcript files or single giant lines.
@@ -120,7 +122,11 @@ def _open_sqlite_readonly(db_path: Path) -> sqlite3.Connection | None:
         encoded = urllib.parse.quote(str(db_path), safe="/:")
         uri = f"file:{encoded}?mode=ro&immutable=1"
         conn = sqlite3.connect(uri, uri=True, timeout=0.5)
-        conn.text_factory = lambda raw: raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+        conn.text_factory = lambda raw: (
+            raw.decode("utf-8", errors="replace")
+            if isinstance(raw, (bytes, bytearray))
+            else str(raw)
+        )
         conn.row_factory = sqlite3.Row
         return conn
     except (sqlite3.Error, OSError):
@@ -204,7 +210,9 @@ def _extract_workspace_path_from_text(text: str, known_paths: list[str]) -> str:
         if kp and kp in text:
             return kp
     # Fallback regex for Unix paths under /home/ or /Users/ or /workspace/ or /tmp/.
-    m = re.search(r"(/(?:home|Users|workspace|mnt|srv)/[A-Za-z0-9._/@+-]+(?:/[A-Za-z0-9._/@+-]+){1,4})", text)
+    m = re.search(
+        r"(/(?:home|Users|workspace|mnt|srv)/[A-Za-z0-9._/@+-]+(?:/[A-Za-z0-9._/@+-]+){1,4})", text
+    )
     if m:
         return m.group(1).rstrip(".,:;)'\"")
     return ""
@@ -399,9 +407,30 @@ def discover_omp_sessions(
                     cols_info = conn.execute(f'PRAGMA table_info("{tbl}")').fetchall()
                     col_names = {str(r[1]) for r in cols_info}
                     id_col = next((c for c in ("id", "session_id", "uuid") if c in col_names), None)
-                    cwd_col = next((c for c in ("cwd", "repo_path", "directory", "workspace", "path") if c in col_names), None)
-                    title_col = next((c for c in ("title", "name", "summary", "first_message", "preview") if c in col_names), None)
-                    ts_col = next((c for c in ("updated_at", "last_used_at", "created_at", "timestamp") if c in col_names), None)
+                    cwd_col = next(
+                        (
+                            c
+                            for c in ("cwd", "repo_path", "directory", "workspace", "path")
+                            if c in col_names
+                        ),
+                        None,
+                    )
+                    title_col = next(
+                        (
+                            c
+                            for c in ("title", "name", "summary", "first_message", "preview")
+                            if c in col_names
+                        ),
+                        None,
+                    )
+                    ts_col = next(
+                        (
+                            c
+                            for c in ("updated_at", "last_used_at", "created_at", "timestamp")
+                            if c in col_names
+                        ),
+                        None,
+                    )
                     if id_col:
                         sel = [id_col]
                         if cwd_col:
@@ -417,7 +446,11 @@ def discover_omp_sessions(
                             if not sid:
                                 continue
                             rpath = str(row[cwd_col] or "") if cwd_col else ""
-                            rtitle = str(row[title_col] or "") if title_col else f"omp session {sid[:10]}"
+                            rtitle = (
+                                str(row[title_col] or "")
+                                if title_col
+                                else f"omp session {sid[:10]}"
+                            )
                             rts = _epoch_to_iso(row[ts_col]) if ts_col else _mtime_iso(db_path)
                             sessions.append(
                                 _build_session_record(
@@ -435,21 +468,38 @@ def discover_omp_sessions(
 
             # Inspect real omp v19.2.1 tables cleanly for diagnostics/telemetry.
             if "model_usage" in tables:
-                rows = conn.execute("SELECT model_key, last_used_at FROM model_usage ORDER BY last_used_at DESC LIMIT 5").fetchall()
-                diag["recent_models"] = [{"model": str(r[0]), "last_used_at": _epoch_to_iso(r[1])} for r in rows]
+                rows = conn.execute(
+                    "SELECT model_key, last_used_at FROM model_usage ORDER BY last_used_at DESC LIMIT 5"
+                ).fetchall()
+                diag["recent_models"] = [
+                    {"model": str(r[0]), "last_used_at": _epoch_to_iso(r[1])} for r in rows
+                ]
             if "command_usage" in tables:
-                rows = conn.execute("SELECT name, count, last_used_at FROM command_usage ORDER BY last_used_at DESC LIMIT 5").fetchall()
+                rows = conn.execute(
+                    "SELECT name, count, last_used_at FROM command_usage ORDER BY last_used_at DESC LIMIT 5"
+                ).fetchall()
                 recent_cmds = []
                 for r in rows:
                     try:
                         cnt_val = int(r[1])
                     except (TypeError, ValueError):
                         cnt_val = 0
-                    recent_cmds.append({"name": str(r[0]), "count": cnt_val, "last_used_at": _epoch_to_iso(r[2])})
+                    recent_cmds.append(
+                        {"name": str(r[0]), "count": cnt_val, "last_used_at": _epoch_to_iso(r[2])}
+                    )
                 diag["recent_commands"] = recent_cmds
             if "clients" in tables:
-                rows = conn.execute("SELECT install_id, hostname, last_seen FROM clients ORDER BY last_seen DESC LIMIT 3").fetchall()
-                diag["clients"] = [{"install_id": str(r[0]), "hostname": str(r[1] or ""), "last_seen": _epoch_to_iso(r[2])} for r in rows]
+                rows = conn.execute(
+                    "SELECT install_id, hostname, last_seen FROM clients ORDER BY last_seen DESC LIMIT 3"
+                ).fetchall()
+                diag["clients"] = [
+                    {
+                        "install_id": str(r[0]),
+                        "hostname": str(r[1] or ""),
+                        "last_seen": _epoch_to_iso(r[2]),
+                    }
+                    for r in rows
+                ]
         except (sqlite3.Error, UnicodeDecodeError, ValueError, TypeError, OSError) as exc:
             diag["sqlite_error"] = str(exc)
         finally:
@@ -462,7 +512,11 @@ def discover_omp_sessions(
 
     # 2. File-backed JSONL sessions in ~/.omp/agent/sessions/.
     if sessions_dir.is_dir():
-        sessions.extend(_scan_pi_style_sessions_dir(sessions_dir, harness="omp", known_paths=kpaths, limit=limit))
+        sessions.extend(
+            _scan_pi_style_sessions_dir(
+                sessions_dir, harness="omp", known_paths=kpaths, limit=limit
+            )
+        )
 
     diag["telemetry_only"] = bool(diag["db_present"] and not sessions and not sessions_dir.is_dir())
 
@@ -566,9 +620,7 @@ def _scan_pi_style_sessions_dir(
                     updated_at = ts
                     break
 
-        resume_cmd = (
-            f"pi --session {fpath}" if harness == "pi" else f"omp --restore {fpath}"
-        )
+        resume_cmd = f"pi --session {fpath}" if harness == "pi" else f"omp --restore {fpath}"
         results.append(
             _build_session_record(
                 harness=harness,
@@ -604,7 +656,9 @@ def discover_pi_sessions(
         except OSError:
             pass
 
-    sessions = _scan_pi_style_sessions_dir(sessions_dir, harness="pi", known_paths=kpaths, limit=limit)
+    sessions = _scan_pi_style_sessions_dir(
+        sessions_dir, harness="pi", known_paths=kpaths, limit=limit
+    )
     diag = {
         "sessions_dir": str(sessions_dir),
         "sessions_dir_present": sessions_dir.is_dir(),
@@ -736,14 +790,27 @@ def discover_codex_sessions(
         if conn is None:
             continue
         try:
-            tables = {str(r[0]) for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            tables = {
+                str(r[0])
+                for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
             if "threads" not in tables:
                 continue
             cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(threads)").fetchall()}
             if not {"id", "cwd"}.issubset(cols):
                 continue
             sel = ["id", "cwd"]
-            for opt in ("title", "preview", "first_user_message", "git_branch", "updated_at", "created_at", "archived"):
+            for opt in (
+                "title",
+                "preview",
+                "first_user_message",
+                "git_branch",
+                "updated_at",
+                "created_at",
+                "archived",
+            ):
                 if opt in cols:
                     sel.append(opt)
             order = "ORDER BY updated_at DESC" if "updated_at" in cols else ""
@@ -795,15 +862,30 @@ def discover_opencode_sessions(
 
     sessions: list[dict[str, Any]] = []
     try:
-        tables = {str(r[0]) for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-        target_tbl = "session_v2" if "session_v2" in tables else ("session" if "session" in tables else None)
+        tables = {
+            str(r[0])
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+        target_tbl = (
+            "session_v2" if "session_v2" in tables else ("session" if "session" in tables else None)
+        )
         if not target_tbl:
             return []
         cols = {str(r[1]) for r in conn.execute(f'PRAGMA table_info("{target_tbl}")').fetchall()}
         if "id" not in cols:
             return []
         sel = ["id"]
-        for opt in ("title", "slug", "directory", "model", "agent", "time_updated", "time_created", "tokens_input", "tokens_output"):
+        for opt in (
+            "title",
+            "slug",
+            "directory",
+            "model",
+            "agent",
+            "time_updated",
+            "time_created",
+            "tokens_input",
+            "tokens_output",
+        ):
             if opt in cols:
                 sel.append(opt)
         # Use B-tree primary tail (ORDER BY rowid DESC) to avoid full-table scans on large unindexed session_v2 DBs.
@@ -851,7 +933,9 @@ def discover_opencode_sessions(
     return sessions
 
 
-def discover_tmux_panes(*, env: dict[str, str] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def discover_tmux_panes(
+    *, env: dict[str, str] | None = None
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Read-only `tmux list-panes` probe with graceful fallback when no server is running."""
     tmux_bin = _which("tmux", env=env)
     if not tmux_bin:
@@ -888,7 +972,9 @@ def discover_tmux_panes(*, env: dict[str, str] | None = None) -> tuple[list[dict
     return sessions, {"installed": True, "running": True, "pane_count": len(sessions)}
 
 
-def discover_coppice_panes(*, env: dict[str, str] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def discover_coppice_panes(
+    *, env: dict[str, str] | None = None
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Read-only `coppice pane list` probe with graceful timeout/fallback."""
     coppice_bin = _which("coppice", env=env)
     if not coppice_bin:
@@ -923,10 +1009,16 @@ def discover_coppice_panes(*, env: dict[str, str] | None = None) -> tuple[list[d
                 extra={"label": label, "state": state, "kind": kind, "source": src},
             )
         )
-    return sessions, {"installed": True, "running": len(sessions) > 0 or res["ok"], "pane_count": len(sessions)}
+    return sessions, {
+        "installed": True,
+        "running": len(sessions) > 0 or res["ok"],
+        "pane_count": len(sessions),
+    }
 
 
-def _attach_repo_matches(sessions: list[dict[str, Any]], world_entries: list[dict[str, Any]]) -> None:
+def _attach_repo_matches(
+    sessions: list[dict[str, Any]], world_entries: list[dict[str, Any]]
+) -> None:
     """Link discovered sessions to matching Canopy world entries by path, name, or lead."""
     if not world_entries:
         return
@@ -1001,12 +1093,25 @@ def discover_all_sessions(
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         f_tmux = pool.submit(discover_tmux_panes, env=env)
         f_coppice = pool.submit(discover_coppice_panes, env=env)
-        f_claude = pool.submit(discover_claude_sessions, home_dir=home_dir, known_paths=known_paths, limit=limit_per_harness)
-        f_opencode = pool.submit(discover_opencode_sessions, home_dir=home_dir, limit=limit_per_harness)
+        f_claude = pool.submit(
+            discover_claude_sessions,
+            home_dir=home_dir,
+            known_paths=known_paths,
+            limit=limit_per_harness,
+        )
+        f_opencode = pool.submit(
+            discover_opencode_sessions, home_dir=home_dir, limit=limit_per_harness
+        )
 
-        agy_sessions = discover_agy_sessions(home_dir=home_dir, known_paths=known_paths, limit=limit_per_harness)
-        omp_sessions, omp_diag = discover_omp_sessions(home_dir=home_dir, known_paths=known_paths, limit=limit_per_harness)
-        pi_sessions, pi_diag = discover_pi_sessions(home_dir=home_dir, known_paths=known_paths, limit=limit_per_harness)
+        agy_sessions = discover_agy_sessions(
+            home_dir=home_dir, known_paths=known_paths, limit=limit_per_harness
+        )
+        omp_sessions, omp_diag = discover_omp_sessions(
+            home_dir=home_dir, known_paths=known_paths, limit=limit_per_harness
+        )
+        pi_sessions, pi_diag = discover_pi_sessions(
+            home_dir=home_dir, known_paths=known_paths, limit=limit_per_harness
+        )
         codex_sessions = discover_codex_sessions(home_dir=home_dir, limit=limit_per_harness)
 
         claude_sessions = f_claude.result()
@@ -1163,7 +1268,9 @@ def probe_warden(
         }
 
     # Graceful read-only directory fallback if socket/CLI timed out.
-    wired = dir_info["dir_present"] and (dir_info["envelopes_count"] > 0 or (warden_dir / "audit").is_dir())
+    wired = dir_info["dir_present"] and (
+        dir_info["envelopes_count"] > 0 or (warden_dir / "audit").is_dir()
+    )
     return {
         "ok": wired,
         "installed": True,
@@ -1215,13 +1322,27 @@ def probe_pando(
     total_pending = 0
     if pend_res["ok"]:
         for ln in pend_res["stdout"].splitlines():
-            m = re.match(r"^\s*([^:]+):\s*(\d+)\s+pending,\s*(\d+)\s+leaves\s+and\s+(\d+)\s+parents", ln)
+            m = re.match(
+                r"^\s*([^:]+):\s*(\d+)\s+pending,\s*(\d+)\s+leaves\s+and\s+(\d+)\s+parents", ln
+            )
             if m:
-                name, pend, leaves, parents = m.group(1).strip(), int(m.group(2)), int(m.group(3)), int(m.group(4))
+                name, pend, leaves, parents = (
+                    m.group(1).strip(),
+                    int(m.group(2)),
+                    int(m.group(3)),
+                    int(m.group(4)),
+                )
                 if name == "total":
                     total_pending = pend
                 else:
-                    branches.append({"name": name, "pending": pend, "leaves_ready": leaves, "parents_ready": parents})
+                    branches.append(
+                        {
+                            "name": name,
+                            "pending": pend,
+                            "leaves_ready": leaves,
+                            "parents_ready": parents,
+                        }
+                    )
 
     wired = st_res["ok"] and isinstance(st_json, dict)
     return {
@@ -1231,7 +1352,9 @@ def probe_pando(
         "store": store,
         "store_present": store_dir.is_dir(),
         "status": st_json if isinstance(st_json, dict) else {},
-        "pending_total": total_pending if pend_res["ok"] else (st_json.get("pending", 0) if isinstance(st_json, dict) else 0),
+        "pending_total": total_pending
+        if pend_res["ok"]
+        else (st_json.get("pending", 0) if isinstance(st_json, dict) else 0),
         "branches": branches,
         "elapsed_ms": st_res["elapsed_ms"],
     }
@@ -1261,7 +1384,11 @@ def pando_zoom(
     except (TypeError, ValueError):
         return 400, {"ok": False, "error": "Invalid depth integer.", "timestamp": utc_now_iso()}
     if d_int < 1 or d_int > 16:
-        return 400, {"ok": False, "error": "Depth must be between 1 and 16.", "timestamp": utc_now_iso()}
+        return 400, {
+            "ok": False,
+            "error": "Depth must be between 1 and 16.",
+            "timestamp": utc_now_iso(),
+        }
 
     clean_store = re.sub(r"[^a-z0-9-]", "", str(store or "work").lower()) or "work"
     daisugi_bin = _which("daisugi", env=env)
@@ -1290,7 +1417,9 @@ def pando_zoom(
     }
 
 
-def inspect_steward_config(state_dir: Path | None = None, *, home_dir: Path | None = None) -> dict[str, Any]:
+def inspect_steward_config(
+    state_dir: Path | None = None, *, home_dir: Path | None = None
+) -> dict[str, Any]:
     """Read-only inspection of Pure Steward config.json readiness."""
     base_home = home_dir if home_dir is not None else Path.home()
     sdir = Path(state_dir) if state_dir is not None else (base_home / ".opendaisugi" / "steward")
@@ -1369,7 +1498,10 @@ def probe_steward_state(
 
     results: dict[str, dict[str, Any]] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        futs = {name: pool.submit(run_cmd, argv, timeout=to, env=env) for name, (argv, to) in commands.items()}
+        futs = {
+            name: pool.submit(run_cmd, argv, timeout=to, env=env)
+            for name, (argv, to) in commands.items()
+        }
         warden_fut = pool.submit(probe_warden, home_dir=home_dir, env=env, timeout=2.0)
         for name, fut in futs.items():
             results[name] = fut.result()
@@ -1433,7 +1565,9 @@ def build_steward_payload(body: dict[str, Any]) -> tuple[str, str]:
     if not message:
         raise ValueError("Field 'message' is required and must be non-empty.")
 
-    project_id = str(body.get("project_id") or body.get("repo_id") or "").replace("\x00", "").strip()[:64]
+    project_id = (
+        str(body.get("project_id") or body.get("repo_id") or "").replace("\x00", "").strip()[:64]
+    )
     project_name = str(body.get("project_name") or "").replace("\x00", "").strip()[:120]
     proj_path = str(body.get("path") or "").replace("\x00", "").strip()[:512]
 
@@ -1546,7 +1680,12 @@ def steward_run_once(
     hint = None
     if not res["ok"]:
         combined = f"{res['stdout']}\n{res['stderr']}".lower()
-        if not cfg["config_present"] or not cfg["run_once_ready"] or "workspace" in combined or "envelope" in combined:
+        if (
+            not cfg["config_present"]
+            or not cfg["run_once_ready"]
+            or "workspace" in combined
+            or "envelope" in combined
+        ):
             hint = (
                 "Pure Steward run-once requires ~/.opendaisugi/steward/config.json with valid "
                 "workspace and envelope paths. Stateless queuing via steward send still works immediately."

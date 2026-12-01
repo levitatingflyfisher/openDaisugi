@@ -227,7 +227,9 @@ def cmd_register(args: argparse.Namespace) -> int:
     swarm_dir = Path(args.dir).resolve()
     owns = [p.strip() for p in args.owns.split(",") if p.strip()]
     if not owns:
-        print(json.dumps({"ok": False, "error": "owns must list at least one glob"}), file=sys.stderr)
+        print(
+            json.dumps({"ok": False, "error": "owns must list at least one glob"}), file=sys.stderr
+        )
         return 2
     entry = register_worker(swarm_dir, args.worker, owns, model=args.model, repo=args.repo)
     print(json.dumps({"ok": True, "worker": entry}))
@@ -327,7 +329,9 @@ _SAFE_REDIRECT_TARGETS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "
 _REDIRECT_RE = re.compile(
     r"(?:(?<!\S)(?:[0-9]+|&)?>>?\|?\s*)(?P<target>(?:\"[^\"]+\"|'[^']+'|[^\s;&|]+))"
 )
-_INLINE_INTERPRETERS = frozenset({"python", "python3", "node", "perl", "ruby", "sh", "bash", "zsh", "dash"})
+_INLINE_INTERPRETERS = frozenset(
+    {"python", "python3", "node", "perl", "ruby", "sh", "bash", "zsh", "dash"}
+)
 _INLINE_WRITE_HINTS = (
     "write_text",
     "write_bytes",
@@ -543,8 +547,15 @@ def evaluate_shell_fence(swarm_dir: Path, worker: str, command: str) -> tuple[bo
                 if a.startswith("of="):
                     targets.append(a[3:])
         elif cmd == "patch":
-            return False, "fail-closed: shell patch command denied; use edit/write tools inside ownership fence"
-        elif cmd == "git" and args and args[0] in ("apply", "checkout", "restore", "clean", "reset", "rm", "mv"):
+            return (
+                False,
+                "fail-closed: shell patch command denied; use edit/write tools inside ownership fence",
+            )
+        elif (
+            cmd == "git"
+            and args
+            and args[0] in ("apply", "checkout", "restore", "clean", "reset", "rm", "mv")
+        ):
             if args[0] in ("clean", "reset", "apply"):
                 return False, f"fail-closed: mutating git {args[0]} denied by ownership fence"
             file_args = [a for a in args[1:] if not a.startswith("-")]
@@ -568,7 +579,10 @@ def evaluate_shell_fence(swarm_dir: Path, worker: str, command: str) -> tuple[bo
             return False, f"bash fence {reason}"
 
     if targets:
-        return True, f"allow: bash targets verified inside {worker}'s ownership fence ({', '.join(targets)})"
+        return (
+            True,
+            f"allow: bash targets verified inside {worker}'s ownership fence ({', '.join(targets)})",
+        )
     return True, f"allow: read-only bash command permitted for {worker}"
 
 
@@ -594,27 +608,27 @@ def cmd_check_fence(args: argparse.Namespace) -> int:
             try:
                 payload = json.loads(raw)
             except json.JSONDecodeError as exc:
-                print(json.dumps({"verdict": "deny", "reason": f"fail-closed: invalid hook JSON ({exc})"}))
+                print(
+                    json.dumps(
+                        {"verdict": "deny", "reason": f"fail-closed: invalid hook JSON ({exc})"}
+                    )
+                )
                 return 2
             enter_call_folder(payload)
             tool_name = str(payload.get("tool") or payload.get("tool_name") or "")
             tool_input = payload.get("input") or payload.get("tool_input") or payload
             if isinstance(tool_input, dict):
-                target_path = (
-                    str(
-                        tool_input.get("path")
-                        or tool_input.get("file_path")
-                        or tool_input.get("Path")
-                        or target_path
-                    )
+                target_path = str(
+                    tool_input.get("path")
+                    or tool_input.get("file_path")
+                    or tool_input.get("Path")
+                    or target_path
                 )
-                shell_cmd = (
-                    str(
-                        tool_input.get("command")
-                        or tool_input.get("cmd")
-                        or tool_input.get("CommandLine")
-                        or shell_cmd
-                    )
+                shell_cmd = str(
+                    tool_input.get("command")
+                    or tool_input.get("cmd")
+                    or tool_input.get("CommandLine")
+                    or shell_cmd
                 )
             worker = worker or str(payload.get("worker", ""))
 
@@ -684,11 +698,17 @@ def cmd_dryrun(args: argparse.Namespace) -> int:
     ):
         register_worker(swarm_dir, worker, owns, model="gemini-4-neon", repo="openDaisugi")
     append_message(swarm_dir, "coordinator", f"@all [DRY-RUN START] {args.task}", priority="P0")
-    append_message(swarm_dir, "architect", "@builder @verifier Frozen v1 schema published.", priority="P1")
+    append_message(
+        swarm_dir, "architect", "@builder @verifier Frozen v1 schema published.", priority="P1"
+    )
     # Demonstrate fence enforcement during dry-run (both file tools and bash writes)
     ok_allow, msg_allow = evaluate_fence(swarm_dir, "builder", "src/opendaisugi/unify_bridge.py")
-    ok_deny, msg_deny = evaluate_fence(swarm_dir, "builder", "docs/architecture/GRAND_UNIFICATION_V1.md")
-    ok_bash_allow, _ = evaluate_shell_fence(swarm_dir, "builder", "echo ok > src/opendaisugi/note.txt")
+    ok_deny, msg_deny = evaluate_fence(
+        swarm_dir, "builder", "docs/architecture/GRAND_UNIFICATION_V1.md"
+    )
+    ok_bash_allow, _ = evaluate_shell_fence(
+        swarm_dir, "builder", "echo ok > src/opendaisugi/note.txt"
+    )
     ok_bash_deny, msg_bash_deny = evaluate_shell_fence(
         swarm_dir, "builder", "echo pwn > docs/architecture/GRAND_UNIFICATION_V1.md"
     )
@@ -698,7 +718,12 @@ def cmd_dryrun(args: argparse.Namespace) -> int:
         f"@verifier [done] unify_bridge.py written (fence allow={ok_allow}, cross-write blocked={not ok_deny}, bash-escape blocked={not ok_bash_deny})",
         priority="P1",
     )
-    append_message(swarm_dir, "verifier", "@coordinator [done] All dry-run checks PASS; 0 collisions.", priority="P1")
+    append_message(
+        swarm_dir,
+        "verifier",
+        "@coordinator [done] All dry-run checks PASS; 0 collisions.",
+        priority="P1",
+    )
     roster = load_roster(swarm_dir)
     roster["workers"]["architect"]["state"] = "done"
     save_roster(swarm_dir, roster)
@@ -725,7 +750,9 @@ def cmd_dryrun(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="openDaisugi native Willow swarm controller & Warden fence hook")
+    p = argparse.ArgumentParser(
+        description="openDaisugi native Willow swarm controller & Warden fence hook"
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
 
     p_init = sub.add_parser("init")

@@ -74,6 +74,7 @@ pub struct Pane {
     /// The watched workspace files a fenced run added, removed or changed.
     pub workspace_changed: Vec<String>,
     pub fork_pending: bool,
+    pub ended_by: String,
     pub task_id: String,
     /// The model an operator chose for a per-turn harness (sprig), so a
     /// resume or a restart of the pane keeps it. Empty means the harness's
@@ -142,6 +143,9 @@ impl Pane {
         }
         if self.fork_pending {
             p.push(("fork_pending", json!(true)));
+        }
+        if !self.ended_by.is_empty() {
+            p.push(("ended_by", json!(self.ended_by)));
         }
         if !self.task_id.is_empty() {
             p.push(("task_id", json!(self.task_id)));
@@ -438,6 +442,7 @@ impl Pane {
             fence: f.s("fence")?,
             workspace_changed: f.list("workspace_changed")?.unwrap_or_default(),
             fork_pending: f.b("fork_pending")?,
+            ended_by: f.s("ended_by")?,
             task_id: f.s("task_id")?,
             model: f.s("model")?,
             started_at: f.i("started_at")?,

@@ -1154,10 +1154,16 @@ class TestSwarmOwnershipFenceBashHook:
 
         # Negative cases: bash writes targeting out-of-fence files MUST exit 2!
         denied_payloads = [
-            {"tool": "bash", "input": {"command": "echo hacked > docs/architecture/GRAND_UNIFICATION_V1.md"}},
+            {
+                "tool": "bash",
+                "input": {"command": "echo hacked > docs/architecture/GRAND_UNIFICATION_V1.md"},
+            },
             {"tool": "Bash", "input": {"command": "echo x | tee README.md"}},
             {"tool": "bash", "input": {"command": "sed -i 's/a/b/' README.md"}},
-            {"tool": "bash", "input": {"command": "python3 -c \"open('README.md','w').write('x')\""}},
+            {
+                "tool": "bash",
+                "input": {"command": "python3 -c \"open('README.md','w').write('x')\""},
+            },
         ]
         for payload in denied_payloads:
             proc = subprocess.run(
@@ -1168,7 +1174,9 @@ class TestSwarmOwnershipFenceBashHook:
                 capture_output=True,
                 text=True,
             )
-            assert proc.returncode == 2, f"expected exit 2 for {payload}, got {proc.returncode}: {proc.stdout}"
+            assert proc.returncode == 2, (
+                f"expected exit 2 for {payload}, got {proc.returncode}: {proc.stdout}"
+            )
             body = json.loads(proc.stdout)
             assert body["verdict"] == "deny"
 
@@ -1186,7 +1194,9 @@ class TestSwarmOwnershipFenceBashHook:
                 capture_output=True,
                 text=True,
             )
-            assert proc.returncode == 0, f"expected exit 0 for {payload}, got {proc.returncode}: {proc.stdout}"
+            assert proc.returncode == 0, (
+                f"expected exit 0 for {payload}, got {proc.returncode}: {proc.stdout}"
+            )
             body = json.loads(proc.stdout)
             assert body["verdict"] == "allow"
 

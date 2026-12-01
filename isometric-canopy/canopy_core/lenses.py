@@ -47,7 +47,9 @@ def _parse_iso_epoch(ts: str) -> float | None:
         return None
 
 
-def _compute_cache_warmth(age_seconds: float | None, *, is_live_pane: bool = False) -> dict[str, Any]:
+def _compute_cache_warmth(
+    age_seconds: float | None, *, is_live_pane: bool = False
+) -> dict[str, Any]:
     """
     Honest prompt-cache warmth indicator computed strictly from session recency:
       - hot:     live pane or <= 5 minutes (prompt cache likely warm)
@@ -124,7 +126,9 @@ def _is_parked_legacy_pty(sess: dict[str, Any], parked_pane_ids: set[str]) -> bo
     return False
 
 
-def _match_city_estate_for_lead(lead: dict[str, Any], workshop_leads: list[dict[str, Any]]) -> dict[str, Any] | None:
+def _match_city_estate_for_lead(
+    lead: dict[str, Any], workshop_leads: list[dict[str, Any]]
+) -> dict[str, Any] | None:
     """Find the best Canopy City estate matching a stateless lead for smooth Glide (G)."""
     lid = str(lead.get("id") or "").lower()
     ws = str(lead.get("workspace") or "").rstrip("/").lower()
@@ -150,7 +154,7 @@ def _match_city_estate_for_lead(lead: dict[str, Any], workshop_leads: list[dict[
         if hint_id and str(est.get("id") or "").lower() == hint_id:
             return est
     for est in workshop_leads:
-        hay = f"{est.get('id','')} {est.get('name','')} {est.get('lead','')} {est.get('primaryRepo','')}".lower()
+        hay = f"{est.get('id', '')} {est.get('name', '')} {est.get('lead', '')} {est.get('primaryRepo', '')}".lower()
         if lid in hay or (pbranch and pbranch in hay) or (ws_tail and ws_tail in hay):
             return est
     return workshop_leads[0] if workshop_leads else None
@@ -172,7 +176,8 @@ def _collect_canonical_units(
     now_epoch = dt.datetime.now(dt.timezone.utc).timestamp()
     stateless_leads = (
         stateless_leads_payload.get("leads")
-        if isinstance(stateless_leads_payload, dict) and isinstance(stateless_leads_payload.get("leads"), list)
+        if isinstance(stateless_leads_payload, dict)
+        and isinstance(stateless_leads_payload.get("leads"), list)
         else []
     )
     parked_pane_ids = {
@@ -194,16 +199,26 @@ def _collect_canonical_units(
     if not isinstance(raw_sessions, list):
         raw_sessions = []
     # Filter out idle parked legacy coppice PTYs for migrated stateless leads.
-    all_sessions = [s for s in raw_sessions if isinstance(s, dict) and not _is_parked_legacy_pty(s, parked_pane_ids)]
+    all_sessions = [
+        s
+        for s in raw_sessions
+        if isinstance(s, dict) and not _is_parked_legacy_pty(s, parked_pane_ids)
+    ]
 
     pending_inbox, inbox_by_tok = _extract_steward_inbox_by_repo(steward_payload)
 
     # Warden proposals count (read-only).
-    warden_info = warden_payload if isinstance(warden_payload, dict) else (steward_payload or {}).get("warden") or {}
+    warden_info = (
+        warden_payload
+        if isinstance(warden_payload, dict)
+        else (steward_payload or {}).get("warden") or {}
+    )
     dir_info = warden_info.get("dir_info") if isinstance(warden_info, dict) else {}
     warden_proposals = int((dir_info or {}).get("proposals_count") or 0)
     if isinstance(warden_info.get("data"), dict):
-        warden_proposals = max(warden_proposals, int(warden_info["data"].get("pending_proposals") or 0))
+        warden_proposals = max(
+            warden_proposals, int(warden_info["data"].get("pending_proposals") or 0)
+        )
 
     # Index world entries by id, lowercase name, and normalized path.
     entry_by_id: dict[str, dict[str, Any]] = {}
@@ -223,7 +238,9 @@ def _collect_canonical_units(
         if ws:
             stateless_by_ws[ws] = ld
 
-    def _match_sessions(unit_ids: set[str], unit_names: set[str], unit_paths: list[str]) -> list[dict[str, Any]]:
+    def _match_sessions(
+        unit_ids: set[str], unit_names: set[str], unit_paths: list[str]
+    ) -> list[dict[str, Any]]:
         matched: list[dict[str, Any]] = []
         for s in all_sessions:
             if not isinstance(s, dict):
@@ -237,7 +254,9 @@ def _collect_canonical_units(
             if sname_repo and sname_repo in unit_names:
                 matched.append(s)
                 continue
-            if spath and any(up and (spath == up or spath.startswith(up + "/")) for up in unit_paths):
+            if spath and any(
+                up and (spath == up or spath.startswith(up + "/")) for up in unit_paths
+            ):
                 matched.append(s)
                 continue
         return matched
@@ -272,7 +291,11 @@ def _collect_canonical_units(
             sprite_id = str((est or {}).get("spriteId") or "b01")
             city_unit_id = str((est or {}).get("id") or (matched_entry or {}).get("id") or lid)
 
-            git_obj = (matched_entry or {}).get("git") if isinstance((matched_entry or {}).get("git"), dict) else {}
+            git_obj = (
+                (matched_entry or {}).get("git")
+                if isinstance((matched_entry or {}).get("git"), dict)
+                else {}
+            )
             git_branch = str(git_obj.get("branch") or "")
             is_dirty = bool(git_obj.get("isDirty"))
             dirty_count = int(git_obj.get("dirtyCount") or (1 if is_dirty else 0))
@@ -284,7 +307,9 @@ def _collect_canonical_units(
             matched_sessions = _match_sessions(unit_ids, unit_names, unit_paths)
             matched_sessions.sort(key=lambda s: str(s.get("updated_at") or ""), reverse=True)
 
-            harnesses = sorted({str(s.get("harness") or "") for s in matched_sessions if s.get("harness")})
+            harnesses = sorted(
+                {str(s.get("harness") or "") for s in matched_sessions if s.get("harness")}
+            )
             latest_sess = matched_sessions[0] if matched_sessions else None
             is_live_pane = any(s.get("harness") in ("tmux", "coppice") for s in matched_sessions)
 
@@ -403,7 +428,9 @@ def _collect_canonical_units(
             git_obj = item.get("git") if isinstance(item.get("git"), dict) else {}
             branch = str(git_obj.get("branch") or item.get("branch") or "")
             is_dirty = bool(git_obj.get("isDirty") or item.get("isDirty"))
-            dirty_count = int(git_obj.get("dirtyCount") or item.get("dirtyCount") or (1 if is_dirty else 0))
+            dirty_count = int(
+                git_obj.get("dirtyCount") or item.get("dirtyCount") or (1 if is_dirty else 0)
+            )
             is_broken = bool(git_obj.get("isBroken"))
             member_count = int(item.get("repoCount") or len(member_repos) or 1)
 
@@ -441,7 +468,9 @@ def _collect_canonical_units(
             matched_sessions = _match_sessions(unit_ids, unit_names, unit_paths)
             matched_sessions.sort(key=lambda s: str(s.get("updated_at") or ""), reverse=True)
 
-            harnesses = sorted({str(s.get("harness") or "") for s in matched_sessions if s.get("harness")})
+            harnesses = sorted(
+                {str(s.get("harness") or "") for s in matched_sessions if s.get("harness")}
+            )
             latest_sess = matched_sessions[0] if matched_sessions else None
             is_live_pane = any(s.get("harness") in ("tmux", "coppice") for s in matched_sessions)
 
@@ -470,9 +499,7 @@ def _collect_canonical_units(
             if is_broken:
                 needs_input_reasons.append("Git metadata needs repair")
             if warden_proposals > 0 and (
-                "steward" in uid.lower()
-                or "opendaisugi" in uid.lower()
-                or "steward" in unit_names
+                "steward" in uid.lower() or "opendaisugi" in uid.lower() or "steward" in unit_names
             ):
                 needs_input_reasons.append(f"{warden_proposals} Warden proposal(s) awaiting review")
             if queued_items:
@@ -531,7 +558,8 @@ def _collect_canonical_units(
                         "stateless": True,
                         "mode": "stateless",
                         "lead_id": matched_sl.get("id", ""),
-                        "stateless_badge": matched_sl.get("badge") or "Stateless · Neon (Warden OFF)",
+                        "stateless_badge": matched_sl.get("badge")
+                        or "Stateless · Neon (Warden OFF)",
                         "pando_branch": matched_sl.get("pando_branch") or "root",
                         "pando_messages": int(matched_sl.get("pando_messages") or 0),
                         "todo_count": int(matched_sl.get("todo_count") or 0),
@@ -555,7 +583,9 @@ def _collect_canonical_units(
         "steward_pending_inbox": len(pending_inbox),
         "warden_proposals": warden_proposals,
         "warden_wired": bool(warden_info.get("wired")) if isinstance(warden_info, dict) else False,
-        "steward_wired": bool((steward_payload or {}).get("ok")) if isinstance(steward_payload, dict) else False,
+        "steward_wired": bool((steward_payload or {}).get("ok"))
+        if isinstance(steward_payload, dict)
+        else False,
         "stateless_summary": stateless_summary,
     }
     return meta["view_mode"], normalized, meta
@@ -612,7 +642,9 @@ def build_colony_projection(
         buckets[lane].append(row)
 
     # Deterministic intra-bucket sorting.
-    buckets["needs_input"].sort(key=lambda r: (-len(r["needs_input_reasons"]), -r["dirty_count"], r["name"].lower()))
+    buckets["needs_input"].sort(
+        key=lambda r: (-len(r["needs_input_reasons"]), -r["dirty_count"], r["name"].lower())
+    )
     buckets["active_agents"].sort(
         key=lambda r: (
             r["freshest_age_seconds"] if r["freshest_age_seconds"] is not None else 1e12,
@@ -659,10 +691,7 @@ def build_colony_projection(
     ]
 
     flat_items = (
-        buckets["needs_input"]
-        + buckets["active_agents"]
-        + buckets["dirty_repos"]
-        + buckets["calm"]
+        buckets["needs_input"] + buckets["active_agents"] + buckets["dirty_repos"] + buckets["calm"]
     )
 
     return {
@@ -735,10 +764,7 @@ def build_kanban_projection(
         # while Warden asks, waiting panes, or broken repos sit in Needs Input.
         has_blocking_ask = bool(
             u["is_broken"]
-            or any(
-                "warden" in r.lower() or "pane" in r.lower()
-                for r in u["needs_input_reasons"]
-            )
+            or any("warden" in r.lower() or "pane" in r.lower() for r in u["needs_input_reasons"])
         )
         if has_blocking_ask:
             col_id = "needs_input"
@@ -758,7 +784,9 @@ def build_kanban_projection(
             c["name"].lower(),
         )
     )
-    cols["dirty_queued"].sort(key=lambda c: (-c["steward_queued"], -c["dirty_count"], c["name"].lower()))
+    cols["dirty_queued"].sort(
+        key=lambda c: (-c["steward_queued"], -c["dirty_count"], c["name"].lower())
+    )
     cols["clean_done"].sort(key=lambda c: (-c["sessions_count"], c["name"].lower()))
 
     columns = [
@@ -788,12 +816,7 @@ def build_kanban_projection(
         },
     ]
 
-    all_cards = (
-        cols["needs_input"]
-        + cols["active"]
-        + cols["dirty_queued"]
-        + cols["clean_done"]
-    )
+    all_cards = cols["needs_input"] + cols["active"] + cols["dirty_queued"] + cols["clean_done"]
 
     return {
         "ok": True,

@@ -34,13 +34,37 @@ func boxDaisugi(t *testing.T) string {
 	return out
 }
 
-type boxHome struct{ home, ws, tmp string }
+type boxHome struct {
+	home, ws, tmp string
+	weakIPC       bool
+}
+
+func boxHasFullIPC(t *testing.T) bool {
+	t.Helper()
+	abi, err := Check(true)
+	if err != nil {
+		t.Skipf("no Landlock on this box: %v", err)
+	}
+	return abi >= IPCABI
+}
+
+func boxEnv(home string, extra ...string) []string {
+	env := []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+	if v := os.Getenv("DAISUGI_FENCE_PROBE"); v != "" {
+		env = append(env, "DAISUGI_FENCE_PROBE="+v)
+	}
+	return append(env, extra...)
+}
 
 func newBoxHome(t *testing.T) boxHome {
 	t.Helper()
 	home := t.TempDir()
-	h := boxHome{home: home, ws: filepath.Join(home, "code", "proj"),
-		tmp: filepath.Join(home, ".local", "share", "opendaisugi", "fence-tmp", "run-1")}
+	h := boxHome{
+		home:    home,
+		ws:      filepath.Join(home, "code", "proj"),
+		tmp:     filepath.Join(home, ".local", "share", "opendaisugi", "fence-tmp", "run-1"),
+		weakIPC: !boxHasFullIPC(t),
+	}
 	for _, d := range []string{h.ws, filepath.Join(home, ".ssh"), filepath.Join(home, "code", "other-lead")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
@@ -53,9 +77,13 @@ func newBoxHome(t *testing.T) boxHome {
 }
 
 func (h boxHome) cmd(daisugi string, script string) *exec.Cmd {
-	c := exec.Command(daisugi, "fence", "--sandbox", "--workspace", h.ws, "--tmpdir", h.tmp, "--",
-		"/bin/sh", "-c", script)
-	c.Env = []string{"HOME=" + h.home, "PATH=/usr/bin:/bin"}
+	args := []string{"fence", "--sandbox"}
+	if h.weakIPC {
+		args = append(args, "--allow-weak-ipc")
+	}
+	args = append(args, "--workspace", h.ws, "--tmpdir", h.tmp, "--", "/bin/sh", "-c", script)
+	c := exec.Command(daisugi, args...)
+	c.Env = boxEnv(h.home)
 	c.Dir = h.ws
 	return c
 }
@@ -188,9 +216,14 @@ func TestTheFenceRunRecordNamesTheProcessThatWasStarted(t *testing.T) {
 	// The fence starts the resident warden for this root: stop it after,
 	// by its exact pid.
 	defer killWithArg(t, root)
-	c := exec.Command(d, "fence", "--sandbox", "--workspace", h.ws, "--tmpdir", h.tmp, "--warden-root", root,
+	args := []string{"fence", "--sandbox"}
+	if h.weakIPC {
+		args = append(args, "--allow-weak-ipc")
+	}
+	args = append(args, "--workspace", h.ws, "--tmpdir", h.tmp, "--warden-root", root,
 		"--", "/bin/sh", "-c", "sleep 30")
-	c.Env = []string{"HOME=" + h.home, "PATH=/usr/bin:/bin"}
+	c := exec.Command(d, args...)
+	c.Env = boxEnv(h.home)
 	c.Dir = h.ws
 	if err := c.Start(); err != nil {
 		t.Fatal(err)
@@ -243,7 +276,7 @@ func TestAFakeBwrapOnPathChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := h.cmd(d, `test -e "$HOME/.ssh" && echo SSH-VISIBLE; echo done`)
-	c.Env = []string{"HOME=" + h.home, "PATH=" + fake + ":/usr/bin:/bin"}
+	c.Env = boxEnv(h.home, "PATH="+fake+":/usr/bin:/bin")
 	out, err := c.CombinedOutput()
 	if err != nil || strings.Contains(string(out), "SSH-VISIBLE") || !strings.Contains(string(out), "done") {
 		t.Fatalf("%v\n%s", err, out)

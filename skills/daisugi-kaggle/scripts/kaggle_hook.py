@@ -48,8 +48,22 @@ OFFLINE_ML_PATTERNS = (
 )
 
 SCAN_EXTENSIONS = {
-    ".py", ".go", ".rs", ".dart", ".ts", ".tsx", ".js", ".jsx",
-    ".c", ".cc", ".cpp", ".h", ".hpp", ".xml", ".gradle", ".kts",
+    ".py",
+    ".go",
+    ".rs",
+    ".dart",
+    ".ts",
+    ".tsx",
+    ".js",
+    ".jsx",
+    ".c",
+    ".cc",
+    ".cpp",
+    ".h",
+    ".hpp",
+    ".xml",
+    ".gradle",
+    ".kts",
 }
 SKIP_DIRS = {".git", "__pycache__", "node_modules", "build", "target", ".dart_tool", ".venv"}
 
@@ -95,7 +109,10 @@ def verify_manifest(eval_dir: Path, manifest_path: Path) -> tuple[bool, str]:
             f"DQ: frozen eval checksum mismatch (expected {expected.get('root_sha256', '')[:12]}, "
             f"got {actual['root_sha256'][:12]})",
         )
-    return True, f"allow: frozen eval intact ({actual['root_sha256'][:12]}, {actual['file_count']} files)"
+    return (
+        True,
+        f"allow: frozen eval intact ({actual['root_sha256'][:12]}, {actual['file_count']} files)",
+    )
 
 
 def path_targets_eval(target_path: str, eval_dir: Path) -> bool:
@@ -114,8 +131,18 @@ def cmd_freeze(args: argparse.Namespace) -> int:
     manifest_path = Path(args.manifest).resolve()
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest = compute_dir_manifest(eval_dir)
-    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(json.dumps({"ok": True, "root_sha256": manifest["root_sha256"], "file_count": manifest["file_count"]}))
+    manifest_path.write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "root_sha256": manifest["root_sha256"],
+                "file_count": manifest["file_count"],
+            }
+        )
+    )
     return 0
 
 
@@ -148,10 +175,18 @@ def cmd_verify_freeze(args: argparse.Namespace) -> int:
             try:
                 payload = json.loads(raw)
             except json.JSONDecodeError as exc:
-                print(json.dumps({"verdict": "deny", "reason": f"fail-closed: invalid hook JSON ({exc})"}))
+                print(
+                    json.dumps(
+                        {"verdict": "deny", "reason": f"fail-closed: invalid hook JSON ({exc})"}
+                    )
+                )
                 return 2
             if not isinstance(payload, dict):
-                print(json.dumps({"verdict": "deny", "reason": "fail-closed: the hook JSON is not an object"}))
+                print(
+                    json.dumps(
+                        {"verdict": "deny", "reason": "fail-closed: the hook JSON is not an object"}
+                    )
+                )
                 return 2
             enter_call_folder(payload)
     eval_dir = Path(eval_dir_str).resolve()
@@ -260,10 +295,20 @@ def check_metrics(metrics: dict[str, Any], preset: str) -> list[str]:
         if int(metrics.get("regressions", 0)) > 0:
             reasons.append(f"regressions={metrics['regressions']} > 0")
     elif preset == "ml-model":
-        if "p95_ms" in metrics and "max_ms" in metrics and float(metrics["p95_ms"]) > float(metrics["max_ms"]):
+        if (
+            "p95_ms" in metrics
+            and "max_ms" in metrics
+            and float(metrics["p95_ms"]) > float(metrics["max_ms"])
+        ):
             reasons.append(f"p95_ms {metrics['p95_ms']} > max_ms {metrics['max_ms']}")
-        if "peak_ram_mb" in metrics and "max_ram_mb" in metrics and float(metrics["peak_ram_mb"]) > float(metrics["max_ram_mb"]):
-            reasons.append(f"peak_ram_mb {metrics['peak_ram_mb']} > max_ram_mb {metrics['max_ram_mb']}")
+        if (
+            "peak_ram_mb" in metrics
+            and "max_ram_mb" in metrics
+            and float(metrics["peak_ram_mb"]) > float(metrics["max_ram_mb"])
+        ):
+            reasons.append(
+                f"peak_ram_mb {metrics['peak_ram_mb']} > max_ram_mb {metrics['max_ram_mb']}"
+            )
     return reasons
 
 
@@ -346,7 +391,16 @@ def cmd_blind_shuffle(args: argparse.Namespace) -> int:
         "candidate_to_competitor": mapping,
     }
     key_out.write_text(json.dumps(key_doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(json.dumps({"ok": True, "round": args.round, "candidates": list(mapping.keys()), "key_out": str(key_out)}))
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "round": args.round,
+                "candidates": list(mapping.keys()),
+                "key_out": str(key_out),
+            }
+        )
+    )
     return 0
 
 
@@ -449,7 +503,9 @@ def cmd_score_round(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="openDaisugi native Kaggle frozen-holdout hook & blind scorer")
+    p = argparse.ArgumentParser(
+        description="openDaisugi native Kaggle frozen-holdout hook & blind scorer"
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
 
     p_frz = sub.add_parser("freeze")
@@ -464,7 +520,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_ver.set_defaults(func=cmd_verify_freeze)
 
     p_dq = sub.add_parser("dq-check")
-    p_dq.add_argument("--preset", required=True, choices=["ml-model", "voice-stt-tts", "app-ui-ux", "systems-code"])
+    p_dq.add_argument(
+        "--preset",
+        required=True,
+        choices=["ml-model", "voice-stt-tts", "app-ui-ux", "systems-code"],
+    )
     p_dq.add_argument("--worktree", required=True)
     p_dq.add_argument("--eval-dir", required=True)
     p_dq.add_argument("--manifest", required=True)

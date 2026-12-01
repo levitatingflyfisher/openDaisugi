@@ -1,31 +1,38 @@
-//! One run of the floor: the connections, the frame writer, the key
-//! decoder, and the loop that drives them.
+//! One run of the Calm TUI: the connections, the double-buffered diffing
+//! frame writer, the background snapshot worker, the key decoder, and the
+//! event loop that drives them.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::io::{self, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
 use crate::attach::{self, KeyReader};
+use crate::textwidth;
 use crate::tiles::{Layout, Tiles};
 
-use super::facts::{decode_facts, hint_min_cols, FACTS_MIN_COLS};
-use super::keys::{parse_sgr, read_key_from, GetByte, Key, ESC_WAIT};
-use super::model::{ask_of, s, Model, Obj, Size};
-use super::prompt::read_floor_state;
-use super::render::{render, window_count};
+use super::chat::{decode_chat, ChatMsg};
+use super::facts::{decode_facts, hint_min_cols, Facts, FACTS_MIN_COLS};
+use super::keys::{parse_sgr, read_key_from, GetByte, ESC_WAIT};
+use super::model::{s, Model, Obj, Size};
+use super::prompt::{
+    parse_layout, read_floor_state, tiles_message, write_floor_state, FLOOR_FILE,
+    LAYOUT_NEEDS_MESSAGE, LOCKED_MESSAGE,
+};
+use super::render::{render, strip_sgr, viewport_count, window_count};
 use super::speak::Speaker;
 use super::tree::decode_tasks;
 use super::voice::{Clip, VoiceTarget};
 use super::voicekey::{VoiceCheck, VoiceResult};
 
-/// What a floor needs to run.
+/// What a Calm TUI run needs.
 pub struct Options {
     pub socket: PathBuf,
     /// The terminal's columns and rows, read before every render.
@@ -33,27 +40,40 @@ pub struct Options {
     pub cwd: String,
     pub default: String,
     pub data_dir: String,
+    /// The key that leaves opt-in Raw Terminal mode. Zero means ctrl-] (0x1d).
     pub leave: u8,
+    #[allow(dead_code)]
     pub views: Vec<String>,
+    #[allow(dead_code)]
     pub web_url: String,
     pub talk: u8,
     /// Where frames go.
     pub out: Box<dyn Write>,
-    /// True when stdin is a terminal: raw mode, the mouse and SIGWINCH.
+    /// True when stdin is a terminal: raw mode, alt screen, bracketed paste,
+    /// mouse and SIGWINCH.
     pub tty: bool,
 }
 
+pub const ALT_SCREEN_ON: &str = "\x1b[?1049h";
+pub const ALT_SCREEN_OFF: &str = "\x1b[?1049l";
+pub const BRACKET_PASTE_ON: &str = "\x1b[?2004h";
+pub const BRACKET_PASTE_OFF: &str = "\x1b[?2004l";
+pub const SYNC_BEGIN: &str = "\x1b[?2026h";
+pub const SYNC_END: &str = "\x1b[?2026l";
 pub const MOUSE_ON: &str = "\x1b[?1000h\x1b[?1006h";
 pub const MOUSE_OFF: &str = "\x1b[?1000l\x1b[?1006l";
+pub const CURSOR_SHOW: &str = "\x1b[?25h";
+pub const CURSOR_HIDE: &str = "\x1b[?25l";
+
 pub const PASTE_WAIT: Duration = ESC_WAIT;
-pub const POLL_EVERY: Duration = Duration::from_secs(2);
+pub const FRAME_COALESCE: Duration = Duration::from_millis(33);
+pub const POLL_EVERY: Duration = Duration::from_secs(10);
+pub const RPC_TIMEOUT: Duration = Duration::from_secs(3);
 pub const CALL_DEADLINE: Duration = Duration::from_secs(10);
+#[allow(dead_code)]
 pub const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 pub const KEY_PAUSE: Duration = Duration::from_millis(750);
 pub const ENDED_EVERY: Duration = Duration::from_secs(10);
-
-pub const CURSOR_SHOW: &str = "\x1b[?25h";
-pub const CURSOR_HIDE: &str = "\x1b[?25l";
 
 /// The words a server that is gone starts with.
 pub const SERVER_GONE: &str = "the server went away";
@@ -74,7 +94,7 @@ impl FloorErr {
     }
 }
 
-fn gone_dial(socket: &std::path::Path) -> FloorErr {
+fn gone_dial(socket: &Path) -> FloorErr {
     FloorErr::Gone(format!(
         "{SERVER_GONE}: cannot reach the server at {}. Run: coppice server start",
         socket.display()
@@ -91,8 +111,7 @@ fn io_text(e: &io::Error) -> String {
     e.to_string()
 }
 
-/// Go's encoding of one request: the keys sorted, as json.Marshal of a
-/// map sorts them.
+/// Go's encoding of one request: the keys sorted, as json.Marshal of a map sorts them.
 pub fn encode(req: &Map<String, Value>) -> String {
     let sorted: BTreeMap<&String, &Value> = req.iter().collect();
     let mut m = Map::new();
@@ -105,13 +124,13 @@ pub fn encode(req: &Map<String, Value>) -> String {
 }
 
 /// Sends one request over a fresh connection and returns its result.
-pub fn call(socket: &std::path::Path, cmd: &str, params: Option<Obj>) -> Result<Obj, FloorErr> {
+pub fn call(socket: &Path, cmd: &str, params: Option<Obj>) -> Result<Obj, FloorErr> {
     call_within(socket, cmd, params, CALL_DEADLINE)
 }
 
 /// call with its own deadline.
 pub fn call_within(
-    socket: &std::path::Path,
+    socket: &Path,
     cmd: &str,
     params: Option<Obj>,
     deadline: Duration,
@@ -165,6 +184,17 @@ pub fn params(pairs: Vec<(&str, Value)>) -> Option<Obj> {
     Some(m)
 }
 
+pub fn floor_note(res: &Obj) -> String {
+    let mut parts = Vec::new();
+    for k in ["unconfined", "unsandboxed"] {
+        let v = s(res, k);
+        if !v.is_empty() {
+            parts.push(v);
+        }
+    }
+    parts.join(" ")
+}
+
 pub fn now_seconds() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -172,9 +202,16 @@ pub fn now_seconds() -> f64 {
         .unwrap_or(0.0)
 }
 
-/// Writes a frame only when the lines or the cursor changed.
+/// Printable cell width of a potentially SGR-styled line.
+pub fn visible_width(line: &str) -> i64 {
+    textwidth::width(&strip_sgr(line)) as i64
+}
+
+/// Per-row double-buffered diffing frame writer wrapped in DEC Synchronized
+/// Output (\x1b[?2026h ... \x1b[?2026l), flushed in one write.
 pub struct FrameWriter {
     pub last: Vec<String>,
+    pub last_widths: Vec<i64>,
     pub cols: i64,
     pub last_x: i64,
     pub last_y: i64,
@@ -186,6 +223,7 @@ impl FrameWriter {
     pub fn new() -> FrameWriter {
         FrameWriter {
             last: Vec::new(),
+            last_widths: Vec::new(),
             cols: 0,
             last_x: 0,
             last_y: 0,
@@ -194,7 +232,7 @@ impl FrameWriter {
         }
     }
 
-    /// The bytes of one frame, or None when nothing changed.
+    /// The bytes of one diffed frame, or None when nothing changed.
     pub fn frame(
         &mut self,
         lines: Vec<String>,
@@ -212,26 +250,37 @@ impl FrameWriter {
         {
             return None;
         }
-        let mut b = String::new();
-        if self.clear || self.cols != cols || lines.len() != self.last.len() {
+        let full_clear = self.clear || self.cols != cols || lines.len() != self.last.len();
+        let mut next_widths = Vec::with_capacity(lines.len());
+        let mut b = String::with_capacity(512);
+
+        b.push_str(SYNC_BEGIN);
+        b.push_str(CURSOR_HIDE);
+        if full_clear {
             b.push_str("\x1b[2J");
         }
-        b.push_str("\x1b[H");
-        let n = lines.len();
+
         for (i, l) in lines.iter().enumerate() {
-            b.push_str("\x1b[K");
+            let w = visible_width(l);
+            next_widths.push(w);
+            if !full_clear && i < self.last.len() && self.last[i] == *l {
+                continue;
+            }
+            b.push_str(&format!("\x1b[{};1H", i + 1));
             b.push_str(l);
-            if i + 1 < n {
-                b.push_str("\r\n");
+            if !full_clear && i < self.last_widths.len() && w < self.last_widths[i] {
+                b.push_str("\x1b[K");
             }
         }
+
         b.push_str(&format!("\x1b[{};{}H", y + 1, x + 1));
-        if hidden {
-            b.push_str(CURSOR_HIDE);
-        } else if self.last_hidden {
+        if !hidden {
             b.push_str(CURSOR_SHOW);
         }
+        b.push_str(SYNC_END);
+
         self.last = lines;
+        self.last_widths = next_widths;
         self.cols = cols;
         self.clear = false;
         self.last_x = x;
@@ -253,8 +302,29 @@ pub enum LineRes {
     Err,
 }
 
+/// Immutable snapshot produced off the main keystroke loop by the background
+/// snapshot worker thread.
+pub struct StateSnapshot {
+    pub panes: Vec<Obj>,
+    pub note: String,
+    pub panes_err: Option<FloorErr>,
+    pub tasks: Vec<Obj>,
+    pub tasks_err: bool,
+    pub ended: Vec<Obj>,
+    pub has_ended: bool,
+    pub facts: Option<Facts>,
+    pub steward_pane: String,
+    pub has_facts: bool,
+    pub chat: Vec<ChatMsg>,
+    pub chat_err: String,
+    pub has_chat: bool,
+    pub now: f64,
+}
+
 /// What comes back from work done on the side.
 pub enum Async {
+    Snapshot(Box<StateSnapshot>),
+    #[allow(dead_code)]
     Promoted(String),
     VoiceDone(VoiceResult),
     VoiceChecked(VoiceCheck),
@@ -283,23 +353,21 @@ pub struct Floor<'k> {
     pub hold_at: Option<Instant>,
     pub text_q: Vec<Typed>,
     pub text_busy: bool,
-    pub last_press: Option<Instant>,
-    pub last_slot: i64,
-    pub last_pane: String,
     pub async_tx: Sender<Async>,
     pub async_rx: Receiver<Async>,
+    pub refresh_tx: Option<Sender<()>>,
     pub ended_due: bool,
     pub ended_read: Option<Instant>,
     pub replay: VecDeque<u8>,
     pub pause_until: Option<Instant>,
     pub pause_at: Option<Instant>,
-    pub drag_from: String,
+    /// Coalesced PTY rendering flag (flushed at 33ms / 30fps).
+    pub dirty: bool,
     pub sp: Speaker,
     pub rec: Option<Clip>,
     pub rec_for: String,
     pub rec_to: Option<VoiceTarget>,
     pub checking: bool,
-    /// True while a watch follows a starting voice.
     pub watching: bool,
     pub keys_to_talk: Option<Instant>,
     pub await_device: bool,
@@ -330,16 +398,21 @@ extern "C" fn on_winch(_: libc::c_int) {
     RESIZED.store(true, Ordering::SeqCst);
 }
 
-/// Runs the floor until the operator quits, the keys close, or the server
+/// Runs the Calm TUI until the operator detaches, the keys close, or the server
 /// goes away.
 pub fn run(o: Options, keys: &Receiver<Option<u8>>) -> Result<(), FloorErr> {
     let mut o = o;
     if o.default.is_empty() {
         o.default = "claude".into();
     }
+    if o.leave == 0 {
+        o.leave = 0x1d; // ctrl-]
+    }
     let _raw = if o.tty {
         let r = attach::Raw::on();
-        let _ = o.out.write_all(MOUSE_ON.as_bytes());
+        let _ = o
+            .out
+            .write_all(format!("{ALT_SCREEN_ON}{BRACKET_PASTE_ON}{MOUSE_ON}").as_bytes());
         let _ = o.out.flush();
         // SAFETY: installs a handler that only stores to an atomic.
         unsafe {
@@ -363,7 +436,9 @@ fn run_inner(mut o: Options, keys: &Receiver<Option<u8>>) -> Result<(), FloorErr
     let tty = o.tty;
     let restore = |out: &mut Box<dyn Write>| {
         if tty {
-            let _ = out.write_all(format!("{MOUSE_OFF}{CURSOR_SHOW}").as_bytes());
+            let _ = out.write_all(
+                format!("{BRACKET_PASTE_OFF}{MOUSE_OFF}{ALT_SCREEN_OFF}{CURSOR_SHOW}").as_bytes(),
+            );
             let _ = out.flush();
         }
     };
@@ -448,7 +523,7 @@ fn run_inner(mut o: Options, keys: &Receiver<Option<u8>>) -> Result<(), FloorErr
 
     let (cols, _) = (o.size)();
     let (layout, locked) = read_floor_state(&o.data_dir);
-    let mut ts = Tiles::new(layout, window_count(cols));
+    let mut ts = Tiles::new(layout, window_count(cols).max(1));
     ts.locked = locked;
     let (atx, arx) = mpsc::channel();
     let m = Model {
@@ -475,17 +550,15 @@ fn run_inner(mut o: Options, keys: &Receiver<Option<u8>>) -> Result<(), FloorErr
         hold_at: None,
         text_q: Vec::new(),
         text_busy: false,
-        last_press: None,
-        last_slot: 0,
-        last_pane: String::new(),
         async_tx: atx,
         async_rx: arx,
+        refresh_tx: None,
         ended_due: false,
         ended_read: None,
         replay: VecDeque::new(),
         pause_until: None,
         pause_at: None,
-        drag_from: String::new(),
+        dirty: false,
         sp: Speaker::default(),
         rec: None,
         rec_for: String::new(),
@@ -498,7 +571,10 @@ fn run_inner(mut o: Options, keys: &Receiver<Option<u8>>) -> Result<(), FloorErr
         utf8_pending: Vec::new(),
         act: Default::default(),
     };
-    let res = f.drive();
+    let stop_snap = Arc::new(AtomicBool::new(false));
+    let res = f.drive(stop_snap.clone());
+    stop_snap.store(true, Ordering::SeqCst);
+    f.refresh_tx = None;
     f.stop_voice();
     f.detach_all();
     restore(&mut f.o.out);
@@ -506,8 +582,80 @@ fn run_inner(mut o: Options, keys: &Receiver<Option<u8>>) -> Result<(), FloorErr
     res
 }
 
+fn fetch_snapshot(socket: &Path) -> StateSnapshot {
+    let mut snap = StateSnapshot {
+        panes: Vec::new(),
+        note: String::new(),
+        panes_err: None,
+        tasks: Vec::new(),
+        tasks_err: false,
+        ended: Vec::new(),
+        has_ended: false,
+        facts: None,
+        steward_pane: String::new(),
+        has_facts: false,
+        chat: Vec::new(),
+        chat_err: String::new(),
+        has_chat: false,
+        now: now_seconds(),
+    };
+
+    match call_within(socket, "pane.list", None, RPC_TIMEOUT) {
+        Ok(res) => {
+            snap.note = floor_note(&res);
+            snap.panes = list_of(&res, "panes");
+        }
+        Err(e) => {
+            snap.panes_err = Some(e);
+            return snap;
+        }
+    }
+
+    match call_within(socket, "task.list", None, RPC_TIMEOUT) {
+        Ok(res) => {
+            snap.tasks = list_of(&res, "tasks");
+        }
+        Err(_) => {
+            snap.tasks_err = true;
+        }
+    }
+
+    if let Ok(res) = call_within(
+        socket,
+        "pane.list",
+        params(vec![("ended", json!(true))]),
+        RPC_TIMEOUT,
+    ) {
+        snap.ended = list_of(&res, "panes");
+        snap.has_ended = true;
+    }
+
+    if let Ok(res) = call_within(socket, "floor.facts", None, RPC_TIMEOUT) {
+        snap.facts = decode_facts(&res);
+        if let Some(sm) = res.get("steward").and_then(Value::as_object) {
+            snap.steward_pane = s(sm, "pane");
+        }
+        snap.has_facts = true;
+    }
+
+    if !snap.steward_pane.is_empty() {
+        match call_within(socket, "floor.chat", None, RPC_TIMEOUT) {
+            Ok(res) => {
+                snap.chat = decode_chat(&res);
+                snap.has_chat = true;
+            }
+            Err(e) => {
+                snap.chat_err = e.text();
+                snap.has_chat = true;
+            }
+        }
+    }
+
+    snap
+}
+
 impl Floor<'_> {
-    fn size(&self) -> (i64, i64) {
+    pub fn size(&self) -> (i64, i64) {
         (self.o.size)()
     }
 
@@ -521,17 +669,88 @@ impl Floor<'_> {
         let _ = self.o.out.flush();
     }
 
-    fn drive(&mut self) -> Result<(), FloorErr> {
+    fn start_snapshot_worker(&mut self, stop: Arc<AtomicBool>) {
+        let (rtx, rrx) = mpsc::channel::<()>();
+        self.refresh_tx = Some(rtx);
+        let socket = self.o.socket.clone();
+        let atx = self.async_tx.clone();
+        thread::spawn(move || loop {
+            match rrx.recv_timeout(POLL_EVERY) {
+                Ok(()) | Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            let snap = fetch_snapshot(&socket);
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            if atx.send(Async::Snapshot(Box::new(snap))).is_err() {
+                return;
+            }
+        });
+    }
+
+    fn apply_snapshot(&mut self, snap: StateSnapshot) -> Result<(), FloorErr> {
+        if let Some(err) = snap.panes_err {
+            return self.fail(err);
+        }
+        self.m.unconfined = snap.note;
+        let was: BTreeSet<String> = self
+            .m
+            .rows
+            .iter()
+            .filter(|r| r.parent.is_empty())
+            .map(|r| r.id.clone())
+            .collect();
+        let keep = self.m.selected_key();
+        if !snap.tasks_err {
+            self.m.tasks = decode_tasks(&snap.tasks);
+        }
+        self.m.apply(&snap.panes, snap.now);
+        if snap.has_ended {
+            self.m.apply_ended(&snap.ended, snap.now);
+            let ended = self.m.ended.clone();
+            for r in &ended {
+                if was.contains(&r.id) && !self.m.has(&r.id) {
+                    self.m.note_ended(r);
+                }
+            }
+        }
+        if was.contains(&keep) && !self.m.has(&keep) {
+            self.m.cursor_to_ended(&keep);
+        }
+        if snap.has_facts {
+            self.m.facts = snap.facts;
+            if !snap.steward_pane.is_empty() && snap.steward_pane != self.m.steward_id {
+                self.set_steward(&snap.steward_pane);
+            }
+        }
+        if snap.has_chat {
+            if !snap.chat_err.is_empty() {
+                self.m.chat_err = snap.chat_err;
+            } else {
+                self.m.chat_err.clear();
+                self.m.chat = snap.chat;
+            }
+        }
+        self.ensure_active();
+        Ok(())
+    }
+
+    fn drive(&mut self, stop_snap: Arc<AtomicBool>) -> Result<(), FloorErr> {
         self.seed_notes();
-        // The steward and its chat are read first, so the first fill puts the
-        // steward after the agents that need you.
         self.read_facts();
-        self.say_restart();
         self.read_chat();
         self.refresh()?;
-        self.start_fill();
+        self.say_restart();
+        self.select_initial();
         self.render()?;
-        let mut next_tick = Instant::now() + POLL_EVERY;
+
+        self.start_snapshot_worker(stop_snap);
+        let mut next_frame = Instant::now() + FRAME_COALESCE;
+
         loop {
             if let Some(b) = self.replay.pop_front() {
                 if self.key(b)? {
@@ -539,7 +758,6 @@ impl Floor<'_> {
                 }
                 continue;
             }
-            // Lines and work done on the side first, each drawn as it comes.
             let mut did = false;
             loop {
                 match self.lines.try_recv() {
@@ -558,15 +776,37 @@ impl Floor<'_> {
             while let Ok(a) = self.async_rx.try_recv() {
                 did = true;
                 match a {
-                    Async::Promoted(msg) => self.m.message = msg,
-                    Async::VoiceChecked(c) => self.voice_check_done(c),
-                    Async::VoiceLine(line, done) => self.voice_progressed(line, done),
-                    Async::VoiceDone(r) => self.voice_heard(r)?,
+                    Async::Snapshot(snap) => {
+                        self.m.expire_ended(Instant::now());
+                        self.apply_snapshot(*snap)?;
+                        if self.m.journal.is_some() {
+                            self.read_journal();
+                        }
+                        self.dirty = false;
+                        self.render()?;
+                    }
+                    Async::Promoted(msg) => {
+                        self.m.message = msg;
+                        self.render()?;
+                    }
+                    Async::VoiceChecked(c) => {
+                        self.voice_check_done(c);
+                        self.render()?;
+                    }
+                    Async::VoiceLine(line, done) => {
+                        self.voice_progressed(line, done);
+                        self.render()?;
+                    }
+                    Async::VoiceDone(r) => {
+                        self.voice_heard(r)?;
+                        self.render()?;
+                    }
                 }
-                self.render()?;
             }
             if RESIZED.swap(false, Ordering::SeqCst) {
                 did = true;
+                self.fw.clear = true;
+                self.dirty = false;
                 self.render()?;
             }
             let now = Instant::now();
@@ -579,23 +819,21 @@ impl Floor<'_> {
                 self.flush_hold()?;
                 self.render()?;
             }
-            if now >= next_tick {
-                next_tick = now + POLL_EVERY;
-                self.m.expire_ended(Instant::now());
-                self.refresh()?;
-                self.read_facts();
-                self.read_journal();
-                self.read_chat();
-                self.render()?;
+            if now >= next_frame {
+                next_frame = now + FRAME_COALESCE;
+                if self.dirty {
+                    self.dirty = false;
+                    self.render()?;
+                }
             }
             if did {
                 continue;
             }
             let mut wait = Duration::from_millis(20);
-            for t in [self.pause_at, self.hold_at, Some(next_tick)]
-                .into_iter()
-                .flatten()
-            {
+            if self.dirty {
+                wait = wait.min(next_frame.saturating_duration_since(Instant::now()));
+            }
+            for t in [self.pause_at, self.hold_at].into_iter().flatten() {
                 wait = wait.min(t.saturating_duration_since(Instant::now()));
             }
             match self.keys.recv_timeout(wait) {
@@ -622,7 +860,9 @@ impl Floor<'_> {
                 self.m.event(&ev);
                 changed = true;
                 if ended(&ev) {
-                    self.refresh()?;
+                    if let Some(tx) = &self.refresh_tx {
+                        let _ = tx.send(());
+                    }
                 }
             }
             Some("note") => {
@@ -633,19 +873,22 @@ impl Floor<'_> {
                 self.m.child(&ev);
                 changed = true;
             }
-            Some("frame") => changed = self.apply_frame(&ev),
+            Some("frame") => {
+                if self.apply_frame(&ev) {
+                    self.dirty = true;
+                }
+            }
             _ => {}
         }
         if changed {
+            self.dirty = false;
             self.render()?;
         }
         Ok(())
     }
 
-    /// Gives the keys to the rail and drops every key already typed and
-    /// every key for KEY_PAUSE.
     pub fn pause_keys(&mut self, text: &str) {
-        self.set_typing("");
+        self.exit_raw_terminal();
         loop {
             let (b, more, open) = self.next_key();
             if !more || !open {
@@ -666,40 +909,25 @@ impl Floor<'_> {
         matches!(self.pause_until, Some(t) if Instant::now() < t)
     }
 
-    /// Runs before every render: the agent with the keys stays in a shown
-    /// window, or the keys pause.
     fn keep_typing(&mut self, n: i64) {
-        let id = self.m.typing.clone();
-        if id.is_empty() || self.m.tiles.is_none() {
+        if !self.m.raw_pty || self.m.typing.is_empty() {
             return;
         }
+        let id = self.m.typing.clone();
         if !self.m.has(&id) {
             let name = self.m.name_of(&id);
-            self.pause_keys(&format!("{name} ended. Keys paused."));
+            self.pause_keys(&format!("{name} ended. Returned to coppice."));
             self.m.cursor_to_ended(&id);
             return;
         }
-        let ts = self.m.tiles.as_ref().expect("tiles");
-        if let Some(slot) = ts.slot_of(&id) {
-            if (slot as i64) < n {
-                return;
+        if let Some(ts) = &mut self.m.tiles {
+            if n > 0 {
+                let in_shown = ts.slot_of(&id).is_some_and(|slot| (slot as i64) < n);
+                if !in_shown {
+                    ts.fill(&id);
+                }
             }
         }
-        if n == 0 {
-            let label = self.m.label_of(&id);
-            self.pause_keys(&format!("{label} left the screen. Keys paused."));
-            return;
-        }
-        let ts = self.m.tiles.as_mut().expect("tiles");
-        let target = ts.focus.max(0).min(n - 1) as usize;
-        while ts.slots.len() <= target {
-            ts.slots.push(String::new());
-        }
-        if let Some(from) = ts.slot_of(&id) {
-            ts.slots[from] = ts.slots[target].clone();
-        }
-        ts.slots[target] = id;
-        ts.focus = target as i64;
     }
 
     /// Writes one request on the event connection.
@@ -714,18 +942,28 @@ impl Floor<'_> {
     /// Attaches every shown pane the floor does not watch yet, resizes the
     /// ones whose tile changed size, and detaches the ones no longer shown.
     fn sync_tiles(&mut self) -> Result<(), FloorErr> {
+        if self.m.tiles.is_none() {
+            return Ok(());
+        }
         let cols = self.cols();
+        let n = viewport_count(&self.m, cols);
         let mut shown: BTreeSet<String> = BTreeSet::new();
         if let Some(ts) = &self.m.tiles {
-            for id in ts.shown(window_count(cols)) {
+            for id in ts.shown(n) {
                 if !id.is_empty() {
                     shown.insert(id);
                 }
             }
         }
-        if !self.m.typing.is_empty() && !shown.contains(&self.m.typing) {
+        if shown.is_empty() {
+            let active = self.m.active_conversation();
+            if !active.is_empty() {
+                shown.insert(active);
+            }
+        }
+        if self.m.raw_pty && !self.m.typing.is_empty() && !shown.contains(&self.m.typing) {
             let name = self.m.name_of(&self.m.typing.clone());
-            self.pause_keys(&format!("{name} left the screen. Keys paused."));
+            self.pause_keys(&format!("{name} left the screen. Returned to coppice."));
         }
         for id in &shown {
             let size = self.m.tile_sizes.get(id).copied();
@@ -757,8 +995,7 @@ impl Floor<'_> {
                 self.sizing.insert(id.clone());
             }
         }
-        let watched: Vec<String> = self.m.screens.keys().cloned().collect();
-        let mut watched = watched;
+        let mut watched: Vec<String> = self.m.screens.keys().cloned().collect();
         watched.sort();
         for id in watched {
             if shown.contains(&id) {
@@ -816,7 +1053,6 @@ impl Floor<'_> {
         Ok(true)
     }
 
-    /// Gives the keyboard to the tile of pane id, or to the roster.
     pub fn set_typing(&mut self, id: &str) {
         self.hold_at = None;
         if let Some(kr) = &mut self.kr {
@@ -825,10 +1061,11 @@ impl Floor<'_> {
         self.kr = None;
         self.utf8_pending.clear();
         self.m.typing = id.to_string();
-        if id.is_empty() || self.m.takes_line(id) {
+        if id.is_empty() || !self.m.raw_pty {
             return;
         }
-        let mut kr = KeyReader::new(self.o.leave);
+        let leave = if self.o.leave == 0 { 0x1d } else { self.o.leave };
+        let mut kr = KeyReader::new(leave);
         kr.report_mouse = true;
         kr.drop_reports = true;
         self.kr = Some(kr);
@@ -841,11 +1078,8 @@ impl Floor<'_> {
         };
     }
 
-    /// Takes byte b for the tile that owns the keyboard, and every byte
-    /// already waiting after it.
     fn type_keys(&mut self, b: u8) -> Result<bool, FloorErr> {
         if self.kr.is_none() {
-            // The window stopped taking lines: it takes raw keys now.
             let typing = self.m.typing.clone();
             self.set_typing(&typing);
             if self.kr.is_none() {
@@ -862,7 +1096,7 @@ impl Floor<'_> {
             let Some(kr) = &mut self.kr else { break };
             let (act, out) = kr.feed(b);
             self.typed_action(act, &out)?;
-            if act != attach::Action::None || self.m.typing.is_empty() {
+            if act != attach::Action::None || !self.m.raw_pty || self.m.typing.is_empty() {
                 break;
             }
             let (next, more, open) = self.next_key();
@@ -880,181 +1114,7 @@ impl Floor<'_> {
         Ok(closed)
     }
 
-    /// Takes byte b for a headless window, editing its own input line.
-    fn headless_keys(&mut self, b: u8) -> Result<bool, FloorErr> {
-        let start = self.m.typing.clone();
-        let mut b = b;
-        let mut closed = false;
-        loop {
-            if self.talk_wants(b) {
-                self.replay.push_front(b);
-                break;
-            }
-            let (ks, cl) = read_key_from(self, b);
-            if cl {
-                closed = true;
-            }
-            for k in ks {
-                if self.m.typing.is_empty() {
-                    if self.handle(k)? {
-                        return Ok(true);
-                    }
-                    continue;
-                }
-                if self.m.typing != start || !self.m.takes_line(&start) {
-                    break;
-                }
-                self.headless_key(k)?;
-            }
-            // A window that stopped taking lines hands what is left to
-            // type_keys, through the next key.
-            if closed || self.m.typing != start || !self.m.takes_line(&start) {
-                break;
-            }
-            let (next, more, open) = self.next_key();
-            if !open {
-                closed = true;
-                break;
-            }
-            if !more {
-                break;
-            }
-            b = next;
-        }
-        Ok(closed)
-    }
-
-    fn headless_key(&mut self, k: Key) -> Result<(), FloorErr> {
-        let id = self.m.typing.clone();
-        match k {
-            Key::Mouse(c) => return self.click(c),
-            Key::Esc => self.set_typing(""),
-            Key::Left => self.headless_move(&id, -1),
-            Key::Right => self.headless_move(&id, 1),
-            Key::Byte(b) => {
-                if b == self.m.leave {
-                    self.set_typing("");
-                } else if b == 0x09 && !self.m.toggle_word(&id).is_empty() {
-                    // Tab: Screen. A Tab with more bytes behind it is part
-                    // of a paste: a space.
-                    if self.more_waiting() {
-                        self.headless_insert(&id, " ");
-                        return Ok(());
-                    }
-                    self.toggle_screen();
-                    self.set_typing(&id);
-                } else if b == 0x15 {
-                    self.m.set_headless_buf(&id, String::new(), 0);
-                } else if b == 0x7f || b == 0x08 {
-                    self.headless_backspace(&id);
-                } else if b == b'\r' || b == b'\n' {
-                    if self.more_waiting() {
-                        self.headless_insert(&id, " ");
-                        return Ok(());
-                    }
-                    return self.send_headless_line(&id);
-                } else if (0x20..0x7f).contains(&b) {
-                    self.headless_insert(&id, &(b as char).to_string());
-                } else if b >= 0x80 {
-                    self.feed_headless_rune(&id, b);
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    pub fn headless_insert(&mut self, id: &str, text: &str) {
-        let (line, cur) = self.m.headless_buf(id);
-        let cur = cur.min(line.len());
-        let new = format!("{}{text}{}", &line[..cur], &line[cur..]);
-        self.m.set_headless_buf(id, new, cur + text.len());
-    }
-
-    fn feed_headless_rune(&mut self, id: &str, b: u8) {
-        self.utf8_pending.push(b);
-        if !attach::full_rune(&self.utf8_pending) {
-            return;
-        }
-        match decode_rune(&self.utf8_pending) {
-            None => {
-                self.utf8_pending.remove(0);
-            }
-            Some(size) => {
-                let text = String::from_utf8_lossy(&self.utf8_pending[..size]).into_owned();
-                self.headless_insert(id, &text);
-                self.utf8_pending.drain(..size);
-            }
-        }
-    }
-
-    fn headless_backspace(&mut self, id: &str) {
-        let (line, cur) = self.m.headless_buf(id);
-        if cur == 0 {
-            return;
-        }
-        let size = line[..cur]
-            .chars()
-            .next_back()
-            .map(char::len_utf8)
-            .unwrap_or(1);
-        let new = format!("{}{}", &line[..cur - size], &line[cur..]);
-        self.m.set_headless_buf(id, new, cur - size);
-    }
-
-    fn headless_move(&mut self, id: &str, dir: i64) {
-        let (line, cur) = self.m.headless_buf(id);
-        if dir < 0 && cur > 0 {
-            let size = line[..cur]
-                .chars()
-                .next_back()
-                .map(char::len_utf8)
-                .unwrap_or(1);
-            self.m.set_headless_buf(id, line, cur - size);
-        } else if dir > 0 && cur < line.len() {
-            let size = line[cur..].chars().next().map(char::len_utf8).unwrap_or(1);
-            self.m.set_headless_buf(id, line, cur + size);
-        }
-    }
-
-    fn send_headless_line(&mut self, id: &str) -> Result<(), FloorErr> {
-        let (text, _) = self.m.headless_buf(id);
-        if text.is_empty() {
-            return Ok(());
-        }
-        if id == self.m.steward_id && !self.m.chat_window(id) && !self.m.is_headless(id) {
-            // The steward's terminal takes keys, never a line.
-            return Ok(());
-        }
-        if self.m.chat_window(id) {
-            // The steward's chat line sends the words to the steward, not
-            // keys to its terminal.
-            let act = self.act_for(&text);
-            if let Err(e) = call(
-                &self.o.socket,
-                "floor.talk",
-                params(vec![("text", json!(text)), ("act", json!(act))]),
-            ) {
-                return self.fail(e);
-            }
-            self.act_done();
-            self.m.set_headless_buf(id, String::new(), 0);
-            self.read_chat();
-            return Ok(());
-        }
-        if let Err(e) = call(
-            &self.o.socket,
-            "agent.prompt",
-            params(vec![("pane", json!(id)), ("text", json!(text))]),
-        ) {
-            return self.fail(e);
-        }
-        self.m.set_headless_buf(id, String::new(), 0);
-        Ok(())
-    }
-
-    /// A key byte that is already waiting, without blocking: (byte, more,
-    /// open).
+    /// A key byte that is already waiting, without blocking: (byte, more, open).
     pub fn next_key(&mut self) -> (u8, bool, bool) {
         if let Some(b) = self.replay.pop_front() {
             return (b, true, true);
@@ -1067,7 +1127,7 @@ impl Floor<'_> {
     }
 
     /// Whether another byte follows within PASTE_WAIT. A peek, not a take.
-    fn more_waiting(&mut self) -> bool {
+    pub fn more_waiting(&mut self) -> bool {
         match self.get(PASTE_WAIT) {
             Some(Some(b)) => {
                 self.replay.push_front(b);
@@ -1089,14 +1149,14 @@ impl Floor<'_> {
 
     fn typed_action(&mut self, act: attach::Action, out: &[u8]) -> Result<(), FloorErr> {
         match act {
-            attach::Action::Detach => self.set_typing(""),
+            attach::Action::Detach => self.exit_raw_terminal(),
             attach::Action::Mouse => {
                 if let Some(c) = parse_sgr(out) {
                     return self.click(c);
                 }
             }
             attach::Action::None => {
-                if !self.m.typing.is_empty() && !out.is_empty() {
+                if self.m.raw_pty && !self.m.typing.is_empty() && !out.is_empty() {
                     let pane = self.m.typing.clone();
                     self.queue_text(&pane, out);
                 }
@@ -1118,8 +1178,6 @@ impl Floor<'_> {
         });
     }
 
-    /// Sends the text at the head of the queue when no text waits for a
-    /// reply.
     pub fn pump_text(&mut self) -> Result<(), FloorErr> {
         while !self.text_busy && !self.text_q.is_empty() {
             let head_pane = self.text_q[0].pane.clone();
@@ -1165,84 +1223,45 @@ impl Floor<'_> {
         true
     }
 
-    /// Fills the windows once, when the floor opens.
-    fn start_fill(&mut self) {
-        let n = window_count(self.cols());
-        if n == 0 || self.m.tiles.is_none() {
-            return;
-        }
-        self.fill_empty();
+    /// Picks the first conversation needing approval (or first active
+    /// conversation) into Conversation Focus without locking into Raw Terminal.
+    pub fn select_initial(&mut self) {
         let mut target = String::new();
         for r in self.m.tree_rows() {
             if r.needs_you() {
-                if let Some(slot) = self.m.tiles.as_ref().and_then(|t| t.slot_of(&r.id)) {
-                    if (slot as i64) < n {
-                        target = r.id.clone();
-                    }
-                }
+                target = r.id;
                 break;
             }
         }
         if target.is_empty() {
-            if let Some(first) = self
-                .m
-                .tiles
-                .as_ref()
-                .and_then(|t| t.shown(n).first().cloned())
-            {
-                target = first;
+            for r in self.m.tree_rows() {
+                if r.parent.is_empty() {
+                    target = r.id;
+                    break;
+                }
             }
         }
-        if target.is_empty() {
+        if !target.is_empty() {
+            self.m.select_conversation(&target);
+        }
+    }
+
+    pub fn ensure_active(&mut self) {
+        let active = self.m.active_id.clone();
+        if !active.is_empty() && self.m.has(&active) {
+            if let Some(ts) = &mut self.m.tiles {
+                if ts.slot_of(&active).is_none() {
+                    ts.fill(&active);
+                }
+            }
             return;
         }
-        if let Some(ts) = &mut self.m.tiles {
-            ts.fill(&target);
-        }
-        self.m.cursor = self.m.index_of(&target, self.m.cursor);
-        self.set_typing(&target);
+        self.select_initial();
     }
 
-    /// Puts the agents in no window into the empty windows, in start order.
-    pub fn fill_empty(&mut self) {
-        let n = window_count(self.cols());
-        if n == 0 || self.m.tiles.is_none() {
-            return;
-        }
-        self.grow_slots(n);
-        for id in self.m.start_order() {
-            if self.m.tiles.as_ref().and_then(|t| t.slot_of(&id)).is_some() {
-                continue;
-            }
-            if !self.put_in_empty(&id, n) {
-                return;
-            }
-        }
-    }
-
-    pub fn put_in_empty(&mut self, id: &str, n: i64) -> bool {
-        let Some(ts) = &mut self.m.tiles else {
-            return false;
-        };
-        let mut i = 0usize;
-        while (i as i64) < n && i < ts.slots.len() {
-            if ts.slots[i].is_empty() {
-                ts.slots[i] = id.to_string();
-                return true;
-            }
-            i += 1;
-        }
-        if ts.layout == Layout::All && (ts.slots.len() as i64) < n {
-            ts.slots.push(id.to_string());
-            return true;
-        }
-        false
-    }
-
-    /// Gives a focus layout at least n slots.
     pub fn grow_slots(&mut self, n: i64) {
         let Some(ts) = &mut self.m.tiles else { return };
-        if ts.layout != Layout::Focus {
+        if ts.layout == Layout::One {
             return;
         }
         while (ts.slots.len() as i64) < n {
@@ -1250,7 +1269,7 @@ impl Floor<'_> {
         }
     }
 
-    /// Takes one key byte. Ok(true) when the run should end.
+    /// Handles one keystroke byte and flushes the diff immediately.
     pub(super) fn key(&mut self, b: u8) -> Result<bool, FloorErr> {
         if self.sp.recording || self.fenced() {
             return self.speak_key(b);
@@ -1267,24 +1286,19 @@ impl Floor<'_> {
         }
         self.m.key_pressed();
         if self.m.restarted > 0 {
-            // Any key ends the restart line. R is the one that acts on it.
-            let resume = b == b'R' && self.m.typing.is_empty() && !self.m.modal();
+            let resume = b == b'R' && !self.m.raw_pty && !self.m.modal();
             self.m.restarted = 0;
             self.m.message.clear();
             if resume {
-                if let Err(e) = self.resume_all_ended() {
-                    return Err(e);
-                }
+                self.resume_all_ended()?;
+                self.dirty = false;
                 self.render()?;
                 return Ok(false);
             }
         }
-        if !self.m.typing.is_empty() {
-            let closed = if self.m.takes_line(&self.m.typing.clone()) {
-                self.headless_keys(b)?
-            } else {
-                self.type_keys(b)?
-            };
+        if self.m.raw_pty && !self.m.typing.is_empty() {
+            let closed = self.type_keys(b)?;
+            self.dirty = false;
             self.render()?;
             return Ok(closed);
         }
@@ -1293,13 +1307,12 @@ impl Floor<'_> {
             if self.handle(k)? {
                 return Ok(true);
             }
+            self.dirty = false;
             self.render()?;
         }
         Ok(closed)
     }
 
-    /// Sorts an error from a call: a server that is gone ends the floor,
-    /// anything else is the message line.
     pub fn fail(&mut self, err: FloorErr) -> Result<(), FloorErr> {
         match err {
             FloorErr::Gone(_) => Err(err),
@@ -1310,11 +1323,10 @@ impl Floor<'_> {
         }
     }
 
-    /// Replaces the rows with a fresh pane.list, then the tasks.
     pub fn refresh(&mut self) -> Result<(), FloorErr> {
         let list = match call(&self.o.socket, "pane.list", None) {
             Ok(r) => {
-                self.m.unconfined = r.get("unconfined").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                self.m.unconfined = floor_note(&r);
                 list_of(&r, "panes")
             }
             Err(e) => return self.fail(e),
@@ -1331,6 +1343,7 @@ impl Floor<'_> {
             Err(e) => {
                 self.m.tasks.clear();
                 self.m.apply(&list, now_seconds());
+                self.ensure_active();
                 return self.fail(e);
             }
         };
@@ -1343,7 +1356,7 @@ impl Floor<'_> {
         if was.contains(&keep) && !self.m.has(&keep) {
             self.m.cursor_to_ended(&keep);
         }
-        self.fill_empty();
+        self.ensure_active();
         Ok(())
     }
 
@@ -1386,10 +1399,9 @@ impl Floor<'_> {
         Ok(())
     }
 
-    /// Draws the floor, then brings the tile attaches in line.
     pub fn render(&mut self) -> Result<(), FloorErr> {
         let (cols, rows) = self.size();
-        let n = window_count(cols);
+        let n = viewport_count(&self.m, cols);
         self.grow_slots(n);
         self.keep_typing(n);
         let lines = render(&mut self.m, cols, rows);
@@ -1403,7 +1415,6 @@ impl Floor<'_> {
         self.sync_tiles()
     }
 
-    /// Asks floor.facts for the header row, on a screen wide enough.
     pub fn read_facts(&mut self) {
         if self.cols() < FACTS_MIN_COLS.min(hint_min_cols()) {
             return;
@@ -1412,8 +1423,6 @@ impl Floor<'_> {
             if let Some(fa) = decode_facts(&res) {
                 self.m.facts = Some(fa);
             }
-            // The tracked steward's window draws the chat. A steward that
-            // left takes its chat and its Screen choice with it.
             let id = super::model::obj(&res, "steward")
                 .map(|f| s(f, "pane"))
                 .unwrap_or_default();
@@ -1423,7 +1432,6 @@ impl Floor<'_> {
         }
     }
 
-    /// Fills the notes from floor.notes.
     fn seed_notes(&mut self) {
         if let Ok(res) = call(&self.o.socket, "floor.notes", None) {
             for n in list_of(&res, "notes") {
@@ -1432,170 +1440,152 @@ impl Floor<'_> {
         }
     }
 
-    /// Opens the peek on the row under the cursor, read fresh.
-    pub fn peek(&mut self) -> Result<(), FloorErr> {
-        let Some(r) = self.m.selected() else {
-            return Ok(());
-        };
-        if !r.parent.is_empty() {
-            self.m.message = super::model::CHILD_MESSAGE.into();
-            return Ok(());
+    pub fn create_harness_pane(&mut self, name: &str, args: &[String]) -> Result<String, FloorErr> {
+        let mut extra = vec![("harness", json!(name))];
+        if !args.is_empty() {
+            extra.push(("args", json!(args)));
         }
+        self.create(extra)
+    }
+
+    pub fn new_size(&self) -> (i64, i64) {
+        if let Some(ts) = &self.m.tiles {
+            if !self.m.tile_w.is_empty() && self.m.win_rows > 0 {
+                let slot = ts.focus.max(0).min(self.m.tile_w.len() as i64 - 1) as usize;
+                return (self.m.tile_w[slot], self.m.win_rows);
+            }
+        }
+        let (cols, mut rows) = self.size();
+        if rows > 3 {
+            rows -= 3;
+        }
+        (cols, rows)
+    }
+
+    fn create(&mut self, extra: Vec<(&str, Value)>) -> Result<String, FloorErr> {
+        let res = self.create_reply(extra)?;
+        Ok(s(&res, "pane"))
+    }
+
+    fn create_reply(&mut self, extra: Vec<(&str, Value)>) -> Result<Obj, FloorErr> {
+        let (cols, rows) = self.new_size();
+        let mut p = Map::new();
+        p.insert("cwd".into(), json!(self.o.cwd));
+        p.insert("kind".into(), json!("pty"));
+        p.insert("cols".into(), json!(cols));
+        p.insert("rows".into(), json!(rows));
+        for (k, v) in extra {
+            p.insert(k.to_string(), v);
+        }
+        let res = call(&self.o.socket, "pane.create", Some(p))?;
+        if s(&res, "pane").is_empty() {
+            return Err(FloorErr::Other(
+                "the server created no pane. Run: coppice pane list".into(),
+            ));
+        }
+        Ok(res)
+    }
+
+    #[allow(dead_code)]
+    pub fn talk(&mut self, line: &str) -> Result<(), FloorErr> {
+        let act = self.act_for(line);
         let res = match call(
             &self.o.socket,
-            "pane.read",
-            params(vec![("pane", json!(r.id)), ("source", json!("visible"))]),
+            "floor.talk",
+            params(vec![("text", json!(line)), ("act", json!(act))]),
         ) {
             Ok(r) => r,
             Err(e) => return self.fail(e),
         };
-        let text = s(&res, "text");
-        let list = match call(&self.o.socket, "pane.list", None) {
-            Ok(r) => list_of(&r, "panes"),
-            Err(e) => return self.fail(e),
-        };
-        let mut ask: Option<Obj> = None;
-        for p in &list {
-            if s(p, "id") == r.id {
-                ask = ask_of(p).cloned();
-            }
+        self.act_done();
+        let id = s(&res, "pane");
+        self.m.message = talk_message(&res);
+        self.refresh()?;
+        if !id.is_empty() && id != self.m.steward_id {
+            self.set_steward(&id);
         }
-        self.m.apply(&list, now_seconds());
-        match self.m.selected() {
-            Some(cur) if cur.id == r.id => {}
-            _ => {
-                self.m.message = format!("pane {} is gone", r.id);
-                return Ok(());
-            }
+        self.read_chat();
+        if !id.is_empty() {
+            self.m.select_conversation(&id);
         }
-        self.m.open_peek(&text, ask.as_ref());
         Ok(())
     }
 
-    /// Hands the terminal to attach for pane id until the leave key brings
-    /// it back.
-    pub fn attach_to(&mut self, id: &str) -> Result<(), FloorErr> {
-        if self.m.is_headless(id) {
-            return self.attach_headless(id);
-        }
-        // The steward's chat is a window: Enter on its row types there.
-        // Only a screen with no window for it, or its Screen view, attaches.
-        if self.m.chat_window(id) && self.type_in_tile(id) {
+    pub fn set_layout(&mut self, words: &[String]) -> Result<(), FloorErr> {
+        if words.len() != 1 {
+            self.m.message = LAYOUT_NEEDS_MESSAGE.into();
             return Ok(());
         }
-        let attached = id.to_string();
-        self.set_typing("");
-        self.detach_all();
-        self.write_out(CURSOR_SHOW);
-        self.fw.last_hidden = false;
-        if self.o.tty {
-            self.write_out(MOUSE_OFF);
-        }
-        let (cols, rows) = self.size();
-        let rx = std::mem::replace(&mut self.lines, mpsc::channel().1);
-        let stop = std::sync::Arc::new(AtomicBool::new(false));
-        let stop2 = stop.clone();
-        let drain = thread::spawn(move || {
-            let mut replied: Vec<String> = Vec::new();
-            loop {
-                if stop2.load(Ordering::SeqCst) {
-                    return (rx, replied, false);
-                }
-                match rx.recv_timeout(Duration::from_millis(20)) {
-                    Ok(LineRes::Line(l)) => {
-                        if let Ok(Value::Object(ev)) = serde_json::from_slice::<Value>(&l) {
-                            let id = s(&ev, "id");
-                            if id.starts_with("vd-") || id.starts_with("vt-") {
-                                replied.push(id);
-                            }
-                        }
-                    }
-                    Ok(LineRes::Err) | Err(RecvTimeoutError::Disconnected) => {
-                        return (rx, replied, true)
-                    }
-                    Err(RecvTimeoutError::Timeout) => {}
-                }
-            }
-        });
-        let err = attach::run(attach::Options {
-            socket: self.o.socket.clone(),
-            pane: id.to_string(),
-            cols,
-            rows,
-            leave: self.o.leave,
-            keys: Some(self.keys),
-            end_on_exit: true,
-        });
-        stop.store(true, Ordering::SeqCst);
-        let (rx, replied, lost) = drain
-            .join()
-            .unwrap_or_else(|_| (mpsc::channel().1, vec![], true));
-        self.lines = rx;
-        for rid in replied {
-            if rid.starts_with("vt-") {
-                self.text_busy = false;
-                continue;
-            }
-            self.detaching.remove(&rid[3..]);
-        }
-        let mut ended_here = false;
-        let mut result: Result<(), FloorErr> = Ok(());
-        match err {
-            Ok(()) => {}
-            Err(attach::Error::PaneEnded) => ended_here = true,
-            Err(attach::Error::ServerGone(s)) => result = Err(FloorErr::Gone(s)),
-            Err(attach::Error::Other(s)) => self.m.message = s,
-        }
-        let finish = |f: &mut Self| {
-            f.fw.clear = true;
-            if f.o.tty {
-                f.write_out(MOUSE_ON);
-            }
+        let Some(layout) = parse_layout(&words[0]) else {
+            self.m.message = LAYOUT_NEEDS_MESSAGE.into();
+            return Ok(());
         };
-        if lost {
-            if ended_here {
-                self.after_ended(&attached);
-            }
-            finish(self);
-            return Err(FloorErr::Gone(format!(
-                "{SERVER_GONE}: the event connection closed"
-            )));
-        }
-        if let Err(e) = result {
-            if ended_here {
-                self.after_ended(&attached);
-            }
-            finish(self);
-            return Err(e);
-        }
-        let mut out = self.pump_text();
-        if out.is_ok() {
-            out = self.refresh();
-        }
-        if ended_here {
-            self.after_ended(&attached);
-        }
-        finish(self);
-        out
-    }
-
-    fn after_ended(&mut self, id: &str) {
-        let name = self.m.name_of(id);
-        self.pause_keys(&format!("{name} ended. Keys paused."));
-        self.m.cursor_to_ended(id);
-    }
-
-    /// Stands in for attach_to on a headless pane: it goes into a window.
-    fn attach_headless(&mut self, id: &str) -> Result<(), FloorErr> {
-        if self.type_in_tile(id) {
+        if self.m.tiles.as_ref().is_some_and(|t| t.locked) {
+            self.m.message = LOCKED_MESSAGE.into();
             return Ok(());
         }
-        self.m.message = format!(
-            "{} takes whole messages. Widen the terminal, or run: coppice agent prompt {id} \"...\"",
-            self.m.label_of(id)
-        );
+        let mut order: Vec<String> = Vec::new();
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        let active = self.m.active_conversation();
+        if !active.is_empty() {
+            seen.insert(active.clone());
+            order.push(active);
+        }
+        if let Some(ts) = &self.m.tiles {
+            for id in &ts.slots {
+                if !id.is_empty() && seen.insert(id.clone()) {
+                    order.push(id.clone());
+                }
+            }
+        }
+        for id in self.m.roster_order() {
+            if seen.insert(id.clone()) {
+                order.push(id);
+            }
+        }
+        let n = if layout != Layout::One { 2 } else { 1 };
+        let mut ts = Tiles::new(layout, n);
+        if let Err(e) = ts.reset(&order) {
+            self.m.message = tiles_message(Err(e));
+            return Ok(());
+        }
+        self.m.tiles = Some(ts);
+        self.save_floor()
+    }
+
+    pub fn save_floor(&mut self) -> Result<(), FloorErr> {
+        let Some(ts) = &self.m.tiles else {
+            return Ok(());
+        };
+        if let Err(e) = write_floor_state(&self.o.data_dir, ts.layout, ts.locked) {
+            self.m.message = format!(
+                "cannot write {}: {e}",
+                Path::new(&self.o.data_dir).join(FLOOR_FILE).display()
+            );
+        }
         Ok(())
     }
+}
+
+#[allow(dead_code)]
+pub fn talk_message(res: &Obj) -> String {
+    let mut label = s(res, "label");
+    if label.is_empty() {
+        label = "the agent".into();
+    }
+    let note = s(res, "note");
+    if !note.is_empty() {
+        return note;
+    }
+    if res.get("started").and_then(Value::as_bool) == Some(true) {
+        return format!("{label} starts. Your words go once it is ready.");
+    }
+    if let Some(n) = super::model::num(res, "queued") {
+        if n > 1.0 {
+            return format!("Sent to {label}. {} messages queued.", n as i64);
+        }
+    }
+    format!("Sent to {label}.")
 }
 
 /// The message of a reply with ok false, or "".
@@ -1613,8 +1603,7 @@ pub fn reply_error(ev: &Obj) -> String {
     "the server refused with no message".into()
 }
 
-/// Whether a state event says a pane's process or headless session is
-/// gone.
+/// Whether a state event says a pane's process or headless session is gone.
 pub fn ended(ev: &Obj) -> bool {
     if s(ev, "state") != "done" {
         return false;
@@ -1625,7 +1614,7 @@ pub fn ended(ev: &Obj) -> bool {
 
 /// Go's utf8.DecodeRune on bytes that FullRune called whole: the size of
 /// a valid rune, or None for a bad lead byte.
-fn decode_rune(b: &[u8]) -> Option<usize> {
+pub fn decode_rune(b: &[u8]) -> Option<usize> {
     for size in 1..=4.min(b.len()) {
         if let Ok(s) = std::str::from_utf8(&b[..size]) {
             if s.chars().count() == 1 {
@@ -1636,9 +1625,8 @@ fn decode_rune(b: &[u8]) -> Option<usize> {
     None
 }
 
-/// Splits b into the text of its whole runes and the bytes of a rune not
-/// yet complete at its end. A byte that can never start a valid rune is
-/// dropped.
+/// Splits b into the text of its whole runes and the bytes of a rune not yet
+/// complete at its end. A byte that can never start a valid rune is dropped.
 pub fn whole_runes(b: &[u8]) -> (String, Vec<u8>) {
     let mut out: Vec<u8> = Vec::new();
     let mut i = 0;

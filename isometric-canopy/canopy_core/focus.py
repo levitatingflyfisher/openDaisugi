@@ -104,7 +104,9 @@ class FocusStore:
       3. `~/.local/state/canopy`
     """
 
-    def __init__(self, state_dir: str | Path | None = None, *, home_dir: Path | None = None) -> None:
+    def __init__(
+        self, state_dir: str | Path | None = None, *, home_dir: Path | None = None
+    ) -> None:
         if state_dir is not None and str(state_dir).strip():
             self.state_dir = Path(state_dir).expanduser()
         elif os.environ.get("CANOPY_STATE_DIR"):
