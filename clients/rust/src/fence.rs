@@ -891,7 +891,10 @@ fn scoped(abi: i32) -> u64 {
     }
 }
 
-const FILE_RIGHTS: u64 = ACC_EXECUTE | ACC_WRITE_FILE | ACC_READ_FILE | ACC_TRUNCATE | ACC_IOCTL_DEV;
+/// The rights a rule on a non-directory may carry. The connect right is among
+/// them: a socket grant names the socket file.
+const FILE_RIGHTS: u64 =
+    ACC_EXECUTE | ACC_WRITE_FILE | ACC_READ_FILE | ACC_TRUNCATE | ACC_IOCTL_DEV | ACC_RESOLVE_UNIX;
 const RO_RIGHTS: u64 = ACC_EXECUTE | ACC_READ_FILE | ACC_READ_DIR;
 
 fn rights(mode: &str, is_dir: bool, h: u64) -> u64 {
@@ -1953,6 +1956,15 @@ mod tests {
             n += 1;
         }
         assert!(n >= 100, "only {n} golden cases");
+    }
+
+    #[test]
+    fn a_socket_grant_on_the_socket_file_lets_it_connect() {
+        let h = handled(IPC_ABI);
+        assert_eq!(rights("unix", false, h), ACC_RESOLVE_UNIX);
+        assert_eq!(rights("rw", false, h) & ACC_RESOLVE_UNIX, 0);
+        assert_eq!(rights("ro", false, h) & ACC_RESOLVE_UNIX, 0);
+        assert_eq!(rights("unix", false, handled(IPC_ABI - 1)), 0);
     }
 
     #[test]
