@@ -173,8 +173,8 @@ pub struct Steward {
 
 /// Deterministic fallback order when [harness.*] tables are configured without
 /// a default or [steward] harness.
-pub const PREFERRED_HARNESSES: [&str; 8] = [
-    "sprig", "claude", "codex", "opencode", "gemini", "agy", "hermes", "pi",
+pub const PREFERRED_HARNESSES: [&str; 7] = [
+    "sprig", "claude", "codex", "opencode", "gemini", "hermes", "pi",
 ];
 
 /// The steward's one mode.
@@ -195,16 +195,21 @@ pub struct StewardSettings {
 
 impl Config {
     /// First configured harness with a non-empty command, checking
-    /// PREFERRED_HARNESSES first and then remaining keys in sorted order.
+    /// PREFERRED_HARNESSES first and then remaining keys in sorted order. It
+    /// never returns agy, under any name: agy is switched off wherever nobody
+    /// named it for the job. An explicit setting may still name it.
     pub fn first_configured_harness(&self) -> Option<String> {
+        let usable = |name: &str, command: &str| {
+            !command.is_empty() && name != "agy" && command.trim().rsplit('/').next() != Some("agy")
+        };
         for name in PREFERRED_HARNESSES {
-            if self.harness.get(name).is_some_and(|h| !h.command.is_empty()) {
+            if self.harness.get(name).is_some_and(|h| usable(name, &h.command)) {
                 return Some(name.to_string());
             }
         }
         self.harness
             .iter()
-            .find(|(_, h)| !h.command.is_empty())
+            .find(|(k, h)| usable(k, &h.command))
             .map(|(k, _)| k.clone())
     }
 
@@ -1449,6 +1454,14 @@ mod tests {
         .unwrap();
         assert_eq!(c_fallback.first_configured_harness().as_deref(), Some("codex"));
         assert_eq!(c_fallback.lead_harness("").as_deref(), Some("codex"));
+
+        // agy is never picked for a job nobody named it for.
+        let agys = "[harness.agy]\ncommand = \"agy\"\n[harness.codex]\ncommand = \"/opt/bin/agy\"\n";
+        assert_eq!(parse(agys).unwrap().lead_harness(""), None);
+        let with_zeta = format!("{agys}[harness.zeta]\ncommand = \"zeta\"\n");
+        assert_eq!(parse(&with_zeta).unwrap().steward_harness("").as_deref(), Some("zeta"));
+        let named = format!("default = \"agy\"\n{with_zeta}");
+        assert_eq!(parse(&named).unwrap().lead_harness("").as_deref(), Some("agy"));
     }
 
     #[test]

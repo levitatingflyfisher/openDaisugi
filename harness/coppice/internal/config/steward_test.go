@@ -269,6 +269,20 @@ func TestStewardAndLeadHarnessResolution(t *testing.T) {
 	if h, ok := c4.FirstConfiguredHarness(); !ok || h != "alpha" {
 		t.Fatalf("FirstConfiguredHarness custom = %q %v, want alpha", h, ok)
 	}
+	// agy is never picked for a job nobody named it for.
+	agys := map[string]Harness{"agy": {Command: "agy"}, "aaa": {Command: "/opt/bin/agy"}, "codex": {Command: "agy"}}
+	if h, ok := (Config{Harness: agys}).LeadHarness(""); ok || h != "" {
+		t.Fatalf("only agy configured: %q %v", h, ok)
+	}
+	agys["zeta"] = Harness{Command: "zeta"}
+	if h, ok := (Config{Harness: agys}).StewardHarness(""); !ok || h != "zeta" {
+		t.Fatalf("agy and zeta: %q %v, want zeta", h, ok)
+	}
+	for _, c := range []Config{{Harness: agys, Default: "agy"}, {Harness: agys, Steward: Steward{Harness: "agy"}}} {
+		if h, ok := c.LeadHarness(""); !ok || h != "agy" {
+			t.Fatalf("a setting that names agy: %q %v", h, ok)
+		}
+	}
 	if h, ok := (Config{}).FirstConfiguredHarness(); ok || h != "" {
 		t.Fatalf("empty config FirstConfiguredHarness = %q %v", h, ok)
 	}

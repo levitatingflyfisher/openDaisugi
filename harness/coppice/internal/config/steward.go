@@ -55,20 +55,22 @@ type Steward struct {
 
 // preferredHarnesses is the deterministic fallback order when a config defines
 // [harness.*] tables with commands but neither default nor [steward] harness.
-var preferredHarnesses = []string{"sprig", "claude", "codex", "opencode", "gemini", "agy", "hermes", "pi"}
+var preferredHarnesses = []string{"sprig", "claude", "codex", "opencode", "gemini", "hermes", "pi"}
 
 // FirstConfiguredHarness returns the first harness in c.Harness with a
 // non-empty command, preferring preferredHarnesses in order and then any
-// remaining configured harness names sorted alphabetically.
+// remaining configured harness names sorted alphabetically. It never returns
+// agy, under any name: agy is switched off wherever nobody named it for the
+// job (pando.AgyHeld). An explicit setting may still name it.
 func (c Config) FirstConfiguredHarness() (string, bool) {
 	for _, name := range preferredHarnesses {
-		if h, ok := c.Harness[name]; ok && h.Command != "" {
+		if h, ok := c.Harness[name]; ok && h.Command != "" && !isAgy(name, h) {
 			return name, true
 		}
 	}
 	var rest []string
 	for name, h := range c.Harness {
-		if h.Command != "" {
+		if h.Command != "" && !isAgy(name, h) {
 			rest = append(rest, name)
 		}
 	}
@@ -77,6 +79,11 @@ func (c Config) FirstConfiguredHarness() (string, bool) {
 	}
 	sort.Strings(rest)
 	return rest[0], true
+}
+
+// isAgy says whether a harness table is agy, by its name or its command.
+func isAgy(name string, h Harness) bool {
+	return name == "agy" || filepath.Base(strings.TrimSpace(h.Command)) == "agy"
 }
 
 // StewardHarness resolves the harness for the floor's steward: explicit
