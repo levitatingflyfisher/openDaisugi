@@ -63,7 +63,9 @@ CASE_VERSION = 1
 
 # A stamp the run writes "about now" reads as +0 up to 45 s after the case
 # starts, so a loaded box cannot move it a minute bucket. The timeout cases
-# write theirs about 60 s in, and up to 89 s that still reads as +60.
+# wait delay_s (30 s), then run into the 30 s step timeout, so they write
+# theirs about 60 s in: 15 s past this window, and up to 89 s that still
+# reads as +60. tests/test_clients_workflow_oracle.py holds the two apart.
 garden_cases.NOW_SNAP_S = 45.0
 
 garden_cases._MINTED.append((re.compile(r"\bsha256[:-][0-9a-f]{64}\b"), "planhash"))
@@ -759,7 +761,7 @@ def build_cases() -> list[dict[str, Any]]:
     add(swv("not json", [ag], replies=[{"sprig_raw": "I did it."}]))
     add(swv("no answer", [ag], replies=[{"sprig_raw": '{"turns": 2, "answer": null}'}]))
     add(swv("no sprig", [ag], sprig=None))
-    add(swv("timeout", [ag], replies=[{**sp("late"), "sleep": 45}], timeout=200, delay_s=15))
+    add(swv("timeout", [ag], replies=[{**sp("late"), "sleep": 45}], timeout=200, delay_s=30))
     add(
         swv(
             "child narrower",
@@ -963,7 +965,7 @@ def build_cases() -> list[dict[str, Any]]:
             {**ag, "profile": "switchyard"},
             replies=[{**sp("late"), "sleep": 45}],
             timeout=200,
-            delay_s=15,
+            delay_s=30,
         )
     )
     add(
@@ -1152,7 +1154,7 @@ def build_cases() -> list[dict[str, Any]]:
             # The step's own 30 s runs out first: the root branch is killed
             # while the grandchild's bash still runs.
             timeout=200,
-            delay_s=15,
+            delay_s=30,
             replies=[spawn_use(sleeper_env), bash_call],
         )
     )

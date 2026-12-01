@@ -4,6 +4,7 @@ it runs with --fresh, so without this a stale fixture passes every compare."""
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -60,3 +61,31 @@ def test_a_45_s_window_keeps_both_kinds_of_stamp(monkeypatch: pytest.MonkeyPatch
     assert garden_cases._offset(t0 + 44.0, t0) == "+0"
     assert garden_cases._offset(t0 + 61.0, t0) == "+60"
     assert garden_cases._offset(t0 + 88.0, t0) == "+60"
+
+
+# The step timeout an agentic sprig step runs into (agentic_fakes.invoke).
+STEP_TIMEOUT_S = 30.0
+
+
+def test_a_delayed_case_stamps_well_inside_the_plus_60_bucket() -> None:
+    """A case's delay_s puts its timeout stamp at delay_s + 30 s. That stamp
+    must sit at least 10 s past the snap window and 10 s short of the +120
+    bucket, or a slow or fast runner moves it a bucket (CI on 29906868)."""
+    code = (
+        "import json, weave_cases, garden_cases\n"
+        "print(json.dumps([garden_cases.NOW_SNAP_S,"
+        " [[c['name'], c['delay_s']] for c in weave_cases.all_cases() if c.get('delay_s')]]))\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=ROOT / "clients",
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    snap, delayed = json.loads(out.stdout)
+    assert delayed, "no weave case sets delay_s"
+    for name, delay in delayed:
+        stamp = delay + STEP_TIMEOUT_S
+        assert stamp >= snap + 10, f"{name}: stamp {stamp} s is too near the {snap} s window"
+        assert stamp <= 90 - 10, f"{name}: stamp {stamp} s is too near the +120 bucket"
