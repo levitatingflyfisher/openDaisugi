@@ -341,10 +341,13 @@ func (c *Client) cwd() (string, error) {
 // runClaude is call_claude_p_async: stdout decoded and stripped, or the
 // oracle's error for a failed run. A timeout is asyncio's TimeoutError.
 func (c *Client) runClaude(prompt string, limit time.Duration) (string, error) {
-	return c.runClaudeArgs(c.claudeArgs(), prompt, limit)
+	return c.runClaudeArgs(c.claudeArgs(), nil, prompt, limit)
 }
 
-func (c *Client) runClaudeArgs(argv []string, prompt string, limit time.Duration) (string, error) {
+// runClaudeArgs runs claude with argv, then the cold-prefix flags argv
+// and extra do not already set, then extra and the session flags: the
+// order _with_cold_prefix_strip gives call_claude_p_async's extra_args.
+func (c *Client) runClaudeArgs(argv, extra []string, prompt string, limit time.Duration) (string, error) {
 	bin, err := c.env.LookPath("claude")
 	if err != nil {
 		return "", &Error{"claude binary not found: 'claude'"}
@@ -354,7 +357,7 @@ func (c *Client) runClaudeArgs(argv []string, prompt string, limit time.Duration
 		return "", err
 	}
 	sessArgs := pandoskip.SessionArgs(pandoskip.Environ(nil))
-	fullArgs := withColdPrefixStrip(argv, sessArgs)
+	fullArgs := withColdPrefixStrip(argv, append(append([]string{}, extra...), sessArgs...))
 	cmd := exec.Command(bin, fullArgs...)
 	cmd.Dir = dir
 	cmd.Env = pandoskip.Environ(nil) // a model call of ours, not the owner's chat
@@ -714,7 +717,20 @@ func (c *Client) ClaudeText(model, prompt string, extra ...string) (text, class 
 	if e := c.preflight(c.BackendFor(model), model); e != nil {
 		return "", "LLMNotConfigured", e
 	}
-	out, err := c.runClaudeArgs(append(c.claudeBase(), extra...), "[user]\n"+prompt, c.ClaudeTimeout)
+	out, err := c.runClaudeArgs(c.claudeBase(), extra, "[user]\n"+prompt, c.ClaudeTimeout)
+	if err != nil {
+		return "", plainClass(err), err
+	}
+	return out, "", nil
+}
+
+// ClaudeModelText is call_claude_p_async with a model named: `claude -p
+// --model=<model>`, then DAISUGI_CLAUDE_ARGS and extra, the prompt on
+// stdin under a "[user]" line, bounded by limit, stdout stripped. No
+// backend is asked: an agent profile names its wire.
+func (c *Client) ClaudeModelText(model, prompt string, limit time.Duration, extra ...string) (text, class string, err error) {
+	args := append([]string{"-p", "--model=" + model}, c.claudeBase()[2:]...)
+	out, err := c.runClaudeArgs(args, extra, "[user]\n"+prompt, limit)
 	if err != nil {
 		return "", plainClass(err), err
 	}
