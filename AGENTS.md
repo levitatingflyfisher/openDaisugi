@@ -68,6 +68,10 @@ Inside `src/opendaisugi/`, by concern:
   reason. Where a port and the oracle must agree, use step counts and size caps, not wall-clock.
 - **Python is the oracle.** Change it first, regenerate the affected golden cases, then match Go.
   Every disagreement gets a dated entry in `clients/ADJUDICATIONS.md`. Rust is frozen: note gaps.
+- **Intentional multi-language client diversity (Ethereum model).** Maintaining independent
+  Python, Go, and Rust clients against one shared contract is deliberate (like Ethereum client
+  diversity) so no single runtime, compiler, or library bug can break the harness. Target
+  spec-level behavioral and safety equivalence, not bug-for-bug CPython/Pydantic quirk emulation.
 - **TDD & fix-on-discovery.** Reproduce, write a failing test, fix, run the suite green, commit. Every bug fix ships with a regression test. When a test matrix, audit, or benchmark confirms a real bug, kick off the fix immediately rather than pausing to ask (respecting the non-negotiables and live-state rules).
 
 ## Working here

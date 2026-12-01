@@ -770,9 +770,17 @@ func (s *Server) transcribe(req *request, rs *responder, wantCleanup bool) error
 		rs.json(409, errBody("busy", busyMessage))
 		return nil
 	}
-	defer s.release()
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			s.release()
+		}
+	}
+	defer release()
 	t, err := s.cfg.Engine.TranscribeLong(wav, nil)
 	if err != nil {
+		release()
 		if engineReply(rs, err) {
 			return nil
 		}
@@ -789,6 +797,7 @@ func (s *Server) transcribe(req *request, rs *responder, wantCleanup bool) error
 		}
 		text, cleaned, reason = res.Text, res.Cleaned, res.Reason
 	}
+	release()
 	o := obj("text", text, "raw_text", t.Text, "duration_s", t.DurationS, "rtf", t.RTF,
 		"engine", s.cfg.Engine.Name, "cleaned", cleaned)
 	if reason != nil {
@@ -837,9 +846,17 @@ func (s *Server) partial(req *request, rs *responder, query string) error {
 		rs.json(409, errBody("busy", busyMessage))
 		return nil
 	}
-	defer s.release()
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			s.release()
+		}
+	}
+	defer release()
 	start := time.Now()
 	text, dur, err := s.partialText(wav)
+	release()
 	if err != nil {
 		if engineReply(rs, err) {
 			return nil
