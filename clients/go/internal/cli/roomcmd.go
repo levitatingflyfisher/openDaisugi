@@ -672,11 +672,8 @@ func (e *Env) roomStatus(args []string) error {
 		e.echoRoomError(err, jsonOut)
 		return exit(2)
 	}
-	savedRemote, err := room.ReadRoomRemote(rdir)
-	if err != nil {
-		e.echoRoomError(err, jsonOut)
-		return exit(2)
-	}
+	// A refused remote is no reason to keep the room shut.
+	savedRemote, remoteErr := room.ReadRoomRemote(rdir)
 	pando := room.DetectPandoStatus("", e.roomGetenv, e.home)
 	if !pando.PandoDetected {
 		e.errf("%s\n", room.PandoMissingNotice)
@@ -707,6 +704,9 @@ func (e *Env) roomStatus(args []string) error {
 		}
 		info["remote"] = safeRemote
 	}
+	if remoteErr != nil {
+		info["remote_error"] = remoteErr.Error()
+	}
 	if jsonOut {
 		raw, _ := room.CanonicalJSON(info)
 		e.out("%s\n", raw)
@@ -726,6 +726,9 @@ func (e *Env) roomStatus(args []string) error {
 	e.out("rejected: %d\n", len(rm.Rejected)+len(rm.RejectedSummaries))
 	if savedRemote != nil {
 		e.out("remote: %s %s\n", savedRemote.Transport, room.HideURLSecrets(savedRemote.Target))
+	}
+	if remoteErr != nil {
+		e.out("remote: %s\n", remoteErr)
 	}
 	return nil
 }

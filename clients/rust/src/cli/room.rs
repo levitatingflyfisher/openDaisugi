@@ -648,12 +648,10 @@ impl Env {
                 return exit(2);
             }
         };
-        let saved_remote = match room::read_room_remote(&rdir) {
-            Ok(s) => s,
-            Err(e) => {
-                self.echo_room_error(&e, json_output);
-                return exit(2);
-            }
+        // A refused remote is no reason to keep the room shut.
+        let (saved_remote, remote_error) = match room::read_room_remote(&rdir) {
+            Ok(s) => (s, None),
+            Err(e) => (None, Some(e.message().to_string())),
         };
         let pando = self.detect_pando_and_notice();
         let digest = r.digest();
@@ -676,6 +674,9 @@ impl Env {
         if let Some(ref rem) = saved_remote {
             info.insert("remote".into(), rem.to_safe_value());
         }
+        if let Some(ref msg) = remote_error {
+            info.insert("remote_error".into(), Value::String(msg.clone()));
+        }
         if json_output {
             self.out(&format!("{}\n", canonical_json(&Value::Object(info))));
             return Ok(());
@@ -695,6 +696,9 @@ impl Env {
         self.out(&format!("rejected: {rejected}\n"));
         if let Some(ref rem) = saved_remote {
             self.out(&format!("remote: {} {}\n", rem.transport, room::hide_url_secrets(&rem.target)));
+        }
+        if let Some(ref msg) = remote_error {
+            self.out(&format!("remote: {msg}\n"));
         }
         Ok(())
     }

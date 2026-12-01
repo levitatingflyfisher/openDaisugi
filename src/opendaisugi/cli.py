@@ -8711,10 +8711,15 @@ def room_status_cmd(
     try:
         rdir = room_dir(name, root=root)
         room = load_room(rdir)
-        saved_remote = read_room_remote(rdir)
     except RoomError as exc:
         _echo_room_error(exc, json_output=json_output)
         raise typer.Exit(code=2) from exc
+    # A refused remote is no reason to keep the room shut.
+    saved_remote, remote_error = None, None
+    try:
+        saved_remote = read_room_remote(rdir)
+    except RoomError as exc:
+        remote_error = str(exc)
 
     pando = detect_pando_status()
     if not pando["pando_detected"]:
@@ -8738,6 +8743,8 @@ def room_status_cmd(
         if "auth_token" in saved_remote:
             safe_remote["auth_token_configured"] = True
         info["remote"] = safe_remote
+    if remote_error is not None:
+        info["remote_error"] = remote_error
 
     if json_output:
         typer.echo(json.dumps(info, ensure_ascii=False))
@@ -8752,6 +8759,8 @@ def room_status_cmd(
     typer.echo(f"rejected: {info['rejected']}")
     if saved_remote is not None:
         typer.echo(f"remote: {safe_remote['transport']} {safe_remote['target']}")
+    if remote_error is not None:
+        typer.echo(f"remote: {remote_error}")
 
 
 @willow_app.command("log")

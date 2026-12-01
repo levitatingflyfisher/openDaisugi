@@ -576,6 +576,41 @@ pub fn extract_summary_and_text_with_auto(
     ))
 }
 
+const BAD_ADDRESS: &str = "refusing the remote's address, because a secret in it could be printed. Percent-encode any /, ?, # or @ in a user name or password, and any ?, # or @ in a path (write @ as %40). The port is a number, there is no query string, and an ssh address holds no password. Give a relay token with --auth-token.";
+
+/// Refuse an address whose secret `hide_url_secrets` could not find. Every remote
+/// passes here before it is saved, used or printed, so the refusal never quotes it.
+fn check_remote_address(target: &str) -> Result<(), RoomError> {
+    static SCHEME: OnceLock<Regex> = OnceLock::new();
+    static AUTHORITY: OnceLock<Regex> = OnceLock::new();
+    let scheme_re =
+        SCHEME.get_or_init(|| Regex::new(r"^[A-Za-z][A-Za-z0-9+.-]*$").expect("a fixed pattern"));
+    let authority_re = AUTHORITY.get_or_init(|| {
+        Regex::new(concat!(
+            r"^(?:[^@ \t]*@)?",
+            r"(?:\[[0-9A-Fa-f:.]+(?:%25[A-Za-z0-9._~-]+)?\]|[^@:\[\] \t]+)",
+            r"(?::[0-9]{1,5})?$"
+        ))
+        .expect("a fixed pattern")
+    });
+    let ok = if let Some((scheme, rest)) = target.split_once("://") {
+        let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+        let local = scheme.eq_ignore_ascii_case("file") && authority.is_empty();
+        scheme_re.is_match(scheme)
+            && !rest.contains(['?', '#'])
+            && (local || (authority_re.is_match(authority) && !path.contains('@')))
+    } else {
+        // user:password@host:/path reads as host "user" and a path.
+        let (host, path) = target.split_once(':').unwrap_or((target, ""));
+        host.contains('/') || path.starts_with('/') || !path.contains('@')
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(RoomError::with_code(BAD_ADDRESS, "invalid_remote"))
+    }
+}
+
 /// Validate a Git remote URL or local bare repository path.
 pub fn validate_git_url(repo_url_or_path: &str) -> Result<String, RoomError> {
     let trimmed = repo_url_or_path.trim();
@@ -587,14 +622,14 @@ pub fn validate_git_url(repo_url_or_path: &str) -> Result<String, RoomError> {
     }
     if trimmed.starts_with('-') {
         return Err(RoomError::with_code(
-            format!("refusing git remote {trimmed:?}: leading '-' is not allowed"),
+            "refusing git remote: leading '-' is not allowed",
             "invalid_remote",
         ));
     }
     let low = trimmed.to_ascii_lowercase();
     if low.starts_with("ext::") || low.starts_with("fd::") {
         return Err(RoomError::with_code(
-            format!("refusing git remote {trimmed:?}: ext:: and fd:: transports are not allowed"),
+            "refusing git remote: ext:: and fd:: transports are not allowed",
             "invalid_remote",
         ));
     }
@@ -604,6 +639,7 @@ pub fn validate_git_url(repo_url_or_path: &str) -> Result<String, RoomError> {
             "invalid_remote",
         ));
     }
+    check_remote_address(trimmed)?;
     let candidate = Path::new(trimmed);
     if candidate.exists() {
         return Ok(resolve_path(candidate).to_string_lossy().into_owned());
@@ -2429,6 +2465,7 @@ pub fn validate_http_url(base_url: &str) -> Result<String, RoomError> {
             "invalid_remote",
         ));
     }
+    check_remote_address(trimmed)?;
     let _ = parse_http_url(trimmed)?;
     Ok(trimmed.trim_end_matches('/').to_string())
 }
@@ -2505,10 +2542,10 @@ pub fn validate_remote_config(
         "dir" => {
             let raw_dir = target.trim();
             if raw_dir.starts_with('-') {
-                return Err(RoomError::with_code(
-                    format!("invalid dir target {raw_dir:?}"),
-                    "invalid_remote",
-                ));
+                return Err(RoomError::with_code("invalid dir target", "invalid_remote"));
+            }
+            if raw_dir.contains("://") {
+                check_remote_address(raw_dir)?;
             }
             Ok(RemoteConfig {
                 transport: "dir".to_string(),
@@ -3615,30 +3652,29 @@ fn valid_ssh_host(host: &str) -> bool {
 /// Parse and strictly validate an `[user@]host:/remote/path` SSH target.
 pub fn parse_ssh_target(ssh_target: &str) -> Result<(String, String), RoomError> {
     if !ssh_target.contains(':') {
-        return Err(RoomError::err(format!(
-            "invalid SSH target {ssh_target:?}: expected [user@]host:/path"
-        )));
+        return Err(RoomError::err(
+            "invalid SSH target: expected [user@]host:/path",
+        ));
     }
     if ssh_target.contains('\n') || ssh_target.contains('\r') || ssh_target.contains('\0') {
         return Err(RoomError::err(
             "invalid SSH target: control characters are not allowed",
         ));
     }
+    check_remote_address(ssh_target)?;
     let (host_spec, remote_path) = ssh_target
         .split_once(':')
         .ok_or_else(|| RoomError::err("invalid SSH target"))?;
     if !valid_ssh_host(host_spec) {
-        return Err(RoomError::err(format!("invalid SSH host {host_spec:?}")));
+        return Err(RoomError::err("invalid SSH host"));
     }
     if remote_path.is_empty() || remote_path.starts_with('-') {
-        return Err(RoomError::err(format!(
-            "invalid SSH remote path {remote_path:?}"
-        )));
+        return Err(RoomError::err("invalid SSH remote path"));
     }
     if remote_path.split('/').any(|part| part == "..") {
-        return Err(RoomError::err(format!(
-            "invalid SSH remote path {remote_path:?}: '..' is not allowed"
-        )));
+        return Err(RoomError::err(
+            "invalid SSH remote path: '..' is not allowed",
+        ));
     }
     Ok((host_spec.to_string(), remote_path.to_string()))
 }
@@ -3840,23 +3876,23 @@ fn parse_http_url(base_url: &str) -> Result<ParsedHttpUrl, RoomError> {
     } else if let Some(r) = trimmed.strip_prefix("https://") {
         ("https", r)
     } else {
-        return Err(RoomError::err(format!(
-            "invalid HTTP URL {base_url:?}: expected http:// or https:// host:port"
-        )));
+        return Err(RoomError::err(
+            "invalid HTTP URL: expected http:// or https:// host:port",
+        ));
     };
     let (authority, path_part) = match rest.find('/') {
         Some(idx) => (&rest[..idx], &rest[idx..]),
         None => (rest, ""),
     };
     if authority.is_empty() {
-        return Err(RoomError::err(format!(
-            "invalid HTTP URL {base_url:?}: expected http:// or https:// host:port"
-        )));
+        return Err(RoomError::err(
+            "invalid HTTP URL: expected http:// or https:// host:port",
+        ));
     }
     let default_port = if scheme == "https" { 443 } else { 80 };
     let (host, port) = if let Some(after_open) = authority.strip_prefix('[') {
         let Some(end) = after_open.find(']') else {
-            return Err(RoomError::err(format!("invalid IPv6 URL {base_url:?}")));
+            return Err(RoomError::err("invalid IPv6 URL"));
         };
         let h = &after_open[..end];
         let rem = &after_open[end + 1..];
@@ -3864,21 +3900,21 @@ fn parse_http_url(base_url: &str) -> Result<ParsedHttpUrl, RoomError> {
             default_port
         } else if let Some(pstr) = rem.strip_prefix(':') {
             pstr.parse::<u16>()
-                .map_err(|_| RoomError::err(format!("invalid port in URL {base_url:?}")))?
+                .map_err(|_| RoomError::err("invalid port in URL"))?
         } else {
-            return Err(RoomError::err(format!("invalid authority in URL {base_url:?}")));
+            return Err(RoomError::err("invalid authority in URL"));
         };
         (h.to_string(), p)
     } else if let Some((h, pstr)) = authority.rsplit_once(':') {
         let p = pstr
             .parse::<u16>()
-            .map_err(|_| RoomError::err(format!("invalid port in URL {base_url:?}")))?;
+            .map_err(|_| RoomError::err("invalid port in URL"))?;
         (h.to_string(), p)
     } else {
         (authority.to_string(), default_port)
     };
     if host.is_empty() {
-        return Err(RoomError::err(format!("invalid host in URL {base_url:?}")));
+        return Err(RoomError::err("invalid host in URL"));
     }
     let base_path = path_part.trim_end_matches('/').to_string();
     Ok(ParsedHttpUrl {
@@ -5879,7 +5915,7 @@ fn handle_post_events(
 
 #[cfg(test)]
 mod url_secret_tests {
-    use super::{hide_url_secrets, RoomError};
+    use super::{check_remote_address, hide_url_secrets, RoomError, BAD_ADDRESS};
 
     // The same pairs as tests/test_room_invite_secrets.py.
     #[test]
@@ -5933,6 +5969,41 @@ mod url_secret_tests {
             assert_eq!(hide_url_secrets(text), public);
             assert_eq!(RoomError::err(text).message(), public);
             assert_eq!(RoomError::with_code(text, "x").message(), public);
+        }
+    }
+
+    #[test]
+    fn an_address_that_could_hide_a_secret_is_refused() {
+        for bad in [
+            "https://u:CAN/ARY@host/r.git",
+            "ssh://u:CAN/ARY@host/r",
+            "https://host/r.git?access_token=CANARY",
+            "http://host:1/?token=CANARY",
+            "http://u:CAN/ARY@host:1",
+            "http://u:CAN#ARY@host:1",
+            "https://u:CAN?ARY@host/r.git",
+            "https://u:12/CANARY@host/r.git",
+            "https://CANARY/x@host/r.git",
+            "https://u:CAN@ARY@host/r.git",
+            "https://host:CANARY/r.git",
+            "x y://u:CANARY@host/r.git",
+            "u:CANARY@host:org/r.git",
+            "u:CANARY@host:/srv",
+        ] {
+            let err = check_remote_address(bad).expect_err(bad);
+            assert_eq!(err.message(), BAD_ADDRESS);
+        }
+        for good in [
+            "https://u:p%2F%40@host:8443/org/r.git",
+            "ssh://git@host:22/r.git",
+            "https://[fd7a::1]:8/r.git",
+            "file:///srv/a@b/r.git",
+            "git@h.example:org/r.git",
+            "/srv/none/a:b@c/r.git",
+            "alice@box:/srv/a@b",
+            "http://127.0.0.1:8097/rooms",
+        ] {
+            assert!(check_remote_address(good).is_ok(), "{good}");
         }
     }
 }

@@ -1877,7 +1877,12 @@ func ValidateRemoteConfig(transport, target, branch, authToken string) (RemoteCo
 	case "dir":
 		rawDir := strings.TrimSpace(target)
 		if strings.HasPrefix(rawDir, "-") {
-			return RemoteConfig{}, roomErrCoded("invalid_remote", "", "invalid dir target %q", rawDir)
+			return RemoteConfig{}, roomErrCoded("invalid_remote", "", "invalid dir target")
+		}
+		if strings.Contains(rawDir, "://") {
+			if err := checkRemoteAddress(rawDir); err != nil {
+				return RemoteConfig{}, err
+			}
 		}
 		cfg.Target = rawDir
 	}

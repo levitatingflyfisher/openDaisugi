@@ -325,23 +325,58 @@ def extract_summary_and_text(
     )
 
 
+_URL_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*")
+_URL_AUTHORITY = re.compile(
+    r"(?:[^@ \t]*@)?"
+    r"(?:\[[0-9A-Fa-f:.]+(?:%25[A-Za-z0-9._~-]+)?\]|[^@:\[\] \t]+)"
+    r"(?::[0-9]{1,5})?"
+)
+BAD_ADDRESS = (
+    "refusing the remote's address, because a secret in it could be printed. "
+    "Percent-encode any /, ?, # or @ in a user name or password, and any ?, # or @ in a path "
+    "(write @ as %40). The port is a number, there is no query string, and an ssh address "
+    "holds no password. Give a relay token with --auth-token."
+)
+
+
+def _check_remote_address(target: str) -> None:
+    """Refuse an address whose secret ``hide_url_secrets`` could not find.
+
+    Every remote passes here before it is saved, used or printed, so the
+    refusal never quotes it.
+    """
+    scheme, url, rest = target.partition("://")
+    if url:
+        authority, _, path = rest.partition("/")
+        ok = _URL_SCHEME.fullmatch(scheme) and "?" not in rest and "#" not in rest
+        if scheme.lower() != "file" or authority:
+            ok = ok and _URL_AUTHORITY.fullmatch(authority) and "@" not in path
+    else:
+        # user:password@host:/path reads as host "user" and a path.
+        host, _, path = target.partition(":")
+        ok = "/" in host or path.startswith("/") or "@" not in path
+    if not ok:
+        raise RoomError(BAD_ADDRESS, code="invalid_remote")
+
+
 def _validate_git_url(repo_url_or_path: str) -> str:
     if not isinstance(repo_url_or_path, str) or not repo_url_or_path.strip():
         raise RoomError("git remote must be a non-empty URL or path", code="invalid_remote")
     trimmed = repo_url_or_path.strip()
     if trimmed.startswith("-"):
         raise RoomError(
-            f"refusing git remote {trimmed!r}: leading '-' is not allowed",
+            "refusing git remote: leading '-' is not allowed",
             code="invalid_remote",
         )
     low = trimmed.lower()
     if low.startswith(("ext::", "fd::")):
         raise RoomError(
-            f"refusing git remote {trimmed!r}: ext:: and fd:: transports are not allowed",
+            "refusing git remote: ext:: and fd:: transports are not allowed",
             code="invalid_remote",
         )
     if "\n" in trimmed or "\r" in trimmed or "\x00" in trimmed:
         raise RoomError("refusing git remote with control characters", code="invalid_remote")
+    _check_remote_address(trimmed)
     candidate = Path(trimmed)
     if candidate.exists():
         return str(candidate.resolve())
@@ -1374,7 +1409,9 @@ def validate_remote_config(
     else:
         raw_dir = target.strip()
         if raw_dir.startswith("-"):
-            raise RoomError(f"invalid dir target {raw_dir!r}", code="invalid_remote")
+            raise RoomError("invalid dir target", code="invalid_remote")
+        if "://" in raw_dir:
+            _check_remote_address(raw_dir)
         cfg["target"] = raw_dir
     return cfg
 
@@ -2084,7 +2121,7 @@ def parse_ssh_target(ssh_target: str) -> tuple[str, str]:
     """Parse and strictly validate an ``[user@]host:/remote/path`` SSH target."""
     if not isinstance(ssh_target, str) or ":" not in ssh_target:
         raise RoomError(
-            f"invalid SSH target {ssh_target!r}: expected [user@]host:/path",
+            "invalid SSH target: expected [user@]host:/path",
             code="invalid_remote",
         )
     if "\n" in ssh_target or "\r" in ssh_target or "\x00" in ssh_target:
@@ -2092,14 +2129,15 @@ def parse_ssh_target(ssh_target: str) -> tuple[str, str]:
             "invalid SSH target: control characters are not allowed",
             code="invalid_remote",
         )
+    _check_remote_address(ssh_target)
     host_spec, remote_path = ssh_target.split(":", 1)
     if not _SSH_HOST_RE.fullmatch(host_spec):
-        raise RoomError(f"invalid SSH host {host_spec!r}", code="invalid_remote")
+        raise RoomError("invalid SSH host", code="invalid_remote")
     if not remote_path or remote_path.startswith("-"):
-        raise RoomError(f"invalid SSH remote path {remote_path!r}", code="invalid_remote")
+        raise RoomError("invalid SSH remote path", code="invalid_remote")
     if ".." in PurePosixPath(remote_path).parts:
         raise RoomError(
-            f"invalid SSH remote path {remote_path!r}: '..' is not allowed",
+            "invalid SSH remote path: '..' is not allowed",
             code="invalid_remote",
         )
     return host_spec, remote_path
@@ -2206,10 +2244,11 @@ def _validate_http_url(base_url: str) -> str:
     raw = base_url.strip()
     if "\n" in raw or "\r" in raw or "\x00" in raw:
         raise RoomError("HTTP URL must not contain control characters", code="invalid_remote")
+    _check_remote_address(raw)
     parsed = urllib.parse.urlparse(raw)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise RoomError(
-            f"invalid HTTP URL {base_url!r}: expected http:// or https:// host:port",
+            "invalid HTTP URL: expected http:// or https:// host:port",
             code="invalid_remote",
         )
     return raw.rstrip("/")

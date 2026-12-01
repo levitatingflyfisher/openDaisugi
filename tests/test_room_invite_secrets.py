@@ -11,12 +11,14 @@ from typer.testing import CliRunner
 from opendaisugi.cli import app
 from opendaisugi.daisugi_verbs import is_read
 from opendaisugi.room import (
+    BAD_ADDRESS,
     INVITE_LOGIN_NOTE,
     INVITE_TOKEN_NOTE,
     RoomError,
     hide_url_secrets,
     init_room,
     save_room_remote,
+    validate_remote_config,
 )
 from opendaisugi.room_mcp import WillowMcpServer
 
@@ -182,3 +184,98 @@ def test_status_never_shows_the_secret(tmp_path, kind, fmt):
 def test_showing_the_token_is_not_a_read(group):
     assert is_read([group, "invite", "r"])
     assert not is_read([group, "invite", "r", "--show-token"])
+
+
+BAD = [
+    ("git", "https://u:CAN/ARY@host/r.git"),
+    ("git", "ssh://u:CAN/ARY@host/r"),
+    ("git", "https://host/r.git?access_token=CANARY"),
+    ("http", "http://host:1/?token=CANARY"),
+    ("http", "http://u:CAN/ARY@host:1"),
+    ("http", "http://u:CAN#ARY@host:1"),
+    ("git", "https://u:CAN?ARY@host/r.git"),
+    ("git", "https://u:12/CANARY@host/r.git"),
+    ("git", "https://CANARY/x@host/r.git"),
+    ("git", "https://u:CAN@ARY@host/r.git"),
+    ("git", "https://host:CANARY/r.git"),
+    ("git", "x y://u:CANARY@host/r.git"),
+    ("git", "u:CANARY@host:org/r.git"),
+    ("ssh", "u:CANARY@host:/srv"),
+]
+GOOD = [
+    ("git", "https://u:p%2F%40@host:8443/org/r.git"),
+    ("git", "ssh://git@host:22/r.git"),
+    ("git", "https://[fd7a::1]:8/r.git"),
+    ("git", "file:///srv/a@b/r.git"),
+    ("git", "git@h.example:org/r.git"),
+    ("git", "/srv/none/a:b@c/r.git"),
+    ("ssh", "alice@box:/srv/a@b"),
+    ("http", "http://127.0.0.1:8097/rooms"),
+]
+
+
+def _refused(text: str) -> None:
+    assert "refusing the remote's address" in text
+    assert "ARY" not in text
+
+
+@pytest.mark.parametrize(("kind", "target"), BAD)
+def test_an_address_that_could_hide_a_secret_is_refused(tmp_path, kind, target):
+    with pytest.raises(RoomError) as got:
+        validate_remote_config(kind, target)
+    assert str(got.value) == BAD_ADDRESS
+    assert got.value.code == "invalid_remote"
+
+    rdir = init_room("r", root=tmp_path)
+    for fmt in ([], ["--json"]):
+        for verb in ("invite", "sync"):
+            res = _run(tmp_path, verb, f"--{kind}={target}", *fmt)
+            assert res.exit_code != 0
+            _refused(res.output)
+    server = WillowMcpServer(root=tmp_path)
+    reply = server.call_tool("willow_sync", {"room": "r", "remote_kind": kind, "target": target})
+    assert reply["isError"] is True
+    _refused(json.dumps(reply))
+
+    # One that was saved before the check existed.
+    meta = json.loads((rdir / "room.json").read_text())
+    assert "remote" not in meta
+    meta["remote"] = {"transport": kind, "target": target}
+    (rdir / "room.json").write_text(json.dumps(meta))
+    for fmt in ([], ["--json"]):
+        for verb in ("invite", "sync"):
+            res = _run(tmp_path, verb, *fmt)
+            assert res.exit_code != 0
+            _refused(res.output)
+        res = _run(tmp_path, "status", *fmt)
+        assert res.exit_code == 0, res.output
+        _refused(res.stdout)
+        if fmt:
+            assert json.loads(res.stdout)["remote_error"] == BAD_ADDRESS
+
+
+def test_a_room_with_a_refused_remote_still_works_and_can_be_corrected(tmp_path):
+    rdir = init_room("r", root=tmp_path)
+    meta = json.loads((rdir / "room.json").read_text())
+    meta["remote"] = {"transport": "git", "target": "https://host/@team/r.git"}
+    (rdir / "room.json").write_text(json.dumps(meta))
+
+    got = _run(tmp_path, "post", "--author", "alice", "hello")
+    assert got.exit_code == 0, got.output
+    for verb in ("status", "log", "view"):
+        assert _run(tmp_path, verb).exit_code == 0
+    event = json.loads(_run(tmp_path, "log", "--json").stdout)[0]["event_id"]
+    assert "hello" in _run(tmp_path, "show", event).stdout
+    assert "%40" in _run(tmp_path, "status").stdout
+
+    other = init_room("r", root=tmp_path / "other")
+    got = _run(tmp_path, "sync", "--dir", str(other))
+    assert got.exit_code == 0, got.output
+    status = json.loads(_run(tmp_path, "status", "--json").stdout)
+    assert status["remote"] == {"transport": "dir", "target": str(other)}
+    assert "remote_error" not in status
+
+
+@pytest.mark.parametrize(("kind", "target"), GOOD)
+def test_a_plain_address_is_kept_as_it_is(kind, target):
+    assert validate_remote_config(kind, target)["target"] == target

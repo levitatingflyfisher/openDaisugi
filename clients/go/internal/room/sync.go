@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +36,37 @@ type SyncResult struct {
 	Transport         string   `json:"transport"`
 }
 
+var (
+	urlScheme    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
+	urlAuthority = regexp.MustCompile(`^(?:[^@ \t]*@)?` +
+		`(?:\[[0-9A-Fa-f:.]+(?:%25[A-Za-z0-9._~-]+)?\]|[^@:\[\] \t]+)` +
+		`(?::[0-9]{1,5})?$`)
+)
+
+const badAddress = "refusing the remote's address, because a secret in it could be printed. Percent-encode any /, ?, # or @ in a user name or password, and any ?, # or @ in a path (write @ as %40). The port is a number, there is no query string, and an ssh address holds no password. Give a relay token with --auth-token."
+
+// checkRemoteAddress refuses an address whose secret HideURLSecrets could not
+// find. Every remote passes here before it is saved, used or printed, so the
+// refusal never quotes it.
+func checkRemoteAddress(target string) error {
+	var ok bool
+	if scheme, rest, isURL := strings.Cut(target, "://"); isURL {
+		authority, path, _ := strings.Cut(rest, "/")
+		ok = urlScheme.MatchString(scheme) && !strings.ContainsAny(rest, "?#")
+		if strings.ToLower(scheme) != "file" || authority != "" {
+			ok = ok && urlAuthority.MatchString(authority) && !strings.Contains(path, "@")
+		}
+	} else {
+		// user:password@host:/path reads as host "user" and a path.
+		host, path, _ := strings.Cut(target, ":")
+		ok = strings.Contains(host, "/") || strings.HasPrefix(path, "/") || !strings.Contains(path, "@")
+	}
+	if !ok {
+		return roomErrCoded("invalid_remote", "", "%s", badAddress)
+	}
+	return nil
+}
+
 func validateGitURL(repoURLOrPath string) (string, error) {
 	if strings.ContainsAny(repoURLOrPath, "\n\r\x00") {
 		return "", roomErrCoded("invalid_remote", "", "refusing git remote with control characters")
@@ -44,11 +76,14 @@ func validateGitURL(repoURLOrPath string) (string, error) {
 		return "", roomErrCoded("invalid_remote", "", "git remote must be a non-empty URL or path")
 	}
 	if strings.HasPrefix(trimmed, "-") {
-		return "", roomErrCoded("invalid_remote", "", "refusing git remote %q: leading '-' is not allowed", trimmed)
+		return "", roomErrCoded("invalid_remote", "", "refusing git remote: leading '-' is not allowed")
 	}
 	low := strings.ToLower(trimmed)
 	if strings.HasPrefix(low, "ext::") || strings.HasPrefix(low, "fd::") {
-		return "", roomErrCoded("invalid_remote", "", "refusing git remote %q: ext:: and fd:: transports are not allowed", trimmed)
+		return "", roomErrCoded("invalid_remote", "", "refusing git remote: ext:: and fd:: transports are not allowed")
+	}
+	if err := checkRemoteAddress(trimmed); err != nil {
+		return "", err
 	}
 	if _, err := os.Stat(trimmed); err == nil {
 		if abs, err := filepath.Abs(trimmed); err == nil {
@@ -569,21 +604,24 @@ func SyncGit(localRoomDir, repoURLOrPath, branch string, maxPushRetries int) (Sy
 // ParseSSHTarget parses and strictly validates a [user@]host:/remote/path SSH target.
 func ParseSSHTarget(sshTarget string) (string, string, error) {
 	if !strings.Contains(sshTarget, ":") {
-		return "", "", roomErrCoded("invalid_remote", "", "invalid SSH target %q: expected [user@]host:/path", sshTarget)
+		return "", "", roomErrCoded("invalid_remote", "", "invalid SSH target: expected [user@]host:/path")
 	}
 	if strings.ContainsAny(sshTarget, "\n\r\x00") {
 		return "", "", roomErrCoded("invalid_remote", "", "invalid SSH target: control characters are not allowed")
 	}
+	if err := checkRemoteAddress(sshTarget); err != nil {
+		return "", "", err
+	}
 	hostSpec, remotePath, _ := strings.Cut(sshTarget, ":")
 	if !sshHostRe.MatchString(hostSpec) {
-		return "", "", roomErrCoded("invalid_remote", "", "invalid SSH host %q", hostSpec)
+		return "", "", roomErrCoded("invalid_remote", "", "invalid SSH host")
 	}
 	if remotePath == "" || strings.HasPrefix(remotePath, "-") {
-		return "", "", roomErrCoded("invalid_remote", "", "invalid SSH remote path %q", remotePath)
+		return "", "", roomErrCoded("invalid_remote", "", "invalid SSH remote path")
 	}
 	for _, part := range strings.Split(remotePath, "/") {
 		if part == ".." {
-			return "", "", roomErrCoded("invalid_remote", "", "invalid SSH remote path %q: '..' is not allowed", remotePath)
+			return "", "", roomErrCoded("invalid_remote", "", "invalid SSH remote path: '..' is not allowed")
 		}
 	}
 	return hostSpec, remotePath, nil
@@ -765,9 +803,12 @@ func validateHTTPURL(baseURL string) (string, error) {
 	if trimmed == "" {
 		return "", roomErrCoded("invalid_remote", "", "HTTP URL must be non-empty")
 	}
+	if err := checkRemoteAddress(trimmed); err != nil {
+		return "", err
+	}
 	u, err := url.Parse(trimmed)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", roomErrCoded("invalid_remote", "", "invalid HTTP URL %q: expected http:// or https:// host:port", baseURL)
+		return "", roomErrCoded("invalid_remote", "", "invalid HTTP URL: expected http:// or https:// host:port")
 	}
 	return strings.TrimRight(trimmed, "/"), nil
 }

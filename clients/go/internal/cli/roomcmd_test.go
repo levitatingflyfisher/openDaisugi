@@ -542,3 +542,62 @@ func TestAWillowSyncErrorNeverQuotesTheLogin(t *testing.T) {
 		}
 	}
 }
+
+// An address saved before the check existed is refused, and not quoted.
+func TestWillowRefusesABadSavedAddressWithoutQuotingIt(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, "rooms")
+	if code, _, errOut := run(t, home, "", "willow", "init", "r", "--root", root); code != 0 {
+		t.Fatalf("init: exit=%d err=%q", code, errOut)
+	}
+	for _, c := range [][2]string{
+		{"git", "https://u:CAN/ARY@host/r.git"},
+		{"http", "http://host:1/?token=CANARY"},
+		{"ssh", "u:CANARY@host:/srv"},
+	} {
+		meta, err := json.Marshal(map[string]any{"version": 1, "room_id": "r", "created_ms": 1,
+			"remote": map[string]any{"transport": c[0], "target": c[1]}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "r", "room.json"), meta, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, verb := range []string{"invite", "sync"} {
+			for _, format := range [][]string{nil, {"--json"}} {
+				args := append([]string{"willow", verb, "r", "--root", root}, format...)
+				code, out, errOut := run(t, home, "", args...)
+				if code == 0 || !strings.Contains(errOut, "refusing the remote's address") || strings.Contains(out+errOut, "ARY") {
+					t.Errorf("%s %s %v: exit=%d out=%q err=%q", verb, c[1], format, code, out, errOut)
+				}
+			}
+		}
+		for _, format := range [][]string{nil, {"--json"}} {
+			args := append([]string{"willow", "status", "r", "--root", root}, format...)
+			code, out, errOut := run(t, home, "", args...)
+			if code != 0 || !strings.Contains(out, "refusing the remote's address") || strings.Contains(out+errOut, "ARY") {
+				t.Errorf("status %s %v: exit=%d out=%q err=%q", c[1], format, code, out, errOut)
+			}
+		}
+	}
+
+	// The room still works, and a good address takes the bad one's place.
+	if code, _, errOut := run(t, home, "", "willow", "post", "r", "--root", root, "--author", "alice", "hello"); code != 0 {
+		t.Fatalf("post: exit=%d err=%q", code, errOut)
+	}
+	for _, verb := range []string{"log", "view"} {
+		if code, _, errOut := run(t, home, "", "willow", verb, "r", "--root", root); code != 0 {
+			t.Errorf("%s: exit=%d err=%q", verb, code, errOut)
+		}
+	}
+	other := filepath.Join(home, "other")
+	if code, _, errOut := run(t, home, "", "willow", "init", "r", "--root", other); code != 0 {
+		t.Fatalf("init other: exit=%d err=%q", code, errOut)
+	}
+	if code, _, errOut := run(t, home, "", "willow", "sync", "r", "--root", root, "--dir", filepath.Join(other, "r")); code != 0 {
+		t.Fatalf("sync: exit=%d err=%q", code, errOut)
+	}
+	if code, out, _ := run(t, home, "", "willow", "status", "r", "--root", root, "--json"); code != 0 || strings.Contains(out, "remote_error") {
+		t.Errorf("status after the correction: exit=%d out=%q", code, out)
+	}
+}
