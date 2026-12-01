@@ -18,11 +18,12 @@
 # SCRATCH (default: ${XDG_CACHE_HOME:-$HOME/.cache}/opendaisugi-smoke) is
 # removed and made again, and kept afterwards for reading.
 set -euo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/rm_guard.sh"
 
 tarball="${1:?usage: smoke-tarball.sh TARBALL [SCRATCH]}"
 tarball="$(cd "$(dirname "$tarball")" && pwd)/$(basename "$tarball")"
 S="${2:-${XDG_CACHE_HOME:-$HOME/.cache}/opendaisugi-smoke}"
-rm -rf "$S"
+guarded_rm_rf "$S"
 mkdir -p "$S/bin" "$S/.claude" "$S/cache" "$S/work"
 run() { env -i HOME="$S" PATH="$S/bin:/usr/bin:/bin" XDG_CACHE_HOME="$S/cache" LANG=C.UTF-8 "$@"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }

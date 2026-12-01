@@ -28,6 +28,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$here/../../../scripts/lib/rm_guard.sh"
 module="$(dirname "$here")"
 which="${1:-all}"
 case "$which" in web|tui|all) ;; *) echo "usage: run.sh [web|tui|all]" >&2; exit 2 ;; esac
@@ -35,7 +36,7 @@ case "$which" in web|tui|all) ;; *) echo "usage: run.sh [web|tui|all]" >&2; exit
 E2E_DIR="${E2E_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/coppice-e2e}"
 port="${E2E_PORT:-18490}"
 speak_port="${E2E_SPEAK_PORT:-18491}"
-rm -rf "$E2E_DIR"
+guarded_rm_rf "$E2E_DIR"
 mkdir -p "$E2E_DIR"/{bin,cfg/coppice,share,state,data,run,proj/alpha,proj/beta,proj/lead-acme,proj/lead-zeta,proj/lead-long,shots}
 chmod 700 "$E2E_DIR/run"
 

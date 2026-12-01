@@ -12,6 +12,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+. "${REPO_ROOT}/scripts/lib/rm_guard.sh"
 
 DRY_RUN=0
 UNINSTALL=0
@@ -120,7 +121,7 @@ if [[ "${UNINSTALL}" -eq 1 ]]; then
     exit 0
   fi
   rm -f "${LAUNCHER_PATH}" "${DESKTOP_PATH}" "${ICON_PATH}"
-  rm -rf "${LIB_DIR}"
+  guarded_rm_rf "${LIB_DIR}"
   log "Removed Canopy desktop launcher and .desktop entry (config kept at ${ENV_PATH})."
   exit 0
 fi
@@ -142,7 +143,7 @@ fi
 mkdir -p "${BIN_DIR}" "${APP_DIR}" "${ICON_DIR}" "${CONF_DIR}"
 
 if [[ -x "${FLUTTER_BUNDLE}/canopy_app" ]]; then
-  rm -rf "${LIB_DIR}"
+  guarded_rm_rf "${LIB_DIR}"
   mkdir -p "${LIB_DIR}"
   cp -a "${FLUTTER_BUNDLE}/." "${LIB_DIR}/"
   log "Installed native Flutter Linux desktop bundle to ${LIB_DIR}"

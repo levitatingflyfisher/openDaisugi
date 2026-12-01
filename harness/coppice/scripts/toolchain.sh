@@ -23,6 +23,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$here/../../../scripts/lib/rm_guard.sh"
 tools_only=0
 print_path=0
 ghostty_only=0
@@ -136,7 +137,7 @@ if [ "$ghostty_only" -eq 0 ] && [ ! -x "$zig_dir/zig" ]; then
   echo "$ZIG_SHA256  $work/zig.tar.xz" | sha256_check
   tar -xJf "$work/zig.tar.xz" -C "$work"
   [ -e "$zig_dir" ] && chmod -R u+w "$zig_dir"
-  rm -rf "$zig_dir"
+  guarded_rm_rf "$zig_dir"
   mv "$work/zig-$ZIG_PLATFORM-$ZIG_VERSION" "$zig_dir"
   rm -f "$work/zig.tar.xz"
   chmod -R a-w "$zig_dir"
@@ -147,7 +148,7 @@ if [ "$ghostty_only" -eq 0 ] && [ ! -x "$cmake_bin/cmake" ]; then
   curl -fsSL "$CMAKE_URL" -o "$work/cmake.whl"
   echo "$CMAKE_SHA256  $work/cmake.whl" | sha256_check
   [ -e "$cmake_dir" ] && chmod -R u+w "$cmake_dir"
-  rm -rf "$cmake_dir"
+  guarded_rm_rf "$cmake_dir"
   python3 -m zipfile -e "$work/cmake.whl" "$cmake_dir"
   chmod +x "$cmake_bin"/*
   rm -f "$work/cmake.whl"

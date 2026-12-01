@@ -80,6 +80,7 @@ FLAGS_REV="3"
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 gomod="$(dirname "$here")"
+. "$here/../../../scripts/lib/rm_guard.sh"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/opendaisugi"
 work="${DAISUGI_NATIVE_BUILD_DIR:-$cache/native-build}"   # real disk; /tmp may be RAM
 
@@ -247,7 +248,7 @@ arch $(uname -m)"
     mkdir -p "$work"
     fetch "$MUJOCO_URL" "$MUJOCO_TGZ" "$MUJOCO_SHA256"
     part="$jprefix.part"
-    rm -rf "$part"
+    guarded_rm_rf "$part"
     mkdir -p "$part/share/licenses/mujoco"
     tar -xzf "$work/$MUJOCO_TGZ" -C "$part" --strip-components=1 \
       "mujoco-$MUJOCO_VERSION/include" "mujoco-$MUJOCO_VERSION/lib" \
@@ -297,7 +298,7 @@ arch $(uname -m)"
     fetch "$ORT_URL" "$ORT_TGZ" "$ORT_SHA256"
     part="$oprefix.part"
     top="onnxruntime-linux-${ORT_ARCH}-${ORT_VERSION}"
-    rm -rf "$part"
+    guarded_rm_rf "$part"
     mkdir -p "$part/share/licenses/onnxruntime"
     tar -xzf "$work/$ORT_TGZ" -C "$part" --strip-components=1 \
       "$top/include" "$top/lib/libonnxruntime.so.$ORT_VERSION" "$top/LICENSE" "$top/ThirdPartyNotices.txt"
@@ -359,7 +360,7 @@ flags $MOONSHINE_FLAGS_REV"
   chmod +x "$work/bin/zig-c++" "$work/bin/zig-cc"
   fetch "$ORT_URL" "$ORT_TGZ" "$ORT_SHA256"
   ort="$work/onnxruntime-linux-${ORT_ARCH}-${ORT_VERSION}"
-  rm -rf "$ort"
+  guarded_rm_rf "$ort"
   tar -xzf "$work/$ORT_TGZ" -C "$work"
   # Only core/ and the top-level files are checked out; blobs come on demand.
   if [ ! -d "$work/moonshine/.git" ]; then
@@ -386,7 +387,7 @@ flags $MOONSHINE_FLAGS_REV"
     -DCMAKE_CXX_FLAGS="-fno-sanitize=undefined $mapflags"
   cmake --build "$work/moonshine-build" --target moonshine-cli -j "$jobs"
   part="$mprefix.part"
-  rm -rf "$part"
+  guarded_rm_rf "$part"
   mkdir -p "$part/bin" "$part/lib" "$part/share/licenses/moonshine" "$part/share/licenses/onnxruntime"
   cp "$work/moonshine-build/moonshine-cli" "$part/bin/moonshine-cli"
   strip "$part/bin/moonshine-cli"
@@ -396,7 +397,7 @@ flags $MOONSHINE_FLAGS_REV"
   (cd "$part" && find bin lib share -type f | LC_ALL=C sort | while IFS= read -r f; do sha256_of "$f"; done) > "$part/manifest.sha256"
   printf '%s\n' "$mstamp" > "$part/stamp"
   mv "$part" "$mprefix"
-  rm -rf "$work/moonshine-build" "$ort"
+  guarded_rm_rf "$work/moonshine-build" "$ort"
   echo "done: $mprefix/bin/moonshine-cli"
   exit 0
 fi
@@ -512,7 +513,7 @@ flags $PARAKEET_FLAGS_REV"
     "${isaflags[@]}"
   cmake --build "$work/parakeet-build" --target parakeet-cli parakeet-quantize -j "$jobs"
   part="$pprefix.part"
-  rm -rf "$part"
+  guarded_rm_rf "$part"
   mkdir -p "$part/bin" "$part/share/licenses/crispasr" "$part/share/licenses/ggml"
   cp "$work/parakeet-build/parakeet-cli" "$work/parakeet-build/parakeet-quantize" "$part/bin/"
   strip "$part/bin/parakeet-cli" "$part/bin/parakeet-quantize"
@@ -523,7 +524,7 @@ flags $PARAKEET_FLAGS_REV"
   (cd "$part" && find bin share -type f | LC_ALL=C sort | while IFS= read -r f; do sha256_of "$f"; done) > "$part/manifest.sha256"
   printf '%s\n' "$pstamp" > "$part/stamp"
   mv "$part" "$pprefix"
-  rm -rf "$work/parakeet-build"
+  guarded_rm_rf "$work/parakeet-build"
   echo "done: $pprefix/bin/parakeet-cli"
   exit 0
 fi
@@ -581,7 +582,7 @@ command -v curl >/dev/null 2>&1 || { echo "native.sh: curl is not on PATH; insta
 # leaves no half prefix behind. A rerun reuses the build trees in $work.
 final="$prefix"
 prefix="$final.part"
-rm -rf "$prefix"
+guarded_rm_rf "$prefix"
 mkdir -p "$work/bin" "$prefix/include" "$prefix/lib" "$prefix/share/pkgconfig"
 
 mapflags="-ffile-prefix-map=$work=/daisugi-build -fmacro-prefix-map=$work=/daisugi-build -fdebug-prefix-map=$work=/daisugi-build"
@@ -625,7 +626,7 @@ fi
 # zig c++ writes debug info even in Release; the warden does not need it.
 strip -g "$prefix/lib/libz3.a"
 # The cmake and pkg-config files name the prefix, and nothing links them.
-rm -rf "$prefix/lib64" "$prefix/lib/cmake" "$prefix/lib/pkgconfig"
+guarded_rm_rf "$prefix/lib64" "$prefix/lib/cmake" "$prefix/lib/pkgconfig"
 
 # 2. zig's C++ runtime, built at -O2 like the Z3 objects, copied beside libz3.a.
 probe="$work/cxxrt-probe"
@@ -641,7 +642,7 @@ done
 # 3. The tree-sitter runtime and the bash grammar, from the oracle's own sources.
 fetch "$TS_URL" "$TS_SDIST" "$TS_SHA256"
 fetch "$TSB_URL" "$TSB_SDIST" "$TSB_SHA256"
-rm -rf "$work/tree_sitter-0.26.0" "$work/tree_sitter_bash-0.25.1" "$work/ts-obj"
+guarded_rm_rf "$work/tree_sitter-0.26.0" "$work/tree_sitter_bash-0.25.1" "$work/ts-obj"
 tar -xzf "$work/$TS_SDIST" -C "$work"
 tar -xzf "$work/$TSB_SDIST" -C "$work"
 core="$work/tree_sitter-0.26.0/tree_sitter/core/lib"
@@ -672,7 +673,7 @@ if [ "$no_ghostty" -eq 0 ]; then
     git -C "$work/ghostty" fetch --quiet --depth 1 origin "$GHOSTTY_COMMIT"
   git -C "$work/ghostty" checkout --quiet --detach "$GHOSTTY_COMMIT"
   [ "$(git -C "$work/ghostty" rev-parse HEAD)" = "$GHOSTTY_COMMIT" ] || { echo "native.sh: ghostty is not at $GHOSTTY_COMMIT" >&2; exit 1; }
-  rm -rf "$work/ghostty-out"
+  guarded_rm_rf "$work/ghostty-out"
   (cd "$work/ghostty" && zig build -j"$jobs" -Demit-lib-vt -Doptimize=ReleaseFast -Dcpu=baseline --prefix "$work/ghostty-out")
   # Its debug info still names the build and zig cache paths; the Go link
   # with -s -w drops it, and check-paths.sh checks that it did.
@@ -699,6 +700,6 @@ printf '%s\n' "$stamp" > "$prefix/stamp"
 mv "$prefix" "$final"
 prefix="$final"
 ln -sfn "$prefix" "$gomod/.native"
-rm -rf "$work/z3_solver-5.1.0.0" "$work/z3-build" "$work/tree_sitter-0.26.0" "$work/tree_sitter_bash-0.25.1" \
+guarded_rm_rf "$work/z3_solver-5.1.0.0" "$work/z3-build" "$work/tree_sitter-0.26.0" "$work/tree_sitter_bash-0.25.1" \
   "$work/ts-obj" "$work/cxxrt-probe" "$work/ghostty" "$work/ghostty-out"
 echo "done: $prefix (linked from clients/go/.native)"

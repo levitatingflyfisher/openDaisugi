@@ -9,7 +9,9 @@
 set -euo pipefail
 dir="${1:?usage: check-install-builds.sh DIR}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-rm -rf "$dir/clone" "$dir/bin"
+. "$root/scripts/lib/rm_guard.sh"
+# The clone is this script's own, so it may hold .git.
+guarded_rm_rf --checkout-ok --under "$dir" "$dir/clone" "$dir/bin"
 mkdir -p "$dir/bin"
 git clone -q --no-local "$root" "$dir/clone"
 git -C "$dir/clone" checkout -q "$(git -C "$root" rev-parse HEAD)"

@@ -44,4 +44,8 @@ for c in "$@"; do
     grep -i -E "agree|disagree|stale|refused|not ported|fail" "$dc/out.txt" | tail -6
   done
 done
-rm -rf "$dc"
+# boxcmp runs alone on the GPU box, without scripts/lib/rm_guard.sh: guard inline.
+case $dc in
+  /tmp/?* | "$R"/?*) rm -rf -- "$dc" ;;
+  *) echo "boxcmp: not removing $dc: it is outside /tmp and $R" >&2 ;;
+esac

@@ -38,6 +38,7 @@
 # `BUILDER go|rust WORKTREE OUTPUT TARGET_DIR`, instead of the real build: for
 # tests).
 set -euo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/lib/rm_guard.sh"
 
 cache="${BUILD_AT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/opendaisugi/build-at/bin}"
 rs_target="${BUILD_AT_RS_TARGET:-${XDG_CACHE_HOME:-$HOME/.cache}/opendaisugi/build-at/rs-target}"
@@ -59,7 +60,7 @@ if [ "${1:-}" = "--prune" ]; then
   # find -mtime +N means more than N+1 days; -mmin is exact.
   mins=$((days * 1440))
   prune() { # DIR: remove it and say so
-    rm -rf -- "$1"
+    guarded_rm_rf "$1"
     echo "pruned $1" >&2
   }
   while IFS= read -r -d '' d; do

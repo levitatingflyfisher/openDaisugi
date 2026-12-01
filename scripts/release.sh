@@ -75,6 +75,7 @@ esac
 arch="$(uname -m)"
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$root/scripts/lib/rm_guard.sh"
 "$root/scripts/preflight.sh"
 native="$root/clients/go/scripts/native.sh"
 prefix="$("$native" --print-prefix)"
@@ -89,7 +90,7 @@ git -C "$root" diff --quiet HEAD -- || dirty=" (with uncommitted changes)"
 name="opendaisugi-$version-linux-$arch"
 dist="$root/dist"
 stage="$dist/stage/$name"
-rm -rf "$dist/stage"
+guarded_rm_rf "$dist/stage"
 mkdir -p "$stage"
 
 export PKG_CONFIG=pkg-config
@@ -248,6 +249,6 @@ if [ -n "${PACK_BUNDLES:-}" ]; then
   while read -r f; do sums+=("$f"); done < <("$root/scripts/pack-bundle.sh" "$stage/daisugi" "$version" "$dist" $PACK_BUNDLES)
 fi
 
-rm -rf "$dist/stage"
+guarded_rm_rf "$dist/stage"
 (cd "$dist" && sha256sum -- "${sums[@]}") > "$dist/SHA256SUMS"
 cat "$dist/SHA256SUMS"
